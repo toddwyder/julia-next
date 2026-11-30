@@ -70,6 +70,10 @@ export function applyPstackMirrorToTree({ root, mirrorDir, commit, version, inst
 
   rmSync(join(root, '.agents/docs'), { recursive: true, force: true });
   cpSync(join(mirrorDir, 'docs'), join(root, '.agents/docs'), { recursive: true });
+  if (existsSync(join(mirrorDir, 'agents'))) {
+    rmSync(join(root, '.agents/agents'), { recursive: true, force: true });
+    cpSync(join(mirrorDir, 'agents'), join(root, '.agents/agents'), { recursive: true });
+  }
   cpSync(join(mirrorDir, 'README.md'), join(root, '.agents/README.md'));
   cpSync(join(mirrorDir, 'LICENSE'), join(agentsSkills, 'PSTACK-LICENSE.txt'));
 
