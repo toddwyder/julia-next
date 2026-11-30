@@ -103,7 +103,7 @@ export function parseCriteria(text) {
 }
 
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
-const REQUIRED_OPENER = /^[ \t]*Read \.agents\/skills\/poteto-mode\/SKILL\.md and follow it\.?[ \t]*$/gim;
+const REQUIRED_OPENER = /^[ \t]*Read \/home\/ubuntu\/home\/\.agents\/skills\/poteto-mode\/SKILL\.md and follow it\.?[ \t]*$/gim;
 
 function shingles(wordsList, size) {
   const values = new Set();

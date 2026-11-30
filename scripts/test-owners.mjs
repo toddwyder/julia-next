@@ -3,11 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scratchDir } from './scratch-dir.mjs';
-import { JULIA_SKILLS } from './check-pstack-pin.mjs';
+
+const OWN_SKILLS = new Set(['adversarial-review', 'verify-julia', 'verify-recipes-formally', 'verify-slice-latch']);
 
 function vendored(path) {
   if (!path.startsWith('.agents/')) return false;
-  return !JULIA_SKILLS.has(path.split('/')[2]);
+  return !OWN_SKILLS.has(path.split('/')[2]);
 }
 
 export function testOwners(root = process.cwd()) {
