@@ -18,11 +18,12 @@ jobs:
     outputs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
       browser_tests: ${{ steps.diff.outputs.browser_tests }}
+      recipes_model: ${{ steps.diff.outputs.recipes_model }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Find out whether only documents changed and whether UI tests apply
+      - name: Find out whether only documents changed and whether UI and model checks apply
         id: diff
         env:
           EVENT: ${{ github.event_name }}
@@ -32,8 +33,10 @@ jobs:
           set -euo pipefail
           docs_only=false
           browser_tests=true
+          recipes_model=true
           if [[ "$EVENT" == pull_request ]]; then
             files=$(git diff --name-only "$BASE" "$HEAD")
+            recipes_model=false
             if [[ -n "$files" ]] && ! grep -qv '\.md$' <<< "$files"; then
               docs_only=true
               browser_tests=false
@@ -62,9 +65,13 @@ jobs:
                 esac
               done <<< "$files"
             fi
+            if [[ "$docs_only" == false ]] && grep -qE '^(formal/|lib/recipes\.js$|scripts/check-recipes-model\.mjs$|\.github/workflows/ci\.yml$)' <<< "$files"; then
+              recipes_model=true
+            fi
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "browser_tests=$browser_tests" >> "$GITHUB_OUTPUT"
+          echo "recipes_model=$recipes_model" >> "$GITHUB_OUTPUT"
 
   repository-hygiene:
     runs-on: ubuntu-22.04
@@ -145,6 +152,24 @@ jobs:
       - name: Run skill-owned browser tests
         run: node scripts/test-owners.mjs --run browser
 
+  recipes-model:
+    needs: changes
+    if: needs.changes.outputs.recipes_model == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Check the recipe model against its TLA+ specification
+        run: npm run check:recipes-model
+
   web:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
@@ -166,16 +191,18 @@ jobs:
         run: npm run build
 
   checks:
-    needs: [changes, repository-hygiene, package-tests, browser-tests, web]
+    needs: [changes, repository-hygiene, package-tests, browser-tests, recipes-model, web]
     if: always()
     runs-on: ubuntu-22.04
     env:
       CHANGES: ${{ needs.changes.result }}
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       BROWSER_TESTS_NEEDED: ${{ needs.changes.outputs.browser_tests }}
+      RECIPES_MODEL_NEEDED: ${{ needs.changes.outputs.recipes_model }}
       REPOSITORY_HYGIENE: ${{ needs.repository-hygiene.result }}
       PACKAGE_TESTS: ${{ needs.package-tests.result }}
       BROWSER_TESTS: ${{ needs.browser-tests.result }}
+      RECIPES_MODEL: ${{ needs.recipes-model.result }}
       WEB: ${{ needs.web.result }}
     steps:
       - name: Require every job to pass
@@ -186,10 +213,16 @@ jobs:
           if [[ "$DOCS_ONLY" == true ]]; then
             [[ "$PACKAGE_TESTS" == skipped ]]
             [[ "$BROWSER_TESTS" == skipped ]]
+            [[ "$RECIPES_MODEL" == skipped ]]
             [[ "$WEB" == skipped ]]
           else
             [[ "$PACKAGE_TESTS" == success ]]
             [[ "$WEB" == success ]]
+            if [[ "$RECIPES_MODEL_NEEDED" == true ]]; then
+              [[ "$RECIPES_MODEL" == success ]]
+            else
+              [[ "$RECIPES_MODEL" == skipped ]]
+            fi
             if [[ "$BROWSER_TESTS_NEEDED" == true ]]; then
               [[ "$BROWSER_TESTS" == success ]]
             else
