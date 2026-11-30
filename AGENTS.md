@@ -1,31 +1,11 @@
 # AGENTS.md — Julia
 
-Julia uses pstack (adopted 22 October 2026). pstack builds and proves. This file is the whole rulebook.
+Read /home/ubuntu/home/AGENTS.md first; it holds the shared rules. This file holds what is specific to Julia, the household recipe app.
 
 ## Work
-- Build with the poteto-mode skill and follow it as written.
-- Before planning a card, read [docs/plans/path-forward.md](docs/plans/path-forward.md) for Todd's delivery flow and decisions.
-- Fix every correction as high in [the inverse pyramid](docs/principles/inverse-pyramid.md) as it will go; a written rule is the last resort.
-- Framework facts come from the installed packages and their version-matched official docs.
-- A rule, agent-facing doc, or acceptance criterion names a kind of model, a free model or a paid model. A specific model lives in the pstack models file or settings, never in docs; `node scripts/check-agent-brief.mjs` flags a criterion that names one.
-- Commit and push as you go, and open the pull request in the same step: `check-branch-pr` fails any branch that is pushed without one. Publish with gh using the ordinary signed-in GitHub access.
-
-## Todd
-Todd decides what Julia does for the household and gives UAT. Everything else is yours: decide it and record it in the decision log. When a step truly needs his own account, show that nothing else can do it, reduce it to one approval he clicks, and keep working while it is pending.
-Todd gives every builder session pstack's full-autonomy grant. It pre-approves deleting server files and folders from finished or closed work, changing server configuration and schedulers, and merging to main once required checks pass. Bring Todd only decisions about what Julia does for the household, UAT, steps requiring his own account, and deletion of household data.
-
-- A turn ends finished or blocked on a named decision he can answer from the message; never on a progress line.
-- An approval with conditions is one open item per condition, quoted as he wrote it, closed only with evidence.
-- Telling him means a channel that reaches him; a tracker comment notifies nobody until you read back what his end shows.
-
-## Server
-- Agents run as ubuntu with admin rights; Todd accepts the risks.
-- Put disposable checkouts, copies, and run artifacts under `~/.local/state/julia-scratch`, including when a skill suggests a different temporary path.
-- Before changing the server, read `docs/agents/server-runbook.md`. When a card uses a Julia word you don't know, read [GLOSSARY.md](GLOSSARY.md).
-- Linear holds cards and requirements. GitHub holds code.
-
-## Finish
-A card is finished when its PR is merged to main (after Todd's UAT yes when the card changes something he uses), main CI is green on the merge commit, and the card is Complete in Linear with that commit in a comment.
+- A specific model lives in the pstack models file or settings; `node scripts/check-agent-brief.mjs` flags a criterion that names one.
+- `check-branch-pr` fails any branch that is pushed without a pull request.
+- Skills live in `.agents/skills/` (pstack and Julia's own) and `.claude/skills/`; edit a skill in the folder it lives in.
 
 ## Enforced rules
 
