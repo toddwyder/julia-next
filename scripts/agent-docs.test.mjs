@@ -61,7 +61,7 @@ test('this repo keeps only its own skills and no pstack copies', () => {
     assert.equal(existsSync(new URL(`../.agents/skills/${name}/SKILL.md`, import.meta.url)), false, `${name} lives in home, not this repo`);
     assert.equal(existsSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url)), false, `${name} lives in home, not this repo`);
   }
-  for (const name of ['adversarial-review', 'verify-julia', 'verify-recipes-formally', 'verify-slice-latch']) {
+  for (const name of ['verify-julia', 'verify-recipes-formally', 'verify-slice-latch']) {
     assert.ok(existsSync(new URL(`../.agents/skills/${name}/SKILL.md`, import.meta.url)), `${name} is this repo's own skill`);
   }
   for (const path of ['skills-lock.json', '.agents/skills/PSTACK-SOURCE.md', '.agents/skills/PSTACK-LICENSE.txt', '.agents/README.md', '.agents/docs', '.agents/agents']) {

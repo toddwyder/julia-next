@@ -5,7 +5,7 @@ Read /home/ubuntu/home/AGENTS.md first; it holds the shared rules. This file hol
 ## Work
 - A specific model lives in the pstack models file or settings; `node scripts/check-agent-brief.mjs` flags a criterion that names one.
 - `check-branch-pr` fails any branch that is pushed without a pull request.
-- Skills come from `/home/ubuntu/home`; this repo keeps only its own four in `.agents/skills/`: `adversarial-review`, `verify-julia`, `verify-recipes-formally`, and `verify-slice-latch`. Edit a skill in the folder it lives in.
+- Skills come from `/home/ubuntu/home`; this repo keeps only its own three in `.agents/skills/`: `verify-julia`, `verify-recipes-formally`, and `verify-slice-latch`. Edit a skill in the folder it lives in.
 
 ## Enforced rules
 
