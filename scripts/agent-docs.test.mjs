@@ -10,7 +10,7 @@ test('coding standards retain framework rules and the trial retains learning tes
   assert.match(standards, /framework map/i);
   assert.match(standards, /framework.*example/i);
   assert.match(standards, /built-in feature/i);
-  assert.match(standards, /\/home\/ubuntu\/home\/\.agents\/skills\/tdd\/SKILL\.md/);
+  assert.match(standards, /the tdd skill in `\/home\/ubuntu\/home`/);
 });
 
 test('CLAUDE.md loads AGENTS.md as the one rulebook', () => {
