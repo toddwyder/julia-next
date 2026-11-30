@@ -7,16 +7,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint:framework": "eslint machine/flow --max-warnings 0",
-    "guard:flow": "npm run lint:framework && depcruise --config .dependency-cruiser.mjs machine/flow machine/flow/run.mjs",
-    "guard:boundaries": "depcruise --config .dependency-cruiser.mjs app lib machine src/mastra",
-    "test:mutation": "stryker run stryker.config.mjs",
-    "test:mutation:changed": "node scripts/mutation-changed.mjs",
-    "check:programs": "node scripts/machine-programs.mjs --check",
-    "check:server": "node scripts/check-server-in-use.mjs",
-    "check:studio": "node scripts/check-studio-start.mjs",
-    "check:lead": "node scripts/check-lead.mjs",
-    "check:model-picker": "node scripts/check-model-picker.mjs",
+    "guard:boundaries": "depcruise --config .dependency-cruiser.mjs app lib",
     "check:recipes-model": "node scripts/check-recipes-model.mjs",
     "prove:recipe-events": "node scripts/prove-recipe-events.mjs",
     "prove:household-rules": "node scripts/prove-household-rules.mjs",
@@ -33,23 +24,9 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@duckdb/node-api": "1.5.2-r.2",
-    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@firebase/rules-unit-testing": "6.0.0",
-    "@mastra/code-sdk": "1.21.0",
-    "@mastra/core": "1.86.0",
-    "@mastra/duckdb": "1.19.2",
-    "@mastra/libsql": "1.32.0",
-    "@mastra/mcp": "2.11.0",
-    "@mastra/memory": "1.41.3",
-    "@mastra/observability": "1.24.3",
     "@playwright/test": "1.65.1",
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/tap-runner": "10.1.1",
     "dependency-cruiser": "18.9.0",
-    "eslint": "10.15.0",
-    "firebase-tools": "15.37.0",
-    "mastra": "1.40.2",
-    "zod": "4.6.7"
+    "firebase-tools": "15.37.0"
   }
 }
