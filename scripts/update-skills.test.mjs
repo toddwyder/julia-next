@@ -39,6 +39,7 @@ test('applyPstackMirrorToTree and applyPocockReleaseToTree keep PSTACK-SOURCE.md
     write(join(pstackMirror, 'docs/guide/01.md'), 'guide\n');
     write(join(pstackMirror, 'README.md'), 'readme\n');
     write(join(pstackMirror, 'LICENSE'), 'license\n');
+    write(join(pstackMirror, 'agents/poteto-agent.md'), 'helper\n');
 
     write(join(pocockMirror, 'skills/engineering/triage/SKILL.md'), 'new triage\n');
 
@@ -48,6 +49,7 @@ test('applyPstackMirrorToTree and applyPocockReleaseToTree keep PSTACK-SOURCE.md
     const { problems } = checkSkillVersions(repo);
     assert.deepEqual(problems, []);
     assert.equal(readFileSync(join(repo, '.agents/skills/verify-julia/SKILL.md'), 'utf8'), 'julia\n');
+    assert.equal(readFileSync(join(repo, '.agents/agents/poteto-agent.md'), 'utf8'), 'helper\n');
     assert.equal(readFileSync(join(repo, '.claude/skills/triage/SKILL.md'), 'utf8'), 'new triage\n');
   } finally {
     rmSync(root, { recursive: true, force: true });

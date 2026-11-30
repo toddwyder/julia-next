@@ -18,13 +18,14 @@ npx skills add 'backnotprop/pstack#c3464c11c60b1352d5e8f5f0428a3a6943837568' \
 
 `--agent codex` selects `.agents/skills` (the CLI's `codex` target), and `--copy` stores plain files instead of symlinks. The command installs the 58 skills under `skills/` byte for byte.
 
-Three more trees come from the same commit because the documented install does not copy them:
+Four more trees come from the same commit because the documented install does not copy them:
 
 - `automations/benny/skills/` → `.agents/skills/` (the three Benny automation skills).
 - `docs/` → `.agents/docs/` and `README.md` → `.agents/README.md` (the installed `poteto-help` skill links to `../../docs/` and `../../README.md`).
 - `LICENSE` → `.agents/skills/PSTACK-LICENSE.txt`.
+- `agents/` → `.agents/agents/` (the `poteto-agent` and `comment-sicko` helper prompts).
 
-`scripts/check-pstack-pin.mjs` fails CI if any of these installed files differs from that commit; `scripts/check-pstack-pin.test.mjs` runs the full check in the existing `package-tests` job.
+`scripts/check-pstack-pin.mjs` compares every file in the whole release at that commit against the install and fails CI on any difference; each part it leaves out is named in the check with its reason. `scripts/check-pstack-pin.test.mjs` runs the full check in the existing `package-tests` job.
 
 Julia's own skills are not pstack files and were left in place: `verify-julia`, `adversarial-review`, `playwright-cli`, `tighten`.
 
