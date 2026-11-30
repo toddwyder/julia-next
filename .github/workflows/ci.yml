@@ -41,7 +41,7 @@ jobs:
               browser_tests=false
               while IFS= read -r file; do
                 case "$file" in
-                  *.md|docs/*|machine/*|src/*|formal/*|graph/*|graphify-out/*|prototypes/*|spikes/*|.claude/*|.codex/*|.impeccable/*|.dependency-cruiser.mjs|.env.example|.gitattributes|.gitignore|.graphifyignore|.mcp.json|eslint.config.mjs|skills-lock.json|stryker.config.mjs)
+                  *.md|docs/*|formal/*|.claude/*|.codex/*|.impeccable/*|.dependency-cruiser.mjs|.env.example|.gitattributes|.gitignore|.graphifyignore|.mcp.json|skills-lock.json)
                     ;;
                   .agents/skills/verify-julia/*)
                     browser_tests=true
@@ -91,12 +91,6 @@ jobs:
         run: node scripts/check-no-adr-folder.mjs
       - name: Check agent-facing docs name kinds of model only
         run: node scripts/check-doc-models.mjs
-      - name: Check every role names the required model
-        run: node scripts/check-role-models.mjs
-      - name: Check the knowledge graph answers only from tracked paths
-        run: node scripts/check-graph-sources.mjs
-      - name: Check the machine program list is up to date
-        run: node scripts/machine-programs.mjs --check
       - name: Check every font is read from a file in this repository
         run: node scripts/check-font-sources.mjs --all
       - name: Check every branch has an open pull request
@@ -114,9 +108,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: 'npm'
-          cache-dependency-path: |
-            package-lock.json
-            dashboard/package-lock.json
+          cache-dependency-path: package-lock.json
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -143,9 +135,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: 'npm'
-          cache-dependency-path: |
-            package-lock.json
-            dashboard/package-lock.json
+          cache-dependency-path: package-lock.json
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
@@ -170,9 +160,7 @@ jobs:
         run: npm ci
       - name: Block the font hosts
         run: sudo node scripts/block-font-hosts.mjs
-      - name: Guard the workflow folder
-        run: npm run guard:flow
-      - name: Guard the Julia and machine boundary
+      - name: Guard packages declared in package.json
         run: npm run guard:boundaries
       - name: Build application
         run: npm run build

@@ -35,12 +35,6 @@ export const MANIFEST = [
     dir: 'app/fonts/roboto-mono',
     files: ['files/roboto-mono-latin-wght-normal.woff2'],
   },
-  {
-    pkg: '@fontsource-variable/public-sans',
-    version: '5.3.0',
-    dir: 'dashboard/app/fonts/public-sans',
-    files: ['files/public-sans-latin-wght-normal.woff2'],
-  },
 ];
 
 function unpack(entry, work) {

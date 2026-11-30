@@ -17,10 +17,8 @@ function stepNames(job) {
 test('browser-tests container pins the Playwright version locked by every browser owner', () => {
   const image = ci.match(/image:\s*mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-/);
   assert.ok(image, 'expected mcr.microsoft.com/playwright:v<version>-<distro> in ci.yml');
-  for (const lockPath of ['package-lock.json', 'dashboard/package-lock.json']) {
-    const lock = JSON.parse(readFileSync(join(root, lockPath), 'utf8'));
-    assert.equal(image[1], lock.packages['node_modules/@playwright/test']?.version, `${lockPath} Playwright version mismatch`);
-  }
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(image[1], lock.packages['node_modules/@playwright/test']?.version, 'package-lock.json Playwright version mismatch');
 });
 
 test('each test or build job runs at most one dependency install step', () => {
