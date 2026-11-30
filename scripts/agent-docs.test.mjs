@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
 const read = relativePath => readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
@@ -11,7 +10,7 @@ test('coding standards retain framework rules and the trial retains learning tes
   assert.match(standards, /framework map/i);
   assert.match(standards, /framework.*example/i);
   assert.match(standards, /built-in feature/i);
-  assert.match(standards, /\.agents\/skills\/tdd\/SKILL\.md/);
+  assert.match(standards, /\/home\/ubuntu\/home\/\.agents\/skills\/tdd\/SKILL\.md/);
 });
 
 test('CLAUDE.md loads AGENTS.md as the one rulebook', () => {
@@ -56,19 +55,18 @@ test('post-build reviewer checks and the plan-answers policy replace stop-and-as
   assert.match(workExecution, /Never ask Todd for an exception/i);
 });
 
-test('retired skills stay retired and pstack owns tdd and teach', () => {
-  assert.equal(existsSync(new URL('../.claude/skills/pre-plan/SKILL.md', import.meta.url)), false);
-  assert.equal(existsSync(new URL('../.claude/skills/tdd/SKILL.md', import.meta.url)), false);
-  assert.equal(existsSync(new URL('../.claude/skills/teach/SKILL.md', import.meta.url)), false);
-  assert.equal(existsSync(new URL('../.claude/skills/diagnosing-bugs/SKILL.md', import.meta.url)), false);
-  assert.ok(existsSync(new URL('../.agents/skills/tdd/SKILL.md', import.meta.url)));
-  assert.ok(existsSync(new URL('../.agents/skills/teach/SKILL.md', import.meta.url)));
-  assert.ok(existsSync(new URL('../.agents/skills/poteto-mode/playbooks/bug-fix.md', import.meta.url)));
-  const locked = JSON.parse(read('skills-lock.json')).skills;
-  assert.equal(locked['pre-plan'], undefined);
-  assert.equal(locked.tdd?.source, 'backnotprop/pstack');
-  assert.equal(locked.teach?.source, 'backnotprop/pstack');
-  assert.equal(locked['diagnosing-bugs'], undefined);
+test('this repo keeps only its own skills and no pstack copies', () => {
+  const fromHome = ['tdd', 'teach', 'poteto-mode', 'create-formal-verification-skill', 'maintain-formal-verification-skill'];
+  for (const name of fromHome) {
+    assert.equal(existsSync(new URL(`../.agents/skills/${name}/SKILL.md`, import.meta.url)), false, `${name} lives in home, not this repo`);
+    assert.equal(existsSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url)), false, `${name} lives in home, not this repo`);
+  }
+  for (const name of ['adversarial-review', 'verify-julia', 'verify-recipes-formally', 'verify-slice-latch']) {
+    assert.ok(existsSync(new URL(`../.agents/skills/${name}/SKILL.md`, import.meta.url)), `${name} is this repo's own skill`);
+  }
+  for (const path of ['skills-lock.json', '.agents/skills/PSTACK-SOURCE.md', '.agents/skills/PSTACK-LICENSE.txt', '.agents/README.md', '.agents/docs', '.agents/agents']) {
+    assert.equal(existsSync(new URL(`../${path}`, import.meta.url)), false, `${path} belonged to the pstack copies`);
+  }
 });
 
 test('Todd\'s 19 October process vocabulary and restart stop are explicit', () => {
@@ -78,22 +76,4 @@ test('Todd\'s 19 October process vocabulary and restart stop are explicit', () =
   assert.match(glossary, /\*\*Proof\*\*:[^\n]*\n[^\n]*tied to the exact candidate commit and dirty-tree digest\./);
   assert.match(glossary, /\*\*Evidence\*\*:\s*\nWhat Proof produces, showing that every acceptance criterion was met\. No Evidence means not done\./);
   assert.doesNotMatch(glossary, /_Avoid_: Pstack verification/);
-});
-
-test('formal verification skills retain exact pinned hashes under the trial mirror', () => {
-  const pstackSource = read('.agents/skills/PSTACK-SOURCE.md');
-  assert.match(pstackSource, /github\.com\/backnotprop\/pstack/);
-  assert.match(pstackSource, /^Commit: [0-9a-f]{40}$/m);
-  const expectedSkills = [
-    { file: '.agents/skills/create-formal-verification-skill/SKILL.md', blob: '92f7aa4fa966b857dd7fcc994b3c59650767c878', sha: '30ef0ac27612ecd16fdc081112113221d673053cef3f8603db11932193861211' },
-    { file: '.agents/skills/maintain-formal-verification-skill/SKILL.md', blob: '5d2f7f2228a3b771ca5b03124fc265ddfc53c5fc', sha: '0c96f54293542d3818b68754562b338073958781a9684454611dca37592e2d2c' },
-  ];
-  for (const skill of expectedSkills) {
-    assert.ok(existsSync(new URL(`../${skill.file}`, import.meta.url)), `${skill.file} must exist`);
-    const raw = readFileSync(new URL(`../${skill.file}`, import.meta.url));
-    const sha = createHash('sha256').update(raw).digest('hex');
-    const blob = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${raw.length}\0`), raw])).digest('hex');
-    assert.equal(sha, skill.sha, `SHA-256 of ${skill.file} must match pinned hash`);
-    assert.equal(blob, skill.blob, `Git blob of ${skill.file} must match pinned blob`);
-  }
 });

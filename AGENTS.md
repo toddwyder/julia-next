@@ -5,14 +5,14 @@ Read /home/ubuntu/home/AGENTS.md first; it holds the shared rules. This file hol
 ## Work
 - A specific model lives in the pstack models file or settings; `node scripts/check-agent-brief.mjs` flags a criterion that names one.
 - `check-branch-pr` fails any branch that is pushed without a pull request.
-- Skills live in `.agents/skills/` (pstack and Julia's own) and `.claude/skills/`; edit a skill in the folder it lives in.
+- Skills come from `/home/ubuntu/home`; this repo keeps only its own four in `.agents/skills/`: `adversarial-review`, `verify-julia`, `verify-recipes-formally`, and `verify-slice-latch`. Edit a skill in the folder it lives in.
 
 ## Enforced rules
 
 | Rule | Enforcement |
 | --- | --- |
-| Skill names are unique across the installed catalogs. | `node scripts/check-skill-names.mjs` rejects duplicate frontmatter names. |
-| Current agent-read files point only at paths that exist. | `node scripts/check-agent-links.mjs` checks the entry points, pstack skills, and `ask-matt`. |
+| Skill names are unique across this repo's skills. | `node scripts/check-skill-names.mjs` rejects duplicate frontmatter names. |
+| Current agent-read files point only at paths that exist. | `node scripts/check-agent-links.mjs` checks the entry points and this repo's skills. |
 | The ADR folder stays retired; no document may be added to `docs/adr`. | `node scripts/check-no-adr-folder.mjs` runs in the `repository-hygiene` CI job. `scripts/check-no-adr-folder.test.mjs` plants a document in `docs/adr` and fails if the check stops catching it. |
 | Agent-facing docs name kinds of model only (free or paid), never specific models. | `node scripts/check-doc-models.mjs` runs in the `repository-hygiene` CI job. `scripts/check-doc-models.test.mjs` plants a specific model name in an agent-facing doc and fails if the check stops catching it. |
 | Every branch except `main` has an open pull request to `main`. | `node scripts/check-branch-pr.mjs` audits GitHub branches and open pull requests in CI. |
