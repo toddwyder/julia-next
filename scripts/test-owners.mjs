@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scratchDir } from './scratch-dir.mjs';
 
-const OWN_SKILLS = new Set(['adversarial-review', 'verify-julia', 'verify-recipes-formally', 'verify-slice-latch']);
+const OWN_SKILLS = new Set(['verify-julia', 'verify-recipes-formally', 'verify-slice-latch']);
 
 function vendored(path) {
   if (!path.startsWith('.agents/')) return false;
