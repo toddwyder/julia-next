@@ -1,0 +1,460 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T18:05:35.000Z",
+  "title": "Design System: Julia",
+  "seededFrom": {
+    "world": "apothecary-1750",
+    "worldName": "Apothecary, 1750",
+    "surfaces": [
+      {
+        "slug": "app-recipes-id-page-jsx",
+        "seed": "c5295090e4f5cfb5"
+      },
+      {
+        "slug": "app-recipes-page-jsx",
+        "seed": "b5c9d9efefdbbeb1"
+      }
+    ],
+    "lockedSketches": [
+      ".impeccable/mocks/decision/recipe-page-locked.html",
+      ".impeccable/mocks/decision/library-locked.html"
+    ]
+  },
+  "extensions": {
+    "colorMeta": {
+      "madder": {
+        "role": "primary",
+        "displayName": "Faded Madder",
+        "canonical": "#a24f3f",
+        "tonalRamp": [
+          "#1b0301",
+          "#481007",
+          "#75281a",
+          "#9b4b3b",
+          "#c36e5d",
+          "#ec9381",
+          "#ffc3b5",
+          "#ffe7e0"
+        ]
+      },
+      "madder-deep": {
+        "role": "primary",
+        "displayName": "Deep Madder",
+        "canonical": "#893e31",
+        "tonalRamp": [
+          "#1a0402",
+          "#46130b",
+          "#722b1f",
+          "#984d40",
+          "#c07062",
+          "#e89585",
+          "#ffc4b8",
+          "#ffe7e1"
+        ]
+      },
+      "sage": {
+        "role": "secondary",
+        "displayName": "Dried Sage",
+        "canonical": "#6f7c5a",
+        "tonalRamp": [
+          "#090d04",
+          "#222a14",
+          "#3f4a2b",
+          "#5f6c4b",
+          "#828f6d",
+          "#a6b491",
+          "#cfd9c0",
+          "#ecf1e5"
+        ]
+      },
+      "sage-deep": {
+        "role": "secondary",
+        "displayName": "Deep Sage",
+        "canonical": "#667253",
+        "tonalRamp": [
+          "#090d04",
+          "#222a15",
+          "#3f4a2d",
+          "#606b4d",
+          "#828f6f",
+          "#a7b493",
+          "#cfd8c1",
+          "#ecf0e6"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Parchment",
+        "canonical": "#f6f1e6",
+        "tonalRamp": [
+          "#0c0b08",
+          "#292620",
+          "#49453c",
+          "#6a665c",
+          "#8d897f",
+          "#b2ada3",
+          "#d7d4cd",
+          "#f0eeeb"
+        ]
+      },
+      "clean": {
+        "role": "neutral",
+        "displayName": "Clean Paper",
+        "canonical": "#fffdf8",
+        "tonalRamp": [
+          "#0c0b0a",
+          "#272624",
+          "#464541",
+          "#686662",
+          "#8b8985",
+          "#b0aea9",
+          "#d5d4d1",
+          "#efeeed"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Old Panel",
+        "canonical": "#efe2cf",
+        "tonalRamp": [
+          "#0e0b06",
+          "#2c251a",
+          "#4e4334",
+          "#6f6454",
+          "#938776",
+          "#b8ac9a",
+          "#dbd3c6",
+          "#f2eee8"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Umber Ink",
+        "canonical": "#2e2119",
+        "tonalRamp": [
+          "#0f0a07",
+          "#2e241e",
+          "#504239",
+          "#726359",
+          "#96857c",
+          "#bbaaa0",
+          "#ded2ca",
+          "#f3edea"
+        ]
+      },
+      "umber": {
+        "role": "neutral",
+        "displayName": "Umber Frame",
+        "canonical": "#5a3e2e",
+        "tonalRamp": [
+          "#120905",
+          "#352116",
+          "#593e2e",
+          "#7c5f4e",
+          "#a18270",
+          "#c7a694",
+          "#e6cfc2",
+          "#f7ece6"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Warm Rule",
+        "canonical": "#d6c8b5",
+        "tonalRamp": [
+          "#0e0a06",
+          "#2d251a",
+          "#4e4333",
+          "#706453",
+          "#948776",
+          "#b9ac9a",
+          "#dcd3c6",
+          "#f2eee8"
+        ]
+      },
+      "rule-soft": {
+        "role": "neutral",
+        "displayName": "Soft Rule",
+        "canonical": "#dcc8ad",
+        "tonalRamp": [
+          "#100a04",
+          "#302414",
+          "#52422b",
+          "#74634b",
+          "#98866d",
+          "#beab91",
+          "#e0d2c0",
+          "#f4ede5"
+        ]
+      },
+      "disabled": {
+        "role": "neutral",
+        "displayName": "Quiet Letter",
+        "canonical": "#b5a58e",
+        "tonalRamp": [
+          "#0f0a05",
+          "#2e2517",
+          "#50432f",
+          "#72644f",
+          "#968771",
+          "#bbab95",
+          "#ded3c3",
+          "#f3eee6"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The recipe title only. 34px below 900px."
+      },
+      "letter": {
+        "displayName": "Letter",
+        "purpose": "Library alphabetical letter heads, madder italic with a sage rule."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Recipe page framed section heads in deep sage small caps."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All reading text at arm's length, 19px on the shell and 20px in cook mode."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Masthead navigation, command buttons, Serves label and step navigation."
+      }
+    },
+    "shadows": [
+      {
+        "name": "jar-label-ring",
+        "value": "0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a",
+        "purpose": "Outer ring that makes a library entry or step label a pasted label."
+      },
+      {
+        "name": "stopped-step-ring",
+        "value": "0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a, 0 0 0 11px #a24f3f",
+        "purpose": "Outer madder ring on the step the cook stopped on, kept across visits."
+      },
+      {
+        "name": "fold-inset",
+        "value": "inset 0 16px 18px -14px #9d784c66",
+        "purpose": "Crease at the top of the unfolded Recently opened paper."
+      },
+      {
+        "name": "command-notice",
+        "value": "0 8px 20px #2e21191a",
+        "purpose": "Panel under the Import button."
+      },
+      {
+        "name": "nav-notice",
+        "value": "0 6px 22px #2e211922",
+        "purpose": "Fixed message strip above the phone bottom bar."
+      },
+      {
+        "name": "primary-bevel",
+        "value": "inset 0 0 0 3px #a24f3f, inset 0 0 0 4px #f6f1e6",
+        "purpose": "Paper hairline inset inside the madder Start cooking fill."
+      }
+    ],
+    "motion": [
+      {
+        "name": "unfold-ease",
+        "value": "cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Easing for the Recently opened flap opening."
+      },
+      {
+        "name": "unfold-duration",
+        "value": "280ms",
+        "purpose": "Clip-path reveal of the flap's paper body."
+      },
+      {
+        "name": "settle-ring",
+        "value": "200ms ease-out",
+        "purpose": "Fade and 2px settle of the stopped-step marker and ring."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "nav-collapse",
+        "value": "900px"
+      },
+      {
+        "name": "alphabet-nudge",
+        "value": "1100px"
+      },
+      {
+        "name": "masthead-compact",
+        "value": "1270px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Masthead",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Deep sage bar with the engraved lockup, small-caps destinations and the two commands.",
+      "html": "<nav class='ds-masthead' aria-label='Main'><span class='ds-masthead-logo'>Julia</span><a class='ds-masthead-link is-active' href='#' aria-current='page'>Library</a><button class='ds-masthead-link' type='button' aria-disabled='true'>Lab</button><span class='ds-masthead-commands'><button class='ds-import' type='button'>Import</button><a class='ds-add' href='#'>Add recipe</a></span></nav>",
+      "css": ".ds-masthead { display: flex; align-items: center; gap: 36px; min-height: 112px; padding: 0 40px; background: #667253; border-bottom: 4px solid #a24f3f; color: #f6f1e6; font-family: 'IM Fell English', Georgia, serif; } .ds-masthead-logo { font-size: 26px; letter-spacing: 0.02em; } .ds-masthead-link { font: inherit; font-size: 21px; font-variant: small-caps; color: #f6f1e6; text-decoration: none; background: transparent; border: 0; padding: 8px 0; cursor: pointer; } .ds-masthead-link:hover { text-decoration: underline dotted; text-underline-offset: 8px; } .ds-masthead-link.is-active { border-bottom: 3px solid #f6f1e6; } .ds-masthead-link[aria-disabled='true'] { color: #efe8d8; opacity: 0.8; cursor: help; text-decoration: underline dotted; text-underline-offset: 8px; } .ds-masthead-commands { display: flex; gap: 12px; margin-left: auto; } .ds-import, .ds-add { font-family: 'IM Fell English SC', 'IM Fell English', Georgia, serif; font-size: 19px; font-variant: small-caps; padding: 8px 18px; min-height: 46px; border: 1.5px solid currentColor; border-radius: 4px; text-decoration: none; cursor: pointer; } .ds-import { background: transparent; color: #f6f1e6; } .ds-import:hover { background: #ffffff15; } .ds-add { background: #a24f3f; border-color: #a24f3f; color: #fffdf8; } .ds-add:hover { background: #893e31; } .ds-import:focus-visible, .ds-add:focus-visible, .ds-masthead-link:focus-visible { outline: 2px solid #a24f3f; outline-offset: 5px; }"
+    },
+    {
+      "name": "Add Recipe Button",
+      "kind": "button",
+      "refersTo": "button-add",
+      "description": "The primary command in the masthead, madder with a 4px frame.",
+      "html": "<a class='ds-btn-add' href='#'>Add recipe</a>",
+      "css": ".ds-btn-add { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 8px 18px; border: 1.5px solid #a24f3f; border-radius: 4px; background: #a24f3f; color: #fffdf8; font-family: 'IM Fell English SC', 'IM Fell English', Georgia, serif; font-size: 19px; font-variant: small-caps; font-weight: 400; text-decoration: none; cursor: pointer; transition: background 120ms ease-out; } .ds-btn-add:hover { background: #893e31; border-color: #893e31; } .ds-btn-add:active { background: #7a352a; } .ds-btn-add:focus-visible { outline: 2px solid #a24f3f; outline-offset: 5px; }"
+    },
+    {
+      "name": "Import Button",
+      "kind": "button",
+      "refersTo": "button-import",
+      "description": "The secondary command, a transparent frame on the sage bar.",
+      "html": "<button class='ds-btn-import' type='button' aria-expanded='false'>Import</button>",
+      "css": ".ds-btn-import { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 8px 18px; border: 1.5px solid currentColor; border-radius: 4px; background: transparent; color: #f6f1e6; font-family: 'IM Fell English SC', 'IM Fell English', Georgia, serif; font-size: 19px; font-variant: small-caps; cursor: pointer; transition: background 120ms ease-out; } .ds-btn-import:hover { background: #ffffff15; } .ds-btn-import:active { background: #ffffff24; } .ds-btn-import:focus-visible { outline: 2px solid #a24f3f; outline-offset: 5px; }"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "The library's primary control, a framed label on clean paper with a magnifier.",
+      "html": "<div class='ds-search'><svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='#5a3e2e' stroke-width='1.6' aria-hidden='true'><circle cx='10' cy='10' r='6'/><path d='m15 15 5 5'/></svg><div class='ds-search-field'><label for='ds-search-input'>What shall we cook?</label><input id='ds-search-input' type='search' placeholder='Titles, ingredients or source...' /></div></div>",
+      "css": ".ds-search { display: flex; align-items: center; gap: 12px; min-height: 88px; padding: 12px 18px; border: 2px solid #5a3e2e; border-radius: 6px; background: #fffdf8; } .ds-search svg { flex-shrink: 0; } .ds-search-field { flex: 1; min-width: 0; } .ds-search-field label { display: block; font-family: 'IM Fell English', Georgia, serif; font-size: 21px; line-height: 1.3; color: #2e2119; } .ds-search-field input { width: 100%; border: 0; background: transparent; color: #2e2119; font-family: 'Libre Caslon Text', Georgia, serif; font-size: 17px; line-height: 1.4; } .ds-search-field input::placeholder { color: #78624e; opacity: 1; } .ds-search-field input:focus { outline: 0; } .ds-search:focus-within { outline: 2px solid #a24f3f; outline-offset: 4px; }"
+    },
+    {
+      "name": "Jar Label Entry",
+      "kind": "card",
+      "refersTo": "jar-label",
+      "description": "The library's signature container, a pasted label with pointed ends in one centred column.",
+      "html": "<article class='ds-jar'><div class='ds-jar-row'><a class='ds-jar-title' href='#'>Braised chicken with tarragon</a><span class='ds-jar-meta'>1 hr 15 min &middot; serves 4</span></div><p class='ds-jar-keys'>tarragon, dry white wine, shallots, creme fraiche</p></article>",
+      "css": ".ds-jar { position: relative; margin: 0 12px 22px; padding: 10px 18px; border: 3px solid #6f7c5a; border-radius: 16px; background: #fffdf8; box-shadow: 0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a; color: #2e2119; font-family: 'Libre Caslon Text', Georgia, serif; } .ds-jar::before, .ds-jar::after { content: ''; position: absolute; top: 50%; width: 12px; height: 12px; border: 2px solid #6f7c5a; background: #f6f1e6; transform: translateY(-50%) rotate(45deg); } .ds-jar::before { left: -12px; } .ds-jar::after { right: -12px; } .ds-jar:hover { background: #f4eedf; } .ds-jar:focus-within { outline: 2px solid #a24f3f; outline-offset: 10px; } .ds-jar-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; } .ds-jar-title { color: #2e2119; font-size: 19px; line-height: 1.4; text-decoration: none; } .ds-jar-title:hover { text-decoration: underline; text-underline-offset: 4px; } .ds-jar-title:focus-visible { outline: 0; } .ds-jar-meta { color: #5a3e2e; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; } .ds-jar-keys { margin: 4px 0 0; color: #5a3e2e; font-size: 16px; font-style: italic; line-height: 1.5; }"
+    },
+    {
+      "name": "Link Rules",
+      "kind": "custom",
+      "refersTo": "jar-label",
+      "description": "The signature recipe element. A step's own ingredients sit in a jar label above its instruction, with the step number in madder italic.",
+      "html": "<section class='ds-step'><div class='ds-step-label'><span class='ds-step-number' aria-hidden='true'>3</span><ul class='ds-step-list'><li><span>Dry white wine</span><strong>120 ml</strong></li><li><span>Tarragon, chopped</span><strong>2 tbsp</strong></li></ul></div><p class='ds-step-text'>Pour in the wine, scrape the bottom of the pan, and reduce by half before adding the tarragon.</p></section>",
+      "css": ".ds-step { position: relative; margin: 14px 0 36px; cursor: pointer; } .ds-step-label { position: relative; margin: 0 12px 20px; padding: 12px 16px 12px 62px; border: 3px solid #6f7c5a; border-radius: 16px; background: #fffdf8; box-shadow: 0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a; } .ds-step-number { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #a24f3f; font-family: 'IM Fell English', Georgia, serif; font-style: italic; font-size: 44px; line-height: 1; } .ds-step-list { margin: 0; padding: 0; list-style: none; font-family: 'Libre Caslon Text', Georgia, serif; } .ds-step-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; font-size: 18px; line-height: 1.6; color: #2e2119; } .ds-step-list strong { color: #2e2119; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; } .ds-step-text { margin: 0 8px; color: #2e2119; font-family: 'Libre Caslon Text', Georgia, serif; font-size: 20px; line-height: 1.7; } .ds-step:hover .ds-step-label { box-shadow: 0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a, 0 0 0 8px #c9d1b8; } .ds-step.is-stopped .ds-step-label { box-shadow: 0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a, 0 0 0 11px #a24f3f; }"
+    },
+    {
+      "name": "Ingredient Panel",
+      "kind": "card",
+      "refersTo": "ingredient-panel",
+      "description": "The full ingredient list on a parchment panel, each row an engraved mark, a name and a right-aligned amount.",
+      "html": "<ul class='ds-ingredients'><li><span class='ds-ing-mark' aria-hidden='true'></span><span>Unsalted butter</span><strong>75 g</strong></li><li><span class='ds-ing-mark' aria-hidden='true'></span><span>Dry white wine</span><strong>120 ml</strong></li><li><span class='ds-ing-mark' aria-hidden='true'></span><span>Tarragon</span><strong>2 tbsp</strong></li></ul>",
+      "css": ".ds-ingredients { margin: 0; padding: 6px 12px; list-style: none; border: 1.5px solid #5a3e2e; border-radius: 6px; background: #efe2cf; font-family: 'Libre Caslon Text', Georgia, serif; color: #2e2119; } .ds-ingredients li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 2px; border-bottom: 1px solid #dcc8ad; font-size: 19px; line-height: 1.5; } .ds-ingredients li:last-child { border-bottom: 0; } .ds-ing-mark { width: 56px; height: 56px; display: block; background: #c9b89f; border-radius: 2px; mix-blend-mode: multiply; } .ds-ingredients strong { font-size: 18px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }"
+    },
+    {
+      "name": "Start Cooking Button",
+      "kind": "button",
+      "refersTo": "button-start-cooking",
+      "description": "The recipe page's one loud action, full width madder with an inset paper hairline.",
+      "html": "<button class='ds-start' type='button'>Start cooking</button>",
+      "css": ".ds-start { display: block; width: 100%; min-height: 56px; border: 1px solid #a24f3f; border-radius: 4px; background: #a24f3f; color: #fffdf8; box-shadow: inset 0 0 0 3px #a24f3f, inset 0 0 0 4px #f6f1e6; font-family: 'IM Fell English SC', 'IM Fell English', Georgia, serif; font-size: 22px; font-variant: small-caps; letter-spacing: 0.04em; cursor: pointer; transition: background 120ms ease-out; } .ds-start:hover { background: #893e31; border-color: #893e31; } .ds-start:active { background: #7a352a; } .ds-start:focus-visible { outline: 2px solid #a24f3f; outline-offset: 5px; }"
+    },
+    {
+      "name": "Recently Opened Flap",
+      "kind": "custom",
+      "refersTo": "recent-flap",
+      "description": "Folded paper under the search that opens to the last five recipes, with a cut corner at the bottom left.",
+      "html": "<details class='ds-flap' open><summary><span>Recently opened</span><span class='ds-flap-hint' aria-hidden='true'>fold up -</span></summary><div class='ds-flap-paper'><a href='#'>Braised chicken with tarragon</a><a href='#'>Brown butter madeleines</a></div></details>",
+      "css": ".ds-flap { margin: 16px 0 22px; border: 2px solid #5a3e2e; background: #efe2cf; color: #5a3e2e; font-family: 'IM Fell English', Georgia, serif; } .ds-flap summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 68px; padding: 16px; font-size: 19px; font-variant: small-caps; cursor: pointer; list-style: none; } .ds-flap summary::-webkit-details-marker { display: none; } .ds-flap summary:hover { background: #e9dac4; } .ds-flap summary:focus-visible { outline: 2px solid #a24f3f; outline-offset: 4px; } .ds-flap-hint { font-size: 16px; } .ds-flap[open] .ds-flap-hint::after { content: ''; } .ds-flap-paper { position: relative; padding: 12px 22px 18px; background: #fffdf8; border-top: 2px solid #5a3e2e; box-shadow: inset 0 16px 18px -14px #9d784c66; font-family: 'Libre Caslon Text', Georgia, serif; } .ds-flap-paper::after { content: ''; position: absolute; bottom: -2px; left: -2px; width: 28px; height: 28px; background: linear-gradient(45deg, #f6f1e6 49%, #5a3e2e 50%, #efe2cf 53%); } .ds-flap-paper a { display: block; color: #2e2119; font-size: 17px; line-height: 1.7; text-decoration: none; } .ds-flap-paper a:hover { text-decoration: underline; text-underline-offset: 4px; } .ds-flap-paper a:focus-visible { outline: 2px solid #a24f3f; outline-offset: 4px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Used Receipt Book",
+    "overview": "Julia looks like an eighteenth-century household receipt book that has been cooked from for years. Parchment is the ground, umber the ink, madder the hand that wrote in the margins, sage the cloth binding. Nothing is new, glossy or photographic. The interface is a book held open: one column of text, ruled edges, labels pasted in, and the marks a cook leaves to find their place again.\n\nThe density is that of a printed page, not an app. Reading text is set at arm's-length sizes on plain paper, and every ornament sits in the frame, in the masthead, the letter heads, the section rules and the jar labels. Colour is spent sparingly: madder marks what the cook touches or where they stopped, sage holds the structure, and umber draws every line. The result should feel owned rather than designed, with the warmth of a book that has been carried to the stove.\n\nThe world is fixed. There are no food photographs, no dark backgrounds, no grids and no boxed interface cards. The one deliberate departure from the locked sketch is the darker sage used for the masthead and the phone bottom bar, recorded under Colors.",
+    "keyCharacteristics": [
+      "Parchment ground (#f6f1e6) under umber ink text (#2e2119), never white on black.",
+      "Two accent families only: madder for action and location, sage for structure.",
+      "One centred column, read straight down.",
+      "Decoration in the frame, plain paper for reading.",
+      "IM Fell English for titles and labels, Libre Caslon Text for every read sentence.",
+      "Rasters are engraved marks only: the logo lockup, the basket, the install icons."
+    ],
+    "rules": [
+      {
+        "name": "The Deep Sage Rule",
+        "body": "The masthead and the phone bottom bar use #667253, never the locked #6f7c5a. Cream on #6f7c5a measures 3.96:1. Borders, rings, rules and ornaments keep #6f7c5a. Do not lighten the bar back, and do not move the deep value onto a line.",
+        "section": "colors"
+      },
+      {
+        "name": "The Madder Is The Hand Rule",
+        "body": "Madder marks what the cook touches or where they are: primary buttons, step numbers, letter heads, the stopped-step ring, the synthetic marker. It never colours a paragraph, a heading of running text, or a general border.",
+        "section": "colors"
+      },
+      {
+        "name": "The Frame-Only Rule",
+        "body": "Ornament lives in the frame. The masthead, letter heads, section rules, jar labels and panels may be decorated. Reading text sits on plain paper with no fill and no ornament behind it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Fell For Frames Rule",
+        "body": "IM Fell English and IM Fell English SC appear in titles, letter heads, section heads, step numbers, button labels and small marks. Any sentence a person reads is set in Libre Caslon Text.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Arm's-Length Rule",
+        "body": "Reading text never drops below 17px, and cook-mode instructions stay at 20px with 1.65 line-height or more on phone. If a layout change would shrink body text, shrink the ornament instead.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Column Rule",
+        "body": "Never introduce a grid, a card row or a multi-column list on the library. Entries are read top to bottom: title, then key ingredients, then time and servings.",
+        "section": "layout"
+      },
+      {
+        "name": "The Gutter For The Strip Rule",
+        "body": "On phone the library keeps its right margin of 46px so the fixed A to Z strip never covers a title or its meta line.",
+        "section": "layout"
+      },
+      {
+        "name": "The Drawn Ring Rule",
+        "body": "Labels and states are drawn with concentric rings that show the parchment between them. Never replace a ring with a blurred drop shadow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Surfaces are flat at rest. A blurred shadow appears only on a transient notice that floats above the page, and the folded flap's crease is inset rather than cast.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Two-Radius Rule",
+        "body": "Anything that holds or does something takes 4px or 6px. Only a jar label takes 16px. A new surface that wants a large radius is asking to be a label, so draw it as one.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Label Carries The Step Rule",
+        "body": "Every linked step shows its own ingredients and amounts in the jar label above its instruction. Never move step ingredients into a left column or a separate list, and never remove the repetition.",
+        "section": "components"
+      },
+      {
+        "name": "The Written Word Stays Written Rule",
+        "body": "A recipe stored as written keeps its ingredient text and its step text exactly as authored. Only linked demonstration recipes carry per-step amounts. Do not invent a conversion for a written recipe to make the two cases look alike.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do keep the parchment, clean paper and old panel tones as the only large fills, and put every frame in umber or sage.",
+      "Do reserve madder for actions, step numbers, letter heads and the stopped marker, at no more than a handful of places per screen.",
+      "Do draw jar labels with the sage border, the 4px parchment gap and the 6px sage ring, plus the two pointed ends.",
+      "Do set every read sentence in Libre Caslon Text at 17px or larger, and keep cook-mode instructions at 20px.",
+      "Do use the deep sage #667253 for the masthead and the phone bar so cream text clears contrast, and keep #6f7c5a for lines and rings.",
+      "Do keep one centred column on the library, with the A to Z strip in its own reserved gutter on phone.",
+      "Do render amounts right-aligned with `font-variant-numeric: tabular-nums`, exactly as the recipe writes them.",
+      "Do add any new raster to `public/apothecary/SOURCES.md` in the same commit, with its origin and any resizing."
+    ],
+    "donts": [
+      "Don't put a photograph, a generated illustration or a dark panel anywhere in the world.",
+      "Don't introduce a second saturated accent, a blue, a pink or a forest-green-with-terracotta pairing.",
+      "Don't use a blurred drop shadow on a label, panel or button. Rings and paper tones carry depth.",
+      "Don't box a library entry as an interface card or lay entries out in a grid. An entry is a pasted jar label in the one column.",
+      "Don't reuse IM Fell English for body copy, or set a long paragraph in small caps.",
+      "Don't build a servings stepper or a US/Metric switch before JUL-436 lands. The current contract is a static Serves label and amounts as written.",
+      "Don't give a written household recipe synthetic per-step amounts. The linked-step treatment belongs to linked demonstration recipes only.",
+      "Don't extend the earlier `--vintage-*` tokens with apothecary work. They survive on the manual-entry surface and are not this system."
+    ]
+  }
+}

@@ -20,7 +20,7 @@ const toolsDir = join(root, 'formal', '.tools');
 
 const TLA_VERSION = '1.8.0';
 const TLA_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar`;
-const TLA_SHA256 = 'df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469';
+const TLA_SHA256 = '71c10e61d3ffe3b55549a9915142f5e2da106449d83119ee5418524ac719aae7';
 const TLA_JAR = join(toolsDir, `tla2tools-${TLA_VERSION}.jar`);
 
 const CHECKS = [

@@ -35,6 +35,28 @@ export const MANIFEST = [
     dir: 'app/fonts/roboto-mono',
     files: ['files/roboto-mono-latin-wght-normal.woff2'],
   },
+  {
+    pkg: '@fontsource/im-fell-english',
+    version: '5.3.0',
+    dir: 'app/fonts/im-fell-english',
+    files: ['files/im-fell-english-latin-400-normal.woff2', 'files/im-fell-english-latin-400-italic.woff2'],
+  },
+  {
+    pkg: '@fontsource/im-fell-english-sc',
+    version: '5.3.0',
+    dir: 'app/fonts/im-fell-english-sc',
+    files: ['files/im-fell-english-sc-latin-400-normal.woff2'],
+  },
+  {
+    pkg: '@fontsource/libre-caslon-text',
+    version: '5.3.0',
+    dir: 'app/fonts/libre-caslon-text',
+    files: [
+      'files/libre-caslon-text-latin-400-normal.woff2',
+      'files/libre-caslon-text-latin-400-italic.woff2',
+      'files/libre-caslon-text-latin-700-normal.woff2',
+    ],
+  },
 ];
 
 function unpack(entry, work) {
