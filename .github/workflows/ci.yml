@@ -141,10 +141,20 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-      - name: Install each browser owner's locked dependencies
-        run: node scripts/test-owners.mjs --install browser
+      # Both, because this job runs the owners' browser tests and the
+      # application's e2e suite, and the browser list can be empty.
+      - name: Install the locked dependencies this job's tests need
+        run: node scripts/test-owners.mjs --install browser,local
       - name: Run skill-owned browser tests
         run: node scripts/test-owners.mjs --run browser
+      - name: Run the Julia e2e suite against the household library
+        run: npm run test:e2e -- --reporter=line
+      # One server serves one library, so the demonstration library, which a
+      # preview serves, takes its own run with its own server.
+      - name: Run the Julia e2e suite against the demonstration library
+        env:
+          JULIA_VERIFY_DEMO: '1'
+        run: npm run test:e2e -- --reporter=line
 
   recipes-model:
     needs: changes

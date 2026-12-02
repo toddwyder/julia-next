@@ -125,6 +125,21 @@ test('browser installation installs locked browser owners and leaves other owner
   assert.equal(existsSync(join(f.root, 'packages/new-browser/node_modules/stale.marker')), false);
 });
 
+test('one install step can ask for several environments, so a job installs only once', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'node_modules/\n');
+  f.write('app.test.mjs', '');
+  f.owner('packages/browser-owner');
+  f.write('packages/browser-owner/test/new.spec.mjs', '');
+  const result = f.run('--install', 'browser,local');
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /Installing locked dependencies for \.$/m, 'the owner with the local test installs');
+  assert.match(result.stdout, /Installing locked dependencies for packages\/browser-owner$/m, 'the browser owner installs');
+  const bad = f.run('--install', 'browser,desktop');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /Install environment must be local, server, or browser/);
+});
+
 test('a Node test owner declaring Playwright gets its browser runtime without a test-name entry', t => {
   const f = fixture(t);
   f.owner('packages/node-browser');

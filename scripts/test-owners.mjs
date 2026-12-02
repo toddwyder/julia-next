@@ -129,14 +129,16 @@ export function main(args = process.argv.slice(2)) {
       installChromium(resolve(owner.directory));
     }
   } else if (args[0] === '--install') {
-    const environment = args[1];
-    if (environment && !['local', 'server', 'browser'].includes(environment)) throw new Error('Install environment must be local, server, or browser');
-    for (const owner of plan.owners.filter(owner => !environment || owner.tests[environment].length)) {
+    // Several environments at once let one job install what it needs in one
+    // step: a job that runs browser tests and then its own suite asks for both.
+    const environments = args[1] ? args[1].split(',') : [];
+    if (environments.some(name => !['local', 'server', 'browser'].includes(name))) throw new Error('Install environment must be local, server, or browser');
+    for (const owner of plan.owners.filter(owner => !environments.length || environments.some(name => owner.tests[name].length))) {
       console.log(`Installing locked dependencies for ${owner.directory}`);
       execute(owner.runtime === 'bun' ? 'bun' : 'npm', owner.runtime === 'bun' ? ['install', '--frozen-lockfile'] : ['ci'], resolve(owner.directory));
     }
   } else if (args[0] === '--run') runOwnedTests(args[1], { plan });
-  else throw new Error('usage: node scripts/test-owners.mjs --plan | --install [local|server|browser] | --install-browsers [local|server|browser] | --run local|server|browser');
+  else throw new Error('usage: node scripts/test-owners.mjs --plan | --install [local[,server[,browser]]] | --install-browsers [local|server|browser] | --run local|server|browser');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
