@@ -67,25 +67,10 @@ export async function storedRecipeCount() {
 export async function signIn(browser, email) {
   await browser.goto('/recipes');
   await browser.waitForPopup(() => browser.locator('button:text-is("Sign in with Google")').tap());
-  await browser.evaluate(() => {
-    globalThis.__events = [];
-    for (const type of ['pointerdown', 'touchstart', 'mousedown', 'click']) {
-      document.addEventListener(type, event => globalThis.__events.push(`${type}:${event.target?.id || event.target?.tagName}`), true);
-    }
-  });
-  await browser.locator('#add-account-button button').tap();
-  const afterButton = await browser.evaluate(() => JSON.stringify({
-    style: document.querySelector('#add-user')?.getAttribute('style') ?? null,
-    events: globalThis.__events,
-  }));
-  if (!afterButton.includes('block')) {
-    await browser.locator('#add-account-button').tap();
-    const afterRow = await browser.evaluate(() => JSON.stringify({
-      style: document.querySelector('#add-user')?.getAttribute('style') ?? null,
-      events: globalThis.__events,
-    }));
-    throw new Error(`sign-in probe: button tap ${afterButton}; row tap ${afterRow}`);
-  }
+  // The row carries the emulator's handler; its inner button swallowed the tap on slower
+  // machines and left the form closed. The form appears on the row, so that is what opens it.
+  await browser.locator('#add-account-button').tap();
+  await browser.locator('#email-input').waitFor();
   await browser.locator('#email-input').fill(email);
   await browser.locator('#sign-in').tap();
   await expect(browser.locator('body')).toContainText(`Signed in as ${email}`);
