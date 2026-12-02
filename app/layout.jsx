@@ -6,7 +6,6 @@ import './vintage.css';
 
 export const metadata = {
   title: 'Julia',
-  icons: { icon: '/apothecary/julia-tab-icon.png' },
 };
 
 export const viewport = {

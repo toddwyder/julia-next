@@ -16,7 +16,7 @@ function WrittenLines({ text, rowClass }) {
 function IngredientRows({ rows, baskets = false }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
     {rows.map(row => <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
-      {baskets ? <img src="/apothecary/basket.png" width="36" height="36" alt="" /> : null}
+      {baskets ? <img src="/apothecary/basket.png" width="56" height="56" alt="" /> : null}
       <span>{row.name}</span><strong className={styles.amount}>{row.amount}</strong>
     </li>)}
   </ul>;
@@ -30,15 +30,12 @@ export default function RecipeView({ recipe }) {
   const { scope } = useRecipeSource();
   const linked = recipe.content.kind === 'linked';
   const steps = linked ? recipe.content.steps : [];
-  const [servings, setServings] = useState(linked ? recipe.content.baseServings : null);
-  const [servingsInput, setServingsInput] = useState(String(linked ? recipe.content.baseServings : ''));
-  const [units, setUnits] = useState('us');
   const [lastStep, setLastStep] = useState(null);
   const [restored, setRestored] = useState(false);
   const [cooking, setCooking] = useState(false);
   const elements = useRef(new Map());
   const activeId = useRef(null);
-  const amounts = linked ? projectAmounts(recipe.content, { servings, units }) : null;
+  const amounts = linked ? projectAmounts(recipe.content, { servings: recipe.content.baseServings, units: 'us' }) : null;
 
   useEffect(() => {
     const storage = browserRecipeStorage();
@@ -89,11 +86,6 @@ export default function RecipeView({ recipe }) {
     };
   }, [restored, linked, cooking, steps, selectStep]);
 
-  function changeServings(value) {
-    setServingsInput(value);
-    const next = Number(value);
-    if (Number.isSafeInteger(next) && next >= 1) setServings(next);
-  }
   function moveTo(id) {
     selectStep(id);
     requestAnimationFrame(() => elements.current.get(id)?.focus({ preventScroll: false }));
@@ -111,16 +103,7 @@ export default function RecipeView({ recipe }) {
         <h1 className={styles.displayHeading} data-testid="recipe-title">{recipe.title}</h1>
         {recipe.origin === 'synthetic' ? <p className={styles.recipeProvenance}>Synthetic recipe · {recipe.totalMinutes} minutes · Demonstration only</p> : null}
         {linked ? <div className={styles.readControls}>
-          <div className={styles.servingsControl}>
-            <button type="button" aria-label="Fewer servings" disabled={servings === 1} onClick={() => changeServings(String(servings - 1))}>−</button>
-            <label htmlFor="servings">Serves</label>
-            <input id="servings" aria-label="Servings" type="number" min="1" step="1" value={servingsInput} onChange={e => changeServings(e.target.value)} onBlur={() => setServingsInput(String(servings))} />
-            <button type="button" aria-label="More servings" onClick={() => changeServings(String(servings + 1))}>+</button>
-          </div>
-          <div className={styles.units} role="group" aria-label="Measurement units">
-            <button type="button" aria-pressed={units === 'us'} onClick={() => setUnits('us')}>US</button>
-            <button type="button" aria-pressed={units === 'metric'} onClick={() => setUnits('metric')}>Metric</button>
-          </div>
+          <p className={styles.servesLabel}>Serves {recipe.content.baseServings}</p>
         </div> : <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p>}
       </div>
       {linked && !cooking ? <button type="button" className={styles.startCooking} onClick={startCooking}>Start cooking</button> : null}

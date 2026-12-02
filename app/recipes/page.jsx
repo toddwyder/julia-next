@@ -87,7 +87,6 @@ export default function LibraryPage() {
           ? <a key={letter} href={`#letter-${letter}`} aria-label={`Jump to ${letter}`}>{letter}</a>
           : <span key={letter} aria-disabled="true">{letter}</span>)}
       </nav>
-      <p className={styles.manualLink}><Link href="/recipes/new">Manual Entry</Link></p>
     </main>
   );
 }
