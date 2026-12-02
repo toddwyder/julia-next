@@ -68,7 +68,23 @@ export async function signIn(browser, email) {
   await browser.goto('/recipes');
   await browser.waitForPopup(() => browser.locator('button:text-is("Sign in with Google")').tap());
   await browser.locator('#add-account-button button').tap();
-  await browser.locator('#email-input').fill(email);
+  try {
+    await browser.locator('#email-input').fill(email);
+  } catch (error) {
+    const probe = await browser.evaluate(() => JSON.stringify({
+      href: location.href,
+      ready: document.readyState,
+      addUserStyle: document.querySelector('#add-user')?.getAttribute('style') ?? null,
+      listStyle: document.querySelector('#accounts-list')?.getAttribute('style') ?? null,
+      emailInputs: document.querySelectorAll('#email-input').length,
+      hasToggleForm: typeof globalThis.toggleForm,
+      hasMdc: typeof globalThis.mdc,
+      scripts: [...document.scripts].map(s => s.src || 'inline'),
+      unpkg: performance.getEntriesByType('resource').filter(r => r.name.includes('unpkg')).map(r => `${r.duration.toFixed(0)}ms`),
+      text: document.body.textContent?.slice(0, 200),
+    }));
+    throw new Error(`sign-in probe: ${probe}; ${error.message}`);
+  }
   await browser.locator('#sign-in').tap();
   await expect(browser.locator('body')).toContainText(`Signed in as ${email}`);
 }
