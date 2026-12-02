@@ -1,13 +1,11 @@
-import { connection } from 'next/server';
-import { loadPreviewRecipes } from '../../lib/recipe-demo.server';
-import { DemoRecipeProvider } from './recipe-provider';
+import { Suspense } from 'react';
+import styles from '../apothecary.module.css';
+import RecipeScope from './recipe-scope';
 
-export default async function RecipesLayout({ children }) {
-  await connection();
-  const dataset = await loadPreviewRecipes();
-  if (dataset) return <DemoRecipeProvider dataset={dataset}>{children}</DemoRecipeProvider>;
-  const [{ default: HouseholdGate }, { default: HouseholdRecipeProvider }] = await Promise.all([
-    import('./household-gate'), import('./household-recipe-provider'),
-  ]);
-  return <HouseholdGate><HouseholdRecipeProvider>{children}</HouseholdRecipeProvider></HouseholdGate>;
+export default function RecipesLayout({ children }) {
+  return (
+    <Suspense fallback={<p className={styles.opening} role="status">Opening the recipe archive...</p>}>
+      <RecipeScope>{children}</RecipeScope>
+    </Suspense>
+  );
 }
