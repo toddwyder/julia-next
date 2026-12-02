@@ -12,8 +12,9 @@ playwright-report/
 
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
-# Local run artifacts: proof kept by verify-julia
+# Local run artifacts: proof kept by verify-julia, and the e2e reports and traces it reads
 .artifacts/
+.e2e/
 
 # Command Code local session state
 .commandcode/

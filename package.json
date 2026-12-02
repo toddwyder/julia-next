@@ -13,7 +13,8 @@
     "prove:household-rules": "node scripts/prove-household-rules.mjs",
     "login:firebase": "node scripts/firebase-login-link.mjs",
     "provision:firebase": "node scripts/provision-firebase.mjs",
-    "proof:record": "node scripts/record-proof.mjs"
+    "proof:record": "node scripts/record-proof.mjs",
+    "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.0.0",
@@ -25,9 +26,11 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@e2e-dev/web": "^0.17.2",
     "@firebase/rules-unit-testing": "6.0.0",
     "@playwright/test": "1.65.1",
     "dependency-cruiser": "18.9.0",
+    "e2e": "^0.26.1",
     "firebase-tools": "15.37.0"
   },
   "overrides": {

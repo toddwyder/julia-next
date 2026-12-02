@@ -3,7 +3,8 @@
 import { spawn } from 'node:child_process';
 
 const NEEDED = ['AXIOM_TOKEN', 'AXIOM_DATASET', 'SENTRY_AUTH_TOKEN', 'SENTRY_ORG', 'SENTRY_PROJECT'];
-const SPEC = '.agents/skills/verify-julia/tests/recipes.spec.mjs';
+const CONFIG_DIR = '.agents/skills/verify-julia';
+const SPEC = 'tests/household/saving.e2e.ts';
 const SAVE_FAILURE = 'a save that cannot reach the library says so, keeps the form, and is reported';
 const SENTRY_MESSAGE = 'recipe save failed';
 const TIMEOUT_MS = 120_000;
@@ -40,7 +41,7 @@ async function question(url, options) {
 
 function runSaveFailure() {
   return new Promise(resolve => {
-    const child = spawn('npx', ['--no-install', 'playwright', 'test', SPEC, '-g', SAVE_FAILURE, '--reporter=line'], { stdio: 'inherit', env: process.env });
+    const child = spawn('npx', ['--no-install', 'e2e', 'run', '--config', 'e2e.config.ts', SPEC, '--grep', SAVE_FAILURE, '--reporter=line'], { stdio: 'inherit', env: process.env, cwd: CONFIG_DIR });
     child.on('exit', code => resolve(code));
   });
 }
@@ -81,7 +82,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const since = new Date(Date.now() - 30_000).toISOString();
   console.log(`Failing a save on purpose since ${since}`);
   const exitCode = await runSaveFailure();
-  const proof = { since, spec: SAVE_FAILURE, playwrightExit: exitCode, ...(await receipts(since)) };
+  const proof = { since, test: SAVE_FAILURE, e2eExit: exitCode, ...(await receipts(since)) };
   console.log(JSON.stringify(proof, null, 2));
   if (exitCode !== 0) console.error('The blocked save did not run as the spec expects.');
   if (proof.axiom.status !== 'found' || proof.sentry.status !== 'found') console.error('Sentry or Axiom has no record of the failed save.');
