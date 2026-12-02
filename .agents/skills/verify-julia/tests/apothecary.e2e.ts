@@ -29,6 +29,7 @@ test('browsing the demo library writes nothing to the household library', async 
   await app.open('/recipes');
   await expect(browser.locator(ENTRIES)).toHaveCount(13);
   await app.open('/recipes/new');
+  await screen.getByRole('heading', 'Preview only').waitFor();
   const previewHeading = await screen.getByRole('heading', 'Preview only').isVisible();
   const form = await screen.getByRole('form').count();
   const titleField = await screen.getByLabel('Recipe Title').count();
@@ -169,6 +170,7 @@ for (const width of [390, 768, 1280, 1440]) {
     await browser.setViewport({ width, height: 900 });
     await app.open('/recipes');
     await expect(browser.locator(ENTRIES)).toHaveCount(13);
+    await browser.locator(`${width <= 900 ? 'main' : 'header'} a[href="/recipes/new"]`).waitFor({ state: 'visible' });
 
     const layout = await browser.evaluate(() => {
       const header = document.querySelector('header');
