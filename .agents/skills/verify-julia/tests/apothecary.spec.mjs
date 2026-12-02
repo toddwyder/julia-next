@@ -16,10 +16,10 @@ test('demo isolation, live search, alphabetical groups, letter anchors and genui
   await page.evaluate(() => localStorage.setItem('julia.recipes.v1', JSON.stringify({ version: 1, recipes: [{ id: 'legacy', title: 'Keep me' }] })));
   const legacy = await page.evaluate(() => localStorage.getItem('julia.recipes.v1'));
   await page.goto('/recipes');
-  await expect(entries(page)).toHaveCount(10);
+  await expect(entries(page)).toHaveCount(13);
   await expect(page.getByText('Recipes you open will appear here.')).toBeVisible();
-  await expect(entries(page).first()).toContainText('Brussels Sprouts Baba Ghanoush');
-  await expect(entries(page).getByText('Synthetic', { exact: true })).toHaveCount(10);
+  await expect(entries(page).first()).toContainText('Braised Leeks');
+  await expect(entries(page).getByText('Synthetic', { exact: true })).toHaveCount(13);
   const search = page.getByLabel('Search your collection');
   await search.pressSequentially('Cucumber');
   await expect(entries(page)).toHaveCount(1);
@@ -27,7 +27,7 @@ test('demo isolation, live search, alphabetical groups, letter anchors and genui
   await search.fill('tahini');
   await expect(entries(page).first()).toContainText('Brussels');
   await search.fill('demonstration kitchen');
-  await expect(entries(page)).toHaveCount(10);
+  await expect(entries(page)).toHaveCount(13);
   await search.fill('nothing matches this');
   await expect(entries(page)).toHaveCount(0);
   await expect(page.getByText("I couldn't find that in my library.")).toBeVisible();
@@ -60,18 +60,11 @@ test('all quantities, fractions, entity text, saved step and cook navigation use
   await expect(ingredient(page, 'water')).toContainText('⅔ cup');
   await expect(page.getByTestId('recipe-ingredients').locator('img')).toHaveCount(11);
   expect(await page.getByTestId('recipe-ingredients').locator('img').evaluateAll(images => images.every(i => i.getAttribute('src') === '/apothecary/basket.png'))).toBe(true);
-  await page.getByLabel('Servings', { exact: true }).fill('8');
-  await expect(ingredient(page, 'flour')).toContainText('4 cups');
-  await expect(portion(page, 'mix', 'flour')).toContainText('4 cups');
-  await page.getByRole('button', { name: 'Metric', exact: true }).click();
-  await expect(ingredient(page, 'flour')).toContainText('500 g');
-  await expect(portion(page, 'mix', 'flour')).toContainText('500 g');
-  await expect(portion(page, 'mix', 'oil')).toContainText('60 ml');
-  await expect(portion(page, 'roll', 'oil')).toContainText('30 ml');
-  await page.getByLabel('Servings', { exact: true }).fill('80');
-  await expect(ingredient(page, 'flour')).toContainText('5,000 g');
-  await page.getByLabel('Servings', { exact: true }).fill('1');
-  await expect(ingredient(page, 'flour')).toContainText('62.5 g');
+  await expect(page.getByText('Serves 4', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Servings', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Metric', exact: true })).toHaveCount(0);
+  await expect(portion(page, 'mix', 'oil')).toContainText('2 tbsp');
+  await expect(portion(page, 'roll', 'oil')).toContainText('1 tbsp');
   await expect(page.getByTestId('recipe-steps')).toContainText('it’s smooth & no longer sticky');
   await expect(page.locator('main')).toContainText('café plate — crisp');
   expect(await page.locator('main').innerText()).not.toMatch(/&#|&amp;|&eacute;/);
@@ -101,12 +94,14 @@ for (const width of [390, 768, 1280, 1440]) {
   test(`Apothecary layout stays usable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/recipes');
-    await expect(entries(page)).toHaveCount(10);
+    await expect(entries(page)).toHaveCount(13);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    expect(await page.locator('header').evaluate(el => el.getBoundingClientRect().height)).toBe(width <= 900 ? 76 : 112);
+    await expect(page.locator('header')).toBeVisible();
+    await expect(page.locator('header')).toHaveCSS('height', width <= 900 ? '76px' : '112px');
     const logo = page.locator('header img');
-    const ratio = await logo.evaluate(img => img.getBoundingClientRect().width / img.getBoundingClientRect().height);
-    expect(ratio).toBeCloseTo(770 / 244, 1);
+    await expect(logo).toBeVisible();
+    const box = await logo.boundingBox();
+    expect(box.width / box.height).toBeCloseTo(770 / 244, 1);
     const nav = page.getByRole('navigation', { name: 'Main', exact: true });
     if (width <= 900) {
       expect(await nav.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
@@ -127,7 +122,9 @@ for (const width of [390, 768, 1280, 1440]) {
       return [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family.replaceAll(/['"]/g, ''));
     });
     expect(loaded).toContain('IM Fell English');
+    expect(loaded).toContain('IM Fell English SC');
     expect(loaded).toContain('Libre Caslon Text');
-    await expect(page.locator('link[rel="icon"][href="/apothecary/julia-tab-icon.png"]')).toHaveCount(1);
+    await expect(page.locator('link[rel="icon"][sizes="192x192"]')).toHaveCount(1);
+    await expect(page.locator('link[rel="icon"][sizes="512x512"]')).toHaveCount(1);
   });
 }

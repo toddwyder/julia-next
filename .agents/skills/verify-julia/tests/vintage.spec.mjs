@@ -61,11 +61,11 @@ test('the design fonts are loaded, not only named', async ({ page }) => {
 
 test('Library uses the locked Apothecary paper, shell, search and title fonts', async ({ page }) => {
   await signIn(page, TODD);
-  expect(await style(page.locator('header'))).toMatchObject({ background: 'rgb(111, 124, 90)' });
+  expect(await style(page.locator('header'))).toMatchObject({ background: 'rgb(102, 114, 83)' });
   expect(await style(page.locator('main'))).toMatchObject({ color: 'rgb(46, 33, 25)', font: 'Libre Caslon Text' });
   expect(await style(page.getByRole('heading', { level: 1, name: 'Library' }))).toMatchObject({ font: 'Libre Caslon Text' });
   expect(await style(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' })))
-    .toMatchObject({ color: 'rgb(246, 241, 230)', font: 'IM Fell English' });
+    .toMatchObject({ color: 'rgb(246, 241, 230)', font: 'IM Fell English SC' });
   expect(await style(page.getByLabel('Search your collection'))).toMatchObject({ color: 'rgb(46, 33, 25)', font: 'Libre Caslon Text' });
   await expect(page.getByRole('link', { name: 'Manual Entry' })).toBeVisible();
 });
@@ -93,8 +93,8 @@ test('a written Recipe uses Apothecary type and preserves its reading text', asy
   await page.waitForURL(/\/recipes\/(?!new$)[^/]+$/);
 
   expect(await style(page.getByTestId('recipe-title'))).toMatchObject({ color: 'rgb(46, 33, 25)', font: 'IM Fell English' });
-  expect(await style(page.getByRole('heading', { name: 'The Ingredients' }))).toMatchObject({ color: 'rgb(111, 124, 90)', font: 'IM Fell English' });
+  expect(await style(page.getByRole('heading', { name: 'The Ingredients' }))).toMatchObject({ color: 'rgb(102, 114, 83)', font: 'IM Fell English SC' });
   expect(await style(page.getByText('12 shallots'))).toMatchObject({ color: 'rgb(46, 33, 25)', font: 'Libre Caslon Text' });
   expect(await style(page.getByText('Brown the bird.'))).toMatchObject({ color: 'rgb(46, 33, 25)', font: 'Libre Caslon Text' });
-  expect(await style(page.getByRole('link', { name: '← Library' }))).toMatchObject({ color: 'rgb(90, 62, 46)', font: 'IM Fell English' });
+  expect(await style(page.getByRole('link', { name: '← Library' }))).toMatchObject({ color: 'rgb(90, 62, 46)', font: 'IM Fell English SC' });
 });
