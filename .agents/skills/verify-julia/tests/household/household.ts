@@ -67,24 +67,26 @@ export async function storedRecipeCount() {
 export async function signIn(browser, email) {
   await browser.goto('/recipes');
   await browser.waitForPopup(() => browser.locator('button:text-is("Sign in with Google")').tap());
+  await browser.evaluate(() => {
+    globalThis.__events = [];
+    for (const type of ['pointerdown', 'touchstart', 'mousedown', 'click']) {
+      document.addEventListener(type, event => globalThis.__events.push(`${type}:${event.target?.id || event.target?.tagName}`), true);
+    }
+  });
   await browser.locator('#add-account-button button').tap();
-  try {
-    await browser.locator('#email-input').fill(email);
-  } catch (error) {
-    const probe = await browser.evaluate(() => JSON.stringify({
-      href: location.href,
-      ready: document.readyState,
-      addUserStyle: document.querySelector('#add-user')?.getAttribute('style') ?? null,
-      listStyle: document.querySelector('#accounts-list')?.getAttribute('style') ?? null,
-      emailInputs: document.querySelectorAll('#email-input').length,
-      hasToggleForm: typeof globalThis.toggleForm,
-      hasMdc: typeof globalThis.mdc,
-      scripts: [...document.scripts].map(s => s.src || 'inline'),
-      unpkg: performance.getEntriesByType('resource').filter(r => r.name.includes('unpkg')).map(r => `${r.duration.toFixed(0)}ms`),
-      text: document.body.textContent?.slice(0, 200),
+  const afterButton = await browser.evaluate(() => JSON.stringify({
+    style: document.querySelector('#add-user')?.getAttribute('style') ?? null,
+    events: globalThis.__events,
+  }));
+  if (!afterButton.includes('block')) {
+    await browser.locator('#add-account-button').tap();
+    const afterRow = await browser.evaluate(() => JSON.stringify({
+      style: document.querySelector('#add-user')?.getAttribute('style') ?? null,
+      events: globalThis.__events,
     }));
-    throw new Error(`sign-in probe: ${probe}; ${error.message}`);
+    throw new Error(`sign-in probe: button tap ${afterButton}; row tap ${afterRow}`);
   }
+  await browser.locator('#email-input').fill(email);
   await browser.locator('#sign-in').tap();
   await expect(browser.locator('body')).toContainText(`Signed in as ${email}`);
 }
