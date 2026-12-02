@@ -24,11 +24,8 @@ function font(label) {
 }
 
 const PAPER = colour('Cream page background');
-const INK = colour('Ink');
 const BUTTON = colour('Dark green: buttons and active states');
 const HEADING = colour('Forest green: headings');
-const TERRACOTTA = colour('Terracotta accent');
-const ACTIVE_TAB = colour('Pale green: active nav tab fill');
 const SERIF = font('Serif');
 const SANS = font('Sans');
 const MONO = font('Mono');
@@ -67,7 +64,7 @@ test('Library uses the locked Apothecary paper, shell, search and title fonts', 
   expect(await style(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' })))
     .toMatchObject({ color: 'rgb(246, 241, 230)', font: 'IM Fell English SC' });
   expect(await style(page.getByLabel('Search your collection'))).toMatchObject({ color: 'rgb(46, 33, 25)', font: 'Libre Caslon Text' });
-  await expect(page.getByRole('link', { name: 'Manual Entry' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add recipe' })).toBeVisible();
 });
 
 test('Enter a Recipe uses the vintage buttons, inputs and fonts', async ({ page }) => {
