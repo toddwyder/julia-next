@@ -1,14 +1,12 @@
 import { Suspense } from 'react';
-import Image from 'next/image';
-import Link from 'next/link';
 
 import SiteNav from './site-nav';
-import styles from './layout.module.css';
 import './fonts.css';
 import './vintage.css';
 
 export const metadata = {
   title: 'Julia',
+  icons: { icon: '/apothecary/julia-tab-icon.png' },
 };
 
 export const viewport = {
@@ -19,20 +17,9 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body>
-        <header className={`vintage-column ${styles.masthead}`}>
-          <Link href="/" className={styles.logo}>
-            <Image src="/assets/vintage-logo.png" alt="Julia" width={144} height={70} priority />
-          </Link>
-          <p className={styles.cookbook}>❧ The Julia Cookbook ☙</p>
-          <p className={styles.established}>established 1961</p>
-          <span className={styles.flourish} aria-hidden="true" />
-        </header>
-        <div className="vintage-column">
-          <Suspense fallback={null}>
-            <SiteNav />
-          </Suspense>
-        </div>
-        {children}
+        <Suspense fallback={null}>
+          <SiteNav>{children}</SiteNav>
+        </Suspense>
       </body>
     </html>
   );
