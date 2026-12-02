@@ -1,18 +1,20 @@
 # Julia verification map
 
-Julia's user features. Each file says what the feature is, how a user reaches it, how to drive it and what proves it works. Each feature has one saved spec in `../tests/`.
+Julia's user features. Each file says what the feature is, how a user reaches it, how to drive it and what proves it works. Each feature names the e2e file in `../tests/` that drives it, and whether that file runs against a preview, locally, or both.
 
-| Feature | File | Spec |
-| --- | --- | --- |
-| Home page: name, version, welcome line | [home-content.md](home-content.md) | `tests/home.spec.mjs` |
-| Recipes: add one and find it by title | [recipes.md](recipes.md) | `tests/recipes.spec.mjs` |
-| Vintage look: fonts, colours, masthead | [vintage-look.md](vintage-look.md) | `tests/vintage.spec.mjs` |
-| Install manifest and icons | [installation-metadata-assets.md](installation-metadata-assets.md) | `tests/install.spec.mjs` |
-| Apothecary Library and Recipe pages | [apothecary.md](apothecary.md) | `tests/apothecary.spec.mjs` |
+| Feature | File | e2e file | Runs |
+| --- | --- | --- | --- |
+| Home page: name, version, welcome line | [home-content.md](home-content.md) | `tests/home.e2e.ts` | Preview and locally |
+| Recipes: sign in, add one, find it, share it with the other member | [recipes.md](recipes.md) | `tests/household/*.e2e.ts` | Locally only |
+| Vintage look: fonts, colours, masthead | [vintage-look.md](vintage-look.md) | `tests/vintage.e2e.ts`, `tests/household/recipe-form-look.e2e.ts` | Preview and a local demo server, plus locally |
+| Install manifest and icons | [installation-metadata-assets.md](installation-metadata-assets.md) | `tests/install.e2e.ts` | Preview and locally |
+| Apothecary Library and Recipe pages | [apothecary.md](apothecary.md) | `tests/apothecary.e2e.ts` | Preview and a local demo server |
 
-`tests/release.spec.mjs` is not a feature. It checks that production serves the merged commit, and skips unless `JULIA_SMOKE_COMMIT` is set.
+`tests/household/` writes to the Firebase emulators, so it runs only in a local run. A run given `JULIA_VERIFY_URL` takes `tests/*.e2e.ts` alone and starts nothing, so it can never reach Firebase.
 
 ## Before any feature
+
+Run the suite for this build, or drive it by hand:
 
 1. `node .agents/skills/verify-julia/verify-julia.mjs launch` (or `launch --url <address>` for a deployed build).
 2. Load the run into the shell and define the browser shortcut:
@@ -27,4 +29,6 @@ Julia's user features. Each file says what the feature is, how a user reaches it
 
 Use only `$RUN_URL` and `$RUN_SESSION`. Save every file under `$EVIDENCE`. Finish with `node .agents/skills/verify-julia/verify-julia.mjs cleanup`.
 
-When you add a user-facing feature, add a file here with the same four sections (`Sub-features`, `How to get to it (user POV)`, `Driving it with Playwright CLI`, `Gotchas`), add its spec to `../tests/`, and add a row to the table.
+To run a feature's e2e file against that address, run `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/<file>.e2e.ts`. It sets `JULIA_VERIFY_URL` from the run and appends the output to `$EVIDENCE/e2e-run.txt`. A local run also sets `JULIA_VERIFY_HOUSEHOLD=1`, because the emulators it started hold the household library.
+
+When you add a user-facing feature, add a file here with the same four sections (`Sub-features`, `How to get to it (user POV)`, `Driving it with Playwright CLI`, `Gotchas`), add its e2e file to `../tests/`, say where it runs, and add a row to the table.

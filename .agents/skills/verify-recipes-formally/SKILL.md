@@ -10,7 +10,7 @@ Two promises the household library makes, and what breaking each costs:
 - **Save-once.** One recipe form ends up as one document, however many times Save is pressed, and however many of those presses the library answered without the answer arriving. Broken, a dropped connection leaves the household with the same recipe twice.
 - **Move-once / nothing lost.** A recipe already in this browser reaches the household library once, and the browser's copy is removed only after every upload has answered. Broken, an interrupted move either duplicates recipes or empties the browser and loses them.
 
-The browser tests in `.agents/skills/verify-julia/tests/recipes.spec.mjs` check the orders someone thought to write down. These promises are about orders, so they are checked with a model in `formal/recipes/Recipes.tla` and TLC, which visits every reachable state.
+The browser tests in `.agents/skills/verify-julia/tests/household/` check the orders someone thought to write down. These promises are about orders, so they are checked with a model in `formal/recipes/Recipes.tla` and TLC, which visits every reachable state.
 
 ## Run it
 
@@ -55,7 +55,7 @@ Confirmed to describe these files at commit `4a7831e`. Move that commit forward 
 | `NoLoss`, `Stored` | `readBrowserRecipes` throws rather than returning data it cannot read, so a move never removes what it did not understand |
 | `SaveOnce` | `firestore.rules`: `allow create` only, no `update` or `delete`, so the second writer cannot rewrite the first |
 
-`lib/recipes.test.mjs` and `.agents/skills/verify-julia/tests/recipes.spec.mjs` pin the code to this model behaviourally. Two scratch breaks were used to confirm that: regenerating the id on every submit (`saveRecipe(db, newRecipeId(), fields)`) fails the browser test "two Save submissions in one task store one recipe" with 2 documents where 1 is wanted; moving `storage.removeItem(LIBRARY_KEY)` above the upload loop fails the store test "a browser recipe the library refuses keeps every browser recipe on the device". Both were reverted.
+`lib/recipes.test.mjs` and `.agents/skills/verify-julia/tests/household/saving.e2e.ts` pin the code to this model behaviourally. Two scratch breaks were used to confirm that: regenerating the id on every submit (`saveRecipe(db, newRecipeId(), fields)`) fails the browser test "two Save submissions in one task store one recipe" with 2 documents where 1 is wanted; moving `storage.removeItem(LIBRARY_KEY)` above the upload loop fails the store test "a browser recipe the library refuses keeps every browser recipe on the device". Both were reverted.
 
 ## When the check fails
 

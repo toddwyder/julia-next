@@ -2,6 +2,8 @@
 
 The home page links to a manifest on the same site. The manifest describes Julia as a standalone app and lists two PNG icons that a browser can load.
 
+**Driven by** `tests/install.e2e.ts`, against a preview and in a local run.
+
 ## Sub-features
 
 - `install-manifest-link`: the home page has a `link[rel=manifest]` on the same origin.
@@ -26,7 +28,7 @@ Preconditions: the steps in [README.md](README.md#before-any-feature) are done a
   ```
 
   The file shows status 200, a type containing `application/manifest+json`, the manifest values listed above, and two icons with status 200, type `image/png` and sizes 192×192 and 512×512.
-- **Saved spec.** Run `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/install.spec.mjs`. It must end with `exitCode=0`.
+- **e2e file.** Run `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/install.e2e.ts`. It must end with `exitCode=0`.
 - **Side effects.** None. Record `not applicable`.
 
 ## Gotchas
