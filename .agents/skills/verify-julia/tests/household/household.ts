@@ -60,29 +60,17 @@ export async function storedRecipeCount() {
 }
 
 /**
- * Opens the emulator's Google popup and its "Add new account" form. The popup is
- * a second tab: waitForPopup makes it the active tab, so `browser.locator` finds
- * its fields until it closes itself.
- *
- * The popup draws the account chooser before it can give it a click handler. Its
- * script waits on material-components-web from unpkg.com, and the chooser is
- * drawn while that request is still out, so a tap landing in that gap is
- * swallowed: it reports success and leaves the form closed. Wait for the page to
- * finish parsing, which cannot happen before the chooser's own script has run.
+ * Signs in through the app's own "Sign in with Google" button and the emulator's
+ * Google popup. The popup is a second tab: waitForPopup makes it the active tab,
+ * so `browser.locator` finds its fields until it closes itself.
  */
-export async function openSignInPopup(browser) {
-  await browser.waitForPopup(() => browser.locator('button:text-is("Sign in with Google")').tap());
-  await browser.evaluate(() => document.readyState === 'loading'
-    ? new Promise(resolve => document.addEventListener('DOMContentLoaded', () => resolve('scripts ran'), { once: true }))
-    : Promise.resolve('scripts ran'));
-  await browser.locator('#add-account-button').tap();
-  await browser.locator('#email-input').waitFor();
-}
-
-/** Signs in through the app's own sign-in button, popup and account form. */
 export async function signIn(browser, email) {
   await browser.goto('/recipes');
-  await openSignInPopup(browser);
+  await browser.waitForPopup(() => browser.locator('button:text-is("Sign in with Google")').tap());
+  // The row carries the emulator's handler; its inner button swallowed the tap on slower
+  // machines and left the form closed. The form appears on the row, so that is what opens it.
+  await browser.locator('#add-account-button').tap();
+  await browser.locator('#email-input').waitFor();
   await browser.locator('#email-input').fill(email);
   await browser.locator('#sign-in').tap();
   await expect(browser.locator('body')).toContainText(`Signed in as ${email}`);
