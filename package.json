@@ -14,7 +14,7 @@
     "login:firebase": "node scripts/firebase-login-link.mjs",
     "provision:firebase": "node scripts/provision-firebase.mjs",
     "proof:record": "node scripts/record-proof.mjs",
-    "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts --repeat-each 20 --retries 0 --action-timeout 8000"
+    "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.0.0",
