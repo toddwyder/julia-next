@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { STRANGER, recordRecipeEvents, resetHousehold } from './household';
+import { STRANGER, openSignInPopup, recordRecipeEvents, resetHousehold } from './household';
 
 // The household gate. These two tests never write, so they run on the emulators
 // alone; a preview has no emulators, which is why they are household-only.
@@ -29,8 +29,7 @@ test('a signed-out browser sees only the sign-in, on every recipe page', { tags:
 
 test('a Google account outside the household is turned away and signed out', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await app.open('/recipes');
-  await browser.waitForPopup(() => screen.getByRole('button', { name: 'Sign in with Google' }).click());
-  await browser.locator('#add-account-button button').click();
+  await openSignInPopup(browser);
   await browser.locator('#email-input').fill(STRANGER);
   const events = await recordRecipeEvents(browser);
   await browser.locator('#sign-in').click();
