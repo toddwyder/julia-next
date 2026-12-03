@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, defineService } from 'e2e';
 import { web } from '@e2e-dev/web';
 import { startEmulators } from '../../../scripts/firebase-emulators.mjs';
@@ -15,6 +17,20 @@ try {
 const url = process.env.JULIA_VERIFY_URL;
 const demo = process.env.JULIA_VERIFY_DEMO === '1';
 const household = !demo && (process.env.JULIA_VERIFY_HOUSEHOLD === '1' || !url);
+
+// A URL run is a card's proof of one build, so it names the commit the address
+// must serve. Left unset, the deployment-identity test skips, and the card's
+// report shows a feature with no passes at all. The commit is the one checked
+// out here, which is the commit a preview of this work serves.
+// JULIA_SMOKE_COMMIT overrides it for an address that should serve another commit.
+if (url && !process.env.JULIA_SMOKE_COMMIT) {
+  try {
+    process.env.JULIA_SMOKE_COMMIT = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+      encoding: 'utf8',
+    }).trim();
+  } catch {}
+}
 
 const EMULATOR_HOSTS = ['127.0.0.1:8080', '127.0.0.1:9099'];
 

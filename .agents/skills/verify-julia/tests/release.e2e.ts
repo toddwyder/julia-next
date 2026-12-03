@@ -1,9 +1,11 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-// Production smoke, the check docs/retros/jul-208.md asked for. It skips unless
-// JULIA_SMOKE_COMMIT names the commit the address should be serving, so an
-// ordinary preview run pays nothing for it:
+// Production smoke, the check docs/retros/jul-208.md asked for. Against a URL
+// the config fills JULIA_SMOKE_COMMIT from the checkout that runs the suite, so
+// every URL run proves the address serves this build. It skips only when the
+// run has no address, or when git cannot name a commit; JULIA_SMOKE_COMMIT names
+// another commit when the address should serve one:
 //   JULIA_VERIFY_URL=https://julia.example JULIA_SMOKE_COMMIT=<sha> npm run test:e2e
 test('the deployment serves the expected commit without browser errors', async ({ app, browser, request, screen }) => {
   const commit = process.env.JULIA_SMOKE_COMMIT;

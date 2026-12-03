@@ -69,7 +69,7 @@ JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e     # a deployed address: n
 | `JULIA_VERIFY_URL=<address>` | Drives that address and starts nothing, not even the emulators. It runs `tests/*.e2e.ts` only, so a preview can never reach Firebase. |
 | `JULIA_VERIFY_DEMO=1` | No address, but a local server started with the demonstration dataset, which is what a preview serves. It runs `tests/*.e2e.ts` and starts no emulators, so `tests/apothecary.e2e.ts` and `tests/vintage.e2e.ts` run here. |
 | `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the address has to be a local-server shape with the emulator wiring, so never set it for a preview. |
-| `JULIA_SMOKE_COMMIT=<sha>` | Adds the production smoke assertion that `/api/health` names that commit and the home page loads without browser errors. Silent unless set. |
+| `JULIA_SMOKE_COMMIT=<sha>` | The commit `/api/health` must name, asserted with the home page loading without browser errors. A `JULIA_VERIFY_URL` run takes it from the checkout that runs the suite, so the report always says which build the address served; set it to name a different commit. A local run leaves it unset and the assertion skips. |
 
 The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed proof.
 
@@ -87,6 +87,8 @@ Drive that feature on its pull request preview, three runs in a row, and put the
 ```bash
 JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e -- --repeat-each 3 --no-cache
 ```
+
+The run also asserts the address serves this commit, so a preview built from an older head fails here instead of passing quietly on pages that look the same.
 
 The address is the one a reviewer opens, loaded cold by this run. A local server, a lane on another port or a URL you did not drive proves nothing about it. Three runs rather than one, because a preview built a minute ago and a cold cache turn a flake into a failure the reviewer finds instead of you.
 
