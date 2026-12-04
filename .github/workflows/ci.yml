@@ -156,13 +156,13 @@ jobs:
       - name: Run skill-owned browser tests
         run: node scripts/test-owners.mjs --run browser
       - name: Run the Julia e2e suite against the household library
-        run: npm run test:e2e -- --reporter=line
+        run: pnpm run test:e2e -- --reporter=line
       # One server serves one library, so the demonstration library, which a
       # preview serves, takes its own run with its own server.
       - name: Run the Julia e2e suite against the demonstration library
         env:
           JULIA_VERIFY_DEMO: '1'
-        run: npm run test:e2e -- --reporter=line
+        run: pnpm run test:e2e -- --reporter=line
 
   recipes-model:
     needs: changes
@@ -170,20 +170,17 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-        with:
-          run_install: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-          cache: 'pnpm'
-          cache-dependency-path: pnpm-lock.yaml
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
+      # The check reads its TLA+ tools itself and imports nothing from node_modules,
+      # so this job installs nothing.
       - name: Check the recipe model against its TLA+ specification
-        run: pnpm run check:recipes-model
+        run: node scripts/check-recipes-model.mjs
 
   web:
     needs: changes
