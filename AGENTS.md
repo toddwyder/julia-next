@@ -15,6 +15,7 @@ Read /home/ubuntu/home/AGENTS.md first; it holds the shared rules. This file hol
 | Current agent-read files point only at paths that exist. | `node scripts/check-agent-links.mjs` checks the entry points and this repo's skills. |
 | The ADR folder stays retired; no document may be added to `docs/adr`. | `node scripts/check-no-adr-folder.mjs` runs in the `repository-hygiene` CI job. `scripts/check-no-adr-folder.test.mjs` plants a document in `docs/adr` and fails if the check stops catching it. |
 | Agent-facing docs name kinds of model only (free or paid), never specific models. | `node scripts/check-doc-models.mjs` runs in the `repository-hygiene` CI job. `scripts/check-doc-models.test.mjs` plants a specific model name in an agent-facing doc and fails if the check stops catching it. |
+| Every dependency owner installs with pnpm: one `pnpm-lock.yaml` beside its `package.json`, no npm or Yarn lockfile anywhere. | `node scripts/check-lockfiles.mjs` runs in the `repository-hygiene` CI job. `scripts/check-lockfiles.test.mjs` plants a `package-lock.json`, a `yarn.lock` and an owner without a lockfile to prove the check still catches them. |
 | Every branch except `main` has an open pull request to `main`. | `node scripts/check-branch-pr.mjs` audits GitHub branches and open pull requests in CI. |
 | Every workflow `uses:` reference is pinned to a full commit SHA, no workflow sets a literal `node-version`. | `scripts/renovate-config.test.mjs` runs with the local package tests and plants one violation per rule to prove each check catches it. |
 

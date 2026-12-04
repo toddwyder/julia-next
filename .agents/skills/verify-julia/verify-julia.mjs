@@ -70,9 +70,9 @@ async function launch(args) {
   const remoteUrl = urlFlag >= 0 ? args[urlFlag + 1] : null;
   if (urlFlag >= 0 && !remoteUrl) throw new Error('--url needs an address, for example --url https://julia-abc.vercel.app');
   if (!existsSync(join(root, 'node_modules/next/package.json'))) {
-    console.error('node_modules is missing; running npm ci');
-    const install = spawnSync('npm', ['ci'], { cwd: root, stdio: ['ignore', 2, 2] });
-    if (install.status !== 0) throw new Error(`npm ci failed with exit code ${install.status}`);
+    console.error('node_modules is missing; running pnpm install --frozen-lockfile');
+    const install = spawnSync('pnpm', ['install', '--frozen-lockfile'], { cwd: root, stdio: ['ignore', 2, 2] });
+    if (install.status !== 0) throw new Error(`pnpm install --frozen-lockfile failed with exit code ${install.status}`);
   }
   const runId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
   const evidenceDir = join(artifacts, runId);
