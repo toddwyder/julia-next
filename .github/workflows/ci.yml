@@ -156,13 +156,13 @@ jobs:
       - name: Run skill-owned browser tests
         run: node scripts/test-owners.mjs --run browser
       - name: Run the Julia e2e suite against the household library
-        run: pnpm run test:e2e -- --reporter=line
+        run: pnpm run test:e2e --reporter=line
       # One server serves one library, so the demonstration library, which a
       # preview serves, takes its own run with its own server.
       - name: Run the Julia e2e suite against the demonstration library
         env:
           JULIA_VERIFY_DEMO: '1'
-        run: pnpm run test:e2e -- --reporter=line
+        run: pnpm run test:e2e --reporter=line
 
   recipes-model:
     needs: changes
