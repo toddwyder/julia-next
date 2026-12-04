@@ -2,6 +2,8 @@
 
 The home page shows Julia's name, the application version and the welcome line.
 
+**Driven by** `tests/home.e2e.ts`, against a preview and in a local run.
+
 ## Sub-features
 
 - `home-name`: `Julia` appears in the main content.
@@ -21,7 +23,7 @@ Preconditions: the steps in [README.md](README.md#before-any-feature) are done a
 - **Read the home text.** Run `pw --raw eval "document.querySelector('main').innerText" > "$EVIDENCE/home-main.txt"`. Then compare it with this checkout: `node -e 'const v=require("./package.json").version, t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if (t !== "Julia "+v+"\n\nwhat are we cooking today?") { console.error("mismatch:", JSON.stringify(t)); process.exit(1) }' "$EVIDENCE/home-main.txt"`. Exit 0 proves the name, version and welcome line are correct for this build.
 - **Screenshot.** Run `pw screenshot --filename "$EVIDENCE/home.png"`. The image shows the same two lines.
 - **Console.** Run `pw console error > "$EVIDENCE/console-errors.txt"`. The file must list no errors.
-- **Saved spec.** Run `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.spec.mjs`. It must end with `exitCode=0`.
+- **e2e file.** Run `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts`. It must end with `exitCode=0`.
 - **Side effects.** None: the page reads no household data. Record `not applicable`.
 
 ## Gotchas

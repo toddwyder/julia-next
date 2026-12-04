@@ -1,11 +1,11 @@
 ---
 name: verify-julia
-description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook and the dashboard's Ready list, Start screen and health address: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, or to check a candidate build or preview address."
+description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook and the dashboard's Ready list, Start screen and health address: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, when a change needs driving on its pull request preview three runs in a row, or to check a candidate build or preview address."
 ---
 
 # Verify Julia
 
-Julia is a Next.js web app. Its user surface is the home page (`/`), the install manifest and icons, and the household recipe library (`/recipes`) behind a Google sign-in. `/api/health` is a machine check, not a user surface. A local run uses the Firebase Auth and Firestore emulators, so nothing touches the household's real library; specs sign in as the fake household accounts in `tests/household.mjs`.
+Julia is a Next.js web app. Its user surface is the home page (`/`), the install manifest and icons, and the household recipe library (`/recipes`) behind a Google sign-in. `/api/health` is a machine check, not a user surface. A local run uses the Firebase Auth and Firestore emulators, so nothing touches the household's real library; the household specs sign in as the fake accounts in `tests/household/household.ts`.
 
 The dashboard is a second Next.js app in `dashboard/`. Its surfaces are the Ready list (`/`), the Start screen (`/start/<card>`) and the health address (`/api/health`), which is a machine check. It has its own dependencies and its own service, so `launch` below, which builds and serves the cookbook at the repository root, does not drive it. Start it from `dashboard/` the way its service does (`npm ci && npm run build`, then `node server.js` with `DASHBOARD_HOST`, `DASHBOARD_PORT` and `DASHBOARD_STATE_DIR` set), and drive it and keep the proof the same way. Its lane runner is `dashboard/scripts/lanes.mjs`.
 
@@ -53,13 +53,44 @@ pw snapshot --filename "$EVIDENCE/home-snapshot.yml"
 
 Find elements by role and text from the snapshot (`main`, the `Julia <version>` line, the welcome line), not by coordinates. Each feature in [features/README.md](features/README.md) gives the exact steps. Keep snapshots and console output in files; read only the parts you need.
 
-For repeat checks, run the saved Playwright specs against this exact server. The helper sets `JULIA_VERIFY_URL`, so the Playwright config does not start its own server on port 3000:
+## The e2e suite
+
+e2e is the engine here. `.agents/skills/verify-julia/e2e.config.ts` is the config, and every feature in [features/README.md](features/README.md) names the e2e file under `tests/` that drives it. Run the whole suite from the repository root:
 
 ```bash
-node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.spec.mjs
+npm run test:e2e                                        # local build: emulators, one Next dev server, household suite
+JULIA_VERIFY_DEMO=1 npm run test:e2e                    # local server on the demonstration dataset a preview serves
+JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e     # a deployed address: nothing is started
 ```
 
-Each call appends its command, output and exit code to `$EVIDENCE/playwright-test.txt`, so separate calls for separate specs all stay in the proof. A nonzero exit is a failed proof.
+| Setting | What it does |
+| --- | --- |
+| no `JULIA_VERIFY_URL` | Starts the Auth and Firestore emulators and one `next dev` on a free port, and runs the top level plus `tests/household/**`, skipping `tests/apothecary.e2e.ts` and `tests/vintage.e2e.ts`, which need the demonstration dataset. The emulators are reused when both already answer on `127.0.0.1:8080` and `127.0.0.1:9099`, so a `launch`ed run can supply them. One worker, because the household library is shared. |
+| `JULIA_VERIFY_URL=<address>` | Drives that address and starts nothing, not even the emulators. It runs `tests/*.e2e.ts` only, so a preview can never reach Firebase. |
+| `JULIA_VERIFY_DEMO=1` | No address, but a local server started with the demonstration dataset, which is what a preview serves. It runs `tests/*.e2e.ts` and starts no emulators, so `tests/apothecary.e2e.ts` and `tests/vintage.e2e.ts` run here. |
+| `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the address has to be a local-server shape with the emulator wiring, so never set it for a preview. |
+| `JULIA_SMOKE_COMMIT=<sha>` | The commit `/api/health` must name, asserted with the home page loading without browser errors. A `JULIA_VERIFY_URL` run takes it from the checkout that runs the suite, so the report always says which build the address served; set it to name a different commit. A local run leaves it unset and the assertion skips. |
+
+The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed proof.
+
+Put the run on the card. This turns the report into the card's Linear document: the address, the commit it served, the command, and each feature with its pictures.
+
+```bash
+node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<preview>/ \
+  --report .agents/skills/verify-julia/.e2e/report.json --command "JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e -- --repeat-each 3"
+```
+
+## Every change that touches a feature
+
+Drive that feature on its pull request preview, three runs in a row, and put the evidence document on the card.
+
+```bash
+JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e -- --repeat-each 3 --no-cache
+```
+
+The run also asserts the address serves this commit, so a preview built from an older head fails here instead of passing quietly on pages that look the same.
+
+The address is the one a reviewer opens, loaded cold by this run. A local server, a lane on another port or a URL you did not drive proves nothing about it. Three runs rather than one, because a preview built a minute ago and a cold cache turn a flake into a failure the reviewer finds instead of you.
 
 ## Evidence
 
@@ -69,7 +100,7 @@ Everything goes in `$EVIDENCE` under `~/.local/state/julia-scratch/verify-julia/
 - For each step, the action and what changed: the snapshot or text saved before and after, and a screenshot of the result.
 - Real responses for anything that is not on screen. For example, save the manifest body and icon headers as files.
 - `console-errors.txt` from `pw console error`. It must be empty, or explain each line.
-- `playwright-test.txt` when you ran specs, and `server.log` for a local run.
+- `e2e-run.txt` when you ran the suite, the `.e2e/report.json` it wrote, and `server.log` for a local run.
 
 Drive the real user path: open the URL and read what renders. Do not call internal functions or add test-only routes. Manifest and icon checks prove the browser can read them. They do not prove that installing on a phone works; say so when you report.
 
@@ -90,7 +121,7 @@ Cleanup closes this run's browser session, stops only the process groups it star
 | --- | --- |
 | `launch [--url <address>]` | Starts a local server, or records a deployed address, and waits until it is usable. |
 | `doctor` | Read-only check that the run is worth driving. Exit code 1 means no. |
-| `test <spec...>` | Runs Playwright specs against the run's URL and saves the output. |
+| `test <spec...>` | Runs e2e files against the run's URL and saves the output in `$EVIDENCE/e2e-run.txt`. |
 | `cleanup` | Stops what launch started and keeps the evidence. |
 
-Saved specs live in `tests/`. CI runs them through `scripts/test-owners.mjs`. Each feature gets one spec.
+The e2e files live in `tests/`, one per feature, with the household suite under `tests/household/`. CI runs the suite in the `browser-tests` job after the emulators' Java and the application's dependencies are in place.

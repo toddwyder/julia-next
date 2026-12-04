@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { scratchDir } from '../../../scripts/scratch-dir.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
@@ -11,6 +11,7 @@ const artifacts = join(scratchDir, 'verify-julia', createHash('sha256').update(r
 const runFile = join(artifacts, 'run.json');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 const playwright = join(root, 'node_modules/playwright/cli.js');
+const skillDir = join(root, '.agents/skills/verify-julia');
 
 function candidate() {
   const status = git('status', '--porcelain', '--untracked-files=all');
@@ -164,15 +165,18 @@ async function doctor() {
 
 function test(specs) {
   const run = loadRun();
-  if (!specs.length) throw new Error('Name at least one spec, for example .agents/skills/verify-julia/tests/home.spec.mjs');
-  // A local run shares one emulator household library, so specs that save a
-  // recipe must not run beside specs that count recipes.
-  const workers = run.mode === 'local' ? ['--workers=1'] : [];
-  const result = spawnSync(process.execPath, [playwright, 'test', ...specs, ...workers, '--reporter=line'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, JULIA_VERIFY_URL: run.url },
-  });
-  const output = `$ test ${specs.join(' ')}\n${result.stdout}${result.stderr}\nexitCode=${result.status}\n\n`;
-  appendFileSync(join(run.evidenceDir, 'playwright-test.txt'), output);
+  if (!specs.length) throw new Error('Name at least one spec, for example .agents/skills/verify-julia/tests/home.e2e.ts');
+  // e2e reads its config, its test globs and its app command from the directory
+  // it runs in, so the config lives there and the specs are named from it.
+  const files = specs.map(spec => relative(skillDir, resolve(root, spec)));
+  const env = { ...process.env, JULIA_VERIFY_URL: run.url };
+  // A local run serves the household library from the emulators launch started,
+  // so its suite is the household one and it never writes to a deployed address.
+  if (run.mode === 'local') env.JULIA_VERIFY_HOUSEHOLD = '1';
+  const command = ['--no-install', 'e2e', 'run', '--config', 'e2e.config.ts', ...files, '--reporter=line'];
+  const result = spawnSync('npx', command, { cwd: skillDir, encoding: 'utf8', env });
+  const output = `$ npx ${command.join(' ')}\n${result.stdout}${result.stderr}\nexitCode=${result.status}\n\n`;
+  appendFileSync(join(run.evidenceDir, 'e2e-run.txt'), output);
   process.stdout.write(output);
   process.exitCode = result.status ?? 1;
 }
