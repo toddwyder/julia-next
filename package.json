@@ -16,7 +16,7 @@
     "proof:record": "node scripts/record-proof.mjs"
   },
   "dependencies": {
-    "@sentry/node": "^11.0.0",
+    "@sentry/node": "^11.20.0",
     "firebase": "13.4.0",
     "firebase-admin": "14.5.1",
     "html-entities": "2.6.0",
