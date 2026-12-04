@@ -105,7 +105,7 @@ export function target(flag, account = serviceAccount()) {
       emulated: true,
     };
   }
-  if (!account) throw new Error('A real-project run needs FIREBASE_SERVICE_ACCOUNT, GOOGLE_APPLICATION_CREDENTIALS, the key file npm run provision:firebase writes, or the key in the Julia Agents vault.');
+  if (!account) throw new Error('A real-project run needs FIREBASE_SERVICE_ACCOUNT, GOOGLE_APPLICATION_CREDENTIALS, the key file pnpm run provision:firebase writes, or the key in the Julia Agents vault.');
   const projectId = account.project_id;
   return {
     name: `project ${projectId}`,
