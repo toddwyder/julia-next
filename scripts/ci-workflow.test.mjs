@@ -17,14 +17,17 @@ function stepNames(job) {
 test('browser-tests container pins the Playwright version locked by every browser owner', () => {
   const image = ci.match(/image:\s*mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-/);
   assert.ok(image, 'expected mcr.microsoft.com/playwright:v<version>-<distro> in ci.yml');
-  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
-  assert.equal(image[1], lock.packages['node_modules/@playwright/test']?.version, 'package-lock.json Playwright version mismatch');
+  const lockLines = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8').split('\n');
+  const declared = lockLines.findIndex(line => line.trim() === "'@playwright/test':");
+  assert.ok(declared > -1, 'pnpm-lock.yaml does not record @playwright/test');
+  const locked = lockLines.slice(declared + 1, declared + 4).map(line => line.trim()).find(line => line.startsWith('version:'));
+  assert.equal(image[1], locked?.slice('version:'.length).trim(), 'pnpm-lock.yaml Playwright version mismatch');
 });
 
 test('each test or build job runs at most one dependency install step', () => {
   for (const jobName of ['package-tests', 'browser-tests', 'web']) {
     assert.ok(jobs[jobName], `missing ${jobName} job`);
-    const installs = jobs[jobName].match(/(?:npm ci|test-owners\.mjs --install\b)/g) ?? [];
+    const installs = jobs[jobName].match(/(?:pnpm install --frozen-lockfile|test-owners\.mjs --install\b)/g) ?? [];
     assert.equal(installs.length, 1, `${jobName} should install once, found: ${installs.join(', ')}`);
   }
 });

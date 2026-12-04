@@ -1,4 +1,4 @@
-// Guards the recipe app's place in the repo. Run it with `npm run guard:boundaries`.
+// Guards the recipe app's place in the repo. Run it with `pnpm run guard:boundaries`.
 
 export default {
   forbidden: [

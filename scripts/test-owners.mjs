@@ -17,9 +17,9 @@ export function testOwners(root = process.cwd()) {
   const paths = new Set(files);
   const owners = files.filter(path => path === 'package.json' || path.endsWith('/package.json')).map(manifest => {
     const directory = dirname(manifest).replaceAll('\\', '/');
-    const npmLock = join(directory, 'package-lock.json').replaceAll('\\', '/');
+    const pnpmLock = join(directory, 'pnpm-lock.yaml').replaceAll('\\', '/');
     const bunLock = join(directory, 'bun.lock').replaceAll('\\', '/');
-    const lockfile = paths.has(npmLock) ? npmLock : paths.has(bunLock) ? bunLock : null;
+    const lockfile = paths.has(pnpmLock) ? pnpmLock : paths.has(bunLock) ? bunLock : null;
     if (!lockfile) throw new Error(`Dependency owner ${directory} has no committed lockfile`);
     return { directory, lockfile, runtime: lockfile.endsWith('bun.lock') ? 'bun' : 'node', tests: { local: [], server: [], browser: [] } };
   }).sort((a, b) => a.directory.localeCompare(b.directory));
@@ -135,7 +135,7 @@ export function main(args = process.argv.slice(2)) {
     if (environments.some(name => !['local', 'server', 'browser'].includes(name))) throw new Error('Install environment must be local, server, or browser');
     for (const owner of plan.owners.filter(owner => !environments.length || environments.some(name => owner.tests[name].length))) {
       console.log(`Installing locked dependencies for ${owner.directory}`);
-      execute(owner.runtime === 'bun' ? 'bun' : 'npm', owner.runtime === 'bun' ? ['install', '--frozen-lockfile'] : ['ci'], resolve(owner.directory));
+      execute(owner.runtime === 'bun' ? 'bun' : 'pnpm', ['install', '--frozen-lockfile'], resolve(owner.directory));
     }
   } else if (args[0] === '--run') runOwnedTests(args[1], { plan });
   else throw new Error('usage: node scripts/test-owners.mjs --plan | --install [local[,server[,browser]]] | --install-browsers [local|server|browser] | --run local|server|browser');
