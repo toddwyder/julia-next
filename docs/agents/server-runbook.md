@@ -18,54 +18,41 @@ node scripts/julia-agents.mjs -- <command> [args...]
 
 The wrapper reads `/home/ubuntu/.config/julia-agents/service-account-token`, clears inherited 1Password authentication overrides, and invokes `op run --env-file=scripts/julia-agents.env`. It then runs the command through `scripts/linear-token.mjs`, which trades the "Julia controller" app's client pair for a Linear access token at the start of every run and passes it as `LINEAR_API_KEY` in the form `Bearer <token>`, so no long-lived Linear key sits on the machine. Never print credentials, OAuth links or codes, pairing material, or raw credential-bearing subprocess output.
 
-## Starting a card in Studio
+## Starting a card
 
-Studio's agent list includes **Lead**, the existing Flow build Agent. Its instructions are the complete repository poteto-mode skill, loaded when Studio creates the Agent. Open Lead's chat and type the task and its stop point. For a build that stops at the pull request, include "Stop when the pull request is open and up to date. Shipping runs separately."
-
-Lead reads its model from `~/.config/julia/lead-model`, independently of the coder's pstack role. Run `node scripts/install-lead-model.mjs` once to create the initial setting. It preserves an existing file. The setting holds one paid model id (`<provider>/<model>`) and uses Mastra Code's ChatGPT login. The Lead reads the file at each model call, so an edit reaches the next call with Studio left running. A missing setting prevents Lead from starting and names the installer command. See [the Lead build record](jul-339/build.md) for the dated model choice and acceptance checks.
-
-Mastra prices a run from its own copy of models.dev. `julia-studio.service` turns the daily refresh on
-with a drop-in (`~/.config/systemd/user/julia-studio.service.d/pricing.conf` sets
-`MASTRA_AUTO_REFRESH_PRICING=true`); without it Mastra reads only the price table installed with the
-program. The run record and the model picker read the same refreshed copy, so a price corrected at
-models.dev reaches both at once.
-
-The `card-path` workflow begins in Mastra Studio's run form. No script starts a card.
+A card starts when `machine/launcher.ts` in `/home/ubuntu/card-machine` runs. Nothing else starts one:
+mission control's Start says cards are stopped and starts nothing, and it stays that way until it is
+wired to the launcher. Until then the launcher is run by hand from that checkout:
 
 ```sh
-cd /home/ubuntu/julia-builder
-node scripts/julia-agents.mjs -- npx mastra dev
+cd /home/ubuntu/card-machine
+node machine/launcher.ts --run-dir <run folder> [--repo <checkout>] [--settings <file>]
 ```
 
-Run it from the repository root: the CLI looks for `src/mastra/index.ts` there. The server answers on
-`:4111` by default. `FLOW_DIR` is where the run's state (`state.db`) and trace (`trace.duckdb`) are
-written, and it defaults to `.artifacts/flow/studio` under the repository; set it to an absolute path
-to keep runs apart. The repository the build agent works in is `FLOW_REPO`, default the working
-directory.
+The launcher reads the card from `<run folder>/card.json`, which holds `identifier`, `title`,
+`description`, `url` and `repo`. A card missing any of them is refused, never guessed at. The
+launcher writes the rest of the run into that folder:
 
-In Studio, pick the `card-path` workflow and press run. The form asks for `card` and `kind`
-(`product` or `machine`) and nothing else; the workflow copies both into saved state and opens
-`<FLOW_DIR>/<card>/` for that card's artifacts, verdict queues and stop report.
-Because the saved state starts empty, a run started here needs no preparation.
-Each card slice starts under a built-in $4 spending limit (`COST_LIMIT_DOLLARS` in `machine/flow/agents.mjs`, overridable with `FLOW_CARD_LIMIT_DOLLARS`). Studio enforces no token cap and does not read `FLOW_DOLLAR_CAP` or `FLOW_TOKEN_CAP` from the environment.
+| Path | What it holds |
+| --- | --- |
+| `worktree/` | The card's checkout, a git worktree on branch `card/<identifier>` made from `origin/main`. A worktree already there is left exactly as it is. |
+| `home/` | The run's `HOME`. It links the shared agents and skills from `/home/ubuntu/home/.agents` and copies the stock plugin and hook lists. The operator's pstack models file is deliberately not copied. |
+| `mastracode/` | The run's `MASTRA_APP_DATA_DIR`, holding a copy of the settings written 0600. |
+| `events.jsonl` | The session's `--output jsonl` lines, teed there as they arrive. |
+| `run.json` | The run record written 0600: the thread id and unit name, and nothing else. |
 
-A card that waits for Todd is answered from the command line, which reads the card out of the run's
-saved snapshot:
+Then it starts one stock Mastra Code session with the worktree as its working directory. The first
+message says "Read `/home/ubuntu/home/.agents/skills/poteto-mode/SKILL.md` in full and follow it",
+then carries the card as written with its repository and worktree. The playbook, task list, helpers,
+checks, Babysit and Shipping all belong to pstack, which the message asks the session to follow; the
+launcher owns none of them. The session runs with a scrubbed environment and a GitHub token for the
+card's repository alone: the operator's own `GH_TOKEN` when there is one, otherwise one minted for
+that repository from the GitHub App keys at `/home/ubuntu/.config/julia-agents/keys.json`.
 
-```sh
-node machine/flow/run.mjs status --dir .artifacts/flow/studio --run-id <run id>
-node machine/flow/run.mjs resume --dir .artifacts/flow/studio --run-id <run id> --answer yes
-node machine/flow/run.mjs cost --dir .artifacts/flow/studio
-```
-
-`docs/agents/machine-programs.md` names every program that starts a card or carries a stage, and
-`node scripts/machine-programs.mjs --check` fails a pull request that changes one without updating
-the list. Run `node scripts/machine-programs.mjs --write` and commit the list with the change.
-
-`npm run check:studio` boots its own Studio server on a spare port, reads the run form back from
-`/api/workflows`, and fails unless it asks for `card` and `kind` alone. It needs the project folder to
-itself, so stop any Studio server already running here first; it is not a CI check because it fetches
-the CLI and takes about a minute.
+A run that dies continues the same thread. When `run.json` already names a thread, the launcher sends
+"Continue this card from where you are." instead of the first message, and it resumes once more if
+the session ends without completing. It prints `thread <id> completed|stopped` and exits 0 when the
+session completed, 1 otherwise.
 
 ## The dashboard service
 
