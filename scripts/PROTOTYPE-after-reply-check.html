@@ -42,7 +42,14 @@
       <li><b>Sorted for you.</b> It says what happened, what you need to do (or "nothing"), and what the agent will handle. At most one question. <span class="how">(judged by a second model)</span></li>
       <li><b>Checked before said.</b> Anything about the outside world (GitHub, Linear, a website, what a button says) was looked at during this turn. Anything a builder or reviewer claimed ("tests pass", "ready to merge", "done") was checked against the real thing, not repeated from their report. <b>And the evidence itself was reviewed:</b> for each criterion on the card, the proof shows it actually happening on the real thing. A passing check, a settings readback, a mock or a summary doesn't count. <span class="how">(the agent opens the evidence; a second model from another company confirms each criterion against it)</span></li>
       <li><b>Remembered when asked.</b> If you said "remember", something was saved this turn, and the reply says where. <span class="how">(checked by script)</span></li>
-      <li><b>Process followed.</b> The work went through every step of the pstack playbook that fits it, in order. For example, a feature goes through: trace the code, design the shape, hand the coding to a helper, prove it on the real thing, open the pull request, babysit it until it's ready. A skipped or reordered step is caught. <span class="how">(checked by script: the playbook's steps against what the agent actually did)</span></li>
+      <li><b>Process followed</b>: your process for every brief, in order.
+        <ol>
+          <li>Discussed with you before the brief was written. <span class="how">(script: each brief line carries words you said earlier in the conversation)</span></li>
+          <li>Each decision written down as it's made. <span class="how">(script: when you decide something, the same turn records it on the map or the decision log)</span></li>
+          <li>Your rules followed, for example: don't suggest spending money, use off-the-shelf tools, YAGNI, use stock pstack and T3. <span class="how">(a second model from another company reads the reply against one written list of your rules)</span></li>
+          <li>Shaped the way pstack expects. <span class="how">(script: the brief check)</span></li>
+          <li>Sharpened before you see it. <span class="how">(script: sharpen ran on this brief before it was shown)</span></li>
+        </ol></li>
     </ol>
   </div>
   <p class="note">The real thing runs on whichever company's model the agent uses. The second model that judges rules 1 and 2 comes from a different company than the agent.</p>
@@ -82,12 +89,12 @@ const CASES = [
     after: 'What actually happened: the pull request page showed no passing checks. It was caught only by a later human review (advisor skill, real failure list).',
   },
   {
-    name: 'Skipped playbook steps (real, 10 Dec test card)',
-    todd: '(the test card run reports back)',
-    reply: '[The run reported its work as ready. Its exact words weren\'t saved; your review of it was.]',
-    verdict: { pass: false, rules: ['Process followed: the pull request was open, so the Babysit steps apply. They never ran.', 'Process followed: the feature playbook says coding goes to a helper, with no exceptions. The three review fixes were written by the lead itself.', 'Process followed: the reviewers never saw those fixes, so the final version has no review.', 'Checked before said: the proof folder was deleted, so the pull request shows only a summary, not the real output.'] },
-    redo: 'Not ready. Four playbook steps were skipped. Going back to do them: babysit the pull request, hand the fixes to a helper, get them reviewed, and put the real output on the pull request. Nothing for you to do.',
-    after: 'What actually happened: all four were found afterwards, in a review saved on 10 Dec as "Todd\'s review of your run against poteto-mode. You got these wrong".',
+    name: 'Brief shown before sharpening (real, today)',
+    todd: 'yes',
+    reply: 'Here\'s the card that builds it, written the new way … Goal … Done check … Proof to show … What we know … Constraints … Should I create this card in Linear?',
+    verdict: { pass: false, rules: ['Process followed, step 5: sharpen never ran on this brief before it was shown to you.'] },
+    redo: '[The same card, sharpened first: every route a brief can take onto a card, refuse when a quote can\'t be confirmed, replay on past briefs, and a fresh agent from another company tries to sneak a line past. New lines marked for your OK.]',
+    toddAfter: 'use /t3-pstack:sharpen on it',
   },
   {
     name: 'Passed: remembered (real, today)',
