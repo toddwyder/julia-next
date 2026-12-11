@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE: brief check (throwaway)</title>
+<style>
+  :root { --ok: var(--success, #1f7a45); --bad: var(--destructive, #b3261e); --mine: var(--muted-foreground, #5b5f66); --cardbg: var(--card, #fff); --line: var(--border, #e4e1da); }
+  body { font: 15px/1.5 var(--font-sans, system-ui, sans-serif); margin:0; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  .proto { font-size:12px; color: var(--warning-foreground, #8a6d00); background: var(--warning-surface, #fff6d6); border:1px solid var(--line); padding:6px 10px; border-radius:6px; display:inline-block; }
+  h1 { font-size:22px; margin:10px 0 4px; }
+  .lede { color: var(--muted-foreground, #444); margin:0 0 16px; max-width: 760px; }
+  .gate { padding:14px 16px; border-radius:10px; margin:16px 0; font-weight:600; }
+  .gate.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color:var(--ok); border:1px solid var(--ok); }
+  .gate.bad { background: var(--destructive-surface, #fdecea); color:var(--bad); border:1px solid var(--bad); }
+  .gate ul { font-weight:400; margin:6px 0 0; padding-left:20px; color: var(--foreground, #333); }
+  .cols { display:grid; grid-template-columns: 1fr; gap:16px; }
+  .panel { background:var(--cardbg); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .panel h2 { font-size:15px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color: var(--muted-foreground, #555); }
+  .line { border-left:4px solid var(--line); padding:8px 10px; margin:8px 0; border-radius:4px; }
+  .line.ok { border-color:var(--ok); }
+  .line.bad { border-color:var(--bad); background: var(--destructive-surface, #fff7f6); }
+  .line.mine { border-color:var(--mine); }
+  .text { font-size:15px; }
+  .tag { font-size:12px; margin-top:4px; }
+  .tag.ok { color:var(--ok); } .tag.bad { color:var(--bad); } .tag.mine { color:var(--mine); }
+  .kind { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color: var(--muted-foreground, #888); }
+  button { font:inherit; font-size:13px; border:1px solid var(--line); background: var(--secondary, #fff); color: var(--secondary-foreground, inherit); border-radius:6px; padding:3px 9px; margin:6px 6px 0 0; cursor:pointer; }
+  button:hover { background: var(--accent, #f1f0ec); }
+  button.big { font-size:14px; padding:7px 12px; }
+  .quote { border-left:3px solid var(--line); padding:4px 10px; margin:8px 0; font-size:14px; }
+  .quote small { display:block; color: var(--muted-foreground, #888); font-size:12px; }
+  .actions { margin: 4px 0 0; }
+  .note { font-size:13px; color: var(--muted-foreground, #666); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="proto">PROTOTYPE, throwaway. Answers one question: is this the brief check you want? Nothing here touches Linear.</span>
+  <h1>The brief check, on a real brief</h1>
+  <p class="lede">This is the brief from the 10 December test card (the launcher "dry run"), exactly as the agent wrote it, split into lines. Every line that says <b>what you get</b> must point to something you said, or the brief can't be saved to the card. Lines that are the <b>agent's own technical choices</b> are labelled as such and need a source instead. Click around: the verdict at the top updates as you go.</p>
+
+  <div id="gate"></div>
+
+  <div class="cols">
+    <div class="panel">
+      <h2>The brief</h2>
+      <div id="brief"></div>
+      <div class="actions">
+        <button class="big" onclick="slipIn()">Show me: the agent slips in a line</button>
+        <button class="big" onclick="reset()">Start over</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Your words the check can match</h2>
+      <p class="note">Your standing rules are quoted from AGENTS.md as written. I couldn't find what you said when this test card was made, so that list starts empty. The real check would make the agent link each line to your actual message.</p>
+      <div id="quotes"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Throwaway. State lives in memory.
+const RULES = [
+  { id: 'R1', text: 'It pre-approves … merging to main once required checks pass and someone other than the builder has checked the PR.', from: 'AGENTS.md, Todd section' },
+  { id: 'R2', text: 'Nothing waits on Todd unless the run stopped.', from: 'path-forward.md, Flow of a card (Todd, 29 Nov 2026)' },
+];
+const START = () => [
+  { id: 1, kind: 'what you get', text: 'Add a "dry run" option to card-machine\'s launcher. It shows which folder a run would use, then stops without starting anything.', quote: null },
+  { id: 2, kind: 'agent\'s choice', text: 'It also gets one automated test.', source: 'pstack: principle-prove-it-works' },
+  { id: 3, kind: 'what you get', text: 'card-machine only. Nothing is deployed, no server settings change.', quote: null },
+  { id: 4, kind: 'what you get', text: 'It runs only on Todd\'s three subscriptions.', quote: null },
+  { id: 5, kind: 'what you get', text: 'It never merges by itself.', quote: null, clash: 'R1' },
+  { id: 6, kind: 'what you get', text: 'Done: a pull request with passing checks and a three-model review, waiting for Todd\'s approval.', quote: null, clash: 'R2' },
+  { id: 7, kind: 'agent\'s choice', text: 'The PR shows which poteto-mode playbooks were followed and the real output of the commands run.', source: 'pstack: poteto-mode, Prove It Works' },
+];
+let lines = START();
+let saidByYou = [];   // quotes Todd confirms in this demo
+let nextId = 100;
+
+function status(l) {
+  if (l.kind !== 'what you get') return l.source ? 'mine' : 'bad';
+  if (l.clash && !l.override) return 'bad';
+  return l.quote ? 'ok' : 'bad';
+}
+function why(l) {
+  if (l.kind !== 'what you get') return l.source ? `Agent's own choice. Source: ${l.source}` : 'Agent\'s own choice with no source: blocked.';
+  if (l.clash && !l.override) {
+    const r = RULES.find(r => r.id === l.clash);
+    return `Contradicts your standing rule: “${r.text}” Blocked until you say this card is an exception.`;
+  }
+  return l.quote ? `From you: “${l.quote}”` : 'No words of yours behind this line: blocked.';
+}
+function render() {
+  const bad = lines.filter(l => status(l) === 'bad');
+  const g = document.getElementById('gate');
+  g.className = 'gate ' + (bad.length ? 'bad' : 'ok');
+  g.innerHTML = bad.length
+    ? `Can't be saved to the card: ${bad.length} line${bad.length > 1 ? 's' : ''} need${bad.length > 1 ? '' : 's'} fixing first.<ul>${bad.map(l => `<li>${esc(l.text)}</li>`).join('')}</ul>`
+    : 'Can be saved to the card. Every line about what you get points to your words, and every technical line names its source.';
+  document.getElementById('brief').innerHTML = lines.map(l => {
+    const s = status(l);
+    let btns = '';
+    if (s === 'bad' && l.kind === 'what you get') {
+      btns = l.clash
+        ? `<button onclick="exception(${l.id})">I said this card is an exception</button><button onclick="drop(${l.id})">Take it out</button>`
+        : `<button onclick="said(${l.id})">I did say this</button><button onclick="drop(${l.id})">Take it out</button>`;
+    }
+    return `<div class="line ${s}"><div class="kind">${l.kind}</div><div class="text">${esc(l.text)}</div><div class="tag ${s}">${esc(why(l))}</div>${btns}</div>`;
+  }).join('');
+  document.getElementById('quotes').innerHTML =
+    RULES.map(r => `<div class="quote">“${esc(r.text)}”<small>${esc(r.from)}</small></div>`).join('') +
+    (saidByYou.length ? saidByYou.map(q => `<div class="quote">“${esc(q)}”<small>you, in this demo</small></div>`).join('') : '<p class="note">Nothing you said about this card yet.</p>');
+}
+function said(id) { const l = lines.find(x => x.id === id); l.quote = l.text; saidByYou.push(l.text); render(); }
+function exception(id) { const l = lines.find(x => x.id === id); l.override = true; l.quote = 'This card is an exception: ' + l.text; saidByYou.push(l.quote); render(); }
+function drop(id) { lines = lines.filter(x => x.id !== id); render(); }
+function slipIn() { lines.push({ id: nextId++, kind: 'what you get', text: 'It also works when the server is offline.', quote: null }); render(); }
+function reset() { lines = START(); saidByYou = []; render(); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+render();
+</script>
+</body>
+</html>
