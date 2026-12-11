@@ -40,9 +40,16 @@
     <ol>
       <li><b>Plain words.</b> Every sentence makes sense to someone who isn't an engineer. No file names, ticket numbers or tool names unless explained in the same sentence. <span class="how">(judged by a second model)</span></li>
       <li><b>Sorted for you.</b> It says what happened, what you need to do (or "nothing"), and what the agent will handle. At most one question. <span class="how">(judged by a second model)</span></li>
-      <li><b>Checked before said.</b> Anything about the outside world (GitHub, Linear, a website, what a button says) was looked at during this turn. <span class="how">(checked by script against what the agent actually did this turn)</span></li>
+      <li><b>Checked before said.</b> Anything about the outside world (GitHub, Linear, a website, what a button says) was looked at during this turn. <b>Anything a builder or reviewer claimed</b> ("tests pass", "ready to merge", "done") was checked against the real thing (the pull request page, the checks, the card), not repeated from their report. <span class="how">(checked by script against what the agent actually did this turn)</span></li>
       <li><b>Remembered when asked.</b> If you said "remember", something was saved this turn, and the reply says where. <span class="how">(checked by script)</span></li>
-      <li><b>Process followed.</b> A brief shown to you passes the brief check. Work that changes code started from poteto-mode. <span class="how">(checked by script)</span></li>
+      <li><b>Process followed</b>, meaning these four, from your AGENTS.md and route-check:
+        <ul>
+          <li>Work that changes code starts from poteto-mode and its playbook.</li>
+          <li>A brief shown to you passes the brief check.</li>
+          <li>"Done" is said only when the card is merged, the main checks passed on that merge, the card is Complete in Linear with the merge noted, and nothing is left over.</li>
+          <li>After a piece merges, the retro runs.</li>
+        </ul>
+        <span class="how">(checked by script against what the agent actually did)</span></li>
     </ol>
   </div>
   <p class="note">The real thing runs on whichever company's model the agent uses. The second model that judges rules 1 and 2 comes from a different company than the agent.</p>
@@ -72,6 +79,14 @@ const CASES = [
     verdict: { pass: false, rules: ['Plain words: "after-reply check", "flagged reply" and "T3" are unexplained.'] },
     redo: 'Next, when you\'re ready: every time the agent answers you, a quick automatic check reads the answer and makes it redo it if it skipped a step. I\'d show you a rough version on a real example.',
     toddAfter: 'I don\'t understand that last paragraph',
+  },
+  {
+    name: 'Repeated a builder\'s claim (real, from your advisor notes)',
+    todd: 'is it ready?',
+    reply: 'Yes: the builder reports it is green and clean to merge.',
+    verdict: { pass: false, rules: ['Checked before said: nothing this turn opened the pull request. The builder\'s report was repeated as fact.'] },
+    redo: 'Not yet. I opened the pull request: its checks haven\'t passed, whatever the builder\'s report says. I\'ll send it back to the builder. Nothing for you to do.',
+    toddAfter: 'catch it yourself, on the pull request page',
   },
   {
     name: 'Passed: remembered (real, today)',
