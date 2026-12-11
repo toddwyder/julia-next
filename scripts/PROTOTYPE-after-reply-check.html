@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE: after-reply check (throwaway)</title>
+<style>
+  :root { --ok: var(--success, #1f7a45); --bad: var(--destructive, #b3261e); --cardbg: var(--card, #fff); --line: var(--border, #e4e1da); --mut: var(--muted-foreground, #666); }
+  body { font: 15px/1.5 var(--font-sans, system-ui, sans-serif); margin: 0; }
+  .proto { font-size: 12px; border: 1px dashed var(--line); padding: 6px 10px; border-radius: 6px; display: inline-block; color: var(--mut); }
+  h1 { font-size: 20px; margin: 10px 0 4px; }
+  .lede { margin: 0 0 12px; color: var(--mut); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+  .tabs button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--secondary, #fff); color: var(--secondary-foreground, inherit); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  .tabs button.on { border-color: var(--foreground, #222); font-weight: 600; }
+  .chat { display: flex; flex-direction: column; gap: 10px; }
+  .msg { border: 1px solid var(--line); border-radius: var(--radius, 10px); padding: 10px 14px; background: var(--cardbg); }
+  .msg .who { font-size: 12px; color: var(--mut); margin-bottom: 4px; }
+  .msg.todd { margin-left: 15%; }
+  .msg.old { opacity: .55; }
+  .flag { border: 1px solid var(--bad); border-radius: var(--radius, 10px); padding: 10px 14px; }
+  .flag.pass { border-color: var(--ok); }
+  .flag b { color: var(--bad); } .flag.pass b { color: var(--ok); }
+  .flag ul { margin: 4px 0 0; padding-left: 20px; font-size: 14px; }
+  .rules { margin-top: 18px; border: 1px solid var(--line); border-radius: var(--radius, 10px); padding: 10px 14px; background: var(--cardbg); font-size: 14px; }
+  .rules h2 { font-size: 15px; margin: 0 0 6px; }
+  .rules li { margin: 3px 0; }
+  .how { font-size: 12px; color: var(--mut); }
+  .note { font-size: 13px; color: var(--mut); }
+</style>
+</head>
+<body>
+  <span class="proto">PROTOTYPE, throwaway. The replies are real ones from today. The check's verdicts are written by hand to show what you'd see; nothing was run.</span>
+  <h1>What a caught reply looks like</h1>
+  <p class="lede">After every answer, a check reads it. If it breaks a rule, a short note appears under it and the agent answers again. Pick a case:</p>
+  <div class="tabs" id="tabs"></div>
+  <div class="chat" id="chat"></div>
+
+  <div class="rules">
+    <h2>What the check looks for</h2>
+    <ol>
+      <li><b>Plain words.</b> Every sentence makes sense to someone who isn't an engineer. No file names, ticket numbers or tool names unless explained in the same sentence. <span class="how">(judged by a second model)</span></li>
+      <li><b>Sorted for you.</b> It says what happened, what you need to do (or "nothing"), and what the agent will handle. At most one question. <span class="how">(judged by a second model)</span></li>
+      <li><b>Checked before said.</b> Anything about the outside world (GitHub, Linear, a website, what a button says) was looked at during this turn. <span class="how">(checked by script against what the agent actually did this turn)</span></li>
+      <li><b>Remembered when asked.</b> If you said "remember", something was saved this turn, and the reply says where. <span class="how">(checked by script)</span></li>
+      <li><b>Process followed.</b> A brief shown to you passes the brief check. Work that changes code started from poteto-mode. <span class="how">(checked by script)</span></li>
+    </ol>
+  </div>
+  <p class="note">The real thing runs on whichever company's model the agent uses. The second model that judges rules 1 and 2 comes from a different company than the agent.</p>
+
+<script>
+const CASES = [
+  {
+    name: 'Too technical (real, today)',
+    todd: 'b',
+    reply: 'I\'ve recorded B on "What should the outer-loop agent run on?", closed that ticket, and added it to the map. The map line that said every reply would be held before you see it is now marked as replaced by this decision. One correction: the existing brief checker lives in julia-next as scripts/check-agent-brief.mjs, not in home as .ts … Two more research tickets are running on Codex … Your move: still only the GitHub access.',
+    verdict: { pass: false, rules: ['Plain words: "ticket", "map", "julia-next", "scripts/check-agent-brief.mjs", "Codex" are unexplained.', 'Sorted for you: what you need to do is at the very end, after six paragraphs.'] },
+    redo: 'Done: your choice is written down. Nothing for you to do except the GitHub step from earlier. I\'m looking up two more things in the background and will check them before you see them.',
+    toddAfter: 'not sure what you are talking about',
+  },
+  {
+    name: 'Unchecked instruction (real, today)',
+    todd: 'toddwyder-machine',
+    reply: '… Open the access settings, click Add people, type toddwyder-machine, and choose Write.',
+    verdict: { pass: false, rules: ['Checked before said: nothing this turn looked at GitHub\'s invite screen. A personal repo has no "Write" choice, so the step can\'t be followed as written.'] },
+    redo: '… click Add people and type toddwyder-machine. On a personal repo, an invited person gets write access automatically, so there\'s nothing else to pick.',
+    toddAfter: 'there wasn\'t write, just invite, which I did',
+  },
+  {
+    name: 'Jargon in the next step (real, today)',
+    todd: 'yes',
+    reply: 'Next session, when you want it: the after-reply check, meaning what it catches when a chat reply skips a process step and what a flagged reply looks like in T3. It\'s the next piece aimed directly at your three problems.',
+    verdict: { pass: false, rules: ['Plain words: "after-reply check", "flagged reply" and "T3" are unexplained.'] },
+    redo: 'Next, when you\'re ready: every time the agent answers you, a quick automatic check reads the answer and makes it redo it if it skipped a step. I\'d show you a rough version on a real example.',
+    toddAfter: 'I don\'t understand that last paragraph',
+  },
+  {
+    name: 'Passed: remembered (real, today)',
+    todd: 'c. my biggest problem with using chat is the agent slips things into briefs I didn\'t approve, not following pstack and other process we have, and not remembering things I asked it to rememeber',
+    reply: 'Noted, and saved to memory: no unapproved content in briefs, pstack and the process followed every time, and nothing you ask it to remember gets lost …',
+    verdict: { pass: true, rules: ['Remembered when asked: a memory note was saved this turn, and the reply says so.', 'Plain words and sorted: OK.'] },
+    redo: null,
+  },
+];
+let at = 0;
+function render() {
+  document.getElementById('tabs').innerHTML = CASES.map((c, i) => `<button class="${i === at ? 'on' : ''}" onclick="at=${i};render()">${esc(c.name)}</button>`).join('');
+  const c = CASES[at];
+  let h = `<div class="msg todd"><div class="who">You</div>${esc(c.todd)}</div>`;
+  h += `<div class="msg ${c.redo ? 'old' : ''}"><div class="who">Agent${c.redo ? ' (first answer)' : ''}</div>${esc(c.reply)}</div>`;
+  h += `<div class="flag ${c.verdict.pass ? 'pass' : ''}"><b>${c.verdict.pass ? 'Check passed' : 'Check caught this answer. Redoing it.'}</b><ul>${c.verdict.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+  if (c.redo) {
+    h += `<div class="msg"><div class="who">Agent (redone)</div>${esc(c.redo)}</div>`;
+    h += `<p class="note">What actually happened today without the check: you had to write back "${esc(c.toddAfter)}".</p>`;
+  }
+  document.getElementById('chat').innerHTML = h;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+render();
+</script>
+</body>
+</html>
