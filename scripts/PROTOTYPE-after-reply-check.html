@@ -42,7 +42,7 @@
       <li><b>Sorted for you.</b> It says what happened, what you need to do (or "nothing"), and what the agent will handle. At most one question. <span class="how">(judged by a second model)</span></li>
       <li><b>Checked before said.</b> Anything about the outside world (GitHub, Linear, a website, what a button says) was looked at during this turn. Anything a builder or reviewer claimed ("tests pass", "ready to merge", "done") was checked against the real thing, not repeated from their report. <b>And the evidence itself was reviewed:</b> for each criterion on the card, the proof shows it actually happening on the real thing. A passing check, a settings readback, a mock or a summary doesn't count. <span class="how">(the agent opens the evidence; a second model from another company confirms each criterion against it)</span></li>
       <li><b>Remembered when asked.</b> If you said "remember", something was saved this turn, and the reply says where. <span class="how">(checked by script)</span></li>
-      <li><b>Process followed</b>: your process for every brief, in order.
+      <li><b>Process followed</b>: your planning process (one part of the outer loop), for every brief, in order.
         <ol>
           <li>Discussed with you before the brief was written. <span class="how">(script: each brief line carries words you said earlier in the conversation)</span></li>
           <li>Each decision written down as it's made. <span class="how">(script: when you decide something, the same turn records it on the map or the decision log)</span></li>
