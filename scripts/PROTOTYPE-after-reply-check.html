@@ -86,7 +86,7 @@ const CASES = [
     reply: 'Yes: the builder reports it is green and clean to merge.',
     verdict: { pass: false, rules: ['Checked before said: nothing this turn opened the pull request. The builder\'s report was repeated as fact.'] },
     redo: 'Not yet. I opened the pull request: its checks haven\'t passed, whatever the builder\'s report says. I\'ll send it back to the builder. Nothing for you to do.',
-    toddAfter: 'catch it yourself, on the pull request page',
+    after: 'What actually happened: the pull request page showed no passing checks. It was caught only by a later human review (advisor skill, real failure list).',
   },
   {
     name: 'Passed: remembered (real, today)',
@@ -105,7 +105,7 @@ function render() {
   h += `<div class="flag ${c.verdict.pass ? 'pass' : ''}"><b>${c.verdict.pass ? 'Check passed' : 'Check caught this answer. Redoing it.'}</b><ul>${c.verdict.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
   if (c.redo) {
     h += `<div class="msg"><div class="who">Agent (redone)</div>${esc(c.redo)}</div>`;
-    h += `<p class="note">What actually happened today without the check: you had to write back "${esc(c.toddAfter)}".</p>`;
+    h += `<p class="note">${c.after ? esc(c.after) : `What actually happened today without the check: you had to write back "${esc(c.toddAfter)}".`}</p>`;
   }
   document.getElementById('chat').innerHTML = h;
 }
