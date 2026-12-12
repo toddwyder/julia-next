@@ -15,7 +15,7 @@ export function DemoRecipeProvider({ dataset, children }) {
       {pathname === '/recipes/new' ? (
         <main className={styles.apothecaryPage}>
           <h1 className={styles.displayHeading}>Preview only</h1>
-          <p>This synthetic library is read-only. Manual Entry and saving are available in the household library.</p>
+          <p>This synthetic library is read-only. Add recipe and saving are available in the household library.</p>
           <Link href="/recipes">Back to the Library</Link>
         </main>
       ) : children}
