@@ -1,11 +1,11 @@
 # AGENTS.md — Julia
 
-Read /home/ubuntu/home/AGENTS.md first; it holds the shared rules. This file holds what is specific to Julia, the household recipe app.
+This file holds what is specific to Julia, the household recipe app.
 
 ## Work
 - A specific model lives in the pstack models file or settings; `node scripts/check-agent-brief.mjs` flags a criterion that names one.
 - `check-branch-pr` fails any branch that is pushed without a pull request.
-- Skills come from `/home/ubuntu/home`; this repo keeps only its own three in `.agents/skills/`: `verify-julia`, `verify-recipes-formally`, and `verify-slice-latch`. Edit a skill in the folder it lives in.
+- This repo keeps its own three skills in `.agents/skills/`: `verify-julia`, `verify-recipes-formally`, and `verify-slice-latch`.
 
 ## Enforced rules
 
