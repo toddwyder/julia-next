@@ -59,7 +59,7 @@ export default function LibraryPage() {
         {read.status === 'error' ? <p role="alert">Julia could not reach the recipe library. Check the connection and try again.</p> : null}
         {recipes && !groups.length ? <div className={styles.apEmpty}>
           <p>{searching || under30 ? "I couldn't find that in my library." : 'Your library is empty.'}</p>
-          <p>{searching || under30 ? 'Try another search or turn off Under 30 minutes.' : 'Add your first recipe with Manual Entry.'}</p>
+          <p>{searching || under30 ? 'Try another search or turn off Under 30 minutes.' : 'Use Add recipe to save your first recipe.'}</p>
         </div> : null}
         {groups.map(group => (
           <section key={group.letter} aria-labelledby={`letter-${group.letter}`}>

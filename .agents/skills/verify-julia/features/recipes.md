@@ -1,6 +1,6 @@
 # Julia recipes: sign in, add one and find it by title
 
-The Library lists the household's recipes, alphabetical by title. Manual Entry adds one, and each recipe opens at its own address with the typed text unchanged. The recipe pages open only for a Google account on the household list.
+The Library lists the household's recipes, alphabetical by title. Add recipe adds one, and each recipe opens at its own address with the typed text unchanged. The recipe pages open only for a Google account on the household list.
 
 **Driven by** `tests/household/sign-in.e2e.ts`, `tests/household/library.e2e.ts`, `tests/household/saving.e2e.ts` and `tests/household/recipe-form-look.e2e.ts`, in a local run only: they sign in and write, so they need the Firebase emulators, which the config starts and a preview has none of.
 
@@ -22,7 +22,7 @@ The Library lists the household's recipes, alphabetical by title. Manual Entry a
 
 - Every page has the masthead at the top: the Julia logo (link named `Julia`) goes home, the `Library` tab goes to `/recipes`.
 - A signed-out Library offers `Sign in with Google`. The Google popup comes from the Auth emulator, where any email and password is accepted; the household is the two addresses in `tests/household/household.ts`.
-- Signed in, `Manual Entry` opens the form. A recipe row opens that recipe. Both members see the same library, because it belongs to the household rather than the browser.
+- Signed in, `Add recipe` opens the form. A recipe row opens that recipe. Both members see the same library, because it belongs to the household rather than the browser.
 - `Back to the Library` returns to the list; the browser's own Back button works too.
 
 ## Driving it with Playwright CLI

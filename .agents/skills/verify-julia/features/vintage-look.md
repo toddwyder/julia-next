@@ -13,7 +13,7 @@ The recipe screens use the type, colours and layout recorded in `docs/design/vin
 
 ## How to get to it (user POV)
 
-Open any page. The masthead is at the top. Go to Library, then Manual Entry, then save a recipe to see its page.
+Open any page. The masthead is at the top. Go to Library, then Add recipe, then save a recipe to see its page.
 
 ## Driving it with Playwright CLI
 

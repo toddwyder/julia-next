@@ -216,3 +216,29 @@ test('a destination that is not available yet says so and stays put', async ({ a
   await expect(notice).toHaveCount(0);
   await expect(browser).toHaveURL(/\/recipes$/);
 });
+
+test('the Import notice points to Add recipe', async ({ app, screen }) => {
+  await app.open('/recipes');
+  await screen.getByRole('button', 'Import').first().tap();
+  const notice = screen.getByRole('status').filter({ hasText: 'Import is unavailable.' });
+  await expect(notice).toHaveText('Import is unavailable. Use Add recipe in the household library.');
+  await app.screenshot('apothecary-import-notice');
+});
+
+test('no screen calls adding a recipe Manual Entry', async ({ app, browser, screen }) => {
+  const shown = [];
+  const read = async () => shown.push(await browser.evaluate(() => document.body.innerText));
+  await app.open('/');
+  await read();
+  await app.open('/recipes');
+  await screen.getByRole('button', 'Import').first().tap();
+  await read();
+  await screen.getByLabel('Search your collection').fill('nothing matches this');
+  await read();
+  await app.open('/recipes/demo-crackers');
+  await read();
+  await app.open('/recipes/new');
+  await screen.getByRole('heading', 'Preview only').waitFor();
+  await read();
+  expect(shown.filter(text => /manual entry/i.test(text))).toEqual([]);
+});

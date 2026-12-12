@@ -58,6 +58,15 @@ test('a saved recipe survives a reload, shows the typed text exactly, and opens 
   expect({ saved, reloaded, found, otherMember }).toEqual({ saved: TYPED, reloaded: TYPED, found: TYPED, otherMember: TYPED });
 });
 
+test('an empty library tells you to use Add recipe', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await app.open('/recipes');
+  await expect(screen.getByText('Use Add recipe to save your first recipe.')).toBeVisible();
+  const text = await browser.evaluate(() => document.body.innerText);
+  await app.screenshot('household-empty-library');
+  expect(text).not.toMatch(/manual entry/i);
+});
+
 test('an empty search lists recipes alphabetically', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await save(app, browser, screen, A);
