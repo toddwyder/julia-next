@@ -26,9 +26,8 @@ test('agent instructions use the trial rulebook and the runbook marks Factory re
   assert.match(runbook, /Todd/);
   assert.doesNotMatch(runbook, /Tick as you go|Finish the card/);
   const trial = read('AGENTS.md');
-  // The shared rules (poteto-mode, Linear and GitHub, finishing a card) live in home's AGENTS.md;
-  // this repo's AGENTS.md sends agents there first and keeps only Julia's own rules.
-  assert.match(trial, /^Read \/home\/ubuntu\/home\/AGENTS\.md first/m);
+  assert.match(trial, /^This file holds what is specific to Julia/m);
+  assert.doesNotMatch(trial, /\/home\/ubuntu\/home/);
   assert.doesNotMatch(trial, /scripts\/scorecard\.mjs|stop-ping/);
   assert.doesNotMatch(trial, /15 minutes with no activity|pauses on a runaway/);
   assert.doesNotMatch(trial, /one \$10 total model budget|Spending is \$0|cost readback above \$0 stops/);
