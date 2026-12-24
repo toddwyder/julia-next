@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 
+import { foldText } from '../../../lib/recipe-display';
 import { sameSource } from '../../../lib/recipe-import';
 import styles from '../recipes.module.css';
 
@@ -11,9 +12,16 @@ export function findSameSource(recipes, address) {
   return address ? recipes.find(recipe => recipe.source?.url && sameSource(recipe.source.url, address)) : undefined;
 }
 
-/** The recipe already in the library under this name. */
+const plain = text => foldText(text).replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+
+/** The recipe already in the library with the same ingredients and steps, or undefined. */
+export function findSameWords(recipes, { ingredients, steps }) {
+  const words = plain(`${ingredients}\n${steps}`);
+  return recipes.find(({ content }) => content.kind === 'written' && plain(`${content.ingredients}\n${content.steps}`) === words);
+}
+
+/** The recipe already in the library under this name, or undefined. */
 export function findSameTitle(recipes, title) {
-  const plain = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
   return recipes.find(recipe => plain(recipe.title) === plain(title));
 }
 

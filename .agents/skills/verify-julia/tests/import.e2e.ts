@@ -90,6 +90,11 @@ test('a reload brings back the review with its corrections, Enter does not keep 
   await expect(screen.getByRole('alert').filter({ hasText: 'You already have a recipe with this name: Harbour Stew' })).toBeVisible();
   await screen.getByRole('button', 'Keep this one too').tap();
   await browser.waitForURL(KEPT);
+
+  await openReview(app, screen, COPIED_PAGE);
+  await screen.getByLabel('Title').fill('Another Name');
+  await screen.getByRole('button', 'Keep').tap();
+  await expect(screen.getByRole('alert').filter({ hasText: 'You already have this: harbour stew' })).toBeVisible();
   await app.open('/recipes');
   await expect(browser.locator(ENTRIES)).toHaveCount(15);
 });

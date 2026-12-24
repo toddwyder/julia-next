@@ -498,7 +498,7 @@
 .importPair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: end; }
 .importHint { color: var(--ap-umber); font-size: 17px; overflow-wrap: anywhere; }
 .importNote { padding: 12px 16px; border: 1.5px solid var(--ap-umber); border-radius: 6px; background: #efe2cf; font-size: 17px; }
-.importAlert { padding: 12px 16px; border: 2px solid var(--ap-madder); border-radius: 6px; background: var(--ap-clean); font-size: 18px; overflow-wrap: anywhere; }
+.importAlert { padding: 12px 16px; border: 0; border-left: 5px solid var(--ap-madder); border-radius: 4px; background: #f3ddd2; font-size: 18px; overflow-wrap: anywhere; }
 .importAlert p + p { margin-top: 8px; }
 .importLink { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; font-size: 17px; overflow-wrap: anywhere; }
 .importActions { display: flex; flex-wrap: wrap; gap: 12px; }

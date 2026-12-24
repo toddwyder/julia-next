@@ -6,7 +6,7 @@ import { fieldsToKeep, missingNote } from '../../../lib/import-review';
 import { isWebAddress } from '../../../lib/recipe-record';
 import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
-import AlreadyKept, { findSameSource, findSameTitle } from './already-kept';
+import AlreadyKept, { findSameSource, findSameTitle, findSameWords } from './already-kept';
 
 const FEW_LINES = 8;
 
@@ -73,14 +73,14 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     try {
       // A Keep whose answer was lost has already stored this id, so that one is not a copy.
       const others = copyIsFine ? [] : (await library.loadLibrary()).filter(recipe => recipe.id !== id);
-      const linked = findSameSource(others, checked.fields.source);
-      const same = linked ?? findSameTitle(others, checked.fields.title);
+      const copy = findSameSource(others, checked.fields.source) ?? findSameWords(others, checked.fields);
+      const same = copy ?? findSameTitle(others, checked.fields.title);
       if (!same) {
         await library.keepRecipe(id, checked.fields);
         onKept(id);
         return;
       }
-      setAlready({ recipe: same, byName: !linked });
+      setAlready({ recipe: same, byName: !copy });
     } catch {
       setProblem({ field: null, text: 'Julia could not keep this recipe. Everything is still on this page, so press Keep to try again.' });
     }
@@ -148,7 +148,10 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
         {problemAt(null)}
         {already ? <AlreadyKept {...already} again="Keep this one too" onAgain={() => keep(true)} /> : null}
         <div className={styles.importActions}>
-          <button type="submit" className={styles.solidButton} aria-disabled={keeping}>{keeping ? 'Keeping...' : 'Keep'}</button>
+          <button type="submit" className={styles.solidButton} aria-disabled={keeping} onClick={event => {
+            // The second half of a double press must not answer a question the first half raised.
+            if (event.detail > 1) event.preventDefault();
+          }}>{keeping ? 'Keeping...' : 'Keep'}</button>
           <button type="button" className={styles.quietButton} disabled={keeping} onClick={onDiscard}>Discard</button>
         </div>
       </form>
