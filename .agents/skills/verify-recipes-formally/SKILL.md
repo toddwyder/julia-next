@@ -43,7 +43,7 @@ Assumed, and therefore outside the model:
 
 ## Coverage record
 
-Confirmed to describe these files at commit `4a7831e`. Move that commit forward only after you have read the verification against the code at the new commit.
+Confirmed to describe these files at commit `c812689`. Move that commit forward only after you have read the verification against the code at the new commit.
 
 | Model part (`formal/recipes/Recipes.tla`) | Code it stands for |
 | --- | --- |
