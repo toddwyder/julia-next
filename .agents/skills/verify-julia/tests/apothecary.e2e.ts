@@ -287,9 +287,16 @@ test('written Cook mode from the synthetic library keeps original text and resum
   await expect(screen.getByTestId('recipe-steps')).toBeVisible();
   expect(await browser.evaluate(() => ({ ingredients: document.querySelector('[data-testid="recipe-ingredients"]').textContent, steps: document.querySelector('[data-testid="recipe-steps"]').textContent }))).toEqual(original);
   await screen.getByRole('link', '← Library').tap();
+  await expect(browser).toHaveURL(/\/recipes$/);
   await screen.getByLabel('Search your collection').fill('Lemon Herb Chickpeas');
   await screen.getByRole('link', 'Lemon Herb Chickpeas').tap();
+  await expect(browser).toHaveURL(/\/recipes\/demo-written-chickpeas$/);
+  await expect(screen.getByTestId('recipe-title')).toHaveText('Lemon Herb Chickpeas');
+  await expect(screen.getByRole('button', 'Start cooking')).toBeVisible();
   await browser.reload();
+  await expect(browser).toHaveURL(/\/recipes\/demo-written-chickpeas$/);
+  await expect(screen.getByTestId('recipe-title')).toHaveText('Lemon Herb Chickpeas');
+  await expect(screen.getByRole('button', 'Start cooking')).toBeVisible();
   await screen.getByRole('button', 'Start cooking').tap();
   await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
   await expect(screen.getByRole('region', 'Step 2')).toContainText('Whisk lemon juice and olive oil.');
