@@ -482,6 +482,33 @@
 .writtenSteps { white-space: normal; }
 .writtenStep { display: block; margin-bottom: 20px; font-size: 20px; line-height: 1.7; white-space: pre-wrap; }
 .unavailable { font-size: 16px; color: var(--ap-umber); line-height: 1.7; }
+.writtenMeta { max-width: 45%; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.importForm { display: flex; flex-direction: column; gap: 18px; }
+.importForm p { margin: 0; }
+.importForm .displayHeading { margin-bottom: 0; }
+.importForm .displayHeading:focus { outline: 0; }
+.importField { min-width: 0; }
+.importField label { display: block; margin-bottom: 6px; color: var(--ap-umber); font: 19px/1.3 var(--ap-caps); font-variant: small-caps; letter-spacing: .02em; }
+.importField input, .importField textarea { display: block; width: 100%; padding: 12px 16px; border: 2px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); color: var(--ap-ink); font: 18px/1.6 var(--ap-reading); }
+.importField input { min-height: 52px; }
+.importField textarea { resize: vertical; }
+.importField textarea:read-only { background: #efe2cf; }
+.importField [aria-invalid] { border-color: var(--ap-madder); }
+.importPair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: end; }
+.importHint { color: var(--ap-umber); font-size: 17px; overflow-wrap: anywhere; }
+.importNote { padding: 12px 16px; border: 1.5px solid var(--ap-umber); border-radius: 6px; background: #efe2cf; font-size: 17px; }
+.importAlert { padding: 12px 16px; border: 2px solid var(--ap-madder); border-radius: 6px; background: var(--ap-clean); font-size: 18px; overflow-wrap: anywhere; }
+.importAlert p + p { margin-top: 8px; }
+.importLink { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; font-size: 17px; overflow-wrap: anywhere; }
+.importActions { display: flex; flex-wrap: wrap; gap: 12px; }
+.solidButton, .quietButton { min-height: 46px; padding: 8px 18px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
+.solidButton { min-width: 160px; border-color: var(--ap-madder); background: var(--ap-madder); color: #fffdf8; }
+.solidButton:hover { background: #893e31; }
+.solidButton:disabled, .solidButton[aria-disabled='true'], .quietButton:disabled { opacity: .5; cursor: default; }
+.leftOut { border: 2px solid var(--ap-umber); background: #efe2cf; }
+.leftOut summary { padding: 12px 16px; min-height: 46px; color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
+.leftOutPaper { padding: 12px 16px; border-top: 2px solid var(--ap-umber); background: var(--ap-clean); font-size: 17px; overflow-wrap: anywhere; }
+.leftOutPaper > p { margin-bottom: 12px; font-style: italic; color: var(--ap-umber); }
 @keyframes unfold { from { clip-path: inset(0 0 12px); } to { clip-path: inset(0); } }
 @media (max-width: 900px) {
   .apothecaryPage { width: auto; margin: 0 18px; padding-top: 18px; }
@@ -505,6 +532,7 @@
   .entryTop { display: block; }
   .entryTitle { display: block; font-size: 18px; line-height: 1.4; }
   .entryMeta { display: block; margin-top: 6px; font-size: 14px; }
+  .writtenMeta { max-width: none; text-align: left; }
   .entryBottom { display: block; }
   .keyIngredients { display: block; font-size: 15px; }
   .synthetic { display: block; margin-top: 4px; font-size: 14px; }
@@ -523,6 +551,7 @@
   .stepLabel { padding: 12px 10px 12px 52px; }
   .stepNumber { left: 7px; font-size: 44px; }
   .nutritionSummary { gap: 12px; }
+  .importActions > button { flex: 1; }
   .nutritionSummary dt { font-size: 19px; }
   .nutritionSummary dd { font-size: 19px; }
 }
