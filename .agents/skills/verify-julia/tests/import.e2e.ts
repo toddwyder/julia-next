@@ -69,6 +69,31 @@ test('Discard saves nothing and returns to the box', async ({ app, browser, scre
   expect(await browser.evaluate(() => localStorage.getItem('julia.practice-library.v1'))).toBe(null);
 });
 
+test('a reload brings back the review with its corrections, Enter does not keep it, and an empty half is asked about once', async ({ app, browser, screen }) => {
+  await openReview(app, screen, COPIED_PAGE);
+  await screen.getByLabel('Title').fill('Harbour Stew');
+  await browser.reload();
+  await expect(screen.getByRole('heading', 'Check the recipe')).toBeVisible();
+  await expect(screen.getByLabel('Title')).toHaveValue('Harbour Stew');
+  await screen.getByLabel('Title').press('Enter');
+  await expect(browser).toHaveURL(/\/recipes\/import$/);
+  await screen.getByLabel('Ingredients, one on each line').fill('');
+  await screen.getByRole('button', 'Keep').tap();
+  await expect(screen.getByRole('alert').filter({ hasText: 'This recipe has no ingredients.' })).toBeVisible();
+  await screen.getByRole('button', 'Keep').tap();
+  await browser.waitForURL(KEPT);
+  await expect(screen.getByTestId('recipe-title')).toHaveText('Harbour Stew');
+
+  await openReview(app, screen, COPIED_PAGE);
+  await screen.getByLabel('Title').fill('harbour stew');
+  await screen.getByRole('button', 'Keep').tap();
+  await expect(screen.getByRole('alert').filter({ hasText: 'You already have a recipe with this name: Harbour Stew' })).toBeVisible();
+  await screen.getByRole('button', 'Keep this one too').tap();
+  await browser.waitForURL(KEPT);
+  await app.open('/recipes');
+  await expect(browser.locator(ENTRIES)).toHaveCount(15);
+});
+
 test('text with no recipe in it opens the review with every line under Left out, and Keep says what is missing', async ({ app, browser, screen }) => {
   await openReview(app, screen, 'A quiet evening by the harbour\nNothing was cooked that day');
   await expect(screen.getByText(/Everything you pasted is under Left out/)).toBeVisible();

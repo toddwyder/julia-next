@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { loadProgress, saveProgress } from '../../../lib/import-progress';
 import { importProblem } from '../../../lib/import-review';
 import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
@@ -10,6 +11,8 @@ import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
 import AlreadyKept, { findSameSource } from './already-kept';
 import Review from './review';
+
+const sameSite = (one, other) => new URL(one).hostname.replace(/^www\./, '') === new URL(other).hostname.replace(/^www\./, '');
 
 export default function ImportPage() {
   const library = useRecipeSource();
@@ -24,8 +27,11 @@ export default function ImportPage() {
   const read = useRef(null);
   const onScreen = useRef(false);
   const kept = useRef(false);
+  const restored = useRef(false);
+  const savedReview = useRef(null);
 
   function startOver() {
+    saveProgress(library.scope, { input: '', failedLink: '', review: null });
     setInput('');
     setFailedLink('');
     setProblem(null);
@@ -51,22 +57,39 @@ export default function ImportPage() {
     if (problem) box.current?.focus();
   }, [problem]);
 
+  // The first run only looks for an import that a reload cut short.
+  useEffect(() => {
+    if (restored.current) {
+      // An open review saves its own corrections, which this copy does not have.
+      if (!review || review !== savedReview.current) saveProgress(library.scope, { input, failedLink, review });
+      savedReview.current = review;
+      return;
+    }
+    restored.current = true;
+    const progress = loadProgress(library.scope);
+    if (!progress) return;
+    setInput(progress.input);
+    setFailedLink(progress.failedLink);
+    setReview(progress.review);
+  }, [library.scope, input, failedLink, review]);
+
   // The id is made here, once per review, so every press of Keep on this review
   // stores the same one recipe.
-  function openReview(draft) {
-    setReview({ id: newRecipeId(), draft });
+  function openReview(draft, copyAllowed = false) {
+    setReview({ id: newRecipeId(), draft, copyAllowed });
   }
 
   function fail(status, link) {
     const found = importProblem(status);
     if (found.paste) {
-      setFailedLink(link);
+      // A site's front page is nobody's recipe, so it is not worth keeping.
+      if (new URL(link).pathname !== '/') setFailedLink(link);
       setInput('');
     }
     setProblem(found);
   }
 
-  async function readLink(link) {
+  async function readLink(link, copyAllowed = false) {
     if (!navigator.onLine) return fail('offline', link);
     read.current?.abort();
     const { signal } = read.current = new AbortController();
@@ -77,22 +100,22 @@ export default function ImportPage() {
     try {
       // The library may be out of reach; Keep looks again before it stores anything.
       const recipes = await library.loadLibrary().catch(() => []);
-      same = findSameSource(recipes, link);
+      if (!copyAllowed) same = findSameSource(recipes, link);
       if (!same && !signal.aborted) {
         const response = await fetch('/api/recipe-import', {
           method: 'POST', signal, body: JSON.stringify({ url: link }),
           headers: { ...await library.importHeaders(), 'Content-Type': 'application/json' },
         });
         ({ status, draft } = await response.json());
-        if (draft) same = findSameSource(recipes, draft.source);
+        if (draft && !copyAllowed) same = findSameSource(recipes, draft.source);
       }
     } catch {
       status = navigator.onLine ? 'failed' : 'offline';
     }
     if (signal.aborted) return;
     setReading(false);
-    if (same) setAlready(same);
-    else if (draft) openReview(draft);
+    if (same) setAlready({ recipe: same, link });
+    else if (draft) openReview(draft, copyAllowed);
     else fail(status, link);
   }
 
@@ -109,14 +132,9 @@ export default function ImportPage() {
       readLink(pasted.url);
     } else {
       const draft = readRecipeText(pasted.text);
-      openReview({ ...draft, source: failedLink || draft.source });
+      // A page that names its own address on another site is not the page that failed.
+      openReview({ ...draft, source: failedLink && (!draft.source || sameSite(draft.source, failedLink)) ? failedLink : draft.source });
     }
-  }
-
-  function retryLink() {
-    setProblem(null);
-    setAlready(null);
-    readLink(failedLink);
   }
 
   function stopReading() {
@@ -128,6 +146,7 @@ export default function ImportPage() {
   function handleKept(id) {
     if (!onScreen.current) return startOver();
     kept.current = true;
+    saveProgress(library.scope, { input: '', failedLink: '', review: null });
     router.replace(`/recipes/${id}`);
   }
 
@@ -136,7 +155,8 @@ export default function ImportPage() {
     requestAnimationFrame(() => box.current?.focus());
   }
 
-  if (review) return <Review key={review.id} id={review.id} draft={review.draft} onKept={handleKept} onDiscard={handleDiscard} />;
+  if (review) return <Review key={review.id} {...review} onKept={handleKept} onDiscard={handleDiscard}
+    onEdit={fields => saveProgress(library.scope, { input, failedLink, review: { ...review, draft: { ...review.draft, ...fields } } })} />;
 
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
@@ -150,8 +170,7 @@ export default function ImportPage() {
           <p>{problem.text}</p>
           {problem.how ? <p>{problem.how}</p> : null}
         </div> : null}
-        {problem?.retry ? <div><button type="button" className={styles.quietButton} onClick={retryLink}>Try the link again</button></div> : null}
-        {already ? <AlreadyKept recipe={already} /> : null}
+        {already ? <AlreadyKept recipe={already.recipe} again="Read the link again anyway" onAgain={() => { setAlready(null); readLink(already.link, true); }} /> : null}
         <div className={styles.importField}>
           <label htmlFor="import-input">Paste a link, or the recipe&rsquo;s text</label>
           <textarea id="import-input" ref={box} rows={7} value={input} readOnly={reading} aria-describedby={problem ? 'import-problem import-promise' : 'import-promise'}

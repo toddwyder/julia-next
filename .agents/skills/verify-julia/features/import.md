@@ -7,12 +7,13 @@ Import brings a recipe in from its web link, or from the text of its page when t
 ## Sub-features
 
 - `import-link`: a link to a page that publishes its recipe opens the review with title, serves, total time, ingredients, preparation and source filled in.
-- `import-refused`: a site that refuses says so, keeps and shows the link, clears the box and puts the cursor in it. Text pasted next keeps that link as its source.
-- `import-text`: a whole copied page, menus and comments included, opens the review. Lines that fit nowhere are under `Left out (N lines)`, folded when there are many.
+- `import-refused`: a site that refuses, or a page with no recipe Julia can pick out, says so, keeps and shows the link, clears the box and puts the cursor in it. Text pasted next keeps that link as its source.
+- `import-text`: a whole copied page, menus and comments included, opens the review. Lines that fit nowhere are under `Left out (N lines)`, folded when there are many, and opened with a warning when they look like more of the recipe.
 - `import-nothing-found`: text with no recipe in it still opens the review, with every line under Left out and a sentence saying so.
-- `import-keep`: Keep needs a title, and ingredients or preparation. It opens the kept recipe; Back does not offer it again. Pressing it twice, or again after a failure, stores one recipe.
+- `import-keep`: Keep needs a title, and ingredients or preparation. It asks once before keeping a recipe without one of the two. Enter in a one-line box does not keep. It opens the kept recipe; Back does not offer it again. Pressing it twice, or again after a failure, stores one recipe.
 - `import-discard`: Discard returns to an empty box and saves nothing.
-- `import-same-link`: a link already in the library answers `You already have this: <title>` with a link to it. Scheme, `www.`, tracking parameters and the part after `#` do not make a link different.
+- `import-same-link`: a link already in the library answers `You already have this: <title>` with a link to it. Scheme, `www.`, tracking parameters and the part after `#` do not make a link different. A recipe with a name already in the library is asked about at Keep. Both can be overruled.
+- `import-comeback`: a reload brings back the box or the review with its corrections, in the same tab.
 - `import-facts`: serves, time and source show on the recipe page and in the library, `Under 30 minutes` counts the time, and search finds the site's name.
 
 ## How to get to it (user POV)

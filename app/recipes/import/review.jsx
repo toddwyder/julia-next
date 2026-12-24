@@ -3,9 +3,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { fieldsToKeep, missingNote } from '../../../lib/import-review';
+import { isWebAddress } from '../../../lib/recipe-record';
 import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
-import AlreadyKept, { findSameSource } from './already-kept';
+import AlreadyKept, { findSameSource, findSameTitle } from './already-kept';
 
 const FEW_LINES = 8;
 
@@ -31,12 +32,19 @@ function GrowingBox(props) {
   return <textarea ref={box} rows={3} onInput={fit} {...props} />;
 }
 
-export default function Review({ id, draft, onKept, onDiscard }) {
+// Enter in a one-line box would press Keep before the rest has been looked at.
+function stopEnter(event) {
+  if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault();
+}
+
+export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDiscard }) {
   const library = useRecipeSource();
   const [problem, setProblem] = useState(null);
   const [already, setAlready] = useState(null);
   const [keeping, setKeeping] = useState(false);
   const busy = useRef(false);
+  const agreed = useRef(null);
+  const form = useRef(null);
   const heading = useRef(null);
   const note = missingNote(draft);
   const { leftOut } = draft;
@@ -47,28 +55,32 @@ export default function Review({ id, draft, onKept, onDiscard }) {
     heading.current?.focus({ preventScroll: true });
   }, []);
 
-  async function handleKeep(event) {
-    event.preventDefault();
+  async function keep(copyIsFine) {
     if (busy.current) return;
-    const form = event.currentTarget;
-    const checked = fieldsToKeep(new FormData(form), draft.source);
+    const checked = fieldsToKeep(new FormData(form.current));
+    const wrong = checked.problem ?? (checked.ask?.field === agreed.current ? null : checked.ask);
+    agreed.current = checked.ask?.field ?? null;
     setAlready(null);
-    setProblem(checked.problem ?? null);
-    if (checked.problem) {
-      form.elements.namedItem(checked.problem.field).focus();
+    setProblem(wrong ?? null);
+    if (wrong) {
+      const box = form.current.elements.namedItem(wrong.field);
+      box.focus({ preventScroll: true });
+      box.parentElement.scrollIntoView({ block: 'start' });
       return;
     }
     busy.current = true;
     setKeeping(true);
     try {
       // A Keep whose answer was lost has already stored this id, so that one is not a copy.
-      const same = draft.source ? findSameSource((await library.loadLibrary()).filter(recipe => recipe.id !== id), draft.source) : undefined;
+      const others = copyIsFine ? [] : (await library.loadLibrary()).filter(recipe => recipe.id !== id);
+      const linked = findSameSource(others, checked.fields.source);
+      const same = linked ?? findSameTitle(others, checked.fields.title);
       if (!same) {
         await library.keepRecipe(id, checked.fields);
         onKept(id);
         return;
       }
-      setAlready(same);
+      setAlready({ recipe: same, byName: !linked });
     } catch {
       setProblem({ field: null, text: 'Julia could not keep this recipe. Everything is still on this page, so press Keep to try again.' });
     }
@@ -82,46 +94,59 @@ export default function Review({ id, draft, onKept, onDiscard }) {
     'aria-describedby': problem?.field === name ? 'review-problem' : undefined,
   });
 
+  const problemAt = name => problem?.field === name ? <p className={styles.importAlert} role="alert" id="review-problem">{problem.text}</p> : null;
+
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
-      <form onSubmit={handleKeep} noValidate className={styles.importForm}>
+      <form ref={form} noValidate className={styles.importForm} onKeyDown={stopEnter}
+        onSubmit={event => { event.preventDefault(); keep(copyAllowed); }} onInput={() => onEdit(Object.fromEntries(new FormData(form.current)))}>
         <h1 className={styles.displayHeading} ref={heading} tabIndex={-1}>Check the recipe</h1>
         <p className={styles.importHint}>Fix anything that looks wrong. Nothing is saved until you press Keep.</p>
         {note ? <p className={styles.importNote}>{note}</p> : null}
-        {draft.source ? <p className={styles.importHint}>
+        {isWebAddress(draft.source) ? <p className={styles.importHint}>
           From <a href={draft.source} target="_blank" rel="noopener noreferrer">{new URL(draft.source).hostname.replace(/^www\./, '')}<span className={styles.srOnly}> (opens in a new tab)</span></a>
         </p> : null}
         <div className={styles.importField}>
           <label htmlFor="review-title">Title</label>
+          {problemAt('title')}
           <input {...field('title')} type="text" autoComplete="off" defaultValue={draft.title} />
         </div>
         <div className={styles.importPair}>
           <div className={styles.importField}>
             <label htmlFor="review-yield">Serves or makes</label>
+          {problemAt('yield')}
             <input {...field('yield')} type="text" autoComplete="off" defaultValue={draft.yield} />
           </div>
           <div className={styles.importField}>
             <label htmlFor="review-totalMinutes">Total time in minutes</label>
+          {problemAt('totalMinutes')}
             <input {...field('totalMinutes')} type="text" inputMode="numeric" autoComplete="off" defaultValue={draft.totalMinutes ?? ''} />
           </div>
         </div>
         <div className={styles.importField}>
           <label htmlFor="review-ingredients">Ingredients, one on each line</label>
+          {problemAt('ingredients')}
           <GrowingBox {...field('ingredients')} defaultValue={draft.ingredients} />
         </div>
         <div className={styles.importField}>
           <label htmlFor="review-steps">Preparation, one step on each line</label>
+          {problemAt('steps')}
           <GrowingBox {...field('steps')} defaultValue={draft.steps} />
         </div>
-        {leftOut.length ? <details className={styles.leftOut} open={nothingFound || leftOut.length <= FEW_LINES}>
+        <div className={styles.importField}>
+          <label htmlFor="review-source">Web link</label>
+          {problemAt('source')}
+          <input {...field('source')} type="text" inputMode="url" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} defaultValue={draft.source} />
+        </div>
+        {leftOut.length ? <details className={styles.leftOut} open={nothingFound || draft.unsure || leftOut.length <= FEW_LINES}>
           <summary>Left out ({leftOut.length} {leftOut.length === 1 ? 'line' : 'lines'})</summary>
           <div className={styles.leftOutPaper}>
             <p>These lines are not in the recipe above. If one belongs there, copy it into a box.</p>
             <div data-testid="left-out">{leftOut.map((line, index) => <p key={index}>{line}</p>)}</div>
           </div>
         </details> : null}
-        {problem ? <p className={styles.importAlert} role="alert" id="review-problem">{problem.text}</p> : null}
-        {already ? <AlreadyKept recipe={already} /> : null}
+        {problemAt(null)}
+        {already ? <AlreadyKept {...already} again="Keep this one too" onAgain={() => keep(true)} /> : null}
         <div className={styles.importActions}>
           <button type="submit" className={styles.solidButton} aria-disabled={keeping}>{keeping ? 'Keeping...' : 'Keep'}</button>
           <button type="button" className={styles.quietButton} disabled={keeping} onClick={onDiscard}>Discard</button>
