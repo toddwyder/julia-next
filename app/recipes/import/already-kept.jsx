@@ -27,7 +27,10 @@ export function findSameTitle(recipes, title) {
 
 export default function AlreadyKept({ recipe, byName = false, again, onAgain }) {
   const link = useRef(null);
-  useEffect(() => { link.current?.focus(); }, [recipe]);
+  useEffect(() => {
+    link.current?.focus({ preventScroll: true });
+    link.current?.closest('[role=alert]').scrollIntoView({ block: 'center' });
+  }, [recipe]);
   return <div className={styles.importAlert} role="alert">
     <p>{byName ? 'You already have a recipe with this name' : 'You already have this'}: {recipe.title}</p>
     <p><Link ref={link} href={`/recipes/${recipe.id}`}>Open the recipe you have</Link></p>

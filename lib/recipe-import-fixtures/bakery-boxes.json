@@ -16,5 +16,9 @@
   ],
   "yield": "1 loaf",
   "totalMinutes": 240,
-  "source": ""
+  "source": "",
+  "doubts": [
+    "The dough can rest in the fridge overnight at this point.",
+    "Wet hands stop the dough from sticking."
+  ]
 }

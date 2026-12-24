@@ -47,7 +47,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const form = useRef(null);
   const heading = useRef(null);
   const note = missingNote(draft);
-  const { leftOut } = draft;
+  const { leftOut, doubts = [] } = draft;
   const nothingFound = !draft.ingredients && !draft.steps;
 
   useEffect(() => {
@@ -103,6 +103,10 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
         <h1 className={styles.displayHeading} ref={heading} tabIndex={-1}>Check the recipe</h1>
         <p className={styles.importHint}>Fix anything that looks wrong. Nothing is saved until you press Keep.</p>
         {note ? <p className={styles.importNote}>{note}</p> : null}
+        {doubts.length ? <div className={styles.importNote} data-testid="doubts">
+          <p>Julia left {doubts.length === 1 ? 'this line' : 'these lines'} out and is not sure. If {doubts.length === 1 ? 'it' : 'any'} belongs in the recipe, copy it into a box below.</p>
+          <ul>{doubts.map((line, index) => <li key={index}>{line}</li>)}</ul>
+        </div> : null}
         {isWebAddress(draft.source) ? <p className={styles.importHint}>
           From <a href={draft.source} target="_blank" rel="noopener noreferrer">{new URL(draft.source).hostname.replace(/^www\./, '')}<span className={styles.srOnly}> (opens in a new tab)</span></a>
         </p> : null}
@@ -138,7 +142,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
           {problemAt('source')}
           <input {...field('source')} type="text" inputMode="url" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} defaultValue={draft.source} />
         </div>
-        {leftOut.length ? <details className={styles.leftOut} open={nothingFound || draft.unsure || leftOut.length <= FEW_LINES}>
+        {leftOut.length ? <details className={styles.leftOut} open={nothingFound || (draft.unsure && !doubts.length) || leftOut.length <= FEW_LINES}>
           <summary>Left out ({leftOut.length} {leftOut.length === 1 ? 'line' : 'lines'})</summary>
           <div className={styles.leftOutPaper}>
             <p>These lines are not in the recipe above. If one belongs there, copy it into a box.</p>

@@ -8,7 +8,7 @@ Import brings a recipe in from its web link, or from the text of its page when t
 
 - `import-link`: a link to a page that publishes its recipe opens the review with title, serves, total time, ingredients, preparation and source filled in.
 - `import-refused`: a site that refuses, or a page with no recipe Julia can pick out, says so, keeps and shows the link, clears the box and puts the cursor in it. Text pasted next keeps that link as its source.
-- `import-text`: a whole copied page, menus and comments included, opens the review. Lines that fit nowhere are under `Left out (N lines)`, folded when there are many, and opened with a warning when they look like more of the recipe.
+- `import-text`: a whole copied page, menus and comments included, opens the review. Lines that fit nowhere are under `Left out (N lines)`, folded when there are many, and opened with a warning when they look like more of the recipe. Sentences left out between two steps are listed at the top of the review.
 - `import-nothing-found`: text with no recipe in it still opens the review, with every line under Left out and a sentence saying so.
 - `import-keep`: Keep needs a title, and ingredients or preparation. It asks once before keeping a recipe without one of the two. Enter in a one-line box does not keep. It opens the kept recipe; Back does not offer it again. Pressing it twice, or again after a failure, stores one recipe.
 - `import-discard`: Discard returns to an empty box and saves nothing.

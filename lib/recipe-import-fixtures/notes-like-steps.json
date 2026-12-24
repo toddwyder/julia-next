@@ -14,5 +14,9 @@
   "yield": "4",
   "totalMinutes": null,
   "source": "",
-  "unsure": true
+  "unsure": true,
+  "doubts": [
+    "Toast some almonds in the oven for 5 minutes and scatter them on top for crunch.",
+    "Whisk a spoon of harissa into the tahini for heat."
+  ]
 }
