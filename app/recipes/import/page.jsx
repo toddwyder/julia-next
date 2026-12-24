@@ -103,8 +103,11 @@ export default function ImportPage() {
     setAlready(null);
     const pasted = readImportInput(input);
     if (pasted.kind === 'empty') fail('empty', '');
-    else if (pasted.kind === 'link') readLink(pasted.url);
-    else {
+    else if (pasted.kind === 'link') {
+      // A new link replaces the one set aside, so later text cannot be filed under the wrong site.
+      setFailedLink('');
+      readLink(pasted.url);
+    } else {
       const draft = readRecipeText(pasted.text);
       openReview({ ...draft, source: failedLink || draft.source });
     }

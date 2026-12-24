@@ -16,8 +16,11 @@ function GrowingBox(props) {
   const fit = () => {
     const element = box.current;
     if (!element) return;
+    // Measuring shortens the page for a moment, which can move it under the reader.
+    const top = window.scrollY;
     element.style.height = 'auto';
     element.style.height = `${element.scrollHeight + element.offsetHeight - element.clientHeight}px`;
+    if (window.scrollY !== top) window.scrollTo(0, top);
   };
   useLayoutEffect(() => {
     fit();
@@ -113,7 +116,7 @@ export default function Review({ id, draft, onKept, onDiscard }) {
         {leftOut.length ? <details className={styles.leftOut} open={nothingFound || leftOut.length <= FEW_LINES}>
           <summary>Left out ({leftOut.length} {leftOut.length === 1 ? 'line' : 'lines'})</summary>
           <div className={styles.leftOutPaper}>
-            <p>These lines are not kept. If one belongs in the recipe, copy it into a box above.</p>
+            <p>These lines are not in the recipe above. If one belongs there, copy it into a box.</p>
             <div data-testid="left-out">{leftOut.map((line, index) => <p key={index}>{line}</p>)}</div>
           </div>
         </details> : null}
