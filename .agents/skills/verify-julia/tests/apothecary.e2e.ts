@@ -256,7 +256,7 @@ test('written Cook mode from the synthetic library keeps original text and resum
   await screen.getByLabel('Search your collection').fill('Lemon Herb Chickpeas');
   await expect(browser.locator(ENTRIES)).toHaveCount(1);
   await screen.getByRole('link', 'Lemon Herb Chickpeas').tap();
-  await expect(screen.getByText('Demonstration only')).toBeVisible();
+  await expect(screen.getByText('Synthetic recipe · Demonstration only')).toBeVisible();
   const original = await browser.evaluate(() => ({ ingredients: document.querySelector('[data-testid="recipe-ingredients"]').textContent, steps: document.querySelector('[data-testid="recipe-steps"]').textContent }));
   await screen.getByRole('button', 'Start cooking').tap();
   await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 1 of 3');
