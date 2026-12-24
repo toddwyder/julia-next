@@ -1,16 +1,19 @@
 {
- "title": "Roast Plum Compote",
- "yield": "2 jars",
- "totalMinutes": null,
- "source": "",
- "ingredients": [
-  "1 kg plums",
-  "200g sugar",
-  "1 vanilla pod"
- ],
- "steps": [
-  "Halve the plums and put them in a roasting tin.",
-  "Scatter with the sugar and vanilla.",
-  "Roast for 40 minutes until the plums collapse."
- ]
+  "title": "Roast Plum Compote",
+  "yield": "2 jars",
+  "totalMinutes": null,
+  "source": "",
+  "ingredients": [
+    "1 kg plums",
+    "200g sugar",
+    "1 vanilla pod"
+  ],
+  "steps": [
+    "Halve the plums and put them in a roasting tin.",
+    "Scatter with the sugar and vanilla.",
+    "Roast for 40 minutes until the plums collapse."
+  ],
+  "doubts": [
+    "Best jar lids of 2025"
+  ]
 }

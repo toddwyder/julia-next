@@ -104,7 +104,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
         <p className={styles.importHint}>Fix anything that looks wrong. Nothing is saved until you press Keep.</p>
         {note ? <p className={styles.importNote}>{note}</p> : null}
         {doubts.length ? <div className={styles.importNote} data-testid="doubts">
-          <p>Julia left {doubts.length === 1 ? 'this line' : 'these lines'} out and is not sure. If {doubts.length === 1 ? 'it' : 'any'} belongs in the recipe, copy it into a box below.</p>
+          <p>{doubts.length === 1 ? 'This line is not in the recipe below. It may be a note, or a step Julia missed. If it belongs' : 'These lines are not in the recipe below. They may be notes, or steps Julia missed. If one belongs'}, copy it into a box.</p>
           <ul>{doubts.map((line, index) => <li key={index}>{line}</li>)}</ul>
         </div> : null}
         {isWebAddress(draft.source) ? <p className={styles.importHint}>

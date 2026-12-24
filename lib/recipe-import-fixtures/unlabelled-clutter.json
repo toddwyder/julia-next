@@ -1,16 +1,20 @@
 {
- "title": "Mushroom Pot Pie",
- "yield": "6",
- "totalMinutes": null,
- "source": "",
- "ingredients": [
-  "1 lb mushrooms",
-  "2 leeks",
-  "1 sheet puff pastry"
- ],
- "steps": [
-  "Fry the mushrooms until brown.",
-  "Add the leeks and cook until soft.",
-  "Top with the pastry and bake for 30 minutes."
- ]
+  "title": "Mushroom Pot Pie",
+  "yield": "6",
+  "totalMinutes": null,
+  "source": "",
+  "ingredients": [
+    "1 lb mushrooms",
+    "2 leeks",
+    "1 sheet puff pastry"
+  ],
+  "steps": [
+    "Fry the mushrooms until brown.",
+    "Add the leeks and cook until soft.",
+    "Top with the pastry and bake for 30 minutes."
+  ],
+  "doubts": [
+    "The team at Potluck picks all our products",
+    "Try the big blue pan"
+  ]
 }

@@ -1,19 +1,23 @@
 {
- "title": "Grandpa Olaf's Cardamom Pull-Apart Loaf",
- "yield": "12",
- "totalMinutes": 65,
- "source": "",
- "ingredients": [
-  "3 cups bread flour",
-  "¾ cup warm milk",
-  "1 (.25 ounce) package active dry yeast",
-  "½ cup butter, melted",
-  "2 tablespoons ground cardamom"
- ],
- "steps": [
-  "Dissolve yeast in warm milk and let stand until foamy, about 5 minutes.",
-  "Stir in flour and half the butter; knead until smooth, about 8 minutes. Cover and let rise until doubled, about 1 hour.",
-  "Roll out dough, brush with remaining butter and sprinkle with cardamom. Cut into squares and stack in a 9x5-inch loaf pan.",
-  "Bake at 350 degrees F (175 degrees C) until golden, about 35 minutes."
- ]
+  "title": "Grandpa Olaf's Cardamom Pull-Apart Loaf",
+  "yield": "12",
+  "totalMinutes": 65,
+  "source": "",
+  "ingredients": [
+    "3 cups bread flour",
+    "¾ cup warm milk",
+    "1 (.25 ounce) package active dry yeast",
+    "½ cup butter, melted",
+    "2 tablespoons ground cardamom"
+  ],
+  "steps": [
+    "Dissolve yeast in warm milk and let stand until foamy, about 5 minutes.",
+    "Stir in flour and half the butter; knead until smooth, about 8 minutes. Cover and let rise until doubled, about 1 hour.",
+    "Roll out dough, brush with remaining butter and sprinkle with cardamom. Cut into squares and stack in a 9x5-inch loaf pan.",
+    "Bake at 350 degrees F (175 degrees C) until golden, about 35 minutes."
+  ],
+  "doubts": [
+    "You can swap cardamom for 1 tablespoon cinnamon.",
+    "71 home cooks made it!"
+  ]
 }

@@ -1,22 +1,25 @@
 {
- "title": "Aubergine Schnitzel With Caper Mayo",
- "yield": "4",
- "totalMinutes": 35,
- "source": "",
- "ingredients": [
-  "2 large aubergines",
-  "100g plain flour",
-  "2 eggs, beaten",
-  "150g panko",
-  "For the mayo",
-  "1 egg yolk",
-  "200ml sunflower oil",
-  "1 tbsp capers, chopped"
- ],
- "steps": [
-  "Cut the aubergines lengthways into 1cm-thick slices, sprinkle with salt and leave for 10 minutes.",
-  "Put the flour, egg and panko in three bowls. Coat each slice in flour, then egg, then panko.",
-  "Heat 1cm of oil in a pan and fry the slices for 3 minutes a side, until golden.",
-  "Whisk the yolk and slowly add the oil, then stir in the capers. Serve alongside."
- ]
+  "title": "Aubergine Schnitzel With Caper Mayo",
+  "yield": "4",
+  "totalMinutes": 35,
+  "source": "",
+  "ingredients": [
+    "2 large aubergines",
+    "100g plain flour",
+    "2 eggs, beaten",
+    "150g panko",
+    "For the mayo",
+    "1 egg yolk",
+    "200ml sunflower oil",
+    "1 tbsp capers, chopped"
+  ],
+  "steps": [
+    "Cut the aubergines lengthways into 1cm-thick slices, sprinkle with salt and leave for 10 minutes.",
+    "Put the flour, egg and panko in three bowls. Coat each slice in flour, then egg, then panko.",
+    "Heat 1cm of oil in a pan and fry the slices for 3 minutes a side, until golden.",
+    "Whisk the yolk and slowly add the oil, then stir in the capers. Serve alongside."
+  ],
+  "doubts": [
+    "A weekly email from our cooks"
+  ]
 }

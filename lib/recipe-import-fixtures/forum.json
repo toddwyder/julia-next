@@ -1,18 +1,21 @@
 {
- "title": "",
- "yield": "",
- "totalMinutes": null,
- "source": "",
- "ingredients": [
-  "1 cup brown lentils",
-  "1 onion",
-  "2 carrots",
-  "bay leaf",
-  "salt"
- ],
- "steps": [
-  "Chop the onion and carrots. Fry them in oil until soft.",
-  "Add lentils, bay leaf and 3 cups of water.",
-  "Simmer 25 minutes, salt at the end."
- ]
+  "title": "",
+  "yield": "",
+  "totalMinutes": null,
+  "source": "",
+  "ingredients": [
+    "1 cup brown lentils",
+    "1 onion",
+    "2 carrots",
+    "bay leaf",
+    "salt"
+  ],
+  "steps": [
+    "Chop the onion and carrots. Fry them in oil until soft.",
+    "Add lentils, bay leaf and 3 cups of water.",
+    "Simmer 25 minutes, salt at the end."
+  ],
+  "doubts": [
+    "EDIT: wow thanks for the awards!"
+  ]
 }
