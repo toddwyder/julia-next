@@ -2,13 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { queryLibrary } from '../../lib/recipe-display';
+import { queryLibrary, yieldLabel } from '../../lib/recipe-display';
 import { browserRecipeStorage, recentRecipes } from '../../lib/recipe-history';
 import { RecipeCommands } from '../site-nav';
 import { useRecipeLibrary, useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+function entryFacts(recipe) {
+  const made = yieldLabel(recipe.content);
+  return [recipe.totalMinutes !== null && `${recipe.totalMinutes} min`, made && made[0].toLowerCase() + made.slice(1)].filter(Boolean).join(' · ');
+}
 
 export default function LibraryPage() {
   const [query, setQuery] = useState('');
@@ -68,13 +73,10 @@ export default function LibraryPage() {
               {group.recipes.map(recipe => <li key={recipe.id} className={`${styles.cartouche} ${styles.libraryEntry}`}>
                 <div className={styles.entryTop}>
                   <Link href={`/recipes/${recipe.id}`} className={styles.entryTitle}>{recipe.title}</Link>
-                  {recipe.totalMinutes !== null || recipe.content.kind === 'linked' ? <span className={styles.entryMeta}>
-                    {recipe.totalMinutes !== null ? `${recipe.totalMinutes} min` : ''}
-                    {recipe.content.kind === 'linked' ? `${recipe.totalMinutes !== null ? ' · ' : ''}serves ${recipe.content.baseServings}` : ''}
-                  </span> : null}
+                  {entryFacts(recipe) ? <span className={`${styles.entryMeta} ${recipe.content.kind === 'written' ? styles.writtenMeta : ''}`}>{entryFacts(recipe)}</span> : null}
                 </div>
                 <div className={styles.entryBottom}>
-                  {recipe.keyIngredients.length ? <span className={styles.keyIngredients}>{recipe.keyIngredients.join(', ')}</span> : <span className={styles.unknownIngredients}>Written household recipe</span>}
+                  {recipe.keyIngredients.length ? <span className={styles.keyIngredients}>{recipe.keyIngredients.join(', ')}</span> : <span className={styles.unknownIngredients}>{recipe.source?.label ?? 'Written household recipe'}</span>}
                   {recipe.origin === 'synthetic' ? <span className={styles.synthetic}>Synthetic</span> : null}
                 </div>
               </li>)}

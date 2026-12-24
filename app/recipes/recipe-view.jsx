@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { projectAmounts } from '../../lib/recipe-display';
+import { projectAmounts, yieldLabel } from '../../lib/recipe-display';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
@@ -29,6 +29,8 @@ function SectionHeading({ children, id }) {
 export default function RecipeView({ recipe }) {
   const { scope } = useRecipeSource();
   const linked = recipe.content.kind === 'linked';
+  // A sample recipe already states its time in the line under its title.
+  const facts = [yieldLabel(recipe.content), !linked && recipe.totalMinutes !== null && `${recipe.totalMinutes} min`].filter(Boolean);
   const steps = linked ? recipe.content.steps : [];
   const [lastStep, setLastStep] = useState(null);
   const [restored, setRestored] = useState(false);
@@ -102,9 +104,13 @@ export default function RecipeView({ recipe }) {
         <Link className={styles.backLink} href="/recipes">← Library</Link>
         <h1 className={styles.displayHeading} data-testid="recipe-title">{recipe.title}</h1>
         {recipe.origin === 'synthetic' ? <p className={styles.recipeProvenance}>Synthetic recipe · {recipe.totalMinutes} minutes · Demonstration only</p> : null}
-        {linked ? <div className={styles.readControls}>
-          <p className={styles.servesLabel}>Serves {recipe.content.baseServings}</p>
-        </div> : <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p>}
+        {facts.length ? <div className={styles.readControls}>
+          {facts.map(fact => <p key={fact} className={styles.servesLabel}>{fact}</p>)}
+        </div> : null}
+        {!linked && recipe.source ? <p className={styles.recipeProvenance}>
+          From <a href={recipe.source.url} target="_blank" rel="noopener noreferrer">{recipe.source.label}<span className={styles.srOnly}> (opens in a new tab)</span></a>
+        </p> : null}
+        {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p> : null}
       </div>
       {linked && !cooking ? <button type="button" className={styles.startCooking} onClick={startCooking}>Start cooking</button> : null}
       <p className={styles.shoppingUnavailable}>Add to shopping list <span>is not available yet.</span></p>
