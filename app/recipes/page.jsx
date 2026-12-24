@@ -74,7 +74,7 @@ export default function LibraryPage() {
                   </span> : null}
                 </div>
                 <div className={styles.entryBottom}>
-                  {recipe.keyIngredients.length ? <span className={styles.keyIngredients}>{recipe.keyIngredients.join(', ')}</span> : <span className={styles.unknownIngredients}>Written household recipe</span>}
+                  {recipe.keyIngredients.length ? <span className={styles.keyIngredients}>{recipe.keyIngredients.join(', ')}</span> : <span className={styles.unknownIngredients}>{recipe.origin === 'synthetic' ? 'Written recipe' : 'Written household recipe'}</span>}
                   {recipe.origin === 'synthetic' ? <span className={styles.synthetic}>Synthetic</span> : null}
                 </div>
               </li>)}
