@@ -62,10 +62,10 @@ const emulators = defineService({
 
 // One server serves one library: the household library from the emulators, or
 // the synthetic demonstration library. So a household run takes every file
-// except the two that drive the demonstration library, and a demonstration run
+// except the three that drive the demonstration library, and a demonstration run
 // (JULIA_VERIFY_DEMO=1, or any URL) takes the top level, which never reaches
 // the household files.
-const tests = household ? ['tests/**/*.e2e.ts', '!tests/apothecary.e2e.ts', '!tests/vintage.e2e.ts'] : ['tests/*.e2e.ts'];
+const tests = household ? ['tests/**/*.e2e.ts', '!tests/apothecary.e2e.ts', '!tests/vintage.e2e.ts', '!tests/import.e2e.ts'] : ['tests/*.e2e.ts'];
 
 export default defineConfig({
   targets: [

@@ -6,6 +6,7 @@ Julia's user features. Each file says what the feature is, how a user reaches it
 | --- | --- | --- | --- |
 | Home page: name, version, welcome line | [home-content.md](home-content.md) | `tests/home.e2e.ts` | Preview and locally |
 | Recipes: sign in, add one, find it, share it with the other member | [recipes.md](recipes.md) | `tests/household/*.e2e.ts` | Locally only |
+| Import: paste a link or a page's text, review, Keep or Discard | [import.md](import.md) | `tests/import.e2e.ts`, `tests/household/import.e2e.ts` | Preview and a local demo server, plus locally |
 | Vintage look: fonts, colours, masthead | [vintage-look.md](vintage-look.md) | `tests/vintage.e2e.ts`, `tests/household/recipe-form-look.e2e.ts` | Preview and a local demo server, plus locally |
 | Install manifest and icons | [installation-metadata-assets.md](installation-metadata-assets.md) | `tests/install.e2e.ts` | Preview and locally |
 | Apothecary Library and Recipe pages | [apothecary.md](apothecary.md) | `tests/apothecary.e2e.ts` | Preview and a local demo server |

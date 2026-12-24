@@ -65,9 +65,9 @@ JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e     # a deployed address: n
 
 | Setting | What it does |
 | --- | --- |
-| no `JULIA_VERIFY_URL` | Starts the Auth and Firestore emulators and one `next dev` on a free port, and runs the top level plus `tests/household/**`, skipping `tests/apothecary.e2e.ts` and `tests/vintage.e2e.ts`, which need the demonstration dataset. The emulators are reused when both already answer on `127.0.0.1:8080` and `127.0.0.1:9099`, so a `launch`ed run can supply them. One worker, because the household library is shared. |
+| no `JULIA_VERIFY_URL` | Starts the Auth and Firestore emulators and one `next dev` on a free port, and runs the top level plus `tests/household/**`, skipping `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts`, which need the demonstration dataset. The emulators are reused when both already answer on `127.0.0.1:8080` and `127.0.0.1:9099`, so a `launch`ed run can supply them. One worker, because the household library is shared. |
 | `JULIA_VERIFY_URL=<address>` | Drives that address and starts nothing, not even the emulators. It runs `tests/*.e2e.ts` only, so a preview can never reach Firebase. |
-| `JULIA_VERIFY_DEMO=1` | No address, but a local server started with the demonstration dataset, which is what a preview serves. It runs `tests/*.e2e.ts` and starts no emulators, so `tests/apothecary.e2e.ts` and `tests/vintage.e2e.ts` run here. |
+| `JULIA_VERIFY_DEMO=1` | No address, but a local server started with the demonstration dataset, which is what a preview serves. It runs `tests/*.e2e.ts` and starts no emulators, so `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts` run here. |
 | `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the address has to be a local-server shape with the emulator wiring, so never set it for a preview. |
 | `JULIA_SMOKE_COMMIT=<sha>` | The commit `/api/health` must name, asserted with the home page loading without browser errors. A `JULIA_VERIFY_URL` run takes it from the checkout that runs the suite, so the report always says which build the address served; set it to name a different commit. A local run leaves it unset and the assertion skips. |
 

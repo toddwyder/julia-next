@@ -2,7 +2,8 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 // The previews and the local demo server both serve the synthetic Apothecary
-// library: thirteen read-only recipes, no sign-in, no writes.
+// library: thirteen samples and no sign-in. Import adds to it in this browser
+// alone (tests/import.e2e.ts).
 const ENTRIES = 'ul[aria-label="Recipes"] > li';
 const ingredient = (browser, id) => browser.locator(`[data-testid="recipe-ingredients"] [data-ingredient-id="${id}"]`);
 const portion = (browser, step, id) => browser.locator(`[data-step-id="${step}"] [data-ingredient-id="${id}"]`);
@@ -217,12 +218,12 @@ test('a destination that is not available yet says so and stays put', async ({ a
   await expect(browser).toHaveURL(/\/recipes$/);
 });
 
-test('the Import notice points to Add recipe', async ({ app, screen }) => {
-  await app.open('/recipes');
-  await screen.getByRole('button', 'Import').first().tap();
-  const notice = screen.getByRole('status').filter({ hasText: 'Import is unavailable.' });
-  await expect(notice).toHaveText('Import is unavailable. Use Add recipe in the household library.');
-  await app.screenshot('apothecary-import-notice');
+test('Add recipe on a preview says it is not here and points to Import', async ({ app, browser, screen }) => {
+  await app.open('/recipes/new');
+  await expect(screen.getByRole('heading', 'Preview only')).toBeVisible();
+  await expect(browser.locator('main')).toContainText('Import works here, and keeps recipes in this browser only.');
+  await screen.getByRole('link', 'Import a recipe').tap();
+  await expect(browser).toHaveURL(/\/recipes\/import$/);
 });
 
 test('no screen calls adding a recipe Manual Entry', async ({ app, browser, screen }) => {
@@ -230,9 +231,10 @@ test('no screen calls adding a recipe Manual Entry', async ({ app, browser, scre
   const read = async () => shown.push(await browser.evaluate(() => document.body.innerText));
   await app.open('/');
   await read();
-  await app.open('/recipes');
-  await screen.getByRole('button', 'Import').first().tap();
+  await app.open('/recipes/import');
+  await screen.getByRole('heading', 'Import a recipe').waitFor();
   await read();
+  await app.open('/recipes');
   await screen.getByLabel('Search your collection').fill('nothing matches this');
   await read();
   await app.open('/recipes/demo-crackers');
