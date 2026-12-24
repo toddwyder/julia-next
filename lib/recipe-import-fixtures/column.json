@@ -1,22 +1,27 @@
 {
- "title": "Roast squash with tahini and dates",
- "yield": "4",
- "totalMinutes": 65,
- "source": "",
- "ingredients": [
-  "1 large butternut squash (about 1.2kg)",
-  "3 tbsp olive oil",
-  "1 tsp ground cumin",
-  "Salt and black pepper",
-  "80g tahini",
-  "Juice of 1 lemon",
-  "6 medjool dates, pitted and torn",
-  "1 small bunch coriander, leaves picked"
- ],
- "steps": [
-  "Heat the oven to 220C (200C fan)/425F/gas 7. Halve the squash lengthways, scoop out the seeds, then cut it into wedges about 3cm thick.",
-  "Toss the wedges with the oil, cumin, a teaspoon of salt and plenty of pepper, then spread out on a large tray. Roast for 45-50 minutes, turning once, until soft and charred at the edges.",
-  "Meanwhile, whisk the tahini with the lemon juice, a pinch of salt and four tablespoons of cold water, until it is as thick as cream.",
-  "Spoon the tahini over a platter, pile the squash on top and finish with the dates and coriander."
- ]
+  "title": "Roast squash with tahini and dates",
+  "yield": "4",
+  "totalMinutes": 65,
+  "source": "",
+  "ingredients": [
+    "1 large butternut squash (about 1.2kg)",
+    "3 tbsp olive oil",
+    "1 tsp ground cumin",
+    "Salt and black pepper",
+    "80g tahini",
+    "Juice of 1 lemon",
+    "6 medjool dates, pitted and torn",
+    "1 small bunch coriander, leaves picked"
+  ],
+  "steps": [
+    "Heat the oven to 220C (200C fan)/425F/gas 7. Halve the squash lengthways, scoop out the seeds, then cut it into wedges about 3cm thick.",
+    "Toss the wedges with the oil, cumin, a teaspoon of salt and plenty of pepper, then spread out on a large tray. Roast for 45-50 minutes, turning once, until soft and charred at the edges.",
+    "Meanwhile, whisk the tahini with the lemon juice, a pinch of salt and four tablespoons of cold water, until it is as thick as cream.",
+    "Spoon the tahini over a platter, pile the squash on top and finish with the dates and coriander."
+  ],
+  "doubts": [
+    "Reuse this content",
+    "Is this the best loaf in Britain?",
+    "Ten ways with leeks"
+  ]
 }

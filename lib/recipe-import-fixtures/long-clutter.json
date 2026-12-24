@@ -1,16 +1,24 @@
 {
- "title": "Pumpkin Farro",
- "yield": "4",
- "totalMinutes": null,
- "source": "",
- "ingredients": [
-  "1 cup farro",
-  "2 cups pumpkin, cubed",
-  "1 onion"
- ],
- "steps": [
-  "Fry the onion.",
-  "Add the farro and pumpkin with 3 cups water.",
-  "Simmer until tender."
- ]
+  "title": "Pumpkin Farro",
+  "yield": "4",
+  "totalMinutes": null,
+  "source": "",
+  "ingredients": [
+    "1 cup farro",
+    "2 cups pumpkin, cubed",
+    "1 onion"
+  ],
+  "steps": [
+    "Fry the onion.",
+    "Add the farro and pumpkin with 3 cups water.",
+    "Simmer until tender."
+  ],
+  "doubts": [
+    "Mugs",
+    "Plates",
+    "Forks",
+    "Spoons",
+    "Whisks",
+    "Ladles"
+  ]
 }

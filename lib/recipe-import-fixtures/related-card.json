@@ -1,17 +1,23 @@
 {
- "title": "Carrot Ginger Soup",
- "yield": "4",
- "totalMinutes": null,
- "source": "",
- "ingredients": [
-  "2 lbs carrots",
-  "1 onion",
-  "1 inch ginger",
-  "4 cups stock"
- ],
- "steps": [
-  "Soften the onion in oil.",
-  "Add the carrots, ginger and stock. Simmer 25 minutes.",
-  "Blend until smooth."
- ]
+  "title": "Carrot Ginger Soup",
+  "yield": "4",
+  "totalMinutes": null,
+  "source": "",
+  "ingredients": [
+    "2 lbs carrots",
+    "1 onion",
+    "1 inch ginger",
+    "4 cups stock"
+  ],
+  "steps": [
+    "Soften the onion in oil.",
+    "Add the carrots, ginger and stock. Simmer 25 minutes.",
+    "Blend until smooth."
+  ],
+  "doubts": [
+    "Toss this together for a crowd.",
+    "A bright green bowl.",
+    "1. Shred the carrots.",
+    "2. Toss with vinegar."
+  ]
 }

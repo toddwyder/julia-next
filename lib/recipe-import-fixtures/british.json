@@ -1,25 +1,29 @@
 {
- "title": "Leek, potato & cheddar pasties",
- "yield": "6",
- "totalMinutes": null,
- "source": "",
- "ingredients": [
-  "For the pastry",
-  "450g plain flour, plus extra for dusting",
-  "1 tsp fine salt",
-  "225g cold butter, cubed",
-  "1 egg, beaten, to glaze",
-  "For the filling",
-  "2 leeks, trimmed and finely sliced (about 300g)",
-  "350g waxy potatoes, cut into 1cm cubes",
-  "1 tbsp wholegrain mustard",
-  "150g mature cheddar, grated",
-  "small handful thyme leaves"
- ],
- "steps": [
-  "Rub the butter into the flour and salt until it looks like breadcrumbs. Stir in 6-8 tbsp cold water to make a firm dough. Wrap and chill for 30 mins.",
-  "Meanwhile, fry the leeks in a knob of butter for 8 mins until soft. Tip into a bowl with the potatoes, mustard, cheddar and thyme, then season well.",
-  "Heat the oven to 200C/180C fan/gas 6. Roll out the pastry and cut six 20cm circles. Divide the filling between them, brush the edges with egg, fold over and crimp.",
-  "Brush with more egg and bake for 40-45 mins until deep golden. Will keep in the fridge for three days."
- ]
+  "title": "Leek, potato & cheddar pasties",
+  "yield": "6",
+  "totalMinutes": null,
+  "source": "",
+  "ingredients": [
+    "For the pastry",
+    "450g plain flour, plus extra for dusting",
+    "1 tsp fine salt",
+    "225g cold butter, cubed",
+    "1 egg, beaten, to glaze",
+    "For the filling",
+    "2 leeks, trimmed and finely sliced (about 300g)",
+    "350g waxy potatoes, cut into 1cm cubes",
+    "1 tbsp wholegrain mustard",
+    "150g mature cheddar, grated",
+    "small handful thyme leaves"
+  ],
+  "steps": [
+    "Rub the butter into the flour and salt until it looks like breadcrumbs. Stir in 6-8 tbsp cold water to make a firm dough. Wrap and chill for 30 mins.",
+    "Meanwhile, fry the leeks in a knob of butter for 8 mins until soft. Tip into a bowl with the potatoes, mustard, cheddar and thyme, then season well.",
+    "Heat the oven to 200C/180C fan/gas 6. Roll out the pastry and cut six 20cm circles. Divide the filling between them, brush the edges with egg, fold over and crimp.",
+    "Brush with more egg and bake for 40-45 mins until deep golden. Will keep in the fridge for three days."
+  ],
+  "doubts": [
+    "Swap the cheddar for 150g of a plant-based cheese and glaze with 2 tbsp oat milk.",
+    "Pickled red cabbage"
+  ]
 }

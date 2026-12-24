@@ -142,7 +142,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
           {problemAt('source')}
           <input {...field('source')} type="text" inputMode="url" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} defaultValue={draft.source} />
         </div>
-        {leftOut.length ? <details className={styles.leftOut} open={nothingFound || (draft.unsure && !doubts.length) || leftOut.length <= FEW_LINES}>
+        {leftOut.length ? <details className={styles.leftOut} open={!draft.ingredients || !draft.steps || (draft.unsure && !doubts.length) || leftOut.length <= FEW_LINES}>
           <summary>Left out ({leftOut.length} {leftOut.length === 1 ? 'line' : 'lines'})</summary>
           <div className={styles.leftOutPaper}>
             <p>These lines are not in the recipe above. If one belongs there, copy it into a box.</p>
