@@ -2,17 +2,17 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 // The previews and the local demo server both serve the synthetic Apothecary
-// library: thirteen samples and no sign-in. Import adds to it in this browser
-// alone (tests/import.e2e.ts).
+// library: fourteen read-only samples and no sign-in. Import adds to it in this
+// browser alone (tests/import.e2e.ts).
 const ENTRIES = 'ul[aria-label="Recipes"] > li';
 const ingredient = (browser, id) => browser.locator(`[data-testid="recipe-ingredients"] [data-ingredient-id="${id}"]`);
 const portion = (browser, step, id) => browser.locator(`[data-step-id="${step}"] [data-ingredient-id="${id}"]`);
 
-test('the demo library lists thirteen synthetic recipes', async ({ app, browser }) => {
+test('the demo library lists fourteen synthetic recipes', async ({ app, browser }) => {
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(13);
+  await expect(browser.locator(ENTRIES)).toHaveCount(14);
   await expect(browser.locator(ENTRIES).first()).toContainText('Braised Leeks');
-  await expect(browser.locator(ENTRIES).getByText('Synthetic')).toHaveCount(13);
+  await expect(browser.locator(ENTRIES).getByText('Synthetic')).toHaveCount(14);
   await app.screenshot('apothecary-library');
 });
 
@@ -28,7 +28,7 @@ test('browsing the demo library writes nothing to the household library', async 
   await browser.evaluate(() => localStorage.setItem('julia.recipes.v1', JSON.stringify({ version: 1, recipes: [{ id: 'legacy', title: 'Keep me' }] })));
   const legacy = await browser.evaluate(() => localStorage.getItem('julia.recipes.v1'));
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(13);
+  await expect(browser.locator(ENTRIES)).toHaveCount(14);
   await app.open('/recipes/new');
   await screen.getByRole('heading', 'Preview only').waitFor();
   const previewHeading = await screen.getByRole('heading', 'Preview only').isVisible();
@@ -45,7 +45,7 @@ test('browsing the demo library writes nothing to the household library', async 
 
 test('typing in search narrows the demo library to matching titles', async ({ app, browser, screen }) => {
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(13);
+  await expect(browser.locator(ENTRIES)).toHaveCount(14);
   await screen.getByLabel('Search your collection').pressSequentially('Cucumber');
   await expect(browser.locator(ENTRIES)).toHaveCount(1);
   await expect(browser.locator(ENTRIES).first()).toContainText('Cucumber Crunch Salad');
@@ -55,14 +55,14 @@ test('typing in search narrows the demo library to matching titles', async ({ ap
 
 test('search also matches an ingredient', async ({ app, browser, screen }) => {
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(13);
+  await expect(browser.locator(ENTRIES)).toHaveCount(14);
   await screen.getByLabel('Search your collection').fill('tahini');
   await expect(browser.locator(ENTRIES).first()).toContainText('Brussels');
 });
 
 test('a search with no matches shows the empty state', async ({ app, browser, screen }) => {
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(13);
+  await expect(browser.locator(ENTRIES)).toHaveCount(14);
   await screen.getByLabel('Search your collection').fill('nothing matches this');
   await expect(browser.locator(ENTRIES)).toHaveCount(0);
   await expect(screen.getByText("I couldn't find that in my library.")).toBeVisible();
@@ -71,7 +71,7 @@ test('a search with no matches shows the empty state', async ({ app, browser, sc
 
 test('the under thirty minutes switch filters the library and its letter anchors', async ({ app, browser, screen }) => {
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(13);
+  await expect(browser.locator(ENTRIES)).toHaveCount(14);
   await screen.getByRole('switch', 'Under 30 minutes').check();
   await expect(browser.locator(ENTRIES)).toHaveCount(5);
   await expect(screen.getByRole('link', 'Jump to B')).toHaveCount(0);
@@ -170,7 +170,7 @@ for (const width of [390, 768, 1280, 1440]) {
   test(`the library layout holds at ${width}px`, async ({ app, browser, screen }) => {
     await browser.setViewport({ width, height: 900 });
     await app.open('/recipes');
-    await expect(browser.locator(ENTRIES)).toHaveCount(13);
+    await expect(browser.locator(ENTRIES)).toHaveCount(14);
     await browser.locator(`${width <= 900 ? 'main' : 'header'} a[href="/recipes/new"]`).waitFor({ state: 'visible' });
 
     const layout = await browser.evaluate(() => {
@@ -243,4 +243,68 @@ test('no screen calls adding a recipe Manual Entry', async ({ app, browser, scre
   await screen.getByRole('heading', 'Preview only').waitFor();
   await read();
   expect(shown.filter(text => /manual entry/i.test(text))).toEqual([]);
+});
+
+
+test('written Cook mode from the synthetic library keeps original text and resumes without writes', async ({ app, browser, screen }) => {
+  const unexpected = [];
+  await browser.route(/.*/, async route => {
+    const { url } = route.request;
+    if (url.includes('.googleapis.com') || /:(8080|9099)\//.test(url) || url.includes('/api/recipe-events')) unexpected.push(url);
+    await route.fallback();
+  });
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open('/recipes');
+  await screen.getByLabel('Search your collection').fill('Lemon Herb Chickpeas');
+  await expect(browser.locator(ENTRIES)).toHaveCount(1);
+  await screen.getByRole('link', 'Lemon Herb Chickpeas').tap();
+  await expect(screen.getByText('Synthetic recipe · Demonstration only')).toBeVisible();
+  const original = await browser.evaluate(() => ({ ingredients: document.querySelector('[data-testid="recipe-ingredients"]').textContent, steps: document.querySelector('[data-testid="recipe-steps"]').textContent }));
+  await screen.getByRole('button', 'Start cooking').tap();
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 1 of 3');
+  await expect(screen.getByRole('region', 'Step 1')).toContainText('Drain and rinse the chickpeas.');
+  await expect(screen.getByRole('button', 'Previous')).toBeDisabled();
+  await screen.getByRole('button', 'Next').tap();
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
+  await expect(screen.getByRole('region', 'Step 2')).toContainText('Whisk lemon juice and olive oil.');
+  await expect(screen.getByRole('region', 'Step 1')).toHaveCount(0);
+  await expect(screen.getByTestId('recipe-ingredients')).toBeHidden();
+  await browser.locator('details summary').tap();
+  await expect(screen.getByTestId('recipe-ingredients')).toBeVisible();
+  expect(await browser.evaluate(() => document.querySelector('[data-testid="recipe-ingredients"]').textContent)).toBe(original.ingredients);
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
+  await app.screenshot('written-cook-ingredients');
+  await browser.locator('details summary').tap();
+  await expect(screen.getByTestId('recipe-ingredients')).toBeHidden();
+  await screen.getByRole('button', 'Next').tap();
+  await expect(screen.getByRole('region', 'Step 3')).toContainText('Toss with parsley and serve.');
+  await expect(screen.getByRole('button', 'Next')).toBeDisabled();
+  await screen.getByRole('button', 'Previous').tap();
+  await expect(screen.getByRole('region', 'Step 2')).toBeVisible();
+  const layout = await browser.evaluate(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, size: parseFloat(getComputedStyle(document.querySelector('section[aria-current="step"] p')).fontSize) }));
+  expect(layout.overflow).toBeLessThanOrEqual(0);
+  expect(layout.size).toBeGreaterThanOrEqual(24);
+  await app.screenshot('written-cook-phone');
+  await screen.getByRole('button', 'Exit cooking').tap();
+  await expect(screen.getByTestId('recipe-steps')).toBeVisible();
+  expect(await browser.evaluate(() => ({ ingredients: document.querySelector('[data-testid="recipe-ingredients"]').textContent, steps: document.querySelector('[data-testid="recipe-steps"]').textContent }))).toEqual(original);
+  await screen.getByRole('link', '← Library').tap();
+  await expect(browser).toHaveURL(/\/recipes$/);
+  await screen.getByLabel('Search your collection').fill('Lemon Herb Chickpeas');
+  await screen.getByRole('link', 'Lemon Herb Chickpeas').tap();
+  await expect(browser).toHaveURL(/\/recipes\/demo-written-chickpeas$/);
+  await expect(screen.getByTestId('recipe-title')).toHaveText('Lemon Herb Chickpeas');
+  await expect(screen.getByRole('button', 'Start cooking')).toBeVisible();
+  await browser.reload();
+  await expect(browser).toHaveURL(/\/recipes\/demo-written-chickpeas$/);
+  await expect(screen.getByTestId('recipe-title')).toHaveText('Lemon Herb Chickpeas');
+  await expect(screen.getByRole('button', 'Start cooking')).toBeVisible();
+  await screen.getByRole('button', 'Start cooking').tap();
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
+  await expect(screen.getByRole('region', 'Step 2')).toContainText('Whisk lemon juice and olive oil.');
+  await app.screenshot('written-cook-resumed');
+  await app.open('/recipes/demo-crackers');
+  await screen.getByRole('button', 'Start cooking').tap();
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 1 of 6');
+  expect(unexpected).toEqual([]);
 });

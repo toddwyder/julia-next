@@ -9,6 +9,7 @@ Julia's user features. Each file says what the feature is, how a user reaches it
 | Import: paste a link or a page's text, review, Keep or Discard | [import.md](import.md) | `tests/import.e2e.ts`, `tests/household/import.e2e.ts` | Preview and a local demo server, plus locally |
 | Vintage look: fonts, colours, masthead | [vintage-look.md](vintage-look.md) | `tests/vintage.e2e.ts`, `tests/household/recipe-form-look.e2e.ts` | Preview and a local demo server, plus locally |
 | Install manifest and icons | [installation-metadata-assets.md](installation-metadata-assets.md) | `tests/install.e2e.ts` | Preview and locally |
+| Written-recipe Cook mode | [written-cook-mode.md](written-cook-mode.md) | `tests/apothecary.e2e.ts`, `tests/household/library.e2e.ts` | Preview and isolated household |
 | Apothecary Library and Recipe pages | [apothecary.md](apothecary.md) | `tests/apothecary.e2e.ts` | Preview and a local demo server |
 
 `tests/household/` writes to the Firebase emulators, so it runs only in a local run. A run given `JULIA_VERIFY_URL` takes `tests/*.e2e.ts` alone and starts nothing, so it can never reach Firebase.

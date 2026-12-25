@@ -76,7 +76,7 @@ export default function LibraryPage() {
                   {entryFacts(recipe) ? <span className={`${styles.entryMeta} ${recipe.content.kind === 'written' ? styles.writtenMeta : ''}`}>{entryFacts(recipe)}</span> : null}
                 </div>
                 <div className={styles.entryBottom}>
-                  {recipe.keyIngredients.length ? <span className={styles.keyIngredients}>{recipe.keyIngredients.join(', ')}</span> : <span className={styles.unknownIngredients}>{recipe.source?.label ?? 'Written household recipe'}</span>}
+                  {recipe.keyIngredients.length ? <span className={styles.keyIngredients}>{recipe.keyIngredients.join(', ')}</span> : <span className={styles.unknownIngredients}>{recipe.source?.label ?? (recipe.origin === 'synthetic' ? 'Written recipe' : 'Written household recipe')}</span>}
                   {recipe.origin === 'synthetic' ? <span className={styles.synthetic}>Synthetic</span> : null}
                 </div>
               </li>)}
