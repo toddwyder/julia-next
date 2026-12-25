@@ -20,3 +20,8 @@ test('closed, cross-repository and non-main pull requests do not satisfy the pol
   ];
   assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls, repository }), ['closed', 'fork', 'wrong-base']);
 });
+
+test('archive branches are kept on purpose and need no pull request, but look-alikes do', () => {
+  const branches = [{ name: 'archive/proto-brief-quote-check-20261213T174627Z' }, { name: 'archived-work' }, { name: 'archive' }];
+  assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['archive', 'archived-work']);
+});
