@@ -135,7 +135,7 @@ test('a recipe entered through Add recipe cooks and resumes without changing eit
   expect(await shownText(browser)).toEqual(TYPED);
   await screen.getByRole('button', 'Start cooking').tap();
   await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 1 of 3');
-  await expect(screen.getByRole('region', 'Step 1')).toContainText('Brown the bird in the butter (2 tbsp).');
+  await expect(screen.getByRole('region', 'Step 1')).toContainText('Brown the bird in 2 tbsp butter.');
   await expect(screen.getByRole('button', 'Previous')).toBeDisabled();
   await screen.getByRole('button', 'Next').tap();
   await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');

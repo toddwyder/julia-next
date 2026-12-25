@@ -16,7 +16,9 @@ function WrittenLines({ text, rowClass }) {
 
 function StepText({ pieces }) {
   return pieces.map((piece, index) => piece.amount
-    ? <Fragment key={index}> <strong className={styles.stepAmount}>({piece.amount})</strong></Fragment>
+    ? piece.after
+      ? <Fragment key={index}> <strong className={styles.stepAmount}>({piece.amount})</strong></Fragment>
+      : <Fragment key={index}><strong className={styles.stepAmount}>{piece.amount}</strong> </Fragment>
     : <Fragment key={index}>{piece.text}</Fragment>);
 }
 

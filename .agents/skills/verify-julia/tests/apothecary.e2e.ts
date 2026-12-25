@@ -262,11 +262,11 @@ test('written Cook mode from the synthetic library keeps original text and resum
   const original = await browser.evaluate(() => ({ ingredients: document.querySelector('[data-testid="recipe-ingredients"]').textContent, steps: document.querySelector('[data-testid="recipe-steps"]').textContent }));
   await screen.getByRole('button', 'Start cooking').tap();
   await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 1 of 3');
-  await expect(screen.getByRole('region', 'Step 1')).toContainText('Drain and rinse the chickpeas (1 can).');
+  await expect(screen.getByRole('region', 'Step 1')).toContainText('Drain and rinse 1 can chickpeas.');
   await expect(screen.getByRole('button', 'Previous')).toBeDisabled();
   await screen.getByRole('button', 'Next').tap();
   await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
-  await expect(screen.getByRole('region', 'Step 2')).toContainText('Whisk lemon juice (1) and olive oil (2 tbsp).');
+  await expect(screen.getByRole('region', 'Step 2')).toContainText('Whisk lemon juice (1) and 2 tbsp olive oil.');
   await expect(screen.getByRole('region', 'Step 1')).toHaveCount(0);
   await expect(screen.getByTestId('recipe-ingredients')).toBeHidden();
   await browser.locator('details summary').tap();
@@ -301,7 +301,7 @@ test('written Cook mode from the synthetic library keeps original text and resum
   await expect(screen.getByRole('button', 'Start cooking')).toBeVisible();
   await screen.getByRole('button', 'Start cooking').tap();
   await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
-  await expect(screen.getByRole('region', 'Step 2')).toContainText('Whisk lemon juice (1) and olive oil (2 tbsp).');
+  await expect(screen.getByRole('region', 'Step 2')).toContainText('Whisk lemon juice (1) and 2 tbsp olive oil.');
   await app.screenshot('written-cook-resumed');
   await app.open('/recipes/demo-crackers');
   await screen.getByRole('button', 'Start cooking').tap();
