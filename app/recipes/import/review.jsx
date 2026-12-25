@@ -145,7 +145,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
         {leftOut.length ? <details className={styles.leftOut} open={!draft.ingredients || !draft.steps || (draft.unsure && !doubts.length) || leftOut.length <= FEW_LINES}>
           <summary>Left out ({leftOut.length} {leftOut.length === 1 ? 'line' : 'lines'})</summary>
           <div className={styles.leftOutPaper}>
-            <p>These lines are not in the recipe above. If one belongs there, copy it into a box.</p>
+            <p>Nothing you pasted was thrown away. These lines were already used above, or are not part of the recipe. If one belongs in the recipe, copy it into a box.</p>
             <div data-testid="left-out">{leftOut.map((line, index) => <p key={index}>{line}</p>)}</div>
           </div>
         </details> : null}

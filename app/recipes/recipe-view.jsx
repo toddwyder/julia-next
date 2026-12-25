@@ -120,6 +120,7 @@ export default function RecipeView({ recipe }) {
         {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p> : null}
       </div>
       {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
+      {steps.length > 0 && !cooking && currentIndex > 0 && steps.some(s => s.id === lastStep) ? <p className={styles.shoppingUnavailable}>Julia remembers your place: step {currentIndex + 1} of {steps.length}.</p> : null}
       <p className={styles.shoppingUnavailable}>Add to shopping list <span>is not available yet.</span></p>
 
       {!cooking ? <section aria-labelledby="ingredients-heading">
