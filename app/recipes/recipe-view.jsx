@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { cookableSteps, projectAmounts, yieldLabel } from '../../lib/recipe-display';
-import { ingredientsFrom, stepWithAmounts } from '../../lib/step-amounts';
+import { ingredientsFrom, namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
@@ -12,6 +12,12 @@ function WrittenLines({ text, rowClass }) {
   return text.split('\n').map((line, index) => <Fragment key={index}>
     {index > 0 ? '\n' : null}<span className={line === '' ? styles.blankLine : rowClass}>{line}</span>
   </Fragment>);
+}
+
+function StepText({ pieces }) {
+  return pieces.map((piece, index) => piece.amount
+    ? <Fragment key={index}> <strong className={styles.stepAmount}>({piece.amount})</strong></Fragment>
+    : <Fragment key={index}>{piece.text}</Fragment>);
 }
 
 function IngredientRows({ rows, baskets = false }) {
@@ -148,9 +154,18 @@ export default function RecipeView({ recipe }) {
             {lastStep === step.id ? <span className={styles.stoppedMarker}>You stopped here</span> : null}
             <div className={`${styles.cartouche} ${styles.stepLabel}`}>
               <span className={styles.stepNumber} aria-hidden="true">{index + 1}</span>
-              {amounts.steps[index].ingredients.length ? <IngredientRows rows={amounts.steps[index].ingredients} /> : <p className={styles.noIngredients}>No ingredients</p>}
+              {cooking ? null : amounts.steps[index].ingredients.length ? <IngredientRows rows={amounts.steps[index].ingredients} /> : <p className={styles.noIngredients}>No ingredients</p>}
             </div>
-            <p className={styles.instruction}>{step.instruction}</p>
+            {cooking ? (() => {
+              const rows = amounts.steps[index].ingredients;
+              const named = namedIngredients(rows);
+              const pieces = stepWithAmounts(step.instruction, named);
+              const rest = unnamedRows(rows, named, pieces);
+              return <>
+                <p className={styles.instruction}><StepText pieces={pieces} /></p>
+                {rest.length ? <p className={styles.alsoUsed}>Also: {rest.map(row => `${row.name} (${row.amount})`).join(', ')}</p> : null}
+              </>;
+            })() : <p className={styles.instruction}>{step.instruction}</p>}
           </section>)}
         </div> : cooking && currentStep ? <>
           <details className={styles.writtenCookIngredients}>
@@ -159,8 +174,7 @@ export default function RecipeView({ recipe }) {
           </details>
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
-            <p className={styles.writtenCookInstruction}>{stepWithAmounts(currentStep.instruction, ingredientsFrom(recipe.content.ingredients)).map((piece, index) =>
-              piece.amount ? <Fragment key={index}> <strong className={styles.stepAmount}>({piece.amount})</strong></Fragment> : <Fragment key={index}>{piece.text}</Fragment>)}</p>
+            <p className={styles.writtenCookInstruction}><StepText pieces={stepWithAmounts(currentStep.instruction, ingredientsFrom(recipe.content.ingredients))} /></p>
           </section>
         </> : <>
           <p className={styles.unavailable}>Step ingredients have not been linked. The instructions below are preserved as written.</p>
