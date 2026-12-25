@@ -3,7 +3,7 @@ import { expect } from 'e2e';
 
 import { COPIED_PAGE } from './copied-page';
 
-// Import on the library a preview serves: thirteen samples, plus what this
+// Import on the library a preview serves: fourteen samples, plus what this
 // browser keeps. The household library is driven in tests/household/import.e2e.ts.
 const ENTRIES = 'ul[aria-label="Recipes"] > li';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -45,13 +45,13 @@ test('a page copied from a recipe site is reviewed, corrected, kept, found again
   await app.screenshot('import-kept-recipe');
 
   await browser.back();
-  await expect(browser.locator(ENTRIES)).toHaveCount(14);
+  await expect(browser.locator(ENTRIES)).toHaveCount(15);
   await expect(screen.getByRole('button', 'Keep')).toBeHidden();
   await screen.getByLabel('Search your collection').fill('moonbean');
   await screen.getByRole('switch', 'Under 30 minutes').check();
   await expect(browser.locator(ENTRIES)).toHaveCount(1);
   await browser.reload();
-  await expect(browser.locator(ENTRIES)).toHaveCount(14);
+  await expect(browser.locator(ENTRIES)).toHaveCount(15);
 
   // Importing again starts from an empty box, not from the recipe just kept.
   await screen.getByRole('link', 'Import').first().tap();
@@ -65,7 +65,7 @@ test('Discard saves nothing and returns to the box', async ({ app, browser, scre
   await expect(screen.getByLabel(BOX)).toBeFocused();
   await expect(screen.getByLabel(BOX)).toHaveValue('');
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(13);
+  await expect(browser.locator(ENTRIES)).toHaveCount(14);
   expect(await browser.evaluate(() => localStorage.getItem('julia.practice-library.v1'))).toBe(null);
 });
 
@@ -96,7 +96,7 @@ test('a reload brings back the review with its corrections, Enter does not keep 
   await screen.getByRole('button', 'Keep').tap();
   await expect(screen.getByRole('alert').filter({ hasText: 'You already have this: harbour stew' })).toBeVisible();
   await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(15);
+  await expect(browser.locator(ENTRIES)).toHaveCount(16);
 });
 
 test('text with no recipe in it opens the review with every line under Left out, and Keep says what is missing', async ({ app, browser, screen }) => {
