@@ -40,7 +40,7 @@ test('no proof identity is on the household list', () => {
   for (const email of PROOF_EMAILS) assert.ok(!household.has(email), `${email} is both a proof user and a household member`);
   assert.deepEqual(HOUSEHOLD_EMAILS, ['toddwyder@gmail.com', 'katinawyder@gmail.com']);
   assert.equal(PROOF.id, 'julia-household-proof');
-  assert.equal(HOUSEHOLD.id, 'julia-household-512904');
+  assert.equal(HOUSEHOLD.id, 'julia-home-261225');
 });
 
 test('the household key names the vault the storage proof reads from', async () => {
@@ -63,12 +63,12 @@ test('the rules sent to Firebase are the file the tests and the browser run', ()
 
 test('the config written for the browser carries no secret', () => {  const written = webConfigBody({
     apiKey: 'a-key',
-    authDomain: 'julia-household-512904.firebaseapp.com',
-    projectId: 'julia-household-512904',
+    authDomain: 'julia-home-261225.firebaseapp.com',
+    projectId: 'julia-home-261225',
     appId: 'an-app',
   });
   assert.match(written, /export const HOUSEHOLD_WEB_CONFIG = \{/);
-  assert.match(written, /projectId: "julia-household-512904"/);
+  assert.match(written, /projectId: "julia-home-261225"/);
   assert.doesNotMatch(written, /private_key|refresh_token/);
 });
 
