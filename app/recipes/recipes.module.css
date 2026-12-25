@@ -485,6 +485,7 @@
 .writtenCookIngredients .writtenIngredient { overflow-wrap: anywhere; }
 .writtenCookStep { padding: 20px 12px; margin: 12px 0 28px; border: 1.5px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); scroll-margin-top: 140px; }
 .writtenCookInstruction { margin: 0; font-size: 24px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stepAmount { font-weight: 700; color: var(--ap-umber); white-space: nowrap; }
 .writtenSteps { white-space: normal; }
 .writtenStep { display: block; margin-bottom: 20px; font-size: 20px; line-height: 1.7; white-space: pre-wrap; }
 .unavailable { font-size: 16px; color: var(--ap-umber); line-height: 1.7; }

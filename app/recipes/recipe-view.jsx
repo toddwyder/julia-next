@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { cookableSteps, projectAmounts, yieldLabel } from '../../lib/recipe-display';
+import { ingredientsFrom, stepWithAmounts } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
@@ -158,7 +159,8 @@ export default function RecipeView({ recipe }) {
           </details>
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
-            <p className={styles.writtenCookInstruction}>{currentStep.instruction}</p>
+            <p className={styles.writtenCookInstruction}>{stepWithAmounts(currentStep.instruction, ingredientsFrom(recipe.content.ingredients)).map((piece, index) =>
+              piece.amount ? <Fragment key={index}> <strong className={styles.stepAmount}>({piece.amount})</strong></Fragment> : <Fragment key={index}>{piece.text}</Fragment>)}</p>
           </section>
         </> : <>
           <p className={styles.unavailable}>Step ingredients have not been linked. The instructions below are preserved as written.</p>
