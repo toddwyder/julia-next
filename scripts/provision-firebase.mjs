@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 
 import { accessToken } from './firebase-session.mjs';
 
-export const HOUSEHOLD = { id: 'julia-household-512904', displayName: 'Julia household' };
+export const HOUSEHOLD = { id: 'julia-home-261225', displayName: 'Julia household' };
 export const PROOF = { id: 'julia-household-proof', displayName: 'Julia household proof' };
 export const HOUSEHOLD_EMAILS = ['toddwyder@gmail.com', 'katinawyder@gmail.com'];
 // The two identities on the proof project's household list, and the third user
