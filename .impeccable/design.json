@@ -242,11 +242,6 @@
         "purpose": "Crease at the top of the unfolded Recently opened paper."
       },
       {
-        "name": "command-notice",
-        "value": "0 8px 20px #2e21191a",
-        "purpose": "Panel under the Import button."
-      },
-      {
         "name": "nav-notice",
         "value": "0 6px 22px #2e211922",
         "purpose": "Fixed message strip above the phone bottom bar."
@@ -295,7 +290,7 @@
       "kind": "nav",
       "refersTo": "nav-link",
       "description": "Deep sage bar with the engraved lockup, small-caps destinations and the two commands.",
-      "html": "<nav class='ds-masthead' aria-label='Main'><span class='ds-masthead-logo'>Julia</span><a class='ds-masthead-link is-active' href='#' aria-current='page'>Library</a><button class='ds-masthead-link' type='button' aria-disabled='true'>Lab</button><span class='ds-masthead-commands'><button class='ds-import' type='button'>Import</button><a class='ds-add' href='#'>Add recipe</a></span></nav>",
+      "html": "<nav class='ds-masthead' aria-label='Main'><span class='ds-masthead-logo'>Julia</span><a class='ds-masthead-link is-active' href='#' aria-current='page'>Library</a><button class='ds-masthead-link' type='button' aria-disabled='true'>Lab</button><span class='ds-masthead-commands'><a class='ds-import' href='#'>Import</a><a class='ds-add' href='#'>Add recipe</a></span></nav>",
       "css": ".ds-masthead { display: flex; align-items: center; gap: 36px; min-height: 112px; padding: 0 40px; background: #667253; border-bottom: 4px solid #a24f3f; color: #f6f1e6; font-family: 'IM Fell English', Georgia, serif; } .ds-masthead-logo { font-size: 26px; letter-spacing: 0.02em; } .ds-masthead-link { font: inherit; font-size: 21px; font-variant: small-caps; color: #f6f1e6; text-decoration: none; background: transparent; border: 0; padding: 8px 0; cursor: pointer; } .ds-masthead-link:hover { text-decoration: underline dotted; text-underline-offset: 8px; } .ds-masthead-link.is-active { border-bottom: 3px solid #f6f1e6; } .ds-masthead-link[aria-disabled='true'] { color: #efe8d8; opacity: 0.8; cursor: help; text-decoration: underline dotted; text-underline-offset: 8px; } .ds-masthead-commands { display: flex; gap: 12px; margin-left: auto; } .ds-import, .ds-add { font-family: 'IM Fell English SC', 'IM Fell English', Georgia, serif; font-size: 19px; font-variant: small-caps; padding: 8px 18px; min-height: 46px; border: 1.5px solid currentColor; border-radius: 4px; text-decoration: none; cursor: pointer; } .ds-import { background: transparent; color: #f6f1e6; } .ds-import:hover { background: #ffffff15; } .ds-add { background: #a24f3f; border-color: #a24f3f; color: #fffdf8; } .ds-add:hover { background: #893e31; } .ds-import:focus-visible, .ds-add:focus-visible, .ds-masthead-link:focus-visible { outline: 2px solid #a24f3f; outline-offset: 5px; }"
     },
     {
@@ -311,7 +306,7 @@
       "kind": "button",
       "refersTo": "button-import",
       "description": "The secondary command, a transparent frame on the sage bar.",
-      "html": "<button class='ds-btn-import' type='button' aria-expanded='false'>Import</button>",
+      "html": "<a class='ds-btn-import' href='#'>Import</a>",
       "css": ".ds-btn-import { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 8px 18px; border: 1.5px solid currentColor; border-radius: 4px; background: transparent; color: #f6f1e6; font-family: 'IM Fell English SC', 'IM Fell English', Georgia, serif; font-size: 19px; font-variant: small-caps; cursor: pointer; transition: background 120ms ease-out; } .ds-btn-import:hover { background: #ffffff15; } .ds-btn-import:active { background: #ffffff24; } .ds-btn-import:focus-visible { outline: 2px solid #a24f3f; outline-offset: 5px; }"
     },
     {

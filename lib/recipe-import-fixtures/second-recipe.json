@@ -1,0 +1,20 @@
+{
+  "title": "Beet Burgers",
+  "yield": "4",
+  "totalMinutes": null,
+  "source": "",
+  "unsure": true,
+  "ingredients": [
+    "2 cups grated beets",
+    "1 egg"
+  ],
+  "steps": [
+    "Mash the beets. Stir in the egg.",
+    "Fry for 5 minutes each side."
+  ],
+  "doubts": [
+    "For the slaw",
+    "1/2 small cabbage",
+    "Toss everything together and season."
+  ]
+}

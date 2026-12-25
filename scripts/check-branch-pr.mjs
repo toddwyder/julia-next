@@ -3,11 +3,15 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// `archive/` branches are kept on purpose as a record of finished or abandoned work.
+// They never get a pull request, so they are not what this check is for.
+const isArchive = name => name.startsWith('archive/');
+
 export function branchesWithoutOpenPullRequests({ branches, pulls, repository }) {
   const covered = new Set(pulls
     .filter(pull => pull.state === 'open' && pull.base?.ref === 'main' && pull.head?.repo?.full_name === repository)
     .map(pull => pull.head.ref));
-  return branches.map(branch => branch.name).filter(name => name !== 'main' && !covered.has(name)).sort();
+  return branches.map(branch => branch.name).filter(name => name !== 'main' && !isArchive(name) && !covered.has(name)).sort();
 }
 
 async function githubPages(path, { apiUrl, repository, token }) {

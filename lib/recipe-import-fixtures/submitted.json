@@ -1,0 +1,23 @@
+{
+  "title": "Loaded Baked Potato Soup",
+  "yield": "6",
+  "totalMinutes": null,
+  "source": "",
+  "ingredients": [
+    "6 slices bacon",
+    "4 large potatoes, cubed",
+    "4 cups milk",
+    "Topping:",
+    "1 cup shredded cheese",
+    "Green onions"
+  ],
+  "steps": [
+    "Cook bacon in a skillet until crisp. Set aside.",
+    "Simmer potatoes in milk until tender, 15 minutes.",
+    "Mash half the potatoes in the pot.",
+    "Serve topped with cheese, bacon and green onions."
+  ],
+  "doubts": [
+    "crispy bacon in a skillet"
+  ]
+}

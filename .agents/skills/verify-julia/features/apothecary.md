@@ -34,4 +34,4 @@ Open Library from the menu. Type in the search box, or press a letter in the Aâ€
 - The demonstration dataset is synthetic. Its entries carry a "Synthetic" provenance line and it never mounts the household gate, so it cannot touch household storage.
 - Changing the number of demonstration recipes breaks the counts in `tests/apothecary.e2e.ts`. Update the dataset and the spec together.
 - `playwright cli open` starts a fresh browser context, so localStorage does not carry across it. Check history persistence inside one session.
-- The demo dataset serves recipes only. `/recipes/new` shows "Preview only" instead of the manual-entry form.
+- `/recipes/new` shows "Preview only" instead of the manual-entry form. Import works on a preview and keeps recipes in that browser only; see [import.md](import.md).

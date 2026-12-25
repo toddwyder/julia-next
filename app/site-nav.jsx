@@ -10,12 +10,10 @@ import styles from './apothecary.module.css';
 const destinations = ['Library', 'Lab', 'Menus', 'Prep List', 'Shopping List'];
 
 export function RecipeCommands({ className = '' }) {
-  const [notice, setNotice] = useState(false);
   return (
     <div className={`${styles.commands} ${className}`}>
-      <button type="button" className={styles.importButton} onClick={() => setNotice(!notice)} aria-expanded={notice}>Import</button>
+      <Link href="/recipes/import" className={styles.importButton}>Import</Link>
       <Link href="/recipes/new" className={styles.addButton}>Add recipe</Link>
-      {notice ? <p className={styles.commandNotice} role="status">Import is unavailable. Use Add recipe in the household library.</p> : null}
     </div>
   );
 }

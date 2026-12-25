@@ -14,17 +14,25 @@ service cloud.firestore {
       return value is string && value.size() <= max;
     }
 
+    // Facts a recipe may not have. Each is a real value or an absent key.
+    function hasValidFacts(recipe) {
+      return (!('yield' in recipe) || (isText(recipe.yield, 200) && recipe.yield.trim().size() > 0))
+        && (!('totalMinutes' in recipe) || (recipe.totalMinutes is int && recipe.totalMinutes >= 1 && recipe.totalMinutes <= 100000))
+        && (!('source' in recipe) || (isText(recipe.source, 2000) && recipe.source.matches('https?://[^\\s]+')));
+    }
+
     // A recipe is written once, whole. There is no update or delete yet, so a
     // retried save can never change or split a stored recipe.
     function isCompleteRecipe(id) {
       let recipe = request.resource.data;
-      return recipe.keys().hasOnly(['id', 'title', 'ingredients', 'steps', 'createdAt'])
+      return recipe.keys().hasOnly(['id', 'title', 'ingredients', 'steps', 'createdAt', 'yield', 'totalMinutes', 'source'])
         && recipe.keys().hasAll(['id', 'title', 'ingredients', 'steps', 'createdAt'])
         && recipe.id == id
         && isText(recipe.title, 500) && recipe.title.trim().size() > 0
         && isText(recipe.ingredients, 100000)
         && isText(recipe.steps, 100000)
-        && isText(recipe.createdAt, 40);
+        && isText(recipe.createdAt, 40)
+        && hasValidFacts(recipe);
     }
 
     match /household/members {

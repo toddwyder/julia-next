@@ -2,7 +2,8 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { projectAmounts } from '../../lib/recipe-display';
+import { cookableSteps, projectAmounts, yieldLabel } from '../../lib/recipe-display';
+import { ingredientsFrom, namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
@@ -11,6 +12,14 @@ function WrittenLines({ text, rowClass }) {
   return text.split('\n').map((line, index) => <Fragment key={index}>
     {index > 0 ? '\n' : null}<span className={line === '' ? styles.blankLine : rowClass}>{line}</span>
   </Fragment>);
+}
+
+function StepText({ pieces }) {
+  return pieces.map((piece, index) => piece.amount
+    ? piece.after
+      ? <Fragment key={index}> <strong className={styles.stepAmount}>({piece.amount})</strong></Fragment>
+      : <Fragment key={index}><strong className={styles.stepAmount}>{piece.amount}</strong> </Fragment>
+    : <Fragment key={index}>{piece.text}</Fragment>);
 }
 
 function IngredientRows({ rows, baskets = false }) {
@@ -29,11 +38,14 @@ function SectionHeading({ children, id }) {
 export default function RecipeView({ recipe }) {
   const { scope } = useRecipeSource();
   const linked = recipe.content.kind === 'linked';
-  const steps = linked ? recipe.content.steps : [];
+  // A sample recipe already states its time in the line under its title.
+  const facts = [yieldLabel(recipe.content), !linked && recipe.totalMinutes !== null && `${recipe.totalMinutes} min`].filter(Boolean);
+  const steps = cookableSteps(recipe.content);
   const [lastStep, setLastStep] = useState(null);
   const [restored, setRestored] = useState(false);
   const [cooking, setCooking] = useState(false);
   const elements = useRef(new Map());
+  const startButton = useRef(null);
   const activeId = useRef(null);
   const amounts = linked ? projectAmounts(recipe.content, { servings: recipe.content.baseServings, units: 'us' }) : null;
 
@@ -91,22 +103,33 @@ export default function RecipeView({ recipe }) {
     requestAnimationFrame(() => elements.current.get(id)?.focus({ preventScroll: false }));
   }
   function startCooking() {
+    if (!steps.length) return;
     setCooking(true);
-    moveTo(lastStep ?? steps[0].id);
+    moveTo(steps.some(step => step.id === lastStep) ? lastStep : steps[0].id);
   }
-  const currentIndex = steps.findIndex(s => s.id === lastStep);
+  function exitCooking() {
+    setCooking(false);
+    if (!linked) requestAnimationFrame(() => startButton.current?.focus());
+  }
+  const currentIndex = Math.max(0, steps.findIndex(s => s.id === lastStep));
+  const currentStep = steps[currentIndex];
 
   return <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
     <article>
       <div className={styles.recipeHead}>
         <Link className={styles.backLink} href="/recipes">← Library</Link>
         <h1 className={styles.displayHeading} data-testid="recipe-title">{recipe.title}</h1>
-        {recipe.origin === 'synthetic' ? <p className={styles.recipeProvenance}>Synthetic recipe · {recipe.totalMinutes} minutes · Demonstration only</p> : null}
-        {linked ? <div className={styles.readControls}>
-          <p className={styles.servesLabel}>Serves {recipe.content.baseServings}</p>
-        </div> : <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p>}
+        {recipe.origin === 'synthetic' ? <p className={styles.recipeProvenance}>Synthetic recipe{recipe.totalMinutes !== null ? ` · ${recipe.totalMinutes} minutes` : ''} · Demonstration only</p> : null}
+        {facts.length ? <div className={styles.readControls}>
+          {facts.map(fact => <p key={fact} className={styles.servesLabel}>{fact}</p>)}
+        </div> : null}
+        {!linked && recipe.source ? <p className={styles.recipeProvenance}>
+          From <a href={recipe.source.url} target="_blank" rel="noopener noreferrer">{recipe.source.label}<span className={styles.srOnly}> (opens in a new tab)</span></a>
+        </p> : null}
+        {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p> : null}
       </div>
-      {linked && !cooking ? <button type="button" className={styles.startCooking} onClick={startCooking}>Start cooking</button> : null}
+      {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
+      {steps.length > 0 && !cooking && currentIndex > 0 && steps.some(s => s.id === lastStep) ? <p className={styles.shoppingUnavailable}>Julia remembers your place: step {currentIndex + 1} of {steps.length}.</p> : null}
       <p className={styles.shoppingUnavailable}>Add to shopping list <span>is not available yet.</span></p>
 
       {!cooking ? <section aria-labelledby="ingredients-heading">
@@ -121,23 +144,41 @@ export default function RecipeView({ recipe }) {
           <p>Step {currentIndex + 1} of {steps.length}</p>
           <button type="button" disabled={currentIndex <= 0} onClick={() => moveTo(steps[currentIndex - 1].id)}>Previous</button>
           <button type="button" disabled={currentIndex === steps.length - 1} onClick={() => moveTo(steps[currentIndex + 1].id)}>Next</button>
-          <button type="button" onClick={() => setCooking(false)}>Exit cooking</button>
+          <button type="button" onClick={exitCooking}>Exit cooking</button>
         </div> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">
           {steps.map((step, index) => <section key={step.id} id={`step-${step.id}`} data-step-id={step.id}
             ref={element => { if (element) elements.current.set(step.id, element); else elements.current.delete(step.id); }}
             tabIndex={0} aria-label={`Step ${index + 1}`} aria-current={lastStep === step.id ? 'step' : undefined}
-            hidden={cooking && lastStep !== step.id}
+            hidden={cooking && currentStep?.id !== step.id}
             className={`${styles.cookingStep} ${lastStep === step.id ? styles.stoppedStep : ''}`}
             onFocus={() => { if (restored) selectStep(step.id); }} onClick={() => selectStep(step.id)}>
             {lastStep === step.id ? <span className={styles.stoppedMarker}>You stopped here</span> : null}
             <div className={`${styles.cartouche} ${styles.stepLabel}`}>
               <span className={styles.stepNumber} aria-hidden="true">{index + 1}</span>
-              {amounts.steps[index].ingredients.length ? <IngredientRows rows={amounts.steps[index].ingredients} /> : <p className={styles.noIngredients}>No ingredients</p>}
+              {cooking ? null : amounts.steps[index].ingredients.length ? <IngredientRows rows={amounts.steps[index].ingredients} /> : <p className={styles.noIngredients}>No ingredients</p>}
             </div>
-            <p className={styles.instruction}>{step.instruction}</p>
+            {cooking ? (() => {
+              const rows = amounts.steps[index].ingredients;
+              const named = namedIngredients(rows);
+              const pieces = stepWithAmounts(step.instruction, named);
+              const rest = unnamedRows(rows, named, pieces);
+              return <>
+                <p className={styles.instruction}><StepText pieces={pieces} /></p>
+                {rest.length ? <p className={styles.alsoUsed}>Also: {rest.map(row => `${row.name} (${row.amount})`).join(', ')}</p> : null}
+              </>;
+            })() : <p className={styles.instruction}>{step.instruction}</p>}
           </section>)}
-        </div> : <>
+        </div> : cooking && currentStep ? <>
+          <details className={styles.writtenCookIngredients}>
+            <summary>Ingredients as written</summary>
+            <div data-testid="recipe-ingredients" className={styles.writtenIngredients}><WrittenLines text={recipe.content.ingredients} rowClass={styles.writtenIngredient} /></div>
+          </details>
+          <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
+            tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
+            <p className={styles.writtenCookInstruction}><StepText pieces={stepWithAmounts(currentStep.instruction, ingredientsFrom(recipe.content.ingredients))} /></p>
+          </section>
+        </> : <>
           <p className={styles.unavailable}>Step ingredients have not been linked. The instructions below are preserved as written.</p>
           <div className={styles.writtenSteps} data-testid="recipe-steps"><WrittenLines text={recipe.content.steps} rowClass={styles.writtenStep} /></div>
         </>}

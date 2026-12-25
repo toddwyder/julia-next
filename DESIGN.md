@@ -213,7 +213,6 @@ This is a hybrid of flat planes and drawn rings, with almost no ambient shadow. 
 - **Jar Label Ring** (`box-shadow: 0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a`): the outer ring that makes every library entry and every step label a pasted label. Pairs with a 3px sage border and a 16px radius.
 - **Stopped Step Ring** (`box-shadow: 0 0 0 4px #f6f1e6, 0 0 0 6px #6f7c5a, 0 0 0 11px #a24f3f`): adds a madder outer ring to the step the cook stopped on, so the marker survives a return visit.
 - **Fold Inset** (`box-shadow: inset 0 16px 18px -14px #9d784c66`): the soft crease at the top of the Recently opened paper.
-- **Command Notice** (`box-shadow: 0 8px 20px #2e21191a`): the small panel under the Import button.
 - **Nav Notice** (`box-shadow: 0 6px 22px #2e211922`): the fixed message strip above the phone bottom bar.
 - **Primary Bevel** (`box-shadow: inset 0 0 0 3px #a24f3f, inset 0 0 0 4px #f6f1e6`): the paper hairline inset inside the madder Start cooking fill. A frame drawn inward rather than a glow.
 
@@ -264,9 +263,13 @@ The masthead navigation is Fell small caps at 21px, parchment on deep sage, with
 
 Import and Add recipe are commands, not navigation. On desktop they sit at the far right of the masthead; on phone they appear side by side under the search field with equal width.
 
+### Import and Its Review
+
+Both screens are the recipe page's 760px column. Fields are clean paper with a 2px umber frame, a 6px radius and a Fell small-caps label above; the ingredient and preparation boxes grow with their text and never scroll inside. Keep is madder, Discard is clean paper in an umber frame. A problem is a madder-framed clean paper box, and Left out is an old panel fold with a count.
+
 ### Read Controls and Servings
 
-The recipe page shows a static "Serves N" label in clean paper with a 4px radius and 19px Fell small caps. The locked sketch's servings stepper and US/Metric switch are not built and are deferred to JUL-436, so amounts render in the units and quantities the recipe writes them in. A written household recipe replaces both with an italic umber sentence saying that servings, timing and conversions are unavailable.
+The recipe page shows a static "Serves N" label in clean paper with a 4px radius and 19px Fell small caps. The locked sketch's servings stepper and US/Metric switch are not built and are deferred to JUL-436, so amounts render in the units and quantities the recipe writes them in. A written household recipe shows the facts it has in the same labels ("Serves 4", "45 min") with a link to its source below, and an umber sentence saying servings, timing and conversions are unavailable only when it has none.
 
 **The Label Carries The Step Rule.** Every linked step shows its own ingredients and amounts in the jar label above its instruction. Never move step ingredients into a left column or a separate list, and never remove the repetition.
 

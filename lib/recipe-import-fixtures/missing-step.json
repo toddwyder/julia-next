@@ -1,0 +1,19 @@
+{
+  "title": "Mushroom Pot Pie",
+  "yield": "6",
+  "totalMinutes": null,
+  "source": "",
+  "unsure": true,
+  "ingredients": [
+    "1 lb mushrooms",
+    "2 leeks",
+    "1 sheet puff pastry"
+  ],
+  "steps": [
+    "Fry the mushrooms until brown.",
+    "Add the leeks and cook until soft."
+  ],
+  "doubts": [
+    "4. Bake for 30 minutes until golden."
+  ]
+}

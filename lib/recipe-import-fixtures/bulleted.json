@@ -1,0 +1,16 @@
+{
+ "title": "Black Bean Dip",
+ "yield": "6-8",
+ "totalMinutes": 30,
+ "source": "https://dips.example/black-bean-dip",
+ "ingredients": [
+  "2 cans black beans",
+  "1 tsp cumin",
+  "juice of a lime",
+  "½ cup sour cream"
+ ],
+ "steps": [
+  "Blend beans with cumin and lime.",
+  "Stir in sour cream; bake at 180 for 20 minutes."
+ ]
+}

@@ -1,6 +1,6 @@
 ---
 name: verify-recipes-formally
-description: "Check the household recipe library's save-once and move-once promises against every ordering of saves, retries, interrupted moves and two tabs at once, using a TLA+ model and the TLC checker. Use when changing lib/recipes.js, app/recipes/new/page.jsx, app/recipes/household-gate.jsx, firestore.rules, or anything about when a recipe id is made, reused or when the browser's copy is removed."
+description: "Check the household recipe library's save-once and move-once promises against every ordering of saves, retries, interrupted moves and two tabs at once, using a TLA+ model and the TLC checker. Use when changing lib/recipes.js, app/recipes/new/page.jsx, app/recipes/import/, app/recipes/household-gate.jsx, firestore.rules, or anything about when a recipe id is made, reused or when the browser's copy is removed."
 ---
 
 # Verify the recipe library formally
@@ -43,11 +43,11 @@ Assumed, and therefore outside the model:
 
 ## Coverage record
 
-Confirmed to describe these files at commit `4a7831e`. Move that commit forward only after you have read the verification against the code at the new commit.
+Confirmed to describe these files at commit `c812689`. Move that commit forward only after you have read the verification against the code at the new commit.
 
 | Model part (`formal/recipes/Recipes.tla`) | Code it stands for |
 | --- | --- |
-| `WriteIds`, `Submit` | `app/recipes/new/page.jsx`: the id is made once by `useState(() => newRecipeId())` and reused by every submit; `lib/recipes.js` `saveRecipe` |
+| `WriteIds`, `Submit` | `app/recipes/new/page.jsx`: the id is made once by `useState(() => newRecipeId())` and reused by every submit; `app/recipes/import/page.jsx` `openReview`: the id is made once per review and reused by every Keep; `lib/recipes.js` `saveRecipe` |
 | `Create` | `lib/recipes.js` `saveRecipe` transaction: read the document, return it if it exists, otherwise create it |
 | `Upload`, `WriteIds` under a move | `lib/recipes.js` `moveBrowserRecipes`: `saveRecipe(db, recipe.id, recipe, recipe.createdAt)` keeps each recipe's own id and date |
 | `Clear` | `lib/recipes.js` `moveBrowserRecipes`: `storage.removeItem(LIBRARY_KEY)` runs only after the loop of uploads |

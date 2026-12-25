@@ -109,3 +109,57 @@ test('recipes kept in this browser move to the household library on sign-in and 
     otherMember: { title: 'Shortbread', ingredients: 'butter\nsugar\nflour\n', steps: 'Bake low.' },
   });
 });
+
+
+test('a recipe entered through Add recipe cooks and resumes without changing either household recipe', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await signIn(browser, TODD);
+  await save(app, browser, screen, TYPED);
+  await expect(screen.getByTestId('recipe-title')).toBeVisible();
+  const writtenAddress = new URL(await browser.url()).pathname;
+  await save(app, browser, screen, { title: 'Empty instructions', ingredients: '2 lemons', steps: '\n \t\n' });
+  await expect(screen.getByTestId('recipe-title')).toBeVisible();
+  const emptyAddress = new URL(await browser.url()).pathname;
+  await expect(screen.getByRole('button', 'Start cooking')).toHaveCount(0);
+  const records = async () => {
+    const response = await fetch('http://127.0.0.1:8080/v1/projects/demo-julia/databases/(default)/documents/recipes?pageSize=1000', { headers: { Authorization: 'Bearer owner' } });
+    expect(response.ok).toBe(true);
+    return (await response.json()).documents.map(doc => ({ name: doc.name, fields: doc.fields })).sort((a, b) => a.name.localeCompare(b.name));
+  };
+  const storedBefore = await records();
+  await app.open('/recipes');
+  await expect(rows(browser)).toHaveCount(2);
+  await screen.getByLabel('Search your collection').fill('coq au vin');
+  await rows(browser).getByRole('link').click();
+  await expect(screen.getByTestId('recipe-title')).toBeVisible();
+  expect(await shownText(browser)).toEqual(TYPED);
+  await screen.getByRole('button', 'Start cooking').tap();
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 1 of 3');
+  await expect(screen.getByRole('region', 'Step 1')).toContainText('Brown the bird in 2 tbsp butter.');
+  await expect(screen.getByRole('button', 'Previous')).toBeDisabled();
+  await screen.getByRole('button', 'Next').tap();
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
+  expect(await browser.evaluate(() => document.querySelector('section[aria-current="step"] p').textContent)).toBe('\tSimmer 40 minutes.');
+  await browser.locator('details summary').tap();
+  await expect(screen.getByTestId('recipe-ingredients')).toBeVisible();
+  expect(await browser.evaluate(() => document.querySelector('[data-testid="recipe-ingredients"]').textContent)).toBe(TYPED.ingredients);
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
+  await browser.locator('details summary').tap();
+  await screen.getByRole('button', 'Next').tap();
+  await expect(screen.getByRole('region', 'Step 3')).toContainText('Rest, then carve.');
+  await expect(screen.getByRole('button', 'Next')).toBeDisabled();
+  await screen.getByRole('button', 'Previous').tap();
+  await app.screenshot('household-written-cook');
+  await screen.getByRole('button', 'Exit cooking').tap();
+  expect(await shownText(browser)).toEqual(TYPED);
+  await app.open(emptyAddress);
+  await expect(screen.getByTestId('recipe-title')).toHaveText('Empty instructions');
+  await expect(screen.getByRole('button', 'Start cooking')).toHaveCount(0);
+  await app.open(writtenAddress);
+  await browser.reload();
+  await screen.getByRole('button', 'Start cooking').tap();
+  await expect(screen.getByRole('group', 'Cook mode')).toContainText('Step 2 of 3');
+  await screen.getByRole('button', 'Exit cooking').tap();
+  expect(await shownText(browser)).toEqual(TYPED);
+  expect(await records()).toEqual(storedBefore);
+});
