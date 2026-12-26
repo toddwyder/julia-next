@@ -32,3 +32,7 @@ formal/.tools/
 .firebase-proof-keys/
 .firebase-vault-*.json
 .proof/
+
+# TypeScript: Next writes next-env.d.ts, and tsc keeps a build cache
+next-env.d.ts
+*.tsbuildinfo
