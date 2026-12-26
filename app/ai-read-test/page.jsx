@@ -3,6 +3,7 @@
 // TEMPORARY household test: see lib/ai-read-test/read-recipe.js.
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { countLines } from '../../lib/ai-read-test/read-recipe';
 import { useRecipeSource } from '../recipes/recipe-provider';
 import vintage from '../recipes/recipes.module.css';
 import styles from './page.module.css';
@@ -67,8 +68,7 @@ export default function AiReadTestPage() {
   }
 
   const read = run.results.filter(recipe => !recipe.notRun);
-  const lines = read.flatMap(recipe => recipe.lines);
-  const flagged = lines.filter(line => line.flags.length).length;
+  const { answered, unanswered, flagged } = countLines(read);
   const skipped = run.results.length - read.length;
   const notReached = run.running ? 0 : run.total - run.results.length;
   const didNotRun = skipped + notReached;
@@ -78,7 +78,7 @@ export default function AiReadTestPage() {
     <main className={`vintage-column ${vintage.page} ${styles.page}`}>
       <div className={vintage.stack}>
         <h1 className={vintage.title}>Temporary test: can an AI read our ingredients?</h1>
-        <p>This runs a fixed set of 20 recipes taken from Todd&rsquo;s old saved library, not his current one. During a real run, the ingredient lines of those recipes are sent to Google&rsquo;s Gemini. Julia saves nothing.</p>
+        <p>This runs a fixed set of 20 recipes from Todd&rsquo;s old saved library, not his current one. On a real run, the recipe titles and ingredient lines are sent to Google&rsquo;s Gemini. Julia does not keep the recipes or the answers, only counts and timings.</p>
         <p>A line with no red note can still be wrong: the automatic check only looks for doubtful amounts, missing lines and missing names.</p>
         <div>
           <button type="button" className={vintage.solid} disabled={run.running} onClick={start}>Run the test on 20 recipes</button>
@@ -92,7 +92,7 @@ export default function AiReadTestPage() {
                 : didNotRun ? `Finished, but ${didNotRun} ${didNotRun === 1 ? 'recipe' : 'recipes'} did not run` : 'Finished.'}
             </p>
             <p className={vintage.emptyLine}>
-              {lines.length} lines read. {flagged} lines flagged. {didNotRun} {didNotRun === 1 ? 'recipe' : 'recipes'} not run.
+              {answered} lines read. {unanswered} {unanswered === 1 ? 'line' : 'lines'} got no answer. {flagged} lines flagged. {didNotRun} {didNotRun === 1 ? 'recipe' : 'recipes'} not run.
               {extra ? ` ${extra} recipes had extra entries from the AI.` : ''}
               {run.model ? ` AI used: ${run.model}.` : ''}
             </p>
@@ -120,8 +120,8 @@ export default function AiReadTestPage() {
                       <tr key={j} className={line.flags.length ? styles.flaggedRow : undefined}>
                         <td data-label="Original line">{line.line}</td>
                         {COLUMNS.map(([key, label]) => key === 'quantity' && line.quantityFlagged
-                          ? <td key={key} data-label={label} className={styles.flag}>{line.quantity} flagged</td>
-                          : <td key={key} data-label={label}>{line[key]}</td>)}
+                          ? <td key={key} data-label={label} className={styles.flag}>{line.quantity ?? 'blank'} flagged</td>
+                          : <td key={key} data-label={label}>{key === 'quantity' ? line.quantity ?? 'blank' : line[key]}</td>)}
                         <td data-label="Flags" className={styles.flag}>{line.flags.join('; ')}</td>
                       </tr>
                     ))}
