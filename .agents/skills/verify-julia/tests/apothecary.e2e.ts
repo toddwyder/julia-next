@@ -20,7 +20,7 @@ test('browsing the demo library writes nothing to the household library', async 
   const writes = [];
   await browser.route(/.*/, async route => {
     const { url } = route.request;
-    if (url.includes('.googleapis.com') || /:(8080|9099)\//.test(url) || url.includes('/api/recipe-events')) writes.push(url);
+    if (url.includes('.googleapis.com') || url.includes('/google.firestore.') || url.includes('/v1/projects/') || url.includes('/api/recipe-events')) writes.push(url);
     await route.fallback();
   });
 
@@ -250,7 +250,7 @@ test('written Cook mode from the synthetic library keeps original text and resum
   const unexpected = [];
   await browser.route(/.*/, async route => {
     const { url } = route.request;
-    if (url.includes('.googleapis.com') || /:(8080|9099)\//.test(url) || url.includes('/api/recipe-events')) unexpected.push(url);
+    if (url.includes('.googleapis.com') || url.includes('/google.firestore.') || url.includes('/v1/projects/') || url.includes('/api/recipe-events')) unexpected.push(url);
     await route.fallback();
   });
   await browser.setViewport({ width: 390, height: 844 });

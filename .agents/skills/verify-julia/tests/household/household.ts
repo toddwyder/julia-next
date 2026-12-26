@@ -3,8 +3,18 @@ import { expect } from 'e2e';
 // Household specs run against the local Auth and Firestore emulators the config
 // starts. "Bearer owner" is the emulator's admin access: it skips
 // firestore.rules, the way only the Firebase console can in production.
-const PROJECT = 'demo-julia';
-const FIRESTORE = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
+// The config names this run's emulators in the environment.
+function named(variable: string): string {
+  const value = process.env[variable];
+  if (!value) throw new Error(`${variable} is not set: household specs run against the emulators of a local run`);
+  return value;
+}
+const project = () => named('NEXT_PUBLIC_EMULATOR_PROJECT_ID');
+/** The origin of this run's Firestore emulator. */
+export const firestoreOrigin = () => `http://${named('FIRESTORE_EMULATOR_HOST')}`;
+const database = () => `projects/${project()}/databases/(default)/documents`;
+/** The documents of this run's database, over the emulator's REST API. */
+export const firestoreDocuments = () => `${firestoreOrigin()}/v1/${database()}`;
 const OWNER = { Authorization: 'Bearer owner' };
 
 export const TODD = 'todd@household.test';
@@ -34,9 +44,9 @@ export async function readingSettled(browser) {
 
 /** Empties both emulators and makes Todd and Katina the household. */
 export async function resetHousehold() {
-  await ok(await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' }));
-  await ok(await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' }));
-  await ok(await fetch(`${FIRESTORE}/household/members`, {
+  await ok(await fetch(`${firestoreOrigin()}/emulator/v1/${database()}`, { method: 'DELETE' }));
+  await ok(await fetch(`http://${named('FIREBASE_AUTH_EMULATOR_HOST')}/emulator/v1/projects/${project()}/accounts`, { method: 'DELETE' }));
+  await ok(await fetch(`${firestoreDocuments()}/household/members`, {
     method: 'PATCH',
     headers: { ...OWNER, 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields: { emails: { arrayValue: { values: [{ stringValue: TODD }, { stringValue: KATINA }] } } } }),
@@ -59,7 +69,7 @@ export async function recordRecipeEvents(browser) {
 
 /** The recipes stored in the household library, as the emulator's REST answer holds them. */
 export async function storedRecipes() {
-  const response = await fetch(`${FIRESTORE}/recipes?pageSize=1000`, { headers: OWNER });
+  const response = await fetch(`${firestoreDocuments()}/recipes?pageSize=1000`, { headers: OWNER });
   await ok(response);
   return (await response.json()).documents ?? [];
 }

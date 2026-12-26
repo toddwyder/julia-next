@@ -18,6 +18,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.mjs` |
 | `docs/adr` stays retired. | `scripts/check-no-adr-folder.mjs` |
 | Agent-facing docs and card briefs name no specific model. | `scripts/check-doc-models.mjs`, `scripts/check-agent-brief.mjs` |
+| Test runs pick their own emulator ports. | `scripts/check-emulator-ports.test.ts` |
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |
 | Source under `app/`, `lib/` and `scripts/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |

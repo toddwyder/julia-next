@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { documentBody, serviceAccount, target, verdict } from './prove-household-rules.mjs';
+import { documentBody, serviceAccount, target, verdict } from './prove-household-rules.ts';
 
 const nothingOnDisk = () => {
   throw new Error('no key file on this machine');
@@ -22,8 +22,8 @@ test('one wrong check fails the whole proof and says which', () => {
 });
 
 test('the real run finds its key in the vault provisioning filled, not in a human', () => {
-  const asked = [];
-  const found = serviceAccount((tool, args) => {
+  const asked: string[][] = [];
+  const found = serviceAccount((tool: string, args: string[]) => {
     asked.push([tool, ...args]);
     return asked.length === 2
       ? { status: 0, stdout: '{ "project_id": "julia-household-proof" }' }

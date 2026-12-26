@@ -2,7 +2,7 @@ import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
-import { EMULATED, FIREBASE_WEB_CONFIG } from './firebase-project.js';
+import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from './firebase-project.ts';
 
 /** The browser's one Firebase app, its sign-in and its database. */
 export function household() {
@@ -12,8 +12,9 @@ export function household() {
   const auth = getAuth(app);
   const db = getFirestore(app);
   if (EMULATED) {
-    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    connectAuthEmulator(auth, `http://${EMULATOR.authHost}`, { disableWarnings: true });
+    const [host, port] = EMULATOR.firestoreHost.split(':');
+    connectFirestoreEmulator(db, host, Number(port));
   }
   return { auth, db };
 }

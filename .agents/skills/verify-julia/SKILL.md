@@ -21,7 +21,7 @@ node .agents/skills/verify-julia/verify-julia.mjs launch --url https://<preview-
 eval "$(node -e 'const r=require(process.argv[1]);console.log(`RUN_URL=${r.url} RUN_SESSION=${r.session} EVIDENCE=${r.evidenceDir}`)' "$(node .agents/skills/verify-julia/verify-julia.mjs run-file)")"
 ```
 
-Local launch picks a free port on 127.0.0.1, starts `next dev` in its own process group with output in `$EVIDENCE/next`, and logs to `$EVIDENCE/server.log`. So it runs beside any other Julia server, including one on port 3000. Local launch also starts the Auth and Firestore emulators through `scripts/firebase-emulators.mjs`, logging to `$EVIDENCE/emulators.log`, unless both emulator ports already answer, in which case it reuses them and leaves them running at Cleanup. The emulator ports are fixed at 127.0.0.1:8080 and 127.0.0.1:9099, so one local run at a time. Remote launch starts nothing.
+Local launch picks a free port on 127.0.0.1, starts `next dev` in its own process group with output in `$EVIDENCE/next`, and logs to `$EVIDENCE/server.log`. So it runs beside any other Julia server, including one on port 3000. Local launch also starts its own Auth and Firestore emulators through `lib/firebase-emulators.ts`, on free ports and empty, logging to `$EVIDENCE/emulators.log`; `run.json` records them. So local runs from different worktrees run at the same time. Remote launch starts nothing.
 
 Launch returns only when Julia is usable: both emulators answer, `/api/health` answers `{"status":"ok"}` and `/` returns 200 with a `<main>` element. The first local compile takes about 10 to 30 seconds and the emulators about 20, so a first launch can take 40; the limit is 120 seconds. If Julia is not usable by then, including a `--url` that cannot be reached, launch exits 1 with `Julia did not become usable at <url>` and the last probe result. Launch writes `$EVIDENCE/launch.json` before it waits, and again with the readiness result, with the run ID, URL, browser session name, commit, branch, dirty flag, worktree SHA-256, and Node, Next.js and Playwright versions. It refuses to start while another run is active; run Cleanup first. If launch is interrupted or fails, run Cleanup: it stops the server and emulators launch started and keeps the evidence.
 
@@ -65,10 +65,10 @@ JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e     # a deployed address: n
 
 | Setting | What it does |
 | --- | --- |
-| no `JULIA_VERIFY_URL` | Starts the Auth and Firestore emulators and one `next dev` on a free port, and runs the top level plus `tests/household/**` and `tests/decisions/`, skipping `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts`, which need the demonstration dataset. The emulators are reused when both already answer on `127.0.0.1:8080` and `127.0.0.1:9099`, so a `launch`ed run can supply them. One worker, because the household library is shared. |
+| no `JULIA_VERIFY_URL` | Starts its own Auth and Firestore emulators and one `next dev`, all on free ports, and runs the top level plus `tests/household/**` and `tests/decisions/`, skipping `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts`, which need the demonstration dataset. One worker, because the tests of one run share its household library. |
 | `JULIA_VERIFY_URL=<address>` | Drives that address and starts nothing, not even the emulators. It runs `tests/*.e2e.ts` only, so a preview can never reach Firebase. |
 | `JULIA_VERIFY_DEMO=1` | No address, but a local server started with the demonstration dataset, which is what a preview serves. It runs `tests/*.e2e.ts` and `tests/decisions/*.e2e.ts` and starts no emulators, so `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts` run here. |
-| `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the address has to be a local-server shape with the emulator wiring, so never set it for a preview. |
+| `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the specs also need that run's emulator variables, which `verify-julia.mjs test` passes, so never set it for a preview. |
 | `JULIA_SMOKE_COMMIT=<sha>` | The commit `/api/health` must name, asserted with the home page loading without browser errors. A `JULIA_VERIFY_URL` run takes it from the checkout that runs the suite, so the report always says which build the address served; set it to name a different commit. A local run leaves it unset and the assertion skips. |
 
 The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed proof.
@@ -111,7 +111,7 @@ node .agents/skills/verify-julia/verify-julia.mjs cleanup
 ls "$EVIDENCE"
 ```
 
-Cleanup closes this run's browser session, stops only the process groups it started (SIGTERM, then SIGKILL after 5 seconds for the server and 50 for the emulators, which stop their Java children themselves), removes that run's `.next/verify-julia/<run>` folder, and clears `run.json`. It never kills by name or port. It keeps `$EVIDENCE` and exits 1 if `launch.json` is missing afterwards. Run it after every failed attempt too.
+Cleanup closes this run's browser session, stops only the process groups it started (SIGTERM, then SIGKILL after 5 seconds for the server and 50 for the emulators, which stop their Java children themselves), kills whatever emulator processes a dead run left behind (every new run does the same), removes that run's `.next/verify-julia/<run>` folder, and clears `run.json`. It never kills by name or port. It keeps `$EVIDENCE` and exits 1 if `launch.json` is missing afterwards. Run it after every failed attempt too.
 
 ## Helpers
 

@@ -24,7 +24,7 @@ test('a page copied from a recipe site is reviewed, corrected, kept, found again
   const calls = [];
   await browser.route(/.*/, async route => {
     const { url } = route.request;
-    if (url.includes('.googleapis.com') || /:(8080|9099)\//.test(url) || url.includes('/api/recipe-events')) calls.push(url);
+    if (url.includes('.googleapis.com') || url.includes('/google.firestore.') || url.includes('/v1/projects/') || url.includes('/api/recipe-events')) calls.push(url);
     await route.fallback();
   });
 

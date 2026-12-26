@@ -2,7 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { fillRecipeForm } from './form';
-import { TODD, resetHousehold, rows, signIn, storedRecipeCount } from './household';
+import { TODD, firestoreOrigin, resetHousehold, rows, signIn, storedRecipeCount } from './household';
 
 const A = { title: 'Coq au Vin', ingredients: '1 chicken', steps: 'Simmer.' };
 const TYPED = {
@@ -68,7 +68,7 @@ test('a save that cannot reach the library says so, keeps the form, and is repor
   await expect(screen.getByRole('heading', { name: 'Enter a Recipe' })).toBeVisible();
   await fillRecipeForm(screen, A);
 
-  await browser.route('http://127.0.0.1:8080/**', route => route.abort());
+  await browser.route(`${firestoreOrigin()}/**`, route => route.abort());
   const reported = browser.waitForRequest(request => request.url.endsWith('/api/recipe-events'), { timeout: 60_000 });
   await screen.getByRole('button', { name: 'Save Recipe' }).click();
 
@@ -77,7 +77,7 @@ test('a save that cannot reach the library says so, keeps the form, and is repor
   const stayed = (await browser.url()).endsWith('/recipes/new');
   const kept = await screen.getByLabel('Recipe Title').inputValue();
 
-  await browser.unroute('http://127.0.0.1:8080/**');
+  await browser.unroute(`${firestoreOrigin()}/**`);
   await screen.getByRole('button', { name: 'Save Recipe' }).click();
   await browser.waitForURL(SAVED);
 

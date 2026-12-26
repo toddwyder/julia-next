@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, TODD, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, TODD, firestoreOrigin, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
 
 const BOX = 'Paste a link, or the recipe’s text';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -112,12 +112,12 @@ test('a Keep that cannot reach the library says so, is reported, and stores one 
   await read(app, screen, TEXT);
   await screen.getByLabel('Title').fill('Lantern Loaf, Corrected');
   await readingSettled(browser);
-  await browser.route('http://127.0.0.1:8080/**', route => route.abort());
+  await browser.route(`${firestoreOrigin()}/**`, route => route.abort());
   await screen.getByRole('button', { name: 'Keep' }).click();
   await expect(screen.getByText(/Julia could not keep this recipe/)).toBeVisible({ timeout: 60_000 });
   await expect(screen.getByLabel('Title')).toHaveValue('Lantern Loaf, Corrected');
 
-  await browser.unroute('http://127.0.0.1:8080/**');
+  await browser.unroute(`${firestoreOrigin()}/**`);
   await screen.getByRole('button', { name: 'Keep' }).click();
   await browser.waitForURL(KEPT);
   expect({ stored: await storedRecipeCount(), outcomes: events.filter(event => event.action === 'import').map(({ outcome }) => outcome) })

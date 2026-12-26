@@ -2,7 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { fillRecipeForm } from './form';
-import { KATINA, TODD, recordRecipeEvents, resetHousehold, rows, shownText, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, TODD, firestoreDocuments, recordRecipeEvents, resetHousehold, rows, shownText, signIn, signOut, storedRecipeCount } from './household';
 
 const LIBRARY_KEY = 'julia.recipes.v1';
 const SAVED = /\/recipes\/(?!new$)[^/]+$/;
@@ -122,7 +122,7 @@ test('a recipe entered through Add recipe cooks and resumes without changing eit
   const emptyAddress = new URL(await browser.url()).pathname;
   await expect(screen.getByRole('button', 'Start cooking')).toHaveCount(0);
   const records = async () => {
-    const response = await fetch('http://127.0.0.1:8080/v1/projects/demo-julia/databases/(default)/documents/recipes?pageSize=1000', { headers: { Authorization: 'Bearer owner' } });
+    const response = await fetch(`${firestoreDocuments()}/recipes?pageSize=1000`, { headers: { Authorization: 'Bearer owner' } });
     expect(response.ok).toBe(true);
     return (await response.json()).documents.map(doc => ({ name: doc.name, fields: doc.fields })).sort((a, b) => a.name.localeCompare(b.name));
   };

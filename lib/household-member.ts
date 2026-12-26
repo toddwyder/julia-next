@@ -1,15 +1,14 @@
-import { EMULATED, FIREBASE_WEB_CONFIG } from './firebase-project.js';
+import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from './firebase-project.ts';
 
-const HOST = EMULATED ? 'http://127.0.0.1:8080' : 'https://firestore.googleapis.com';
+const HOST = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
 
 /**
  * Whether the caller is in the household, asked the way the browser asks it:
  * firestore.rules lets only a member read household/members, so the caller's
  * own sign-in token either opens it or does not.
- * @param {Request} request
- * @returns {Promise<200 | 401 | 403 | 503>} the status this caller deserves
+ * Answers with the status this caller deserves.
  */
-export async function householdMemberStatus(request) {
+export async function householdMemberStatus(request: Request): Promise<200 | 401 | 403 | 503> {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
   if (!token || !FIREBASE_WEB_CONFIG) return 401;
   const response = await fetch(`${HOST}/v1/projects/${FIREBASE_WEB_CONFIG.projectId}/databases/(default)/documents/household/members`, {

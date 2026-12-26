@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ON_PROOF_PROJECT, PROOF_PROJECT_ID, resolveConfig, usesProofProject } from './firebase-project.js';
+import { ON_PROOF_PROJECT, PROOF_PROJECT_ID, resolveConfig, usesProofProject } from './firebase-project.ts';
 
 const HOUSEHOLD = { apiKey: 'k', authDomain: 'julia-household.firebaseapp.com', projectId: 'julia-household', appId: '1:1:web:1' };
 const FROM_ENV = { apiKey: 'env-k', authDomain: 'env.firebaseapp.com', projectId: PROOF_PROJECT_ID, appId: '1:1:web:2' };
 
 test('the emulators win over every config, so a local run never touches a real project', () => {
   const config = resolveConfig({ emulated: true, envConfig: FROM_ENV, household: HOUSEHOLD });
-  assert.equal(config.projectId, 'demo-julia');
+  assert.equal(config?.projectId, 'demo-julia');
 });
 
 test('a complete set of environment values points the build at that project', () => {
