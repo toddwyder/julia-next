@@ -2,7 +2,7 @@
 
 On the review screen an AI can read the recipe into ingredients (quantity, unit, one clean name) and say how much of each ingredient every step uses. The person checks it, puts right what is wrong, and presses Keep. Cook mode then shows exactly what was read; where a step gives no amount, such as flour for dusting, it shows the name alone. A recipe with no reading cooks as before.
 
-**Driven by** `tests/household/reading.e2e.ts` and `tests/household/cook-measures.e2e.ts`, in a plain local run; `tests/import.e2e.ts` cooks one reading on the demonstration library. The local server has no AI key and sets `JULIA_AI_READ_FAKE=1`, so a hand-written stand-in (`lib/recipe-reading/stand-in.js`) reads its two sample recipes and refuses every other. No run here reaches the real AI.
+**Driven by** `tests/household/reading.e2e.ts` and `tests/household/cook-measures.e2e.ts`, in a plain local run; `tests/import.e2e.ts` cooks one reading on the demonstration library. The local server has no AI key and sets `JULIA_AI_READ_FAKE=1`, so a hand-written stand-in (`lib/recipe-reading/stand-in.js`) reads its three sample recipes and refuses every other. No run here reaches the real AI.
 
 ## Sub-features
 
@@ -14,7 +14,7 @@ On the review screen an AI can read the recipe into ingredients (quantity, unit,
 - `reading-fail`: a refusal, a timeout, a server error or a lost connection is said in red, with the HTTP status when there is one, beside `Try again`. Keep still stores the words.
 - `reading-icons`: each ingredient shows its own icon from `public/icons` on the review screen and the recipe page, and the basket when the AI found no matching icon or the reading was made before icons.
 - `reading-icons-todo`: `/icons-todo`, linked at the foot of the Library, counts the ingredients that had no matching icon, most often first, and `Copy list` copies them.
-- `reading-cook`: with a reading, each amount the step gives is put in front of the ingredient where the step first names it, in place of "the" (`Beat 1 cup butter`). It follows in brackets for part of the whole (`half the sugar (¼ cup)`), a part such as `lemon juice`, or a divided or plus note. A step that gives or already states no amount is left as written, and the step's ingredients are listed under it.
+- `reading-cook`: with a reading, each amount the step gives is put in front of the ingredient where the step first names it, ahead of the whole mention (`⅓ cup brown sugar`) and in place of "the" (`Beat 1 cup butter`). It follows in brackets for part of the whole (`half the sugar (¼ cup)`), a part such as `lemon juice`, or a divided or plus note. A step that gives or already states no amount is left as written, and the step's ingredients are listed under it.
 
 ## How to get to it (user POV)
 

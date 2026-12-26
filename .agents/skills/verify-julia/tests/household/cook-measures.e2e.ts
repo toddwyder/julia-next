@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { BANANA_RECIPE, SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
+import { BANANA_RECIPE, SAMPLE_RECIPE, TOFFEE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
 import { TODD, readingSettled, resetHousehold, signIn, storedRecipes } from './household';
 
 // The measures a cook sees on each step, followed the whole way: paste, review,
@@ -78,6 +78,18 @@ test('an ingredient put right on the review screen cooks with the measure it was
   await keepAndCook(browser, screen);
   const [first] = await cookedSteps(browser, screen, 1);
   expect(first).toEqual({ says: 'Beat 1 cup butter with half the sugar (⅜ cup) until pale.', uses: ['1 cup butter, unsalted, softened', '⅜ cup caster sugar'] });
+});
+
+test('the amount goes before the whole of a two-word ingredient as the step names it', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await review(app, browser, screen, TOFFEE_RECIPE);
+  await expect(screen.getByTestId('reading')).toBeVisible();
+  await keepAndCook(browser, screen);
+  expect((await cookedSteps(browser, screen, 3)).map(step => step.says)).toEqual([
+    'Beat 6 tablespoons butter and ⅓ cup brown sugar on medium-high speed.',
+    'Whisk 1 cup all-purpose flour with 1 teaspoon baking soda.',
+    'Pour in 2 tablespoons olive oil.',
+  ]);
 });
 
 // With no reading the older matcher writes the amounts into the words.
