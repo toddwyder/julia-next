@@ -67,6 +67,10 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
   await expect(screen.getByTestId('recipe-ingredients')).toContainText('2 cups');
   expect(await pictures(browser, '[data-testid="recipe-ingredients"]')).toEqual(PICTURES);
   await shoot(app, browser, 'reading-icons', '#ingredients-heading');
+  await screen.getByText('Ingredients as written').click();
+  expect(await browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients-written"] > span')]
+    .map(line => new URL(getComputedStyle(line, '::before').backgroundImage.slice(5, -2)).pathname))).toEqual(PICTURES);
+  await shoot(app, browser, 'reading-icons-written', '[data-testid="recipe-ingredients-written"]');
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   const used = screen.getByTestId('step-ingredients');
   const lines = SAMPLE_RECIPE.steps.split('\n');

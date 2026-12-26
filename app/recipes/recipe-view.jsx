@@ -3,17 +3,26 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { iconSrc } from '../../lib/ingredient-icons';
+import { isHeading } from '../../lib/recipe-reading/shape';
 import { cookableSteps, projectAmounts, readingAmounts, writtenCookStep, yieldLabel } from '../../lib/recipe-display';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
 
-function WrittenLines({ text, rowClass }) {
-  return text.split('\n').map((line, index) => <Fragment key={index}>
-    {index > 0 ? '\n' : null}<span className={line === '' ? styles.blankLine : rowClass}>{line}</span>
-  </Fragment>);
+// `pictures` gives a line its own picture in place of the basket, or none at all.
+function WrittenLines({ text, rowClass, pictures }) {
+  return text.split('\n').map((line, index) => {
+    const picture = pictures?.get(index);
+    return <Fragment key={index}>
+      {index > 0 ? '\n' : null}<span className={line === '' ? styles.blankLine : `${rowClass}${picture?.startsWith('url("/icons/') ? ` ${styles.writtenPicture}` : ''}`}
+        style={picture ? { '--picture': picture } : undefined}>{line}</span>
+    </Fragment>;
+  });
 }
+
+const writtenPictures = reading => new Map(reading?.ingredients.map(ingredient =>
+  [ingredient.line, isHeading(ingredient) ? 'none' : `url("${iconSrc(ingredient.icon)}")`]));
 
 function StepText({ pieces }) {
   return pieces.map((piece, index) => piece.amount
@@ -60,7 +69,7 @@ export default function RecipeView({ recipe }) {
   const activeId = useRef(null);
   const amounts = linked ? projectAmounts(recipe.content, { servings: recipe.content.baseServings, units: 'us' }) : null;
   const reading = linked ? null : recipe.content.reading;
-  const writtenList = linked ? null : <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={recipe.content.ingredients} rowClass={styles.writtenIngredient} /></div>;
+  const writtenList = linked ? null : <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={recipe.content.ingredients} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div>;
 
   useEffect(() => {
     const storage = browserRecipeStorage();

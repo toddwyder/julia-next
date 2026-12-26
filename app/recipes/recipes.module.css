@@ -481,7 +481,9 @@
 .recipeFooter { border-top: 1px solid var(--ap-sage); margin-top: 36px; padding-top: 12px; font-size: 15px; text-align: center; }
 .writtenIngredients { padding: 6px 12px; border: 1.5px solid var(--ap-umber); border-radius: 6px; background: #efe2cf; }
 .writtenIngredient { position: relative; display: block; padding: 12px 4px 12px 48px; border-bottom: 1px solid #dcc8ad; white-space: pre-wrap; font-size: 19px; }
-.writtenIngredient::before { content: ''; position: absolute; top: 12px; left: 0; width: 36px; height: 36px; background: url('/apothecary/basket.png') center / contain no-repeat; mix-blend-mode: multiply; }
+.writtenIngredient::before { content: ''; position: absolute; top: 12px; left: 0; width: 36px; height: 36px; background: var(--picture, url('/apothecary/basket.png')) center / contain no-repeat; mix-blend-mode: multiply; }
+/* The icon artwork has a wide white margin, so it is drawn larger than its slot. The basket has none. */
+.writtenPicture::before, .fullIngredients img[src^="/icons/"], .readingIcon[src^="/icons/"] { transform: scale(1.35); }
 .writtenCookIngredients { margin: 12px 0 18px; }
 .writtenCookIngredients summary { min-height: 48px; box-sizing: border-box; padding: 12px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-display); cursor: pointer; }
 .writtenCookIngredients[open] summary { margin-bottom: 8px; }
