@@ -182,6 +182,6 @@ test('a preview cooks an imported recipe with each measure beside its ingredient
   await browser.waitForURL(KEPT);
   await browser.reload();
   await screen.getByRole('button', 'Start cooking').tap();
-  await expect(browser.locator('section[aria-current="step"] > p')).toHaveText('Beat the butter (1 cup) with half the sugar (¼ cup) until pale.');
+  await expect(browser.locator('section[aria-current="step"] > p')).toHaveText('Beat 1 cup butter with half the sugar (¼ cup) until pale.');
   await expect(browser.locator('[data-testid="step-ingredients"] li').first()).toHaveText('1 cup butter, unsalted, softened');
 });

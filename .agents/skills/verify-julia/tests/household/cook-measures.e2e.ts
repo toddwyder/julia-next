@@ -41,14 +41,14 @@ async function cookedSteps(browser, screen, count) {
   return seen;
 }
 
-test('a recipe kept with an AI reading cooks with each measure beside its ingredient', { tags: ['household'] }, async ({ app, browser, screen }) => {
+test('a recipe kept with an AI reading cooks with each measure written as a recipe writes it', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, browser, screen, SAMPLE_RECIPE);
   await expect(screen.getByTestId('reading')).toBeVisible();
   await keepAndCook(browser, screen);
   expect(await cookedSteps(browser, screen, 5)).toEqual([
-    { says: 'Beat the butter (1 cup) with half the sugar (¼ cup) until pale.', uses: ['1 cup butter, unsalted, softened', '¼ cup sugar'] },
-    { says: 'Mix in the lemon zest (2 teaspoons), then stir in the flour (2 cups) and salt (¼ teaspoon) to make a soft dough.', uses: ['2 teaspoons lemon zest', '2 cups flour', '¼ teaspoon salt'] },
+    { says: 'Beat 1 cup butter with half the sugar (¼ cup) until pale.', uses: ['1 cup butter, unsalted, softened', '¼ cup sugar'] },
+    { says: 'Mix in 2 teaspoons lemon zest, then stir in 2 cups flour and ¼ teaspoon salt to make a soft dough.', uses: ['2 teaspoons lemon zest', '2 cups flour', '¼ teaspoon salt'] },
     { says: 'Lightly dust the surface with flour and roll the dough out.', uses: ['flour'] },
     { says: 'Add more flour if the dough is sticky.', uses: ['flour'] },
     { says: 'Cut into fingers, scatter the rest of the sugar (¼ cup) over the top and bake until pale gold.', uses: ['¼ cup sugar'] },
@@ -56,13 +56,13 @@ test('a recipe kept with an AI reading cooks with each measure beside its ingred
   await app.screenshot('cook-measures-reading');
 });
 
-test('an either/or and a counted ingredient get their measures, and the words stay', { tags: ['household'] }, async ({ app, browser, screen }) => {
+test('an either/or and a counted ingredient get their measures in front', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, browser, screen, BANANA_RECIPE);
   await expect(screen.getByTestId('reading')).toBeVisible();
   await keepAndCook(browser, screen);
   expect(await cookedSteps(browser, screen, 2)).toEqual([
-    { says: 'Beat in the mashed banana (1) and the sour cream (⅓ cup) or yogurt.', uses: ['1 banana, mashed', '⅓ cup sour cream or yogurt'] },
+    { says: 'Beat in 1 mashed banana and ⅓ cup sour cream or yogurt.', uses: ['1 banana, mashed', '⅓ cup sour cream or yogurt'] },
     { says: 'Bake until a skewer comes out clean.', uses: [] },
   ]);
 });
@@ -77,7 +77,7 @@ test('an ingredient put right on the review screen cooks with the measure it was
   await box('Name').fill('caster sugar');
   await keepAndCook(browser, screen);
   const [first] = await cookedSteps(browser, screen, 1);
-  expect(first).toEqual({ says: 'Beat the butter (1 cup) with half the sugar (⅜ cup) until pale.', uses: ['1 cup butter, unsalted, softened', '⅜ cup caster sugar'] });
+  expect(first).toEqual({ says: 'Beat 1 cup butter with half the sugar (⅜ cup) until pale.', uses: ['1 cup butter, unsalted, softened', '⅜ cup caster sugar'] });
 });
 
 // With no reading the older matcher writes the amounts into the words.

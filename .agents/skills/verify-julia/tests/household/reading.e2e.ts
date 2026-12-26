@@ -60,13 +60,8 @@ async function pickIcon(browser, screen, line, search, name) {
 }
 
 const next = screen => screen.getByRole('button', { name: 'Next' }).click();
-// The step's own words as the page holds them, with no whitespace tidied: the
-// bracketed measures are taken out.
-const sentence = browser => browser.evaluate(() => {
-  const words = document.querySelector('section[aria-current="step"] > p').cloneNode(true) as HTMLElement;
-  for (const measure of words.querySelectorAll('strong')) { measure.previousSibling.textContent = measure.previousSibling.textContent.replace(/ $/, ''); measure.remove(); }
-  return words.textContent;
-});
+// The step's sentence exactly as the page holds it, with no whitespace tidied.
+const sentence = browser => browser.evaluate(() => document.querySelector('section[aria-current="step"] > p').textContent);
 
 test('the AI reading is checked, kept, and cooked with no amount on the dusting step', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
@@ -101,9 +96,9 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   const used = screen.getByTestId('step-ingredients');
   const lines = SAMPLE_RECIPE.steps.split('\n');
-  expect(await sentence(browser)).toBe(lines[0]);
+  expect(await sentence(browser)).toBe('Beat 1 cup butter with half the sugar (¼ cup) until pale.');
   await next(screen);
-  expect(await sentence(browser)).toBe(lines[1]);
+  expect(await sentence(browser)).toBe('Mix in 2 teaspoons lemon zest, then stir in 2 cups flour and ¼ teaspoon salt to make a soft dough.');
   await expect(used).toContainText('2 cups flour');
   await next(screen);
   expect(await sentence(browser)).toBe(lines[2]);
@@ -113,10 +108,10 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
   expect(await sentence(browser)).toBe(lines[3]);
   await expect(used).toHaveText('flour');
   await next(screen);
-  expect(await sentence(browser)).toBe(lines[4]);
+  expect(await sentence(browser)).toBe('Cut into fingers, scatter the rest of the sugar (¼ cup) over the top and bake until pale gold.');
 });
 
-test('an either/or ingredient is listed under the step and the sentence is left alone', { tags: ['household'] }, async ({ app, browser, screen }) => {
+test('an either/or ingredient is listed under the step, with its amount in the sentence', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, screen, BANANA_RECIPE);
   await expect(browser.locator('[data-testid="reading"] > ul > li:first-child')).toHaveText('For the batter:');
@@ -128,8 +123,8 @@ test('an either/or ingredient is listed under the step and the sentence is left 
   await expect(browser.locator('[data-testid="recipe-ingredients"] li[data-ingredient-id]')).toHaveCount(2);
   await shoot(app, browser, 'reading-heading-list', '#ingredients-heading');
   await screen.getByRole('button', { name: 'Start cooking' }).click();
-  const [first, second] = BANANA_RECIPE.steps.split('\n');
-  expect(await sentence(browser)).toBe(first);
+  const [, second] = BANANA_RECIPE.steps.split('\n');
+  expect(await sentence(browser)).toBe('Beat in 1 mashed banana and ⅓ cup sour cream or yogurt.');
   expect(await browser.evaluate(() => [...document.querySelectorAll('[data-testid="step-ingredients"] li')].map(row => row.textContent)))
     .toEqual(['1 banana, mashed', '⅓ cup sour cream or yogurt']);
   await shoot(app, browser, 'reading-either-or-step', 'section[aria-current="step"]');
