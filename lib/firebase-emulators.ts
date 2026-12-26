@@ -197,8 +197,13 @@ export async function startEmulators({ stack: chosen, timeoutMs = 120_000, signa
     killRun(stack.run);
     forget(record);
   };
+  // Exits only when nobody else is handling the signal. A test runner that is
+  // must be left to stop its own dev server first.
   const onSignal = (name: NodeJS.Signals) => {
-    void stop().finally(() => process.exit(name === 'SIGINT' ? 130 : 143));
+    const alone = process.listenerCount(name) === 1;
+    void stop().finally(() => {
+      if (alone) process.exit(name === 'SIGINT' ? 130 : 143);
+    });
   };
   // Also runs after an uncaught error. It cannot wait, so it kills outright.
   process.on('exit', killNow);

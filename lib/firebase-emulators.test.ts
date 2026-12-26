@@ -66,3 +66,20 @@ test('emulators whose owner was killed are reaped, and a live run is left alone'
   assert.ok(runProcesses(live.stack.run).length);
   assert.ok(await listening(live.stack.ports.firestore));
 });
+
+for (const [ending, script] of [
+  ['is sent SIGINT', 'process.kill(process.pid, "SIGINT"); setInterval(() => {}, 1000);'],
+  ['is sent SIGTERM', 'process.kill(process.pid, "SIGTERM"); setInterval(() => {}, 1000);'],
+  ['crashes', 'throw new Error("crash");'],
+]) {
+  test(`a run whose owner ${ending} leaves nothing behind`, async () => {
+    const stack = await pickStack();
+    const source = `import { startEmulators } from ${JSON.stringify(join(import.meta.dirname, 'firebase-emulators.ts'))};
+      await startEmulators({ stack: ${JSON.stringify(stack)} });
+      ${script}`;
+    const owner = spawn(process.execPath, ['--input-type=module', '--eval', source], { stdio: 'ignore' });
+    const code = await new Promise(resolve => owner.once('exit', resolve));
+    assert.notEqual(code, 0);
+    await assertGone(stack);
+  });
+}
