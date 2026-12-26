@@ -1,7 +1,6 @@
 import { after } from 'next/server.js';
 
-import { sendAxiomEvent } from '../../../lib/delivery-events.js';
-import { handleRecipeReading } from '../../../lib/recipe-reading/handle-request.js';
+import { handleRecipeReading, logReading } from '../../../lib/recipe-reading/handle-request.js';
 
 export const maxDuration = 60;
 
@@ -10,10 +9,8 @@ export const maxDuration = 60;
 export async function POST(request) {
   const { response, event } = await handleRecipeReading(request, { env: process.env });
   if (event) {
-    after(async () => {
-      const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'ms', 'ingredients', 'steps', 'flags'], event);
-      console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...event, axiom: axiom.status }));
-    });
+    // `after` can throw too, and the answer is already made.
+    try { after(() => logReading(event)); } catch {}
   }
   return response;
 }

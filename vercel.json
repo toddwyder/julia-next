@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/api/recipe-reading/route.js": { "supportsCancellation": true }
+  }
+}
