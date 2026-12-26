@@ -1,3 +1,4 @@
 # JavaScript files under app/, lib/ or scripts/ that may be added or changed without
 # becoming TypeScript. One per line: the path, whitespace, then why it must stay JavaScript.
 # Only for files a tool requires as JavaScript; not for work that has not been converted yet.
+scripts/check-recipes-model.mjs named by the CI workflow; renaming needs a workflow edit
