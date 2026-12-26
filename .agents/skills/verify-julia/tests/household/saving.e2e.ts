@@ -74,7 +74,7 @@ test('a save that cannot reach the library says so, keeps the form, and is repor
 
   await expect(screen.getByText(/Julia could not save this recipe/)).toBeVisible({ timeout: 60_000 });
   const event = JSON.parse((await reported).postData ?? '{}');
-  const stayed = /\/recipes\/new$/.test(await browser.url());
+  const stayed = (await browser.url()).endsWith('/recipes/new');
   const kept = await screen.getByLabel('Recipe Title').inputValue();
 
   await browser.unroute('http://127.0.0.1:8080/**');

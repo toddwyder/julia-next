@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": ["node_modules/**", ".next/**", "next-env.d.ts", "formal/.tools/**"],
+  // Each override names one JavaScript file that had a finding before linting started.
+  // Editing such a file means converting it to TypeScript (check-new-files-typescript),
+  // and the rename stops the override matching, so the finding comes back to be fixed then.
+  "overrides": [
+    {
+      // INVISIBLE and the NUL line-cut marker match control characters on purpose.
+      // The rest: an unused `wholePage` parameter and regexes oxlint would rather see
+      // written as startsWith/endsWith. None changes behaviour.
+      "files": ["lib/recipe-import.js"],
+      "rules": {
+        "no-control-regex": "off",
+        "no-unused-vars": "off",
+        "unicorn/prefer-string-starts-ends-with": "off"
+      }
+    },
+    {
+      // `leftOut` is destructured only to keep it out of `...fields`.
+      "files": ["lib/recipe-import.test.mjs"],
+      "rules": { "no-unused-vars": "off" }
+    },
+    {
+      // Dead names: `nothingFound`, a loop's `project`, an unused import.
+      "files": ["app/recipes/import/review.jsx", "scripts/provision-firebase.mjs", "scripts/no-personal-paths.test.mjs"],
+      "rules": { "no-unused-vars": "off" }
+    },
+    {
+      // A redundant `\/` escape inside a character class.
+      "files": ["scripts/personal-paths.mjs"],
+      "rules": { "no-useless-escape": "off" }
+    }
+  ]
+}
