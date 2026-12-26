@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { fieldsToKeep, missingNote, readingAnswer, readingText } from '../../../lib/import-review';
+import { editedReading, fieldsToKeep, missingNote, readingAnswer, readingText } from '../../../lib/import-review';
+import { flagsFor } from '../../../lib/recipe-reading/validate';
 import { isWebAddress } from '../../../lib/recipe-record';
 import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
@@ -48,8 +49,14 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const [problem, setProblem] = useState(null);
   const [already, setAlready] = useState(null);
   const [keeping, setKeeping] = useState(false);
-  // The last answer of the AI: nothing, { reading, flags, standIn, text } or { problem }.
+  // The last reading the AI gave, { reading, standIn, text }, and why the last
+  // asking gave none. A reading with changes to it stays until another arrives.
   const [read, setRead] = useState(null);
+  const [failure, setFailure] = useState(null);
+  // What the owner changed in the reading, by ingredient id.
+  const [edits, setEdits] = useState({});
+  // True once Read again has been pressed and the changes it would lose named.
+  const [replacing, setReplacing] = useState(false);
   const [asking, setAsking] = useState(false);
   // The two boxes as they are now, once anything has been typed or sent.
   const [boxes, setBoxes] = useState(null);
@@ -62,6 +69,8 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const note = missingNote(draft);
   const { leftOut, doubts = [] } = draft;
   const nothingFound = !draft.ingredients && !draft.steps;
+  const changed = Object.keys(edits).length > 0;
+  const edited = read ? editedReading(read.reading, edits) : null;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -78,7 +87,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   // screen that is taken down at once ask for nothing. An answer already here is
   // kept; a reading cut off by leaving the page is asked for again on return.
   useEffect(() => {
-    if (read) return;
+    if (read || failure) return;
     const timer = setTimeout(askAI);
     return () => clearTimeout(timer);
   }, []);
@@ -86,9 +95,11 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   async function askAI() {
     const text = readingText(new FormData(form.current));
     setBoxes(text);
-    setRead(null);
+    setFailure(null);
+    setReplacing(false);
+    if (!changed) setRead(null);
     setProblem(null);
-    if (!text.ingredients) return setRead({ problem: 'Add the ingredients first, one on each line.' });
+    if (!text.ingredients) return setFailure('Add the ingredients first, one on each line.');
     request.current?.abort();
     const controller = request.current = new AbortController();
     const timer = setTimeout(() => controller.abort('timeout'), READING_WAIT_MS);
@@ -111,14 +122,28 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     setAsking(false);
     // A Keep pressed while waiting left a message that is no longer true.
     setProblem(null);
-    setRead(answer.reading ? { ...answer, text } : answer);
+    if (!answer.reading) return setFailure(answer.problem);
+    setEdits({});
+    setRead({ ...answer, text });
+  }
+
+  // A second reading takes the place of the first, changes and all.
+  function readAgain() {
+    if (changed && !replacing) return setReplacing(true);
+    askAI();
+  }
+
+  function editIngredient(ingredientId, changes) {
+    setProblem(null);
+    setReplacing(false);
+    setEdits(all => ({ ...all, [ingredientId]: { ...all[ingredientId], ...changes } }));
   }
 
   function stopAsking() {
     request.current?.abort();
     setAsking(false);
     setProblem(null);
-    setRead({ problem: 'You stopped the reading.' });
+    setFailure('You stopped the reading.');
     requestAnimationFrame(() => reread.current?.focus());
   }
 
@@ -146,7 +171,19 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
       const same = copy ?? findSameTitle(others, checked.fields.title);
       if (!same) {
         // A reading goes with the recipe only while it is of the very words being kept.
-        if (!wordsOnly && read?.reading && sameText(read.text, checked.fields)) reading = read.reading;
+        if (!wordsOnly && read && sameText(read.text, checked.fields)) {
+          const [bad] = edited.badAmounts;
+          if (bad) {
+            busy.current = false;
+            setKeeping(false);
+            setProblem({ field: null, text: 'One amount is not a number. Fix it, or empty it, before you keep the recipe.' });
+            const box = document.getElementById(`reading-amount-${bad}`);
+            box.focus({ preventScroll: true });
+            box.scrollIntoView({ block: 'center' });
+            return;
+          }
+          reading = edited.reading;
+        }
         await library.keepRecipe(id, { ...checked.fields, ...(reading ? { reading } : {}) });
         onKept(id);
         return;
@@ -167,8 +204,8 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
 
   const problemAt = name => problem?.field === name ? <p className={styles.importAlert} role="alert" id="review-problem">{problem.text}</p> : null;
 
-  const stale = Boolean(read?.reading && boxes && !sameText(read.text, boxes));
-  const flagged = read?.flags?.length ?? 0;
+  const stale = Boolean(read && boxes && !sameText(read.text, boxes));
+  const flagged = edited ? flagsFor(edited.reading, read.text).length : 0;
 
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
@@ -181,10 +218,11 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
         <h1 className={styles.displayHeading} ref={heading} tabIndex={-1}>Check the recipe</h1>
         <p className={styles.importHint}>Fix anything that looks wrong. Nothing is saved until you press Keep.</p>
         <p role="status" className={styles.importHint}>{asking ? 'Julia is reading it… This can take up to a minute.' : ''}</p>
-        {read?.problem ? <div className={styles.importAlert} role="alert" data-testid="reading-problem"><p>{read.problem}</p><p>{SAFE}</p></div> : null}
-        {asking || read ? <div className={styles.importActions}>
+        {failure ? <div className={styles.importAlert} role="alert" data-testid="reading-problem"><p>{failure}</p><p>{read ? 'Your changes to the reading below are still there.' : SAFE}</p></div> : null}
+        {replacing ? <p className={styles.importAlert} role="alert">Reading it again replaces your changes to what Julia read. Press the button again to go ahead.</p> : null}
+        {asking || read || failure ? <div className={styles.importActions}>
           {asking ? <button type="button" className={styles.quietButton} onClick={stopAsking}>Stop</button>
-            : <button ref={reread} type="button" className={styles.quietButton} disabled={keeping} onClick={askAI}>{read.reading ? 'Have the AI read it again' : 'Try again'}</button>}
+            : <button ref={reread} type="button" className={styles.quietButton} disabled={keeping} onClick={readAgain}>{failure ? 'Try again' : 'Have the AI read it again'}</button>}
         </div> : null}
         {note ? <p className={styles.importNote}>{note}</p> : null}
         {doubts.length ? <div className={styles.importNote} data-testid="doubts">
@@ -233,11 +271,11 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
             <div data-testid="left-out">{leftOut.map((line, index) => <p key={index}>{line}</p>)}</div>
           </div>
         </details> : null}
-        {read?.reading ? <ReadingPanel {...read} stale={stale} /> : null}
+        {read ? <ReadingPanel {...read} edited={edited.reading} badAmounts={edited.badAmounts} edits={edits} onEdit={editIngredient} locked={asking || keeping} stale={stale} /> : null}
         {problemAt(null)}
         {problem?.withReading ? <p><button type="button" className={styles.quietButton} onClick={() => keep(copyAllowed, true)}>Keep the words only, without the AI reading</button></p> : null}
-        {read?.reading ? <p className={styles.importHint} data-testid="keep-note">
-          {stale ? 'Keep saves your words only. Have the AI read it again to keep a reading.'
+        {read ? <p className={styles.importHint} data-testid="keep-note">
+          {stale ? `Keep saves your words only${changed ? ', not your changes to what Julia read' : ''}. Have the AI read it again to keep a reading.`
             : `Keep saves your words and this reading.${flagged ? ` There ${flagged === 1 ? 'is 1 red flag' : `are ${flagged} red flags`} above, and the reading is kept as shown.` : ''}`}
         </p> : null}
         {already ? <AlreadyKept {...already} again="Keep this one too" onAgain={() => keep(true)} /> : null}

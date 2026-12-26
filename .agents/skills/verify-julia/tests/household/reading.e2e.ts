@@ -48,6 +48,17 @@ const pictures = (browser, within) => browser.evaluate(async query => Promise.al
   }),
 ), within);
 
+// One box, or the icon button, under the ingredient line written like this.
+const under = (line, name) => `fieldset[aria-label="${line}"] label:has-text("${name}") input`;
+const iconButton = line => `fieldset[aria-label="${line}"] button[aria-label^="Icon:"]`;
+
+async function pickIcon(browser, screen, line, search, name) {
+  await browser.locator(iconButton(line)).click();
+  await screen.getByLabel('Search the icons').fill(search);
+  await browser.locator(`dialog[open] li button:text-is("${name}")`).click();
+  await expect(browser.locator('dialog[open]')).toHaveCount(0);
+}
+
 const next = screen => screen.getByRole('button', { name: 'Next' }).click();
 // The step's sentence exactly as the page holds it, with no whitespace tidied.
 const sentence = browser => browser.evaluate(() => document.querySelector('section[aria-current="step"] > p').textContent);
@@ -67,7 +78,7 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
   // The stand-in pictures the butter, sugar and flour, and has no icon for the zest and salt.
   const PICTURES = ['unsalted-butter', 'white-sugar', null, 'all-purpose-flour', null]
     .map(id => (id ? `/icons/${id}.webp` : '/apothecary/basket.png'));
-  expect(await pictures(browser, '[data-testid="reading"] tbody')).toEqual(PICTURES);
+  expect(await pictures(browser, '[data-testid="reading"] > ul')).toEqual(PICTURES);
   await shoot(app, browser, 'reading-panel', '[data-testid="reading"]');
   expect(await storedRecipeCount()).toBe(0);
 
@@ -103,7 +114,8 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
 test('an either/or ingredient is listed under the step and the sentence is left alone', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, screen, BANANA_RECIPE);
-  await expect(browser.locator('[data-testid="reading"] tbody th')).toHaveText('For the batter: heading');
+  await expect(browser.locator('[data-testid="reading"] > ul > li:first-child')).toHaveText('For the batter:');
+  await expect(browser.locator('[data-testid="reading"] > ul > li:first-child input')).toHaveCount(0);
   await shoot(app, browser, 'reading-heading-panel', '[data-testid="reading"]');
   await screen.getByRole('button', { name: 'Keep' }).click();
   await browser.waitForURL(KEPT);
@@ -187,12 +199,68 @@ test('words changed after a reading are kept without it', { tags: ['household'] 
   await review(app, screen, SAMPLE_RECIPE);
   await expect(screen.getByTestId('reading')).toBeVisible();
   await screen.getByLabel('Preparation, one step on each line').fill(`${SAMPLE_RECIPE.steps}\nCool on a rack.`);
-  await expect(screen.getByTestId('reading')).toContainText('It is out of date and will not be saved.');
+  await expect(screen.getByTestId('reading')).toContainText('It is out of date and will not be saved');
   await expect(screen.getByTestId('keep-note')).toContainText('Keep saves your words only.');
   await screen.getByRole('button', { name: 'Keep' }).click();
   await browser.waitForURL(KEPT);
   const [stored] = await storedRecipes();
   expect(stored.fields.reading).toBeUndefined();
+});
+
+test('what Julia read is put right under each line, and kept as it was left', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const [butter, sugar, zest] = SAMPLE_RECIPE.ingredients.split('\n');
+  await signIn(browser, TODD);
+  await review(app, screen, SAMPLE_RECIPE);
+  await expect(browser.locator(under(sugar, 'Amount'))).toHaveValue('½');
+
+  // Words that are not an amount are pointed at, and nothing is saved.
+  await browser.locator(under(sugar, 'Amount')).fill('some');
+  await screen.getByRole('button', { name: 'Keep' }).click();
+  await expect(screen.getByRole('alert').filter({ hasText: 'One amount is not a number.' })).toBeVisible();
+  expect(await storedRecipeCount()).toBe(0);
+
+  // The red flag follows what is in the box.
+  await browser.locator(under(sugar, 'Amount')).fill('3/4');
+  await expect(screen.getByTestId('reading')).toContainText('The amount 0.75 is not written in this line.');
+  await browser.locator(under(sugar, 'Unit')).fill('cups');
+  await browser.locator(under(sugar, 'Name')).fill('caster sugar');
+  await expect(screen.getByTestId('reading')).toContainText('caster sugar: uses half (⅜ cup)');
+  await pickIcon(browser, screen, zest, 'lemon', 'Lemons');
+  await pickIcon(browser, screen, butter, 'butter', 'Basket (no icon)');
+  await expect(screen.getByTestId('keep-note')).toContainText('There is 1 red flag above');
+  await shoot(app, browser, 'reading-edited', '[data-testid="reading"]');
+  await browser.locator(iconButton(butter)).click();
+  await screen.getByLabel('Search the icons').fill('sugar');
+  await app.screenshot('reading-icon-picker-390');
+  await screen.getByRole('button', { name: 'Cancel' }).click();
+
+  // Reading again would undo all this, so it is said first.
+  await screen.getByRole('button', { name: 'Have the AI read it again' }).click();
+  await expect(screen.getByRole('alert').filter({ hasText: 'replaces your changes' })).toBeVisible();
+  await expect(browser.locator(under(sugar, 'Name'))).toHaveValue('caster sugar');
+  // A second reading that fails takes nothing with it.
+  await browser.route(/\/api\/recipe-reading$/, route => route.abort());
+  await screen.getByRole('button', { name: 'Have the AI read it again' }).click();
+  await expect(screen.getByTestId('reading-problem')).toContainText('Your changes to the reading below are still there.');
+  await expect(browser.locator(under(sugar, 'Name'))).toHaveValue('caster sugar');
+  await browser.unroute(/\/api\/recipe-reading$/);
+
+  await screen.getByRole('button', { name: 'Keep' }).click();
+  await browser.waitForURL(KEPT);
+  await browser.reload();
+  const list = screen.getByTestId('recipe-ingredients');
+  await expect(list).toContainText('¾ cup');
+  await expect(list).toContainText('caster sugar');
+  expect((await pictures(browser, '[data-testid="recipe-ingredients"]')).slice(0, 3))
+    .toEqual(['/apothecary/basket.png', '/icons/white-sugar.webp', '/icons/lemons.webp']);
+  const [stored] = await storedRecipes();
+  const [first, second, third] = stored.fields.reading.mapValue.fields.ingredients.arrayValue.values.map(value => value.mapValue.fields);
+  expect(first.icon).toEqual({ nullValue: null });
+  expect(second.quantity).toEqual({ doubleValue: 0.75 });
+  expect(third.icon).toEqual({ stringValue: 'lemons' });
+
+  await screen.getByRole('button', { name: 'Start cooking' }).click();
+  await expect(screen.getByTestId('step-ingredients')).toContainText('⅜ cup caster sugar');
 });
 
 test('ingredients with no icon are listed to be made, counted over the kept recipes, and copied', { tags: ['household'] }, async ({ app, browser, screen }) => {
