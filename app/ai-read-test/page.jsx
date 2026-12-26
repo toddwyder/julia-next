@@ -1,7 +1,7 @@
 'use client';
 
 // TEMPORARY household test: see lib/ai-read-test/read-recipe.js.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { countLines } from '../../lib/ai-read-test/read-recipe';
 import { useRecipeSource } from '../recipes/recipe-provider';
@@ -19,6 +19,7 @@ export default function AiReadTestPage() {
   const library = useRecipeSource();
   const [run, setRun] = useState({ running: false, started: false, results: [], total: 20, demo: false, model: null, problem: '' });
   const current = useRef(null);
+  const feedback = useRef(null);
 
   // Next keeps a page's state while another is on screen: leaving stops the run,
   // so the button must work again on return.
@@ -26,6 +27,12 @@ export default function AiReadTestPage() {
     current.current?.abort();
     setRun(state => ({ ...state, running: false }));
   }, []);
+
+  // The button can sit at the bottom edge of a screen, with everything a run
+  // says below it: bring that into view, or a press looks like it did nothing.
+  useEffect(() => {
+    if (run.running || run.problem) feedback.current?.scrollIntoView({ block: 'nearest' });
+  }, [run.running, run.problem]);
 
   async function start() {
     current.current?.abort();
@@ -49,21 +56,23 @@ export default function AiReadTestPage() {
         });
         const answer = await response.json().catch(() => null);
         if (!response.ok || !answer?.results?.length) {
-          stop('The test stopped early', answer?.message ?? `The server could not run the test (${response.status}).`);
+          stop('The test stopped early', `${answer?.message ?? 'The server could not run the test.'} (HTTP ${response.status})`);
           return;
         }
         results.push(...answer.results);
         show({ total: answer.total, demo: answer.demo, model: answer.model });
         const refused = answer.results.find(recipe => recipe.refused);
         if (refused) {
-          stop(refused.notRun, `The test stopped. ${refused.notRun}.`);
+          stop(refused.notRun, `The test stopped. ${refused.notRun}. (HTTP ${refused.detail ?? response.status})`);
           return;
         }
         if (results.length < answer.total && !answer.demo) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
       } while (!signal.aborted && results.length < state.total);
-      show({ running: false });
+      // A busy or silent AI does not stop the run, so say so at the end.
+      const missed = results.find(recipe => recipe.notRun);
+      show({ running: false, problem: missed ? `Some recipes did not run. ${missed.notRun}. (HTTP ${missed.detail ?? 200})` : '' });
     } catch {
-      stop('The test stopped early', 'The test stopped: the connection to the server failed.');
+      stop('The test stopped early', 'The test stopped: the connection to the server failed (no HTTP status).');
     }
   }
 
@@ -81,23 +90,27 @@ export default function AiReadTestPage() {
         <p>This runs a fixed set of 20 recipes from Todd&rsquo;s old saved library, not his current one. On a real run, the recipe titles and ingredient lines are sent to Google&rsquo;s Gemini. Julia does not save new copies of the recipes or the answers. The server only logs that a run happened, with counts, timings and whether it worked. A real run uses your Google Gemini allowance and may cost a small amount.</p>
         <p>The red flags are only a helper. Read the table yourself, because the check can miss mistakes and can flag lines that are fine. If the AI sends extra lines, a red note above the table says so.</p>
         <div>
-          <button type="button" className={vintage.solid} disabled={run.running} onClick={start}>Run the test on 20 recipes</button>
+          <button type="button" className={vintage.solid} disabled={run.running} onClick={start}>
+            {run.running ? 'Reading...' : 'Run the test on 20 recipes'}
+          </button>
         </div>
         {run.demo ? <p className={styles.flag}>Demo mode: these answers are made up by a stand-in, not by an AI.</p> : null}
-        {run.problem ? <p className={styles.flag} role="alert">{run.problem}</p> : null}
-        {run.started ? (
-          <div className={vintage.emptyBox} role="status">
-            <p className={vintage.emptyHeading}>
-              {run.running ? `Reading... ${run.results.length} of ${run.total} recipes done. This takes a few minutes; keep the page open.`
-                : didNotRun ? `Finished, but ${didNotRun} ${didNotRun === 1 ? 'recipe' : 'recipes'} did not run` : 'Finished.'}
-            </p>
-            <p className={vintage.emptyLine}>
-              {answered} lines read. {unanswered} {unanswered === 1 ? 'line' : 'lines'} got no answer. {flagged} lines flagged. {didNotRun} {didNotRun === 1 ? 'recipe' : 'recipes'} not run.
-              {extra ? ` ${extra} recipes had extra entries from the AI.` : ''}
-              {run.model ? ` AI used: ${run.model}.` : ''}
-            </p>
-          </div>
-        ) : null}
+        <div ref={feedback} className={vintage.stack}>
+          {run.problem ? <p className={styles.flag} role="alert">{run.problem}</p> : null}
+          {run.started ? (
+            <div className={vintage.emptyBox} role="status">
+              <p className={vintage.emptyHeading}>
+                {run.running ? `Reading... ${run.results.length} of ${run.total} recipes done. This takes a few minutes; keep the page open.`
+                  : didNotRun ? `Finished, but ${didNotRun} ${didNotRun === 1 ? 'recipe' : 'recipes'} did not run` : 'Finished.'}
+              </p>
+              <p className={vintage.emptyLine}>
+                {answered} lines read. {unanswered} {unanswered === 1 ? 'line' : 'lines'} got no answer. {flagged} lines flagged. {didNotRun} {didNotRun === 1 ? 'recipe' : 'recipes'} not run.
+                {extra ? ` ${extra} recipes had extra entries from the AI.` : ''}
+                {run.model ? ` AI used: ${run.model}.` : ''}
+              </p>
+            </div>
+          ) : null}
+        </div>
         {run.results.map((recipe, i) => (
           <section key={i}>
             <h2 className={vintage.sectionHeading}>{i + 1}. {recipe.title}</h2>
