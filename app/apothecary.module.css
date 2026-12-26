@@ -80,8 +80,8 @@ html:has(.shell) {
   .masthead { height: 76px; padding: 0 18px; }
   .logo img { height: 52px; }
   .desktopCommands { display: none; }
-  .nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; gap: 0; justify-content: space-around; padding: 7px 6px calc(7px + env(safe-area-inset-bottom)); background: var(--ap-sage-deep); border-top: 2px solid var(--ap-umber); }
-  .nav a, .nav button { font-size: 16px; line-height: 1.2; min-height: 46px; padding: 8px 3px; }
+  .nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; gap: 0 6px; justify-content: space-around; padding: 7px 2px calc(7px + env(safe-area-inset-bottom)); background: var(--ap-sage-deep); border-top: 2px solid var(--ap-umber); }
+  .nav a, .nav button { font-size: 16px; line-height: 1.2; min-height: 46px; padding: 8px 0; }
   .navNotice { bottom: calc(85px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { .shell * { scroll-behavior: auto; } }
