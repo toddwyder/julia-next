@@ -6,18 +6,18 @@ On the review screen an AI can read the recipe into ingredients (quantity, unit,
 
 ## Sub-features
 
-- `reading-ask`: `Have the AI read it` sends the two boxes as they are now. Nothing is asked by itself.
+- `reading-ask`: the review screen sends the two boxes to be read as soon as it opens, once, and says `Julia is reading it…`. `Stop` ends it. `Try again`, or `Have the AI read it again` once a reading is shown, sends the boxes as they are then. Nothing is saved until Keep.
 - `reading-check`: `How Julia read it` shows each ingredient line beside what was read, red flags, and each step's uses with `uses all`, `uses half` or `no amount given`.
 - `reading-stale`: editing either box afterwards marks the reading out of date, and Keep stores the words alone.
 - `reading-heading`: a line that is only a heading is shown as a heading, and no step can use it.
-- `reading-fail`: a refusal, a timeout, a server error or a lost connection is said in red, with the HTTP status when there is one. Keep still stores the words.
+- `reading-fail`: a refusal, a timeout, a server error or a lost connection is said in red, with the HTTP status when there is one, beside `Try again`. Keep still stores the words.
 - `reading-icons`: each ingredient shows its own icon from `public/icons` on the review screen and the recipe page, and the basket when the AI found no matching icon or the reading was made before icons.
 - `reading-icons-todo`: `/icons-todo`, linked at the foot of the Library, counts the ingredients that had no matching icon, most often first, and `Copy list` copies them.
 - `reading-cook`: with a reading, a step lists its ingredients under the unchanged step text; no amount goes inside the sentence.
 
 ## How to get to it (user POV)
 
-`Import`, paste, `Read recipe`, fix the draft, `Have the AI read it`, read the panel, `Keep`, then `Start cooking`.
+`Import`, paste, `Read recipe`, fix the draft, read the panel, `Keep`, then `Start cooking`.
 
 ## Driving it with Playwright CLI
 

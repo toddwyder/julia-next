@@ -9,11 +9,15 @@ const ENTRIES = 'ul[aria-label="Recipes"] > li';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
 const BOX = "Paste a link, or the recipe's text".replace("'", '’');
 
-async function openReview(app, screen, text) {
+// The AI reading starts by itself on every review, and Keep waits for it.
+const readingSettled = browser => expect(browser.locator('[data-testid="reading"], [data-testid="reading-problem"]')).toBeVisible({ timeout: 60_000 });
+
+async function openReview(app, browser, screen, text) {
   await app.open('/recipes/import');
   await screen.getByLabel(BOX).fill(text);
   await screen.getByRole('button', 'Read recipe').tap();
   await expect(screen.getByRole('heading', 'Check the recipe')).toBeVisible();
+  await readingSettled(browser);
 }
 
 test('a page copied from a recipe site is reviewed, corrected, kept, found again, and still there after a reload', async ({ app, browser, screen }) => {
@@ -30,6 +34,7 @@ test('a page copied from a recipe site is reviewed, corrected, kept, found again
   await screen.getByLabel(BOX).fill(COPIED_PAGE);
   await screen.getByRole('button', 'Read recipe').tap();
   await expect(screen.getByRole('heading', 'Check the recipe')).toBeFocused();
+  await readingSettled(browser);
   await expect(screen.getByLabel('Ingredients, one on each line')).toHaveValue('2 cups moonbeans, soaked\n1 small onion, chopped\n1 teaspoon salt');
   await expect(screen.getByLabel('Preparation, one step on each line')).toHaveValue('Soften the onion in a wide pan.\nAdd the moonbeans and salt, and simmer until tender.');
   await expect(screen.getByLabel('Total time in minutes')).toHaveValue('25');
@@ -60,7 +65,7 @@ test('a page copied from a recipe site is reviewed, corrected, kept, found again
 });
 
 test('Discard saves nothing and returns to the box', async ({ app, browser, screen }) => {
-  await openReview(app, screen, COPIED_PAGE);
+  await openReview(app, browser, screen, COPIED_PAGE);
   await screen.getByRole('button', 'Discard').tap();
   await expect(screen.getByLabel(BOX)).toBeFocused();
   await expect(screen.getByLabel(BOX)).toHaveValue('');
@@ -70,11 +75,12 @@ test('Discard saves nothing and returns to the box', async ({ app, browser, scre
 });
 
 test('a reload brings back the review with its corrections, Enter does not keep it, and an empty half is asked about once', async ({ app, browser, screen }) => {
-  await openReview(app, screen, COPIED_PAGE);
+  await openReview(app, browser, screen, COPIED_PAGE);
   await screen.getByLabel('Title').fill('Harbour Stew');
   await browser.reload();
   await expect(screen.getByRole('heading', 'Check the recipe')).toBeVisible();
   await expect(screen.getByLabel('Title')).toHaveValue('Harbour Stew');
+  await readingSettled(browser);
   await screen.getByLabel('Title').press('Enter');
   await expect(browser).toHaveURL(/\/recipes\/import$/);
   await screen.getByLabel('Ingredients, one on each line').fill('');
@@ -84,14 +90,14 @@ test('a reload brings back the review with its corrections, Enter does not keep 
   await browser.waitForURL(KEPT);
   await expect(screen.getByTestId('recipe-title')).toHaveText('Harbour Stew');
 
-  await openReview(app, screen, COPIED_PAGE);
+  await openReview(app, browser, screen, COPIED_PAGE);
   await screen.getByLabel('Title').fill('harbour stew');
   await screen.getByRole('button', 'Keep').tap();
   await expect(screen.getByRole('alert').filter({ hasText: 'You already have a recipe with this name: Harbour Stew' })).toBeVisible();
   await screen.getByRole('button', 'Keep this one too').tap();
   await browser.waitForURL(KEPT);
 
-  await openReview(app, screen, COPIED_PAGE);
+  await openReview(app, browser, screen, COPIED_PAGE);
   await screen.getByLabel('Title').fill('Another Name');
   await screen.getByRole('button', 'Keep').tap();
   await expect(screen.getByRole('alert').filter({ hasText: 'You already have this: harbour stew' })).toBeVisible();
@@ -100,7 +106,7 @@ test('a reload brings back the review with its corrections, Enter does not keep 
 });
 
 test('text with no recipe in it opens the review with every line under Left out, and Keep says what is missing', async ({ app, browser, screen }) => {
-  await openReview(app, screen, 'A quiet evening by the harbour\nNothing was cooked that day');
+  await openReview(app, browser, screen, 'A quiet evening by the harbour\nNothing was cooked that day');
   await expect(screen.getByText(/Everything you pasted is under Left out/)).toBeVisible();
   await expect(screen.getByTestId('left-out')).toContainText('Nothing was cooked that day');
   await screen.getByLabel('Title').fill('Harbour Supper');
@@ -128,7 +134,7 @@ test('a link Julia cannot open, an empty box and a lost connection each say what
 });
 
 test('a full browser store fails the Keep, keeps the page as it was, and Keep works once there is room', async ({ app, browser, screen }) => {
-  await openReview(app, screen, COPIED_PAGE);
+  await openReview(app, browser, screen, COPIED_PAGE);
   await screen.getByLabel('Title').fill('Second Try Stew');
   await browser.evaluate(() => {
     const real = Storage.prototype.setItem;

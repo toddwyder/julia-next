@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, TODD, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, TODD, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
 
 const BOX = 'Paste a link, or the recipe’s text';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -50,6 +50,7 @@ test('a link is read, kept and seen by the other member, and the same link opens
   await expect(screen.getByLabel('Serves or makes')).toHaveValue('4 servings');
   await expect(screen.getByLabel('Total time in minutes')).toHaveValue('25');
   expect(await storedRecipeCount()).toBe(0);
+  await readingSettled(browser);
   await screen.getByRole('button', { name: 'Keep' }).click();
   await browser.waitForURL(KEPT);
   await expect(screen.getByTestId('recipe-title')).toHaveText('Moonbean Stew');
@@ -83,6 +84,7 @@ test('a site that refuses the link leads to pasting, and the pasted recipe keeps
 
   await screen.getByLabel(BOX).fill(TEXT);
   await screen.getByRole('button', { name: 'Read recipe' }).click();
+  await readingSettled(browser);
   await screen.getByRole('button', { name: 'Keep' }).click();
   await browser.waitForURL(KEPT);
   await expect(browser.locator('article').getByRole('link', { name: /127\.0\.0\.1/ })).toHaveAttribute('href', `${site}/refused`);
@@ -93,6 +95,7 @@ test('two Keep submissions in one task store one recipe', { tags: ['household'] 
   await signIn(browser, TODD);
   await read(app, screen, TEXT);
   await expect(screen.getByRole('heading', { name: 'Check the recipe' })).toBeVisible();
+  await readingSettled(browser);
   await browser.evaluate(() => {
     const form = document.querySelector('form');
     form.requestSubmit();
@@ -108,6 +111,7 @@ test('a Keep that cannot reach the library says so, is reported, and stores one 
   const events = await recordRecipeEvents(browser);
   await read(app, screen, TEXT);
   await screen.getByLabel('Title').fill('Lantern Loaf, Corrected');
+  await readingSettled(browser);
   await browser.route('http://127.0.0.1:8080/**', route => route.abort());
   await screen.getByRole('button', { name: 'Keep' }).click();
   await expect(screen.getByText(/Julia could not keep this recipe/)).toBeVisible({ timeout: 60_000 });
