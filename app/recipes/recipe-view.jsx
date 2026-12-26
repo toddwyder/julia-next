@@ -204,7 +204,7 @@ export default function RecipeView({ recipe }) {
             {(() => {
               const { pieces, rows } = writtenCookStep(recipe.content, currentStep);
               return <>
-                <p className={styles.writtenCookInstruction}>{pieces ? <StepText pieces={pieces} /> : currentStep.instruction}</p>
+                <p className={styles.writtenCookInstruction}><StepText pieces={pieces} /></p>
                 {rows?.length ? <StepUses rows={rows} /> : null}
               </>;
             })()}
