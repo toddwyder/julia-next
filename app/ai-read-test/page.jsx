@@ -78,7 +78,7 @@ export default function AiReadTestPage() {
     <main className={`vintage-column ${vintage.page} ${styles.page}`}>
       <div className={vintage.stack}>
         <h1 className={vintage.title}>Temporary test: can an AI read our ingredients?</h1>
-        <p>This runs a fixed set of 20 recipes from Todd&rsquo;s old saved library, not his current one. On a real run, the recipe titles and ingredient lines are sent to Google&rsquo;s Gemini. Julia does not save new copies of the recipes or the answers; it only records counts, timings and whether the run worked. A real run costs a small amount, if anything, depending on your Google plan.</p>
+        <p>This runs a fixed set of 20 recipes from Todd&rsquo;s old saved library, not his current one. On a real run, the recipe titles and ingredient lines are sent to Google&rsquo;s Gemini. Julia does not save new copies of the recipes or the answers. The server only logs that a run happened, with counts, timings and whether it worked. A real run uses your Google Gemini allowance and may cost a small amount.</p>
         <p>The red flags are only a helper. Read the table yourself, because the check can miss mistakes and can flag lines that are fine. If the AI sends extra lines, a red note above the table says so.</p>
         <div>
           <button type="button" className={vintage.solid} disabled={run.running} onClick={start}>Run the test on 20 recipes</button>
