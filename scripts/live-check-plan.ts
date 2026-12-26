@@ -1,0 +1,143 @@
+// The parts of `pnpm live-check` that need no network: what to send to Vercel, what the
+// temporary branch changes, and what a cleanup has to delete.
+
+export const PROJECT = {
+  name: 'julia-next',
+  id: 'prj_aLufIsVzqwHdoEbjY4SIY6RGAvsX',
+  teamId: 'team_LXKhcOhdlA8AIchT3EhsN9an',
+  repoId: 1372032836,
+} as const;
+
+export const TEMP_BRANCH = 'temp-live-check';
+export const HEADER = 'x-live-test';
+export const AI_KEY = 'GEMINI_API_KEY';
+export const GATE_KEY = 'JULIA_AI_LIVE_TEST';
+const OUR_KEYS: readonly string[] = [AI_KEY, GATE_KEY];
+
+export type EnvVar = { id: string; key: string; target?: string | string[]; gitBranch?: string | null };
+export type Deployment = { uid: string; target?: string | null; meta?: { githubCommitRef?: string } };
+
+/** A preview-only value, and only for the temporary branch, so no other preview is built with it. */
+export function envRequest(key: typeof AI_KEY | typeof GATE_KEY, value: string) {
+  return { key, value, type: 'encrypted', target: ['preview'], gitBranch: TEMP_BRANCH } as const;
+}
+
+// No `target`: Vercel then builds a preview.
+export function deploymentRequest(sha: string) {
+  return {
+    name: PROJECT.name,
+    project: PROJECT.name,
+    gitSource: { type: 'github', repoId: PROJECT.repoId, ref: TEMP_BRANCH, sha },
+  } as const;
+}
+
+const REFUSAL = '  if (preview && !demo) return answer(403,';
+
+/**
+ * The reading route's source with its one temporary change: a preview runs the real AI for a
+ * request that carries the secret header. It is pushed to the temporary branch and nowhere else.
+ */
+export function addLiveTestGate(source: string): string {
+  if (source.split(REFUSAL).length !== 2) {
+    throw new Error('The preview refusal in the recipe-reading handler has changed; update scripts/live-check-plan.ts.');
+  }
+  return source.replace(REFUSAL, [
+    `  const liveTest = env.${GATE_KEY} && request.headers.get('${HEADER}') === env.${GATE_KEY};`,
+    '  if (preview && !demo && !liveTest) return answer(403,',
+  ].join('\n'));
+}
+
+/** What exists right now that a run would have made. */
+export type Observed = {
+  envs: EnvVar[];
+  deployments: Deployment[];
+  remoteBranch: boolean;
+  localBranch: boolean;
+  worktree: string | null;
+};
+
+export type Action =
+  | { kind: 'delete-env'; id: string; key: string }
+  | { kind: 'delete-deployment'; id: string }
+  | { kind: 'delete-remote-branch' }
+  | { kind: 'remove-worktree'; path: string }
+  | { kind: 'delete-local-branch' };
+
+const targets = (env: EnvVar): string[] => [env.target ?? []].flat();
+
+/** Entries of our two names that any preview would be built with. */
+export function previewEnvs(envs: EnvVar[]): EnvVar[] {
+  return envs.filter(env => OUR_KEYS.includes(env.key) && targets(env).includes('preview'));
+}
+
+/**
+ * What to delete, the secrets first. An entry that also serves production or development is
+ * somebody's own setting: it is refused, never deleted.
+ */
+export function planCleanup(observed: Observed): { actions: Action[]; refusals: string[] } {
+  const actions: Action[] = [];
+  const refusals: string[] = [];
+  for (const env of previewEnvs(observed.envs)) {
+    if (targets(env).every(target => target === 'preview')) actions.push({ kind: 'delete-env', id: env.id, key: env.key });
+    else refusals.push(`${env.key} is set for ${targets(env).join(' and ')}; take preview off it by hand.`);
+  }
+  for (const deployment of observed.deployments) {
+    if (deployment.meta?.githubCommitRef === TEMP_BRANCH && deployment.target !== 'production') {
+      actions.push({ kind: 'delete-deployment', id: deployment.uid });
+    }
+  }
+  if (observed.remoteBranch) actions.push({ kind: 'delete-remote-branch' });
+  if (observed.worktree) actions.push({ kind: 'remove-worktree', path: observed.worktree });
+  if (observed.localBranch) actions.push({ kind: 'delete-local-branch' });
+  return { actions, refusals };
+}
+
+export function describe(action: Action): string {
+  switch (action.kind) {
+    case 'delete-env': return `env var ${action.key} (preview)`;
+    case 'delete-deployment': return `deployment ${action.id}`;
+    case 'delete-remote-branch': return `branch ${TEMP_BRANCH} on origin`;
+    case 'remove-worktree': return `worktree ${action.path}`;
+    case 'delete-local-branch': return `local branch ${TEMP_BRANCH}`;
+  }
+}
+
+/**
+ * Why a new run must not start. A leftover deployment alone does not stop one: without its
+ * env vars it is an ordinary preview, and the run's own cleanup takes it.
+ */
+export function blockers(observed: Observed): string[] {
+  const { actions, refusals } = planCleanup(observed);
+  return [...actions.filter(action => action.kind !== 'delete-deployment').map(describe), ...refusals];
+}
+
+/** The path of the worktree that holds the temporary branch, from `git worktree list --porcelain`. */
+export function worktreeOfTempBranch(porcelain: string): string | null {
+  const block = porcelain.split('\n\n').find(entry => entry.split('\n').includes(`branch refs/heads/${TEMP_BRANCH}`));
+  return block?.match(/^worktree (.+)$/m)?.[1] ?? null;
+}
+
+export type Command = { cleanup: true } | { cleanup: false; links: string[]; from: string };
+
+export function parseArgs(args: string[]): Command {
+  const usage = 'usage: pnpm live-check [--from <ref>] <recipe-link>...  |  pnpm live-check --cleanup';
+  const rest = args.filter(arg => arg !== '--');
+  if (rest.length === 1 && rest[0] === '--cleanup') return { cleanup: true };
+  let from = 'origin/main';
+  const links: string[] = [];
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index];
+    if (arg === '--from') {
+      const ref = rest[index += 1];
+      if (!ref || ref.startsWith('-')) throw new Error(usage);
+      from = ref;
+    } else if (/^https?:\/\/\S+$/.test(arg)) links.push(arg);
+    else throw new Error(`Not a recipe link: ${arg}\n${usage}`);
+  }
+  if (!links.length) throw new Error(usage);
+  return { cleanup: false, links, from };
+}
+
+export function redact(text: string, secrets: string[]): string {
+  return secrets.filter(Boolean).reduce((out, secret) => out.replaceAll(secret, '[secret]'), text);
+}
