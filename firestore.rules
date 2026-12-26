@@ -21,18 +21,31 @@ service cloud.firestore {
         && (!('source' in recipe) || (isText(recipe.source, 2000) && recipe.source.matches('https?://[^\\s]+')));
     }
 
+    // What an AI read from the words. Rules cannot look inside every entry of a
+    // list, so this is a shallow check: the insides are checked by
+    // parseReading (lib/recipe-reading/shape.js), before a save and on every read.
+    function hasValidReading(recipe) {
+      return !('reading' in recipe) || (recipe.reading is map
+        && recipe.reading.keys().hasOnly(['version', 'ingredients', 'steps'])
+        && recipe.reading.keys().hasAll(['version', 'ingredients', 'steps'])
+        && recipe.reading.version == 1
+        && recipe.reading.ingredients is list && recipe.reading.ingredients.size() <= 200
+        && recipe.reading.steps is list && recipe.reading.steps.size() <= 200);
+    }
+
     // A recipe is written once, whole. There is no update or delete yet, so a
     // retried save can never change or split a stored recipe.
     function isCompleteRecipe(id) {
       let recipe = request.resource.data;
-      return recipe.keys().hasOnly(['id', 'title', 'ingredients', 'steps', 'createdAt', 'yield', 'totalMinutes', 'source'])
+      return recipe.keys().hasOnly(['id', 'title', 'ingredients', 'steps', 'createdAt', 'yield', 'totalMinutes', 'source', 'reading'])
         && recipe.keys().hasAll(['id', 'title', 'ingredients', 'steps', 'createdAt'])
         && recipe.id == id
         && isText(recipe.title, 500) && recipe.title.trim().size() > 0
         && isText(recipe.ingredients, 100000)
         && isText(recipe.steps, 100000)
         && isText(recipe.createdAt, 40)
-        && hasValidFacts(recipe);
+        && hasValidFacts(recipe)
+        && hasValidReading(recipe);
     }
 
     match /household/members {

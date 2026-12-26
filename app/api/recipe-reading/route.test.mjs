@@ -18,7 +18,7 @@ function signedInAs({ uid, email }) {
   const claims = { iss: `https://securetoken.google.com/${EMULATOR_PROJECT_ID}`, aud: EMULATOR_PROJECT_ID, sub: uid, user_id: uid, iat: now, auth_time: now, exp: now + 3600, email, email_verified: true, firebase: { identities: {}, sign_in_provider: 'google.com' } };
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(claims)}.`;
 }
-const ask = (headers = {}) => POST(new Request('http://julia.example/api/ai-read-test', { method: 'POST', body: '{}', headers }));
+const ask = (headers = {}) => POST(new Request('http://julia.example/api/recipe-reading', { method: 'POST', body: '{"ingredients":"1 egg","steps":"Fry."}', headers }));
 
 function setEnv(t, values) {
   for (const [name, value] of Object.entries(values)) {
@@ -28,7 +28,7 @@ function setEnv(t, values) {
   }
 }
 
-test('only a member of the household may run the test', async t => {
+test('only a member of the household may have a recipe read', async t => {
   setEnv(t, { JULIA_PREVIEW_DEMO: undefined, VERCEL_ENV: undefined });
   assert.equal((await ask()).status, 401);
   assert.equal((await ask({ authorization: `Bearer ${signedInAs(STRANGER)}` })).status, 403);

@@ -83,6 +83,8 @@ export default defineConfig({
               NEXT_PUBLIC_FIREBASE_EMULATOR: '1',
               FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
               JULIA_PREVIEW_DEMO: demo ? '1' : '0',
+              // With no AI key, a recipe is read by the hand-written stand-in.
+              JULIA_AI_READ_FAKE: '1',
             },
             startupTimeout: 120_000,
           },

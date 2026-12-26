@@ -1,0 +1,27 @@
+# AI reading: how much of each ingredient each step uses
+
+On the review screen an AI can read the recipe into ingredients (quantity, unit, one clean name) and say how much of each ingredient every step uses. The person checks it and presses Keep. Cook mode then shows exactly what was read; where a step gives no amount, such as flour for dusting, it shows the name alone. A recipe with no reading cooks as before.
+
+**Driven by** `tests/household/reading.e2e.ts`, in a plain local run only. The local server has no AI key and sets `JULIA_AI_READ_FAKE=1`, so a hand-written stand-in (`lib/recipe-reading/stand-in.js`) reads its two sample recipes and refuses every other. No run here reaches the real AI.
+
+## Sub-features
+
+- `reading-ask`: `Have the AI read it` sends the two boxes as they are now. Nothing is asked by itself.
+- `reading-check`: `How Julia read it` shows each ingredient line beside what was read, red flags, and each step's uses with `uses all`, `uses half` or `no amount given`.
+- `reading-stale`: editing either box afterwards marks the reading out of date, and Keep stores the words alone.
+- `reading-fail`: a refusal, a timeout, a server error or a lost connection is said in red, with the HTTP status when there is one. Keep still stores the words.
+- `reading-cook`: with a reading, a step lists its ingredients under the unchanged step text; no amount goes inside the sentence.
+
+## How to get to it (user POV)
+
+`Import`, paste, `Read recipe`, fix the draft, `Have the AI read it`, read the panel, `Keep`, then `Start cooking`.
+
+## Driving it with Playwright CLI
+
+The suite drives it end to end. By hand, launch with `JULIA_AI_READ_FAKE=1` in the environment and paste a sample recipe from the stand-in file under the headings `Ingredients` and `Method`.
+
+## Gotchas
+
+- The real AI runs only on the live site, signed in: a preview asks nobody to sign in, so it never uses the key.
+- `firestore.rules` must be deployed to the household project before the live site can keep a recipe with a reading.
+- The rules check only the outside of `reading`. `parseReading` checks its insides before a save and on every read.
