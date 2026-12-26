@@ -1,14 +1,15 @@
 # AI reading: how much of each ingredient each step uses
 
-On the review screen an AI can read the recipe into ingredients (quantity, unit, one clean name) and say how much of each ingredient every step uses. The person checks it and presses Keep. Cook mode then shows exactly what was read; where a step gives no amount, such as flour for dusting, it shows the name alone. A recipe with no reading cooks as before.
+On the review screen an AI can read the recipe into ingredients (quantity, unit, one clean name) and say how much of each ingredient every step uses. The person checks it, puts right what is wrong, and presses Keep. Cook mode then shows exactly what was read; where a step gives no amount, such as flour for dusting, it shows the name alone. A recipe with no reading cooks as before.
 
 **Driven by** `tests/household/reading.e2e.ts`, in a plain local run only. The local server has no AI key and sets `JULIA_AI_READ_FAKE=1`, so a hand-written stand-in (`lib/recipe-reading/stand-in.js`) reads its two sample recipes and refuses every other. No run here reaches the real AI.
 
 ## Sub-features
 
 - `reading-ask`: the review screen sends the two boxes to be read as soon as it opens, once, and says `Julia is reading it…`. `Stop` ends it. `Try again`, or `Have the AI read it again` once a reading is shown, sends the boxes as they are then. Nothing is saved until Keep.
-- `reading-check`: `How Julia read it` shows each ingredient line beside what was read, red flags, and each step's uses with `uses all`, `uses half` or `no amount given`.
-- `reading-stale`: editing either box afterwards marks the reading out of date, and Keep stores the words alone.
+- `reading-check`: `How Julia read it` shows each ingredient line as written with what was read on the line below, red flags, and each step's uses with `uses all`, `uses half` or `no amount given`. A heading line has no boxes.
+- `reading-edit`: the amount, unit, name and icon (or the basket) can be changed under each line. Flags and step amounts follow, and Keep stores the reading as left. An amount that is not a number holds Keep back.
+- `reading-stale`: editing either box afterwards marks the reading out of date, and Keep stores the words alone. `Have the AI read it again` asks to be pressed twice when there are changes it would replace.
 - `reading-heading`: a line that is only a heading is shown as a heading, and no step can use it.
 - `reading-fail`: a refusal, a timeout, a server error or a lost connection is said in red, with the HTTP status when there is one, beside `Try again`. Keep still stores the words.
 - `reading-icons`: each ingredient shows its own icon from `public/icons` on the review screen and the recipe page, and the basket when the AI found no matching icon or the reading was made before icons.
@@ -17,7 +18,7 @@ On the review screen an AI can read the recipe into ingredients (quantity, unit,
 
 ## How to get to it (user POV)
 
-`Import`, paste, `Read recipe`, fix the draft, read the panel, `Keep`, then `Start cooking`.
+`Import`, paste, `Read recipe`, fix the draft, check and correct the reading, `Keep`, then `Start cooking`.
 
 ## Driving it with Playwright CLI
 

@@ -579,29 +579,34 @@
 .reading h2 { font-size: 28px; }
 .reading h2:focus { outline: 0; }
 .reading h3 { font-size: 22px; }
-.readingTable { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.45; }
-.readingTable th { text-align: left; font-weight: 400; color: var(--ap-umber); border-bottom: 1.5px solid var(--ap-umber); padding: 4px 8px 4px 0; }
-.readingTable td { vertical-align: top; border-bottom: 1px solid #dcc8ad; padding: 8px 8px 8px 0; }
-.readingTable td:first-child { width: 36%; }
-.readingIcon { float: left; width: 32px; height: 32px; margin-right: 8px; object-fit: contain; mix-blend-mode: multiply; }
+.readingLines { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.readingLines > li { padding: 12px 0; border-bottom: 1px solid #dcc8ad; }
+.readingLines > li[data-flagged] { margin: 0 -8px; padding: 12px 8px; background: #f3ddd2; }
+.readingWritten { white-space: pre-wrap; font-size: 18px; }
+.readingHeading { color: var(--ap-ink); font: 19px var(--ap-display); }
+.readingNotes { font-size: 16px; font-style: italic; color: var(--ap-umber); }
+.readingFields { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; min-width: 0; margin: 6px 0 0; padding: 0; border: 0; }
+.readingFields label, .readingPicture > span, .iconDialog label { display: flex; flex-direction: column; min-width: 0; color: var(--ap-umber); font: 16px/1.3 var(--ap-caps); font-variant: small-caps; }
+.readingFields input, .iconDialog input { width: 100%; min-height: 46px; padding: 6px 10px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-ink); font: 17px var(--ap-reading); font-variant: normal; }
+.readingFields [aria-invalid] { border-color: var(--ap-madder); border-width: 2px; }
+.readingAmount { flex: 0 1 84px; }
+.readingUnit { flex: 0 1 128px; }
+.readingName { flex: 1 1 200px; }
+.readingPicture { display: flex; flex-direction: column; flex: 0 0 76px; }
+.iconButton { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 76px; min-height: 76px; padding: 4px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 13px/1.2 var(--ap-reading); cursor: pointer; }
+.readingIcon { width: 44px; height: 44px; object-fit: contain; mix-blend-mode: multiply; }
+.iconDialog { width: min(440px, calc(100% - 24px)); max-height: 85dvh; padding: 14px; border: 2px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); color: var(--ap-ink); }
+.iconDialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.iconDialog::backdrop { background: rgb(46 33 25 / 55%); }
+.iconDialog ul { flex: 1; min-height: 120px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.iconDialog li button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 4px 8px; border: 0; border-bottom: 1px solid #dcc8ad; background: none; color: var(--ap-ink); font: 17px var(--ap-reading); text-align: left; cursor: pointer; }
+.iconDialog li button[aria-pressed='true'] { background: #efe2cf; }
+.iconDialog img { width: 44px; height: 44px; object-fit: contain; mix-blend-mode: multiply; }
 .readingSteps { display: flex; flex-direction: column; gap: 14px; margin: 0; padding-left: 24px; font-size: 17px; }
 .readingSteps ul { margin: 4px 0 0; padding-left: 18px; }
 .reading .readingFlag { color: #a0261b; font-weight: 600; }
-.readingTable tr[data-flagged] td { background: #f3ddd2; }
 .readingBlank { color: var(--ap-umber); font-style: italic; }
-.readingTable th.readingHeading { padding: 14px 4px 6px 0; color: var(--ap-ink); font: 19px var(--ap-display); }
 .fullIngredients li.ingredientHeading { display: block; }
 .ingredientHeading h3 { margin: 6px 0 0; color: var(--ap-umber); font: italic 22px var(--ap-display); }
 .stepUses { margin: 16px 0 0; padding: 12px 0 0; border-top: 1px solid var(--ap-umber); list-style: none; font-size: 20px; line-height: 1.6; }
 .ingredientNotes { font-size: .85em; font-style: italic; color: var(--ap-umber); }
-
-@media (max-width: 600px) {
-  .readingTable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .readingTable, .readingTable tbody, .readingTable tr, .readingTable td { display: block; }
-  .readingTable tr { padding: 8px 0; border-bottom: 1.5px solid var(--ap-umber); }
-  .readingTable th.readingHeading { display: block; border: 0; }
-  .readingTable td { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; border: 0; padding: 2px 4px; }
-  .readingTable td::before { content: attr(data-label); color: var(--ap-umber); }
-  .readingTable td:first-child { display: block; width: auto; font-size: 18px; }
-  .readingTable td:first-child::before { content: none; }
-}
