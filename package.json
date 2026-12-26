@@ -14,7 +14,7 @@
     "guard:boundaries": "depcruise --config .dependency-cruiser.mjs app lib",
     "check:recipes-model": "bun scripts/check-recipes-model.mjs",
     "prove:recipe-events": "node scripts/prove-recipe-events.mjs",
-    "prove:household-rules": "node scripts/prove-household-rules.mjs",
+    "prove:household-rules": "node scripts/prove-household-rules.ts",
     "login:firebase": "node scripts/firebase-login-link.mjs",
     "provision:firebase": "node scripts/provision-firebase.mjs",
     "proof:record": "node scripts/record-proof.mjs",

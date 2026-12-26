@@ -2,15 +2,15 @@ import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { deleteDoc, doc, getDoc, getDocs, collection, setDoc, updateDoc } from 'firebase/firestore';
 
-import { householdEmulator, KATINA, STRANGER, TODD } from './household-emulator.mjs';
+import { householdEmulator, KATINA, STRANGER, TODD } from './household-emulator.ts';
 
-let household;
+let household: Awaited<ReturnType<typeof householdEmulator>>;
 before(async () => { household = await householdEmulator(); });
 after(() => household?.stop());
 beforeEach(() => household.clear());
 
-const recipe = (id, extra = {}) => ({ id, title: 'Coq au Vin', ingredients: '1 chicken', steps: 'Simmer.', createdAt: '2026-10-27T00:00:00.000Z', ...extra });
-const stored = id => household.admin(db => setDoc(doc(db, 'recipes', id), recipe(id)));
+const recipe = (id: string, extra = {}) => ({ id, title: 'Coq au Vin', ingredients: '1 chicken', steps: 'Simmer.', createdAt: '2026-10-27T00:00:00.000Z', ...extra });
+const stored = (id: string) => household.admin(db => setDoc(doc(db, 'recipes', id), recipe(id)));
 
 test('both household members can read the household list, save a recipe, and read each other\'s recipes', async () => {
   await assertSucceeds(getDoc(doc(household.as(TODD), 'household', 'members')));

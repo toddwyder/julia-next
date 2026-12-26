@@ -2,10 +2,10 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { collection, getDocs } from 'firebase/firestore';
 
-import { householdEmulator, KATINA, TODD } from './household-emulator.mjs';
+import { householdEmulator, KATINA, TODD } from './household-emulator.ts';
 import { getRecipe, LIBRARY_KEY, listRecipes, moveBrowserRecipes, newRecipeId, saveRecipe } from './recipes.js';
 
-let household;
+let household: Awaited<ReturnType<typeof householdEmulator>>;
 before(async () => { household = await householdEmulator(); });
 after(() => household?.stop());
 beforeEach(() => household.clear());
@@ -19,19 +19,19 @@ const TYPED = {
 const storedIds = async () => (await household.admin(db => getDocs(collection(db, 'recipes')))).docs.map(stored => stored.id).sort();
 
 // The browser's Storage, reduced to the two methods the move uses.
-function browserStorage(recipes, { removeFails = false } = {}) {
-  const entries = new Map(recipes === undefined ? [] : [[LIBRARY_KEY, typeof recipes === 'string' ? recipes : JSON.stringify({ version: 1, recipes })]]);
+function browserStorage(recipes: unknown, { removeFails = false } = {}) {
+  const entries = new Map<string, string>(recipes === undefined ? [] : [[LIBRARY_KEY, typeof recipes === 'string' ? recipes : JSON.stringify({ version: 1, recipes })]]);
   return {
     has: () => entries.has(LIBRARY_KEY),
-    getItem: key => (entries.has(key) ? entries.get(key) : null),
-    removeItem: key => {
+    getItem: (key: string) => entries.get(key) ?? null,
+    removeItem: (key: string) => {
       if (removeFails) throw new Error('the browser closed');
       entries.delete(key);
     },
   };
 }
 
-const browserRecipe = (id, title, createdAt) => ({ id, title, ingredients: 'salt', steps: 'stir', createdAt });
+const browserRecipe = (id: string, title: string, createdAt: string) => ({ id, title, ingredients: 'salt', steps: 'stir', createdAt });
 
 test('a saved recipe keeps every character of the typed text, and the other member opens it', async () => {
   const recipe = await saveRecipe(household.as(TODD), 'r1', TYPED);
@@ -68,7 +68,7 @@ test('a recipe keeps its yield, total time and source, and stores no key for one
   assert.deepEqual(await getRecipe(household.as(KATINA), 'r1'), whole);
   assert.deepEqual(whole, { id: 'r1', ...TYPED, ...facts, createdAt: whole.createdAt });
   await saveRecipe(household.as(TODD), 'r2', { ...TYPED, yield: undefined, totalMinutes: undefined, source: undefined });
-  assert.deepEqual(Object.keys(await getRecipe(household.as(TODD), 'r2')).sort(), ['createdAt', 'id', 'ingredients', 'steps', 'title']);
+  assert.deepEqual(Object.keys((await getRecipe(household.as(TODD), 'r2'))!).sort(), ['createdAt', 'id', 'ingredients', 'steps', 'title']);
 });
 
 test('a yield, total time or source that is not a real value is refused before anything is stored', async () => {
@@ -152,7 +152,7 @@ test('a recipe keeps its AI reading through the real rules, and one that does no
   const reading = { version: 1, ingredients: [{ id: 'i1', line: 0, quantity: 2, unit: 'cup', name: 'flour', notes: null }], steps: [{ line: 0, uses: [{ ingredientId: 'i1', share: null }] }] };
   const fields = { title: 'Loaf', ingredients: '2 cups flour', steps: 'Dust with flour.', reading };
   await saveRecipe(household.as(TODD), 'r1', fields);
-  assert.deepEqual((await getRecipe(household.as(KATINA), 'r1')).reading, reading);
+  assert.deepEqual((await getRecipe(household.as(KATINA), 'r1'))!.reading, reading);
   await assert.rejects(saveRecipe(household.as(TODD), 'r2', { ...fields, steps: 'One.\nTwo.' }), /must fit/);
   assert.deepEqual(await storedIds(), ['r1']);
 });

@@ -36,3 +36,6 @@ formal/.tools/
 # TypeScript: Next writes next-env.d.ts, and tsc keeps a build cache
 next-env.d.ts
 *.tsbuildinfo
+
+# One run's emulator config (lib/firebase-emulators.ts)
+.emulators-*.json

@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, relative, resolve } from 'node:path';
+import { emulatorEnv, pickStack, reapOrphans, runProcesses } from '../../../lib/firebase-emulators.ts';
 import { scratchDir } from '../../../scripts/scratch-dir.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
@@ -24,10 +25,10 @@ function candidate() {
   };
 }
 
-const emulatorHosts = ['127.0.0.1:8080', '127.0.0.1:9099'];
-async function emulatorsReady() {
-  for (const host of emulatorHosts) {
-    try { await fetch(`http://${host}/`); } catch { return false; }
+// Asks this run's own emulators, on the ports launch recorded in run.json.
+async function emulatorsReady({ ports }) {
+  for (const port of [ports.auth, ports.firestore]) {
+    try { await fetch(`http://127.0.0.1:${port}/`); } catch { return false; }
   }
   return true;
 }
@@ -87,15 +88,14 @@ async function launch(args) {
     mkdirSync(join(root, '.next', 'verify-julia'), { recursive: true });
     mkdirSync(join(evidenceDir, 'next'), { recursive: true });
     symlinkSync(join(evidenceDir, 'next'), join(root, distDir), 'dir');
-    let emulators = { state: 'reused', pid: null };
-    if (!(await emulatorsReady())) {
-      const emulatorLog = openSync(join(evidenceDir, 'emulators.log'), 'a');
-      const emulatorChild = spawn(process.execPath, [join(root, 'scripts/firebase-emulators.mjs')], {
-        cwd: root, detached: true, stdio: ['ignore', emulatorLog, emulatorLog],
-      });
-      emulatorChild.unref();
-      emulators = { state: 'started', pid: emulatorChild.pid };
-    }
+    const stack = await pickStack();
+    const emulatorLog = openSync(join(evidenceDir, 'emulators.log'), 'a');
+    const emulatorChild = spawn(process.execPath, [join(root, 'lib/firebase-emulators.ts')], {
+      cwd: root, detached: true, stdio: ['ignore', emulatorLog, emulatorLog],
+      env: { ...process.env, JULIA_EMULATOR_STACK: JSON.stringify(stack) },
+    });
+    emulatorChild.unref();
+    const emulators = { pid: emulatorChild.pid, stack };
     const log = openSync(join(evidenceDir, 'server.log'), 'a');
     const command = [join(root, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)];
     const child = spawn(process.execPath, command, {
@@ -105,8 +105,7 @@ async function launch(args) {
         JULIA_VERIFY_DIST_DIR: distDir,
         NODE_PATH: join(root, 'node_modules'),
         NEXT_TELEMETRY_DISABLED: '1',
-        NEXT_PUBLIC_FIREBASE_EMULATOR: '1',
-        FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+        ...emulatorEnv(stack),
       },
     });
     child.unref();
@@ -119,7 +118,7 @@ async function launch(args) {
   let last = null;
   while (Date.now() < deadline) {
     if (run.mode === 'local' && !alive(run.pid)) break;
-    if (run.mode === 'local' && !(await emulatorsReady())) {
+    if (run.mode === 'local' && !(await emulatorsReady(run.emulators.stack))) {
       last = { emulators: 'starting' };
       await new Promise(r => setTimeout(r, 1000));
       continue;
@@ -145,7 +144,7 @@ async function doctor() {
     const owners = checks.serverAlive ? listeners(run.port) : [];
     checks.portOwnedByRun = owners.length > 0 && owners.every(pid => alive(pid) && processGroup(pid) === run.pid);
     checks.listenerPids = owners;
-    checks.emulators = await emulatorsReady();
+    checks.emulators = await emulatorsReady(run.emulators.stack);
   }
   try {
     checks.probe = await probe(run.url);
@@ -172,7 +171,7 @@ function test(specs) {
   const env = { ...process.env, JULIA_VERIFY_URL: run.url };
   // A local run serves the household library from the emulators launch started,
   // so its suite is the household one and it never writes to a deployed address.
-  if (run.mode === 'local') env.JULIA_VERIFY_HOUSEHOLD = '1';
+  if (run.mode === 'local') Object.assign(env, emulatorEnv(run.emulators.stack), { JULIA_VERIFY_HOUSEHOLD: '1' });
   const command = ['--no-install', 'e2e', 'run', '--config', 'e2e.config.ts', ...files, '--reporter=line'];
   const result = spawnSync('npx', command, { cwd: skillDir, encoding: 'utf8', env });
   const output = `$ npx ${command.join(' ')}\n${result.stdout}${result.stderr}\nexitCode=${result.status}\n\n`;
@@ -196,9 +195,11 @@ async function cleanup() {
     for (let i = 0; i < 500 && alive(emulators); i++) await new Promise(r => setTimeout(r, 100));
     if (alive(emulators)) process.kill(-emulators, 'SIGKILL');
   }
+  // Anything the emulator holder could not stop is killed by the next sweep.
+  reapOrphans();
   rmSync(runFile);
   const kept = existsSync(join(run.evidenceDir, 'launch.json'));
-  console.log(JSON.stringify({ stopped: run.mode === 'local' ? !alive(run.pid) : 'nothing to stop', emulators: emulators ? !alive(emulators) : run.emulators?.state ?? 'none', evidenceDir: run.evidenceDir, evidenceKept: kept }, null, 2));
+  console.log(JSON.stringify({ stopped: run.mode === 'local' ? !alive(run.pid) : 'nothing to stop', emulators: run.emulators ? !alive(run.emulators.pid) && !runProcesses(run.emulators.stack.run).length : 'none', evidenceDir: run.evidenceDir, evidenceKept: kept }, null, 2));
   if (!kept) process.exitCode = 1;
 }
 

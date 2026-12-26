@@ -44,7 +44,7 @@ test('no proof identity is on the household list', () => {
 });
 
 test('the household key names the vault the storage proof reads from', async () => {
-  const { VAULT_ITEMS } = await import('./prove-household-rules.mjs');
+  const { VAULT_ITEMS } = await import('./prove-household-rules.ts');
   assert.deepEqual(VAULT_ITEMS, [vaultItemFor(PROOF), vaultItemFor(HOUSEHOLD)]);
 });
 

@@ -4,7 +4,7 @@
 // an overwrite are all refused. Runs against the local emulators today and
 // against the real project once its service account exists.
 //
-//   node scripts/prove-household-rules.mjs [--target emulator|project]
+//   node scripts/prove-household-rules.ts [--target emulator|project]
 //
 // Against the real project it reads the service-account key from FIREBASE_SERVICE_ACCOUNT,
 // GOOGLE_APPLICATION_CREDENTIALS, or 1Password (where provisioning stores it), and it adds temporary proof
@@ -17,15 +17,15 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { EMULATOR } from '../lib/firebase-project.ts';
+
 const PROOF_MEMBER = 'proof-member@julia-proof.test';
 const PROOF_STRANGER = 'proof-stranger@julia-proof.test';
-const EMULATOR_AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1';
-const EMULATOR_FIRESTORE = 'http://127.0.0.1:8080/v1/projects/demo-julia/databases/(default)/documents';
 const EMULATOR_API_KEY = 'demo-key';
 const DOCUMENT = 'proof-recipe';
 const TITLE = 'Proof Coq au Vin';
 
-export function documentBody(id, title) {
+export function documentBody(id: string, title: string) {
   return {
     fields: {
       id: { stringValue: id },
@@ -37,7 +37,10 @@ export function documentBody(id, title) {
   };
 }
 
-export function verdict(checks) {
+type Check = { what: string; expected: unknown; got: unknown; pass: boolean };
+type Where = ReturnType<typeof target>;
+
+export function verdict(checks: Check[]) {
   const wrong = checks.filter(check => !check.pass);
   return { pass: wrong.length === 0, wrong: wrong.map(check => `${check.what}: expected ${check.expected}, got ${check.got}`) };
 }
@@ -66,7 +69,9 @@ export function proofWebKey(read = readFileSync) {
   }
 }
 
-export function vaultKey(spawn = spawnSync) {
+type Spawn = (tool: string, args: string[], options: { encoding: 'utf8' }) => { status: number | null; stdout: string };
+
+export function vaultKey(spawn: Spawn = spawnSync) {
   for (const item of VAULT_ITEMS) {
     const read = spawn('op', ['read', `op://Julia Agents/${item}/FIREBASE_SERVICE_ACCOUNT`], { encoding: 'utf8' });
     if (read.status === 0 && read.stdout.trim()) return JSON.parse(read.stdout);
@@ -74,37 +79,30 @@ export function vaultKey(spawn = spawnSync) {
   return null;
 }
 
-export function serviceAccount(spawn, read = readFileSync) {
+export function serviceAccount(spawn?: Spawn, read = readFileSync) {
   const inline = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (inline) return JSON.parse(inline);
   if (process.env.GOOGLE_APPLICATION_CREDENTIALS) return JSON.parse(read(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'));
   return localKey('julia-household-proof', read) ?? vaultKey(spawn);
 }
 
-async function emulatorsAnswer() {
-  const roots = ['http://127.0.0.1:8080/', 'http://127.0.0.1:9099/'];
-  const answers = await Promise.all(roots.map(root => fetch(root).then(() => true).catch(() => false)));
-  return answers.every(Boolean);
+function emulatorTarget() {
+  process.env.FIREBASE_AUTH_EMULATOR_HOST ??= EMULATOR.authHost;
+  process.env.FIRESTORE_EMULATOR_HOST ??= EMULATOR.firestoreHost;
+  const projectId = process.env.NEXT_PUBLIC_EMULATOR_PROJECT_ID ?? EMULATOR.projectId;
+  return {
+    name: 'emulator',
+    projectId,
+    apiKey: EMULATOR_API_KEY,
+    auth: `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1`,
+    firestore: `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents`,
+    adminApp: getApps().find(app => app.name === 'household-proof') ?? initializeApp({ projectId }, 'household-proof'),
+    emulated: true,
+  };
 }
 
-function emulatorAdminApp() {
-  process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
-  process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
-  return initializeApp({ projectId: 'demo-julia' }, 'household-proof');
-}
-
-export function target(flag, account = serviceAccount()) {
-  if (flag !== 'project') {
-    return {
-      name: 'emulator',
-      projectId: 'demo-julia',
-      apiKey: EMULATOR_API_KEY,
-      auth: EMULATOR_AUTH,
-      firestore: EMULATOR_FIRESTORE,
-      adminApp: emulatorAdminApp(),
-      emulated: true,
-    };
-  }
+export function target(flag?: string, account = serviceAccount()) {
+  if (flag !== 'project') return emulatorTarget();
   if (!account) throw new Error('A real-project run needs FIREBASE_SERVICE_ACCOUNT, GOOGLE_APPLICATION_CREDENTIALS, the key file pnpm run provision:firebase writes, or the key in the Julia Agents vault.');
   const projectId = account.project_id;
   return {
@@ -113,14 +111,13 @@ export function target(flag, account = serviceAccount()) {
     apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY ?? proofWebKey(),
     auth: 'https://identitytoolkit.googleapis.com/v1',
     firestore: `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`,
-    adminApp: getApps().some(app => app.name === 'household-proof')
-      ? getApps().find(app => app.name === 'household-proof')
-      : initializeApp({ credential: cert(account), projectId }, 'household-proof'),
+    adminApp: getApps().find(app => app.name === 'household-proof')
+      ?? initializeApp({ credential: cert(account), projectId }, 'household-proof'),
     emulated: false,
   };
 }
 
-async function identityIdToken(where, email, verified = true) {
+async function identityIdToken(where: Where, email: string, verified = true) {
   const auth = getAuth(where.adminApp);
   const user = await auth.createUser({ email, emailVerified: verified }).catch(thrown => {
     if (thrown.code === 'auth/email-already-exists') return auth.getUserByEmail(email);
@@ -144,8 +141,8 @@ async function identityIdToken(where, email, verified = true) {
   return { idToken: body.idToken, uid: user.uid };
 }
 
-async function send(url, { token, method = 'GET', body } = {}) {
-  const headers = {};
+async function send(url: string, { token, method = 'GET', body }: { token?: string; method?: string; body?: unknown } = {}) {
+  const headers: Record<string, string> = {};
   if (token === 'owner') headers.Authorization = 'Bearer owner';
   else if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers['Content-Type'] = 'application/json';
@@ -155,25 +152,27 @@ async function send(url, { token, method = 'GET', body } = {}) {
 
 // Admin writes carry the service credential, which no rule can refuse; the
 // rules checks themselves go over REST with real ID tokens.
-async function writeMembers(where, emails) {
+async function writeMembers(where: Where, emails: string[]) {
   await getFirestore(where.adminApp).doc('household/members').set({ emails });
 }
 
 async function main() {
   const flag = process.argv.includes('--target') ? process.argv[process.argv.indexOf('--target') + 1] : undefined;
-  const where = target(flag);
-  const emulators = where.emulated && !(await emulatorsAnswer())
-    ? await (await import('./firebase-emulators.mjs')).startEmulators()
+  // An emulator run already named in the environment is used; otherwise this starts its own.
+  const emulators = flag !== 'project' && !process.env.FIRESTORE_EMULATOR_HOST
+    ? await (await import('../lib/firebase-emulators.ts')).startEmulators()
     : null;
+  if (emulators) Object.assign(process.env, emulators.env);
+  const where = target(flag);
   const recipeUrl = `${where.firestore}/recipes/${DOCUMENT}`;
-  const checks = [];
-  const check = (what, expected, got) => checks.push({ what, expected, got, pass: expected === got });
+  const checks: Check[] = [];
+  const check = (what: string, expected: unknown, got: unknown) => checks.push({ what, expected, got, pass: expected === got });
 
   let originalEmails = [];
 
   try {
     const stored = await getFirestore(where.adminApp).doc('household/members').get();
-    originalEmails = stored.exists ? stored.data().emails : [];
+    originalEmails = stored.exists ? stored.data()?.emails ?? [] : [];
     await writeMembers(where, [...originalEmails, PROOF_MEMBER]);
     const member = await identityIdToken(where, PROOF_MEMBER);
     const stranger = await identityIdToken(where, PROOF_STRANGER);
