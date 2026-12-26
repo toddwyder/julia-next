@@ -1,6 +1,6 @@
 // New and changed source is TypeScript. A JavaScript file under app/, lib/ or scripts/ that
 // differs from the base branch fails until it is renamed to .ts or .tsx and typed.
-// Node runs this file as it is, so the CI job needs no install.
+// Node runs this file as it is. CI runs it through static-checks.test.ts.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
