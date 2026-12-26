@@ -40,3 +40,10 @@ test('without the AI key the answer says so in plain words', async t => {
   assert.equal(response.status, 503);
   assert.match((await response.json()).message, /GEMINI_API_KEY is missing/);
 });
+
+test('a preview, which asks nobody to sign in, never uses the key', async t => {
+  setEnv(t, { JULIA_PREVIEW_DEMO: '1', VERCEL: undefined, VERCEL_ENV: 'preview', GEMINI_API_KEY: 'not-a-real-key', JULIA_AI_READ_FAKE: undefined });
+  const response = await ask();
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).message, /only on the live site/);
+});
