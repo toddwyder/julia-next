@@ -21,7 +21,7 @@ export function RecipeCommands({ className = '' }) {
 export default function SiteNav({ children }) {
   const pathname = usePathname();
   const [notice, setNotice] = useState('');
-  const recipes = pathname === '/recipes' || pathname.startsWith('/recipes/');
+  const recipes = pathname === '/recipes' || pathname.startsWith('/recipes/') || pathname === '/icons-todo';
   if (!recipes) return (
     <>
       <header className={`vintage-column ${vintage.masthead}`}>

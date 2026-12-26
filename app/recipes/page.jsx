@@ -89,6 +89,7 @@ export default function LibraryPage() {
           ? <a key={letter} href={`#letter-${letter}`} aria-label={`Jump to ${letter}`}>{letter}</a>
           : <span key={letter} aria-disabled="true">{letter}</span>)}
       </nav>
+      <p className={styles.libraryFooter}><Link href="/icons-todo">Icons to make</Link></p>
     </main>
   );
 }
