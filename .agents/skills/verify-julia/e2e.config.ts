@@ -92,4 +92,7 @@ export default defineConfig({
   trace: 'retain-on-failure',
   retries: 0,
   ...(stack ? { workers: 1 } : {}),
+  // A local run's dev server compiles each page on first use, and other runs
+  // may share the machine: a wait longer than the 5 s default is not a failure.
+  assertionTimeout: 20_000,
 });
