@@ -30,6 +30,14 @@ async function shoot(app, browser, name, selector) {
   }
 }
 
+// Each picture's address, once it has loaded: a missing file would read as ''.
+const pictures = (browser, within) => browser.evaluate(async query => Promise.all(
+  [...document.querySelectorAll(`${query} img`)].map(async image => {
+    await image.decode().catch(() => {});
+    return image.naturalWidth ? image.getAttribute('src') : '';
+  }),
+), within);
+
 const next = screen => screen.getByRole('button', { name: 'Next' }).click();
 // The step's sentence exactly as the page holds it, with no whitespace tidied.
 const sentence = browser => browser.evaluate(() => document.querySelector('section[aria-current="step"] > p').textContent);
@@ -45,6 +53,10 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
   await expect(panel).toContainText('flour: uses all (2 cups)');
   await expect(panel).toContainText('sugar: uses half (¼ cup)');
   await expect(screen.getByTestId('keep-note')).toHaveText('Keep saves your words and this reading.');
+  // The stand-in pictures the butter, sugar and flour, and has no icon for the zest and salt.
+  const PICTURES = ['unsalted-butter', 'white-sugar', null, 'all-purpose-flour', null]
+    .map(id => (id ? `/icons/${id}.webp` : '/apothecary/basket.png'));
+  expect(await pictures(browser, '[data-testid="reading"] tbody')).toEqual(PICTURES);
   await shoot(app, browser, 'reading-panel', '[data-testid="reading"]');
   expect(await storedRecipeCount()).toBe(0);
 
@@ -53,6 +65,8 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
   await browser.reload();
   await expect(screen.getByTestId('recipe-ingredients')).toContainText('flour');
   await expect(screen.getByTestId('recipe-ingredients')).toContainText('2 cups');
+  expect(await pictures(browser, '[data-testid="recipe-ingredients"]')).toEqual(PICTURES);
+  await shoot(app, browser, 'reading-icons', '#ingredients-heading');
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   const used = screen.getByTestId('step-ingredients');
   const lines = SAMPLE_RECIPE.steps.split('\n');
@@ -146,4 +160,31 @@ test('words changed after a reading are kept without it', { tags: ['household'] 
   await browser.waitForURL(KEPT);
   const [stored] = await storedRecipes();
   expect(stored.fields.reading).toBeUndefined();
+});
+
+test('ingredients with no icon are listed to be made, counted over the kept recipes, and copied', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await app.open('/icons-todo');
+  await expect(browser.locator('main')).toContainText('No icons are missing from the recipes the AI has read.');
+  for (const recipe of [SAMPLE_RECIPE, BANANA_RECIPE]) {
+    await review(app, screen, recipe);
+    await screen.getByRole('button', { name: 'Have the AI read it' }).click();
+    await expect(screen.getByTestId('reading')).toBeVisible();
+    await screen.getByRole('button', { name: 'Keep' }).click();
+    await browser.waitForURL(KEPT);
+  }
+  await app.open('/recipes');
+  await screen.getByRole('link', { name: 'Icons to make' }).click();
+  const rows = browser.locator('ul[aria-label="Icons to make"] li');
+  await expect(rows).toHaveCount(3);
+  expect(await browser.evaluate(() => [...document.querySelectorAll('ul[aria-label="Icons to make"] li')].map(row => [...row.children].map(part => part.textContent))))
+    .toEqual([['lemon zest', '1'], ['salt', '1'], ['sour cream', '1']]);
+  await browser.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { (window as any).copied = text; } } });
+    return 'clipboard replaced';
+  });
+  await screen.getByRole('button', { name: 'Copy list' }).click();
+  await expect(screen.getByText('Copied.')).toBeVisible();
+  expect(await browser.evaluate(() => (window as any).copied)).toBe('lemon zest — 1\nsalt — 1\nsour cream — 1');
+  await shoot(app, browser, 'icons-todo', 'main');
 });

@@ -475,6 +475,9 @@
 .nutritionValues { font-size: 17px; }
 .nutritionValues div { display: flex; justify-content: space-between; padding: 6px 12px; }
 .nutritionValues dd { margin: 0; font-variant-numeric: tabular-nums; }
+.todoList { margin: 0; padding: 0; list-style: none; }
+.todoList li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 2px; border-bottom: 1px solid #dcc8ad; font-size: 19px; line-height: 1.5; }
+.libraryFooter { margin-top: 28px; font-size: 15px; text-align: center; }
 .recipeFooter { border-top: 1px solid var(--ap-sage); margin-top: 36px; padding-top: 12px; font-size: 15px; text-align: center; }
 .writtenIngredients { padding: 6px 12px; border: 1.5px solid var(--ap-umber); border-radius: 6px; background: #efe2cf; }
 .writtenIngredient { position: relative; display: block; padding: 12px 4px 12px 48px; border-bottom: 1px solid #dcc8ad; white-space: pre-wrap; font-size: 19px; }
@@ -578,6 +581,7 @@
 .readingTable th { text-align: left; font-weight: 400; color: var(--ap-umber); border-bottom: 1.5px solid var(--ap-umber); padding: 4px 8px 4px 0; }
 .readingTable td { vertical-align: top; border-bottom: 1px solid #dcc8ad; padding: 8px 8px 8px 0; }
 .readingTable td:first-child { width: 36%; }
+.readingIcon { float: left; width: 32px; height: 32px; margin-right: 8px; object-fit: contain; mix-blend-mode: multiply; }
 .readingSteps { display: flex; flex-direction: column; gap: 14px; margin: 0; padding-left: 24px; font-size: 17px; }
 .readingSteps ul { margin: 4px 0 0; padding-left: 18px; }
 .reading .readingFlag { color: #a0261b; font-weight: 600; }

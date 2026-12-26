@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { iconSrc } from '../../lib/ingredient-icons';
 import { cookableSteps, projectAmounts, readingAmounts, writtenCookStep, yieldLabel } from '../../lib/recipe-display';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
@@ -35,7 +36,7 @@ function StepUses({ rows }) {
 function IngredientRows({ rows, baskets = false }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
     {rows.map(row => row.heading ? <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li> : <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
-      {baskets ? <img src="/apothecary/basket.png" width="56" height="56" alt="" /> : null}
+      {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
       <span>{row.name}{row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}</span><strong className={styles.amount}>{row.amount}</strong>
     </li>)}
   </ul>;

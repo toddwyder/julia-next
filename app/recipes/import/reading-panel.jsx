@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 
+import { iconSrc } from '../../../lib/ingredient-icons';
 import { shareWords } from '../../../lib/import-review';
 import { formatAmount, readingAmounts } from '../../../lib/recipe-display';
 import { isHeading, linesOf } from '../../../lib/recipe-reading/shape';
@@ -49,7 +50,7 @@ export default function ReadingPanel({ reading, flags, text, standIn, stale }) {
           const quantity = ingredient.quantity === null ? null : formatAmount({ us: { value: ingredient.quantity, unit: '' } }, 'us');
           const values = [quantity, ingredient.unit, ingredient.name, ingredient.notes];
           return <tr key={ingredient.id} data-flagged={flagged.length ? '' : undefined}>
-            <td data-label="As written">{ingredientWords.get(ingredient.line)}<Flags flags={flagged} /></td>
+            <td data-label="As written"><img className={styles.readingIcon} src={iconSrc(ingredient.icon)} width="32" height="32" alt="" />{ingredientWords.get(ingredient.line)}<Flags flags={flagged} /></td>
             {COLUMNS.map((label, index) => <td key={label} data-label={label}>{values[index] || <span className={styles.readingBlank}>blank</span>}</td>)}
           </tr>;
         })}
