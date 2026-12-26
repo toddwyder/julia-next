@@ -91,8 +91,21 @@ test('an either/or ingredient is listed under the step and the sentence is left 
 test('when the AI fails, the reason is shown and the recipe is kept as written', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, screen, OTHER);
+  // On a phone with the button at the bottom edge, the answer must still be seen.
+  await browser.setViewport({ width: 390, height: 844 });
+  await browser.evaluate(() => {
+    [...document.querySelectorAll('button')].find(button => button.textContent === 'Have the AI read it').scrollIntoView({ block: 'end' });
+    return 'at the bottom edge';
+  });
   await screen.getByRole('button', { name: 'Have the AI read it' }).click();
   const problem = screen.getByTestId('reading-problem');
+  await expect(problem).toBeVisible();
+  const edges = await browser.evaluate(() => {
+    const box = document.querySelector('[data-testid="reading-problem"]').getBoundingClientRect();
+    return { above: box.top, below: innerHeight - box.bottom };
+  });
+  expect(edges.above).toBeGreaterThan(0);
+  expect(edges.below).toBeGreaterThan(0);
   await expect(problem).toContainText('Google does not let its AI be used from where the server is.');
   await expect(problem).toContainText('(HTTP 502)');
   await expect(problem).toContainText('Keep saves it as written.');

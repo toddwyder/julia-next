@@ -55,6 +55,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const [boxes, setBoxes] = useState(null);
   const request = useRef(null);
   const reread = useRef(null);
+  const answered = useRef(null);
   const busy = useRef(false);
   const agreed = useRef(null);
   const form = useRef(null);
@@ -73,6 +74,12 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     request.current?.abort();
     setAsking(false);
   }, []);
+
+  // The button can sit at the bottom edge of a phone with everything it says
+  // below it, so bring that into view, or a press looks like it did nothing.
+  useEffect(() => {
+    if (asking || read?.problem) answered.current?.scrollIntoView({ block: 'center' });
+  }, [asking, read?.problem]);
 
   async function askAI() {
     const text = readingText(new FormData(form.current));
@@ -93,8 +100,8 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
       answer = readingAnswer(response.status, await response.json().catch(() => null), text);
     } catch {
       answer = {
-        problem: controller.signal.reason === 'timeout' ? 'Julia waited too long for the AI and stopped. (No answer from the server.)'
-          : 'Julia could not reach its server to have this read. Check the connection and try again. (No answer from the server.)',
+        problem: controller.signal.reason === 'timeout' ? 'Julia waited too long for the AI and stopped. (No HTTP status: the server did not answer.)'
+          : 'Julia could not reach its server to have this read. Check the connection and try again. (No HTTP status: the server did not answer.)',
       };
     }
     clearTimeout(timer);
@@ -215,11 +222,13 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
           </div>
         </details> : null}
         <div className={styles.importActions}>
-          <button ref={reread} type="button" className={styles.quietButton} disabled={asking || keeping} onClick={askAI}>{read?.reading ? 'Have the AI read it again' : 'Have the AI read it'}</button>
+          <button ref={reread} type="button" className={styles.quietButton} disabled={asking || keeping} onClick={askAI}>{asking ? 'Reading...' : read?.reading ? 'Have the AI read it again' : 'Have the AI read it'}</button>
           {asking ? <button type="button" className={styles.quietButton} onClick={stopAsking}>Stop</button> : null}
         </div>
-        <p role="status" className={styles.importHint}>{asking ? 'Julia is reading the recipe. This can take up to a minute.' : ''}</p>
-        {read?.problem ? <div className={styles.importAlert} role="alert" data-testid="reading-problem"><p>{read.problem}</p><p>{SAFE}</p></div> : null}
+        <div ref={answered}>
+          <p role="status" className={styles.importHint}>{asking ? 'Julia is reading the recipe. This can take up to a minute.' : ''}</p>
+          {read?.problem ? <div className={styles.importAlert} role="alert" data-testid="reading-problem"><p>{read.problem}</p><p>{SAFE}</p></div> : null}
+        </div>
         {read?.reading ? <ReadingPanel {...read} stale={stale} /> : null}
         {problemAt(null)}
         {problem?.withReading ? <p><button type="button" className={styles.quietButton} onClick={() => keep(copyAllowed, true)}>Keep the words only, without the AI reading</button></p> : null}
