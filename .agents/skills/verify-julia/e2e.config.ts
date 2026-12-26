@@ -64,8 +64,10 @@ const emulators = defineService({
 // the synthetic demonstration library. So a household run takes every file
 // except the three that drive the demonstration library, and a demonstration run
 // (JULIA_VERIFY_DEMO=1, or any URL) takes the top level, which never reaches
-// the household files.
-const tests = household ? ['tests/**/*.e2e.ts', '!tests/apothecary.e2e.ts', '!tests/vintage.e2e.ts', '!tests/import.e2e.ts'] : ['tests/*.e2e.ts'];
+// the household files; with no URL it takes tests/decisions too.
+const tests = household ? ['tests/**/*.e2e.ts', '!tests/apothecary.e2e.ts', '!tests/vintage.e2e.ts', '!tests/import.e2e.ts']
+  // The decisions are driven on both libraries. A deployed address has no stand-in AI.
+  : url ? ['tests/*.e2e.ts'] : ['tests/*.e2e.ts', 'tests/decisions/*.e2e.ts'];
 
 export default defineConfig({
   targets: [

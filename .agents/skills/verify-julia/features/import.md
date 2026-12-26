@@ -2,7 +2,7 @@
 
 Import brings a recipe in from its web link, or from the text of its page when the site does not let Julia read it. Everything is checked on a review screen first, and only Keep saves.
 
-**Driven by** `tests/import.e2e.ts`, against a preview or a local server started with `JULIA_VERIFY_DEMO=1`, and `tests/household/import.e2e.ts` in a plain local run, which serves its own recipe page and writes to the emulators.
+**Driven by** `tests/import.e2e.ts`, against a preview or a local server started with `JULIA_VERIFY_DEMO=1`, and `tests/household/import.e2e.ts` in a plain local run, which serves its own recipe page and writes to the emulators. `tests/decisions/import.e2e.ts` runs in both.
 
 ## Sub-features
 
