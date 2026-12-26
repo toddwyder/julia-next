@@ -55,7 +55,6 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const [boxes, setBoxes] = useState(null);
   const request = useRef(null);
   const reread = useRef(null);
-  const answered = useRef(null);
   const busy = useRef(false);
   const agreed = useRef(null);
   const form = useRef(null);
@@ -75,11 +74,14 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     setAsking(false);
   }, []);
 
-  // The button can sit at the bottom edge of a phone with everything it says
-  // below it, so bring that into view, or a press looks like it did nothing.
+  // The AI reads the recipe as soon as it is on screen. Waiting a tick lets a
+  // screen that is taken down at once ask for nothing. An answer already here is
+  // kept; a reading cut off by leaving the page is asked for again on return.
   useEffect(() => {
-    if (asking || read?.problem) answered.current?.scrollIntoView({ block: 'center' });
-  }, [asking, read?.problem]);
+    if (read) return;
+    const timer = setTimeout(askAI);
+    return () => clearTimeout(timer);
+  }, []);
 
   async function askAI() {
     const text = readingText(new FormData(form.current));
@@ -107,13 +109,17 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     clearTimeout(timer);
     if (controller.signal.aborted && controller.signal.reason !== 'timeout') return;
     setAsking(false);
+    // A Keep pressed while waiting left a message that is no longer true.
+    setProblem(null);
     setRead(answer.reading ? { ...answer, text } : answer);
   }
 
   function stopAsking() {
     request.current?.abort();
     setAsking(false);
-    reread.current?.focus();
+    setProblem(null);
+    setRead({ problem: 'You stopped the reading.' });
+    requestAnimationFrame(() => reread.current?.focus());
   }
 
   async function keep(copyIsFine, wordsOnly = false) {
@@ -174,6 +180,12 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
         }}>
         <h1 className={styles.displayHeading} ref={heading} tabIndex={-1}>Check the recipe</h1>
         <p className={styles.importHint}>Fix anything that looks wrong. Nothing is saved until you press Keep.</p>
+        <p role="status" className={styles.importHint}>{asking ? 'Julia is reading it… This can take up to a minute.' : ''}</p>
+        {read?.problem ? <div className={styles.importAlert} role="alert" data-testid="reading-problem"><p>{read.problem}</p><p>{SAFE}</p></div> : null}
+        {asking || read ? <div className={styles.importActions}>
+          {asking ? <button type="button" className={styles.quietButton} onClick={stopAsking}>Stop</button>
+            : <button ref={reread} type="button" className={styles.quietButton} disabled={keeping} onClick={askAI}>{read.reading ? 'Have the AI read it again' : 'Try again'}</button>}
+        </div> : null}
         {note ? <p className={styles.importNote}>{note}</p> : null}
         {doubts.length ? <div className={styles.importNote} data-testid="doubts">
           <p>{doubts.length === 1 ? 'This line is not in the recipe below. It may be a note, or a step Julia missed. If it belongs' : 'These lines are not in the recipe below. They may be notes, or steps Julia missed. If one belongs'}, copy it into a box.</p>
@@ -221,14 +233,6 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
             <div data-testid="left-out">{leftOut.map((line, index) => <p key={index}>{line}</p>)}</div>
           </div>
         </details> : null}
-        <div className={styles.importActions}>
-          <button ref={reread} type="button" className={styles.quietButton} disabled={asking || keeping} onClick={askAI}>{asking ? 'Reading...' : read?.reading ? 'Have the AI read it again' : 'Have the AI read it'}</button>
-          {asking ? <button type="button" className={styles.quietButton} onClick={stopAsking}>Stop</button> : null}
-        </div>
-        <div ref={answered}>
-          <p role="status" className={styles.importHint}>{asking ? 'Julia is reading the recipe. This can take up to a minute.' : ''}</p>
-          {read?.problem ? <div className={styles.importAlert} role="alert" data-testid="reading-problem"><p>{read.problem}</p><p>{SAFE}</p></div> : null}
-        </div>
         {read?.reading ? <ReadingPanel {...read} stale={stale} /> : null}
         {problemAt(null)}
         {problem?.withReading ? <p><button type="button" className={styles.quietButton} onClick={() => keep(copyAllowed, true)}>Keep the words only, without the AI reading</button></p> : null}

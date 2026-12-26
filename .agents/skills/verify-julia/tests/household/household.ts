@@ -27,6 +27,11 @@ async function ok(response) {
   if (!response.ok) throw new Error(`${response.url} answered ${response.status}: ${await response.text()}`);
 }
 
+/** Waits until the AI reading a review asks for by itself has come back, since Keep waits for it too. */
+export async function readingSettled(browser) {
+  await expect(browser.locator('[data-testid="reading"], [data-testid="reading-problem"]')).toBeVisible({ timeout: 60_000 });
+}
+
 /** Empties both emulators and makes Todd and Katina the household. */
 export async function resetHousehold() {
   await ok(await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' }));

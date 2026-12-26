@@ -13,6 +13,16 @@ const OTHER = { title: 'Lantern Loaf', ingredients: '3 cups flour\n1 teaspoon sa
 
 test.beforeEach(resetHousehold);
 
+/** The bodies the page sends to be read, letting each one through. */
+async function readingRequests(browser) {
+  const asked = [];
+  await browser.route(/\/api\/recipe-reading$/, async route => {
+    asked.push(route.request.postData);
+    await route.fallback();
+  });
+  return asked;
+}
+
 async function review(app, screen, recipe) {
   await app.open('/recipes/import');
   await screen.getByLabel(BOX).fill(pasted(recipe));
@@ -44,9 +54,10 @@ const sentence = browser => browser.evaluate(() => document.querySelector('secti
 
 test('the AI reading is checked, kept, and cooked with no amount on the dusting step', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
+  const asked = await readingRequests(browser);
   await review(app, screen, SAMPLE_RECIPE);
-  await screen.getByRole('button', { name: 'Have the AI read it' }).click();
   await expect(screen.getByRole('heading', { name: 'How Julia read it' })).toBeFocused();
+  expect(asked.length).toBe(1);
   const panel = screen.getByTestId('reading');
   await expect(panel).toContainText('made up by a stand-in');
   await expect(panel).toContainText('flour: no amount given');
@@ -92,7 +103,6 @@ test('the AI reading is checked, kept, and cooked with no amount on the dusting 
 test('an either/or ingredient is listed under the step and the sentence is left alone', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, screen, BANANA_RECIPE);
-  await screen.getByRole('button', { name: 'Have the AI read it' }).click();
   await expect(browser.locator('[data-testid="reading"] tbody th')).toHaveText('For the batter: heading');
   await shoot(app, browser, 'reading-heading-panel', '[data-testid="reading"]');
   await screen.getByRole('button', { name: 'Keep' }).click();
@@ -112,16 +122,11 @@ test('an either/or ingredient is listed under the step and the sentence is left 
 
 test('when the AI fails, the reason is shown and the recipe is kept as written', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
-  await review(app, screen, OTHER);
-  // On a phone with the button at the bottom edge, the answer must still be seen.
   await browser.setViewport({ width: 390, height: 844 });
-  await browser.evaluate(() => {
-    [...document.querySelectorAll('button')].find(button => button.textContent === 'Have the AI read it').scrollIntoView({ block: 'end' });
-    return 'at the bottom edge';
-  });
-  await screen.getByRole('button', { name: 'Have the AI read it' }).click();
+  await review(app, screen, OTHER);
   const problem = screen.getByTestId('reading-problem');
   await expect(problem).toBeVisible();
+  // On a phone the failure must be seen without scrolling to it.
   const edges = await browser.evaluate(() => {
     const box = document.querySelector('[data-testid="reading-problem"]').getBoundingClientRect();
     return { above: box.top, below: innerHeight - box.bottom };
@@ -135,11 +140,11 @@ test('when the AI fails, the reason is shown and the recipe is kept as written',
 
   // A server that answers with no JSON, and one that cannot be reached, are said too.
   await browser.route(/\/api\/recipe-reading$/, route => route.fulfill({ status: 504, contentType: 'text/html', body: '<h1>Gateway Timeout</h1>' }));
-  await screen.getByRole('button', { name: 'Have the AI read it' }).click();
+  await screen.getByRole('button', { name: 'Try again' }).click();
   await expect(problem).toContainText('The AI reading did not work. (HTTP 504)');
   await browser.unroute(/\/api\/recipe-reading$/);
   await browser.route(/\/api\/recipe-reading$/, route => route.abort());
-  await screen.getByRole('button', { name: 'Have the AI read it' }).click();
+  await screen.getByRole('button', { name: 'Try again' }).click();
   await expect(problem).toContainText('Julia could not reach its server');
 
   await screen.getByRole('button', { name: 'Keep' }).click();
@@ -152,10 +157,34 @@ test('when the AI fails, the reason is shown and the recipe is kept as written',
   await expect(browser.locator('section[aria-current="step"] strong').first()).toHaveText('3 cups');
 });
 
+test('a reading that was stopped is not restarted, and Try again reads it', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  let asked = 0;
+  // Never answered, so the reading is still on its way when Stop is pressed.
+  let release;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await browser.route(/\/api\/recipe-reading$/, async route => {
+    asked += 1;
+    await held;
+    await route.abort();
+  });
+  await review(app, screen, SAMPLE_RECIPE);
+  await expect(screen.getByText('Julia is reading it…', { exact: false })).toBeVisible();
+  await screen.getByRole('button', { name: 'Keep' }).click();
+  await expect(screen.getByRole('alert').filter({ hasText: 'Julia is still reading.' })).toBeVisible();
+  expect(await storedRecipeCount()).toBe(0);
+  await screen.getByRole('button', { name: 'Stop' }).click();
+  await expect(screen.getByTestId('reading-problem')).toContainText('You stopped the reading.');
+  expect(asked).toBe(1);
+  release();
+  await browser.unroute(/\/api\/recipe-reading$/);
+  await screen.getByRole('button', { name: 'Try again' }).click();
+  await expect(screen.getByTestId('reading')).toBeVisible();
+});
+
 test('words changed after a reading are kept without it', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, screen, SAMPLE_RECIPE);
-  await screen.getByRole('button', { name: 'Have the AI read it' }).click();
   await expect(screen.getByTestId('reading')).toBeVisible();
   await screen.getByLabel('Preparation, one step on each line').fill(`${SAMPLE_RECIPE.steps}\nCool on a rack.`);
   await expect(screen.getByTestId('reading')).toContainText('It is out of date and will not be saved.');
@@ -172,7 +201,6 @@ test('ingredients with no icon are listed to be made, counted over the kept reci
   await expect(browser.locator('main')).toContainText('No icons are missing from the recipes the AI has read.');
   for (const recipe of [SAMPLE_RECIPE, BANANA_RECIPE]) {
     await review(app, screen, recipe);
-    await screen.getByRole('button', { name: 'Have the AI read it' }).click();
     await expect(screen.getByTestId('reading')).toBeVisible();
     await screen.getByRole('button', { name: 'Keep' }).click();
     await browser.waitForURL(KEPT);

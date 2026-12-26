@@ -19,6 +19,8 @@ function Flags({ flags }) {
 export default function ReadingPanel({ reading, flags, text, standIn, stale }) {
   const heading = useRef(null);
   useEffect(() => {
+    // The answer arrives on its own, so it must not pull someone out of a box.
+    if (document.activeElement?.matches('input, textarea')) return;
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView({ block: 'start' });
   }, [reading]);
