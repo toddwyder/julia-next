@@ -99,6 +99,11 @@ test('opening Import from the Library starts with an empty box, not the recipe l
   await screen.getByRole('link', { name: 'Library' }).click();
   await expect(browser).toHaveURL(/\/recipes$/);
   await screen.getByRole('link', { name: 'Import' }).first().click();
+  // Next keeps the Import page in the document, hidden, while the Library is on
+  // screen, so its box can be read before the tap has arrived. A reload then
+  // would reload the Library.
+  await expect(browser).toHaveURL(/\/recipes\/import$/);
+  await expect(screen.getByLabel(BOX)).toBeVisible();
   await expect(screen.getByLabel(BOX)).toHaveValue('');
   await expect(screen.getByRole('heading', { name: 'Check the recipe' })).toBeHidden();
   await browser.reload();
