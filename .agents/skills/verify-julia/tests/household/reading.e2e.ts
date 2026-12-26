@@ -60,8 +60,13 @@ async function pickIcon(browser, screen, line, search, name) {
 }
 
 const next = screen => screen.getByRole('button', { name: 'Next' }).click();
-// The step's sentence exactly as the page holds it, with no whitespace tidied.
-const sentence = browser => browser.evaluate(() => document.querySelector('section[aria-current="step"] > p').textContent);
+// The step's own words as the page holds them, with no whitespace tidied: the
+// bracketed measures are taken out.
+const sentence = browser => browser.evaluate(() => {
+  const words = document.querySelector('section[aria-current="step"] > p').cloneNode(true) as HTMLElement;
+  for (const measure of words.querySelectorAll('strong')) { measure.previousSibling.textContent = measure.previousSibling.textContent.replace(/ $/, ''); measure.remove(); }
+  return words.textContent;
+});
 
 test('the AI reading is checked, kept, and cooked with no amount on the dusting step', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);

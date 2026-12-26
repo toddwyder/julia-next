@@ -1,6 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
+import { SAMPLE_RECIPE } from '../../../../lib/recipe-reading/stand-in.js';
 import { COPIED_PAGE } from './copied-page';
 
 // Import on the library a preview serves: fourteen samples, plus what this
@@ -172,3 +173,15 @@ for (const width of [390, 1440]) {
     expect(review.scrollsInside).toBe(false);
   });
 }
+
+test('a preview cooks an imported recipe with each measure beside its ingredient, also after a reload', async ({ app, browser, screen }) => {
+  const { title, ingredients, steps } = SAMPLE_RECIPE;
+  await openReview(app, browser, screen, `${title}\nIngredients\n${ingredients}\nMethod\n${steps}`);
+  await expect(screen.getByTestId('reading')).toBeVisible();
+  await screen.getByRole('button', 'Keep').tap();
+  await browser.waitForURL(KEPT);
+  await browser.reload();
+  await screen.getByRole('button', 'Start cooking').tap();
+  await expect(browser.locator('section[aria-current="step"] > p')).toHaveText('Beat the butter (1 cup) with half the sugar (¼ cup) until pale.');
+  await expect(browser.locator('[data-testid="step-ingredients"] li').first()).toHaveText('1 cup butter, unsalted, softened');
+});
