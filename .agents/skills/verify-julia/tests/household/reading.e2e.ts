@@ -75,9 +75,13 @@ test('an either/or ingredient is listed under the step and the sentence is left 
   await signIn(browser, TODD);
   await review(app, screen, BANANA_RECIPE);
   await screen.getByRole('button', { name: 'Have the AI read it' }).click();
-  await expect(screen.getByTestId('reading')).toBeVisible();
+  await expect(browser.locator('[data-testid="reading"] tbody th')).toHaveText('For the batter: heading');
+  await shoot(app, browser, 'reading-heading-panel', '[data-testid="reading"]');
   await screen.getByRole('button', { name: 'Keep' }).click();
   await browser.waitForURL(KEPT);
+  await expect(browser.locator('[data-testid="recipe-ingredients"] h3')).toHaveText('For the batter');
+  await expect(browser.locator('[data-testid="recipe-ingredients"] li[data-ingredient-id]')).toHaveCount(2);
+  await shoot(app, browser, 'reading-heading-list', '#ingredients-heading');
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   const [first, second] = BANANA_RECIPE.steps.split('\n');
   expect(await sentence(browser)).toBe(first);

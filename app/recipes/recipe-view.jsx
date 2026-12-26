@@ -34,7 +34,7 @@ function StepUses({ rows }) {
 
 function IngredientRows({ rows, baskets = false }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
-    {rows.map(row => <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
+    {rows.map(row => row.heading ? <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li> : <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
       {baskets ? <img src="/apothecary/basket.png" width="56" height="56" alt="" /> : null}
       <span>{row.name}{row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}</span><strong className={styles.amount}>{row.amount}</strong>
     </li>)}
@@ -148,7 +148,7 @@ export default function RecipeView({ recipe }) {
         <SectionHeading id="ingredients-heading">{linked ? 'Ingredients' : 'The Ingredients'}</SectionHeading>
         {linked ? <div data-testid="recipe-ingredients"><IngredientRows rows={amounts.ingredients} baskets /></div>
           : reading ? <>
-            <div data-testid="recipe-ingredients"><IngredientRows rows={readingAmounts(reading, recipe.content.ingredients).ingredients} baskets /></div>
+            <div data-testid="recipe-ingredients"><IngredientRows rows={readingAmounts(reading).ingredients} baskets /></div>
             <details className={styles.writtenCookIngredients}><summary>Ingredients as written</summary>{writtenList}</details>
           </> : writtenList}
       </section> : null}

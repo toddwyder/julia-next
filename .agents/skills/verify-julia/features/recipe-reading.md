@@ -9,6 +9,7 @@ On the review screen an AI can read the recipe into ingredients (quantity, unit,
 - `reading-ask`: `Have the AI read it` sends the two boxes as they are now. Nothing is asked by itself.
 - `reading-check`: `How Julia read it` shows each ingredient line beside what was read, red flags, and each step's uses with `uses all`, `uses half` or `no amount given`.
 - `reading-stale`: editing either box afterwards marks the reading out of date, and Keep stores the words alone.
+- `reading-heading`: a line that is only a heading is shown as a heading, and no step can use it.
 - `reading-fail`: a refusal, a timeout, a server error or a lost connection is said in red, with the HTTP status when there is one. Keep still stores the words.
 - `reading-cook`: with a reading, a step lists its ingredients under the unchanged step text; no amount goes inside the sentence.
 

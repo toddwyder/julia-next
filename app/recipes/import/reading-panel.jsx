@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 
 import { shareWords } from '../../../lib/import-review';
 import { formatAmount, readingAmounts } from '../../../lib/recipe-display';
-import { linesOf } from '../../../lib/recipe-reading/shape';
+import { isHeading, linesOf } from '../../../lib/recipe-reading/shape';
 import styles from '../recipes.module.css';
 
 const COLUMNS = ['Quantity', 'Unit', 'Name', 'Notes'];
@@ -25,7 +25,7 @@ export default function ReadingPanel({ reading, flags, text, standIn, stale }) {
   const ingredientWords = words(text.ingredients);
   const stepWords = words(text.steps);
   const flagsOn = (list, line) => flags.filter(flag => flag.list === list && flag.line === line);
-  const amounts = readingAmounts(reading, text.ingredients);
+  const amounts = readingAmounts(reading);
   const names = new Map(reading.ingredients.map(({ id, name }) => [id, name]));
 
   return <section className={styles.reading} aria-labelledby="reading-heading" data-testid="reading">
@@ -40,6 +40,12 @@ export default function ReadingPanel({ reading, flags, text, standIn, stale }) {
       <tbody>
         {reading.ingredients.map(ingredient => {
           const flagged = flagsOn('ingredients', ingredient.line);
+          if (isHeading(ingredient)) return <tr key={ingredient.id} data-flagged={flagged.length ? '' : undefined}>
+            <th scope="colgroup" colSpan={COLUMNS.length + 1} className={styles.readingHeading}>
+              {ingredientWords.get(ingredient.line)} <span className={styles.readingBlank}>heading</span>
+              <Flags flags={flagged} />
+            </th>
+          </tr>;
           const quantity = ingredient.quantity === null ? null : formatAmount({ us: { value: ingredient.quantity, unit: '' } }, 'us');
           const values = [quantity, ingredient.unit, ingredient.name, ingredient.notes];
           return <tr key={ingredient.id} data-flagged={flagged.length ? '' : undefined}>
