@@ -1,0 +1,94 @@
+// What `pnpm live-check` sends, changes and deletes. Nothing here touches a network: the
+// run against the real services is the check itself.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import {
+  addLiveTestGate, AI_KEY, blockers, deploymentRequest, envRequest, GATE_KEY, parseArgs,
+  planCleanup, redact, TEMP_BRANCH, worktreeOfTempBranch, type Observed,
+} from './live-check-plan.ts';
+
+const root = join(import.meta.dirname, '..');
+const clean: Observed = { envs: [], deployments: [], remoteBranch: false, localBranch: false, worktree: null };
+
+test('both env vars are encrypted, preview only, and for the temporary branch only', () => {
+  for (const key of [AI_KEY, GATE_KEY] as const) {
+    assert.deepEqual(envRequest(key, 'v'), { key, value: 'v', type: 'encrypted', target: ['preview'], gitBranch: TEMP_BRANCH });
+  }
+});
+
+test('the deployment builds the temporary branch and names no target, so it is a preview', () => {
+  const body = deploymentRequest('abc');
+  assert.ok(!('target' in body));
+  assert.deepEqual(body.gitSource, { type: 'github', repoId: 1372032836, ref: TEMP_BRANCH, sha: 'abc' });
+});
+
+test('the header gate still applies to the handler as it is today', () => {
+  const handler = ['ts', 'js'].map(kind => join(root, `lib/recipe-reading/handle-request.${kind}`)).find(existsSync)!;
+  const gated = addLiveTestGate(readFileSync(handler, 'utf8'));
+  assert.match(gated, /if \(preview && !demo && !liveTest\) return answer\(403,/);
+  assert.match(gated, /env\.JULIA_AI_LIVE_TEST && request\.headers\.get\('x-live-test'\) === env\.JULIA_AI_LIVE_TEST/);
+  assert.throws(() => addLiveTestGate(gated), /has changed/);
+});
+
+test('cleanup deletes our preview env vars, the branch previews, then the branches', () => {
+  const { actions, refusals } = planCleanup({
+    envs: [
+      { id: '1', key: AI_KEY, target: ['production'] },
+      { id: '2', key: AI_KEY, target: ['preview'], gitBranch: TEMP_BRANCH },
+      { id: '3', key: GATE_KEY, target: 'preview' },
+      { id: '4', key: 'AXIOM_TOKEN', target: ['preview'] },
+    ],
+    deployments: [
+      { uid: 'ours', target: null, meta: { githubCommitRef: TEMP_BRANCH } },
+      { uid: 'live', target: 'production', meta: { githubCommitRef: TEMP_BRANCH } },
+      { uid: 'other', target: null, meta: { githubCommitRef: 'main' } },
+    ],
+    remoteBranch: true,
+    localBranch: true,
+    worktree: '/w',
+  });
+  assert.deepEqual(refusals, []);
+  assert.deepEqual(actions, [
+    { kind: 'delete-env', id: '2', key: AI_KEY },
+    { kind: 'delete-env', id: '3', key: GATE_KEY },
+    { kind: 'delete-deployment', id: 'ours' },
+    { kind: 'delete-remote-branch' },
+    { kind: 'remove-worktree', path: '/w' },
+    { kind: 'delete-local-branch' },
+  ]);
+});
+
+test('a key that also serves production is refused, never deleted', () => {
+  const observed = { ...clean, envs: [{ id: '1', key: AI_KEY, target: ['production', 'preview'] }] };
+  assert.deepEqual(planCleanup(observed).actions, []);
+  assert.match(planCleanup(observed).refusals[0], /production and preview/);
+  assert.equal(blockers(observed).length, 1);
+});
+
+test('a run is refused over a leftover env var or branch, not over a leftover deployment alone', () => {
+  assert.deepEqual(blockers(clean), []);
+  assert.deepEqual(blockers({ ...clean, deployments: [{ uid: 'd', meta: { githubCommitRef: TEMP_BRANCH } }] }), []);
+  assert.equal(blockers({ ...clean, remoteBranch: true }).length, 1);
+  assert.equal(blockers({ ...clean, localBranch: true }).length, 1);
+  assert.equal(blockers({ ...clean, envs: [{ id: '1', key: GATE_KEY, target: ['preview'] }] }).length, 1);
+});
+
+test('finds the worktree that holds the temporary branch', () => {
+  const list = `worktree /repo\nHEAD a\nbranch refs/heads/main\n\nworktree /tmp/w\nHEAD b\nbranch refs/heads/${TEMP_BRANCH}\n`;
+  assert.equal(worktreeOfTempBranch(list), '/tmp/w');
+  assert.equal(worktreeOfTempBranch('worktree /repo\nHEAD a\nbranch refs/heads/main\n'), null);
+});
+
+test('arguments: links, an optional base, or cleanup alone', () => {
+  assert.deepEqual(parseArgs(['--cleanup']), { cleanup: true });
+  assert.deepEqual(parseArgs(['https://a.test/1', 'https://a.test/2']), { cleanup: false, links: ['https://a.test/1', 'https://a.test/2'], from: 'origin/main' });
+  assert.deepEqual(parseArgs(['--from', 'HEAD', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], from: 'HEAD' });
+  for (const args of [[], ['--from', 'HEAD'], ['not-a-link'], ['--cleanup', 'https://a.test/1']]) assert.throws(() => parseArgs(args), /usage/);
+});
+
+test('secrets are taken out of anything printed', () => {
+  assert.equal(redact('key abc, abc', ['abc', '']), 'key [secret], [secret]');
+});
