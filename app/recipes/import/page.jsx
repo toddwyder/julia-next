@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { loadProgress, saveProgress } from '../../../lib/import-progress';
+import { cameBack, loadProgress, saveProgress } from '../../../lib/import-progress';
 import { importProblem } from '../../../lib/import-review';
 import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
@@ -26,7 +26,6 @@ export default function ImportPage() {
   const box = useRef(null);
   const read = useRef(null);
   const onScreen = useRef(false);
-  const kept = useRef(false);
   const restored = useRef(false);
   const savedReview = useRef(null);
 
@@ -39,17 +38,16 @@ export default function ImportPage() {
     setReview(null);
   }
 
-  // Next keeps a page's state while another page is on screen. A half-done
-  // import should still be here on return; a kept one must not be, and an
-  // answer still on its way belongs to a visit that is over.
+  // Next keeps a page's state while another page is on screen. Leaving ends this
+  // import, so that opening Import again starts with an empty box. Development
+  // takes a new screen down and puts it straight back, so wait a tick to be sure.
   useLayoutEffect(() => {
     onScreen.current = true;
     return () => {
       onScreen.current = false;
       read.current?.abort();
       setReading(false);
-      if (kept.current) startOver();
-      kept.current = false;
+      queueMicrotask(() => { if (!onScreen.current) startOver(); });
     };
   }, []);
 
@@ -57,7 +55,8 @@ export default function ImportPage() {
     if (problem) box.current?.focus();
   }, [problem]);
 
-  // The first run only looks for an import that a reload cut short.
+  // The first run only looks for an import that a reload cut short, and forgets
+  // any other.
   useEffect(() => {
     if (restored.current) {
       // An open review saves its own corrections, which this copy does not have.
@@ -66,8 +65,8 @@ export default function ImportPage() {
       return;
     }
     restored.current = true;
-    const progress = loadProgress(library.scope);
-    if (!progress) return;
+    const progress = cameBack() ? loadProgress(library.scope) : null;
+    if (!progress) return startOver();
     setInput(progress.input);
     setFailedLink(progress.failedLink);
     setReview(progress.review);
@@ -144,8 +143,8 @@ export default function ImportPage() {
   }
 
   function handleKept(id) {
-    if (!onScreen.current) return startOver();
-    kept.current = true;
+    // Leaving has already forgotten this import.
+    if (!onScreen.current) return;
     saveProgress(library.scope, { input: '', failedLink: '', review: null });
     router.replace(`/recipes/${id}`);
   }

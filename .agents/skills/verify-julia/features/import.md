@@ -13,7 +13,7 @@ Import brings a recipe in from its web link, or from the text of its page when t
 - `import-keep`: Keep needs a title, and ingredients or preparation. It asks once before keeping a recipe without one of the two. Enter in a one-line box does not keep. It opens the kept recipe; Back does not offer it again. Pressing it twice, or again after a failure, stores one recipe.
 - `import-discard`: Discard returns to an empty box and saves nothing.
 - `import-same-link`: a link already in the library answers `You already have this: <title>` with a link to it. Scheme, `www.`, tracking parameters and the part after `#` do not make a link different. A recipe with a name, or the same ingredients and steps, already in the library is asked about at Keep. Both can be overruled.
-- `import-comeback`: a reload brings back the box or the review with its corrections, in the same tab.
+- `import-comeback`: a reload, or the browser loading a dropped tab again, brings back the box or the review with its corrections. Opening Import any other way starts with an empty box.
 - `import-facts`: serves, time and source show on the recipe page and in the library, `Under 30 minutes` counts the time, and search finds the site's name.
 
 ## How to get to it (user POV)
@@ -32,7 +32,7 @@ Press `Import` in the masthead, or beside `Add recipe` under the search box on a
 ## Gotchas
 
 - A preview keeps imports in this browser under `julia.practice-library.v1`. It is never `julia.recipes.v1`, because signing in moves that key into the household library.
-- Next keeps a page's state while another page is on screen. A half-finished import is still there on return; a kept one is cleared as the recipe opens.
+- Next keeps a page's state while another page is on screen. Leaving Import forgets the half-finished import, so it is not there on return.
 - `/api/recipe-import` reads 127.0.0.1 only when the app runs against the emulators. A local server started with `JULIA_PREVIEW_DEMO=1` alone refuses it, like every other private address.
 - On a preview anyone may ask for a page to be read. Elsewhere only a household member may.
 - Whether a real site lets Julia read it depends on where the server is, so check that on a preview, not on a local server.

@@ -91,6 +91,41 @@ test('a site that refuses the link leads to pasting, and the pasted recipe keeps
   await app.screenshot('household-import-recipe');
 });
 
+test('opening Import from the Library starts with an empty box, not the recipe left half done', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await read(app, screen, TEXT);
+  await expect(screen.getByRole('heading', { name: 'Check the recipe' })).toBeVisible();
+  await readingSettled(browser);
+  await screen.getByRole('link', { name: 'Library' }).click();
+  await expect(browser).toHaveURL(/\/recipes$/);
+  await screen.getByRole('link', { name: 'Import' }).first().click();
+  await expect(screen.getByLabel(BOX)).toHaveValue('');
+  await expect(screen.getByRole('heading', { name: 'Check the recipe' })).toBeHidden();
+  await browser.reload();
+  await expect(screen.getByLabel(BOX)).toHaveValue('');
+  expect(await storedRecipeCount()).toBe(0);
+});
+
+test('a page reloaded mid-import brings the review back, and a fresh load of Import does not', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await read(app, screen, TEXT);
+  await screen.getByLabel('Title').fill('Lantern Loaf, Half Done');
+  await browser.reload();
+  await expect(screen.getByLabel('Title')).toHaveValue('Lantern Loaf, Half Done');
+
+  // Leaving by a full page load runs no cleanup, so arriving has to forget it.
+  await app.open('/recipes');
+  await browser.reload();
+  await screen.getByRole('link', { name: 'Import' }).first().click();
+  await expect(screen.getByLabel(BOX)).toHaveValue('');
+
+  await screen.getByLabel(BOX).fill(TEXT);
+  await app.open('/recipes');
+  await app.open('/recipes/import');
+  await expect(screen.getByLabel(BOX)).toHaveValue('');
+  expect(await storedRecipeCount()).toBe(0);
+});
+
 test('two Keep submissions in one task store one recipe', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await read(app, screen, TEXT);
