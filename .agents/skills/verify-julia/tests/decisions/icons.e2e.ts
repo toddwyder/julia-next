@@ -24,7 +24,7 @@ test('Every ingredient shows its icon; no match shows the basket and goes on the
   await expect(screen.getByTestId('reading')).toBeVisible();
   await keep(browser, screen);
 
-  await app.open('/recipes');
+  await app.open('/settings');
   await screen.getByRole('link', { name: 'Icons to make' }).click();
   const rows = browser.locator('ul[aria-label="Icons to make"] li');
   await expect(rows).toHaveCount(3);

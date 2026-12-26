@@ -3,17 +3,18 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { missingIcons, missingIconsText } from '../../lib/missing-icons';
+import type { LibraryRead } from '../recipes/library-read';
 import { useRecipeLibrary } from '../recipes/recipe-provider';
 import styles from '../recipes/recipes.module.css';
 
 export default function IconsTodoPage() {
-  const read = useRecipeLibrary();
+  const read = useRecipeLibrary() as LibraryRead;
   const [copied, setCopied] = useState('');
   const list = read.status === 'ready' ? missingIcons(read.recipes) : null;
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(missingIconsText(list));
+      await navigator.clipboard.writeText(missingIconsText(list ?? []));
       setCopied('Copied.');
     } catch {
       setCopied('This browser would not copy. Select the list and copy it by hand.');
@@ -22,7 +23,7 @@ export default function IconsTodoPage() {
 
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
-      <Link className={styles.backLink} href="/recipes">← Library</Link>
+      <Link className={styles.backLink} href="/settings">← Settings</Link>
       <h1 className={styles.displayHeading}>Icons to make</h1>
       {read.status === 'loading' ? <p role="status">Loading recipe archive...</p> : null}
       {read.status === 'error' ? <p role="alert">Julia could not reach the recipe library. Check the connection and try again.</p> : null}
