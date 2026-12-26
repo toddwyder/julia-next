@@ -33,6 +33,13 @@ export default function AiReadTestPage() {
     let state = { running: true, started: true, results, total: 20, demo: false, model: null, problem: '' };
     const show = change => { state = { ...state, ...change, results: [...results] }; if (!signal.aborted) setRun(state); };
     show({});
+    // A run that stops part way lists the recipes it never reached; one that
+    // never started shows only why.
+    const stop = (reason, problem) => {
+      const started = results.length > 0;
+      while (started && results.length < state.total) results.push({ title: 'Not started', notRun: reason });
+      show({ running: false, started, problem });
+    };
     try {
       do {
         const response = await fetch('/api/ai-read-test', {
@@ -41,21 +48,21 @@ export default function AiReadTestPage() {
         });
         const answer = await response.json().catch(() => null);
         if (!response.ok || !answer?.results?.length) {
-          show({ running: false, problem: answer?.message ?? `The server could not run the test (${response.status}).` });
+          stop('The test stopped early', answer?.message ?? `The server could not run the test (${response.status}).`);
           return;
         }
         results.push(...answer.results);
         show({ total: answer.total, demo: answer.demo, model: answer.model });
         const refused = answer.results.find(recipe => recipe.refused);
         if (refused) {
-          show({ running: false, problem: `The AI service refused the request, so the test stopped. ${refused.notRun}` });
+          stop(refused.notRun, `The test stopped. ${refused.notRun}.`);
           return;
         }
         if (results.length < answer.total && !answer.demo) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
       } while (!signal.aborted && results.length < state.total);
       show({ running: false });
     } catch {
-      show({ running: false, problem: 'The test stopped: the connection to the server failed.' });
+      stop('The test stopped early', 'The test stopped: the connection to the server failed.');
     }
   }
 
@@ -64,14 +71,15 @@ export default function AiReadTestPage() {
   const flagged = lines.filter(line => line.flags.length).length;
   const skipped = run.results.length - read.length;
   const notReached = run.running ? 0 : run.total - run.results.length;
+  const didNotRun = skipped + notReached;
   const extra = read.filter(recipe => recipe.flags.length).length;
 
   return (
     <main className={`vintage-column ${vintage.page} ${styles.page}`}>
       <div className={vintage.stack}>
         <h1 className={vintage.title}>Temporary test: can an AI read our ingredients?</h1>
-        <p>An AI reads 20 saved recipes into quantity, unit and name. Compare each result with the original line; red notes mark the ones to check first. Nothing is saved and your library is not changed. This page will be removed.</p>
-        <p>A line with no red note can still be wrong: the automatic check only finds amounts that are not written in the line, missing lines and missing names.</p>
+        <p>This runs a fixed set of 20 recipes taken from Todd&rsquo;s old saved library, not his current one. During a real run, the ingredient lines of those recipes are sent to Google&rsquo;s Gemini. Julia saves nothing.</p>
+        <p>A line with no red note can still be wrong: the automatic check only looks for doubtful amounts, missing lines and missing names.</p>
         <div>
           <button type="button" className={vintage.solid} disabled={run.running} onClick={start}>Run the test on 20 recipes</button>
         </div>
@@ -80,10 +88,11 @@ export default function AiReadTestPage() {
         {run.started ? (
           <div className={vintage.emptyBox} role="status">
             <p className={vintage.emptyHeading}>
-              {run.running ? `Reading... ${run.results.length} of ${run.total} recipes done. This takes a few minutes; keep the page open.` : 'Finished.'}
+              {run.running ? `Reading... ${run.results.length} of ${run.total} recipes done. This takes a few minutes; keep the page open.`
+                : didNotRun ? `Finished, but ${didNotRun} ${didNotRun === 1 ? 'recipe' : 'recipes'} did not run` : 'Finished.'}
             </p>
             <p className={vintage.emptyLine}>
-              {lines.length} lines read. {flagged} lines flagged. {skipped + notReached} recipes not run.
+              {lines.length} lines read. {flagged} lines flagged. {didNotRun} {didNotRun === 1 ? 'recipe' : 'recipes'} not run.
               {extra ? ` ${extra} recipes had extra entries from the AI.` : ''}
               {run.model ? ` AI used: ${run.model}.` : ''}
             </p>
@@ -92,7 +101,14 @@ export default function AiReadTestPage() {
         {run.results.map((recipe, i) => (
           <section key={i}>
             <h2 className={vintage.sectionHeading}>{i + 1}. {recipe.title}</h2>
-            {recipe.notRun ? <p className={styles.flag}>{recipe.notRun}</p> : (
+            {recipe.notRun ? (
+              <>
+                <p className={styles.flag}>Did not run. {recipe.notRun}.</p>
+                {recipe.detail ? (
+                  <details className={styles.detail}><summary>Details to copy</summary><p>{recipe.detail}</p></details>
+                ) : null}
+              </>
+            ) : (
               <>
                 {recipe.flags.map(flag => <p key={flag} className={styles.flag}>{flag}</p>)}
                 <table className={styles.table}>
@@ -103,7 +119,9 @@ export default function AiReadTestPage() {
                     {recipe.lines.map((line, j) => (
                       <tr key={j} className={line.flags.length ? styles.flaggedRow : undefined}>
                         <td data-label="Original line">{line.line}</td>
-                        {COLUMNS.map(([key, label]) => <td key={key} data-label={label}>{line[key]}</td>)}
+                        {COLUMNS.map(([key, label]) => key === 'quantity' && line.quantityFlagged
+                          ? <td key={key} data-label={label} className={styles.flag}>{line.quantity} flagged</td>
+                          : <td key={key} data-label={label}>{line[key]}</td>)}
                         <td data-label="Flags" className={styles.flag}>{line.flags.join('; ')}</td>
                       </tr>
                     ))}

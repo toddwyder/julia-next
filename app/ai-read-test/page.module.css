@@ -30,6 +30,11 @@
   font-weight: 700;
 }
 
+.detail {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .flaggedRow {
   background: rgba(161, 27, 27, 0.08);
 }
