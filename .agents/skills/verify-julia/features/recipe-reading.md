@@ -2,7 +2,7 @@
 
 On the review screen an AI can read the recipe into ingredients (quantity, unit, one clean name) and say how much of each ingredient every step uses. The person checks it, puts right what is wrong, and presses Keep. Cook mode then shows exactly what was read; where a step gives no amount, such as flour for dusting, it shows the name alone. A recipe with no reading cooks as before.
 
-**Driven by** `tests/household/reading.e2e.ts` and `tests/household/cook-measures.e2e.ts`, in a plain local run; `tests/import.e2e.ts` cooks one reading on the demonstration library. The local server has no AI key and sets `JULIA_AI_READ_FAKE=1`, so a hand-written stand-in (`lib/recipe-reading/stand-in.js`) reads its three sample recipes and refuses every other. No run here reaches the real AI.
+**Driven by** `tests/household/reading.e2e.ts` and `tests/household/cook-measures.e2e.ts`, in a plain local run, and `tests/decisions/`, in a plain local run and on the demonstration library. The local server has no AI key and sets `JULIA_AI_READ_FAKE=1`, so a hand-written stand-in (`lib/recipe-reading/stand-in.js`) reads its three sample recipes and refuses every other. No run here reaches the real AI.
 
 ## Sub-features
 

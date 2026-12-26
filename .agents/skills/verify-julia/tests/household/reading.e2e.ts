@@ -52,13 +52,6 @@ const pictures = (browser, within) => browser.evaluate(async query => Promise.al
 const under = (line, name) => `fieldset[aria-label="${line}"] label:has-text("${name}") input`;
 const iconButton = line => `fieldset[aria-label="${line}"] button[aria-label^="Icon:"]`;
 
-async function pickIcon(browser, screen, line, search, name) {
-  await browser.locator(iconButton(line)).click();
-  await screen.getByLabel('Search the icons').fill(search);
-  await browser.locator(`dialog[open] li button:text-is("${name}")`).click();
-  await expect(browser.locator('dialog[open]')).toHaveCount(0);
-}
-
 const next = screen => screen.getByRole('button', { name: 'Next' }).click();
 // The step's sentence exactly as the page holds it, with no whitespace tidied.
 const sentence = browser => browser.evaluate(() => document.querySelector('section[aria-current="step"] > p').textContent);
@@ -207,12 +200,10 @@ test('words changed after a reading are kept without it', { tags: ['household'] 
   expect(stored.fields.reading).toBeUndefined();
 });
 
-test('what Julia read is put right under each line, and kept as it was left', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  const [butter, sugar, zest] = SAMPLE_RECIPE.ingredients.split('\n');
+test('an amount that is no number holds Keep back, and reading again is said before it undoes a change', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const [butter, sugar] = SAMPLE_RECIPE.ingredients.split('\n');
   await signIn(browser, TODD);
   await review(app, screen, SAMPLE_RECIPE);
-  await expect(browser.locator(under(sugar, 'Amount'))).toHaveValue('½');
-
   // Words that are not an amount are pointed at, and nothing is saved.
   await browser.locator(under(sugar, 'Amount')).fill('some');
   await screen.getByRole('button', { name: 'Keep' }).click();
@@ -222,11 +213,8 @@ test('what Julia read is put right under each line, and kept as it was left', { 
   // The red flag follows what is in the box.
   await browser.locator(under(sugar, 'Amount')).fill('3/4');
   await expect(screen.getByTestId('reading')).toContainText('The amount 0.75 is not written in this line.');
-  await browser.locator(under(sugar, 'Unit')).fill('cups');
   await browser.locator(under(sugar, 'Name')).fill('caster sugar');
   await expect(screen.getByTestId('reading')).toContainText('caster sugar: uses half (⅜ cup)');
-  await pickIcon(browser, screen, zest, 'lemon', 'Lemons');
-  await pickIcon(browser, screen, butter, 'butter', 'Basket (no icon)');
   await expect(screen.getByTestId('keep-note')).toContainText('There is 1 red flag above');
   await shoot(app, browser, 'reading-edited', '[data-testid="reading"]');
   await browser.locator(iconButton(butter)).click();
@@ -243,48 +231,4 @@ test('what Julia read is put right under each line, and kept as it was left', { 
   await screen.getByRole('button', { name: 'Have the AI read it again' }).click();
   await expect(screen.getByTestId('reading-problem')).toContainText('Your changes to the reading below are still there.');
   await expect(browser.locator(under(sugar, 'Name'))).toHaveValue('caster sugar');
-  await browser.unroute(/\/api\/recipe-reading$/);
-
-  await screen.getByRole('button', { name: 'Keep' }).click();
-  await browser.waitForURL(KEPT);
-  await browser.reload();
-  const list = screen.getByTestId('recipe-ingredients');
-  await expect(list).toContainText('¾ cup');
-  await expect(list).toContainText('caster sugar');
-  expect((await pictures(browser, '[data-testid="recipe-ingredients"]')).slice(0, 3))
-    .toEqual(['/apothecary/basket.png', '/icons/white-sugar.webp', '/icons/lemons.webp']);
-  const [stored] = await storedRecipes();
-  const [first, second, third] = stored.fields.reading.mapValue.fields.ingredients.arrayValue.values.map(value => value.mapValue.fields);
-  expect(first.icon).toEqual({ nullValue: null });
-  expect(second.quantity).toEqual({ doubleValue: 0.75 });
-  expect(third.icon).toEqual({ stringValue: 'lemons' });
-
-  await screen.getByRole('button', { name: 'Start cooking' }).click();
-  await expect(screen.getByTestId('step-ingredients')).toContainText('⅜ cup caster sugar');
-});
-
-test('ingredients with no icon are listed to be made, counted over the kept recipes, and copied', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await signIn(browser, TODD);
-  await app.open('/icons-todo');
-  await expect(browser.locator('main')).toContainText('No icons are missing from the recipes the AI has read.');
-  for (const recipe of [SAMPLE_RECIPE, BANANA_RECIPE]) {
-    await review(app, screen, recipe);
-    await expect(screen.getByTestId('reading')).toBeVisible();
-    await screen.getByRole('button', { name: 'Keep' }).click();
-    await browser.waitForURL(KEPT);
-  }
-  await app.open('/recipes');
-  await screen.getByRole('link', { name: 'Icons to make' }).click();
-  const rows = browser.locator('ul[aria-label="Icons to make"] li');
-  await expect(rows).toHaveCount(3);
-  expect(await browser.evaluate(() => [...document.querySelectorAll('ul[aria-label="Icons to make"] li')].map(row => [...row.children].map(part => part.textContent))))
-    .toEqual([['lemon zest', '1'], ['salt', '1'], ['sour cream', '1']]);
-  await browser.evaluate(() => {
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { (window as any).copied = text; } } });
-    return 'clipboard replaced';
-  });
-  await screen.getByRole('button', { name: 'Copy list' }).click();
-  await expect(screen.getByText('Copied.')).toBeVisible();
-  expect(await browser.evaluate(() => (window as any).copied)).toBe('lemon zest — 1\nsalt — 1\nsour cream — 1');
-  await shoot(app, browser, 'icons-todo', 'main');
 });

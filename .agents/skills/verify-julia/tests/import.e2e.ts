@@ -1,7 +1,6 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { SAMPLE_RECIPE } from '../../../../lib/recipe-reading/stand-in.js';
 import { COPIED_PAGE } from './copied-page';
 
 // Import on the library a preview serves: fourteen samples, plus what this
@@ -63,16 +62,6 @@ test('a page copied from a recipe site is reviewed, corrected, kept, found again
   await screen.getByRole('link', 'Import').first().tap();
   await expect(screen.getByLabel(BOX)).toHaveValue('');
   expect(calls).toEqual([]);
-});
-
-test('Discard saves nothing and returns to the box', async ({ app, browser, screen }) => {
-  await openReview(app, browser, screen, COPIED_PAGE);
-  await screen.getByRole('button', 'Discard').tap();
-  await expect(screen.getByLabel(BOX)).toBeFocused();
-  await expect(screen.getByLabel(BOX)).toHaveValue('');
-  await app.open('/recipes');
-  await expect(browser.locator(ENTRIES)).toHaveCount(14);
-  expect(await browser.evaluate(() => localStorage.getItem('julia.practice-library.v1'))).toBe(null);
 });
 
 test('a reload brings back the review with its corrections, Enter does not keep it, and an empty half is asked about once', async ({ app, browser, screen }) => {
@@ -173,15 +162,3 @@ for (const width of [390, 1440]) {
     expect(review.scrollsInside).toBe(false);
   });
 }
-
-test('a preview cooks an imported recipe with each measure beside its ingredient, also after a reload', async ({ app, browser, screen }) => {
-  const { title, ingredients, steps } = SAMPLE_RECIPE;
-  await openReview(app, browser, screen, `${title}\nIngredients\n${ingredients}\nMethod\n${steps}`);
-  await expect(screen.getByTestId('reading')).toBeVisible();
-  await screen.getByRole('button', 'Keep').tap();
-  await browser.waitForURL(KEPT);
-  await browser.reload();
-  await screen.getByRole('button', 'Start cooking').tap();
-  await expect(browser.locator('section[aria-current="step"] > p')).toHaveText('Beat 1 cup butter with half the sugar (¼ cup) until pale.');
-  await expect(browser.locator('[data-testid="step-ingredients"] li').first()).toHaveText('1 cup butter, unsalted, softened');
-});
