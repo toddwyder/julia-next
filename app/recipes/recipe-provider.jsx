@@ -14,7 +14,7 @@ import styles from './recipes.module.css';
  * @property {() => Promise<object[]>} loadLibrary every recipe, ready to display
  * @property {(id: string) => Promise<object | null>} loadRecipe
  * @property {(id: string, fields: object) => Promise<unknown>} keepRecipe stores an import once under `id`
- * @property {() => Promise<Record<string, string>>} importHeaders what /api/recipe-import needs to know who is asking
+ * @property {() => Promise<Record<string, string>>} importHeaders what /api/recipe-import and /api/recipe-reading need to know who is asking
  */
 
 /** @type {import('react').Context<RecipeLibrary>} */

@@ -52,11 +52,16 @@ export async function recordRecipeEvents(browser) {
   return events;
 }
 
-/** Number of recipes stored in the household library. */
-export async function storedRecipeCount() {
+/** The recipes stored in the household library, as the emulator's REST answer holds them. */
+export async function storedRecipes() {
   const response = await fetch(`${FIRESTORE}/recipes?pageSize=1000`, { headers: OWNER });
   await ok(response);
-  return ((await response.json()).documents ?? []).length;
+  return (await response.json()).documents ?? [];
+}
+
+/** Number of recipes stored in the household library. */
+export async function storedRecipeCount() {
+  return (await storedRecipes()).length;
 }
 
 /**

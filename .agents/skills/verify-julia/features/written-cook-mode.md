@@ -1,6 +1,6 @@
 # Written-recipe Cook mode
 
-Cook on a phone from an existing recipe, one nonblank instruction line at a time. Written quantities, instructions and blank lines are not altered. The whole as-written ingredient list is available while cooking; Julia does not infer step ingredients or calculate amounts. Progress is device-local and scoped to the recipe.
+Cook on a phone from an existing recipe, one nonblank instruction line at a time. Written quantities, instructions and blank lines are not altered. The whole as-written ingredient list is available while cooking; For a recipe with no AI reading, Julia does not infer step ingredients. A recipe with one is covered in [recipe-reading.md](recipe-reading.md). Progress is device-local and scoped to the recipe.
 
 ## Sub-features
 

@@ -2,13 +2,19 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { fieldsToKeep, missingNote } from '../../../lib/import-review';
+import { fieldsToKeep, missingNote, readingAnswer, readingText } from '../../../lib/import-review';
 import { isWebAddress } from '../../../lib/recipe-record';
 import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
 import AlreadyKept, { findSameSource, findSameTitle, findSameWords } from './already-kept';
+import ReadingPanel from './reading-panel';
 
 const FEW_LINES = 8;
+// Longer than the server is allowed to take, so its own answer comes first.
+const READING_WAIT_MS = 65_000;
+const SAFE = 'Your recipe is safe: Keep saves it as written.';
+
+const sameText = (one, other) => one.ingredients === other.ingredients && one.steps === other.steps;
 
 // A box as tall as its text, so a long recipe is read down the page and never
 // scrolled inside a small window.
@@ -42,6 +48,14 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const [problem, setProblem] = useState(null);
   const [already, setAlready] = useState(null);
   const [keeping, setKeeping] = useState(false);
+  // The last answer of the AI: nothing, { reading, flags, standIn, text } or { problem }.
+  const [read, setRead] = useState(null);
+  const [asking, setAsking] = useState(false);
+  // The two boxes as they are now, once anything has been typed or sent.
+  const [boxes, setBoxes] = useState(null);
+  const request = useRef(null);
+  const reread = useRef(null);
+  const answered = useRef(null);
   const busy = useRef(false);
   const agreed = useRef(null);
   const form = useRef(null);
@@ -55,8 +69,56 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     heading.current?.focus({ preventScroll: true });
   }, []);
 
-  async function keep(copyIsFine) {
+  // Leaving the screen ends a reading still on its way.
+  useLayoutEffect(() => () => {
+    request.current?.abort();
+    setAsking(false);
+  }, []);
+
+  // The button can sit at the bottom edge of a phone with everything it says
+  // below it, so bring that into view, or a press looks like it did nothing.
+  useEffect(() => {
+    if (asking || read?.problem) answered.current?.scrollIntoView({ block: 'center' });
+  }, [asking, read?.problem]);
+
+  async function askAI() {
+    const text = readingText(new FormData(form.current));
+    setBoxes(text);
+    setRead(null);
+    setProblem(null);
+    if (!text.ingredients) return setRead({ problem: 'Add the ingredients first, one on each line.' });
+    request.current?.abort();
+    const controller = request.current = new AbortController();
+    const timer = setTimeout(() => controller.abort('timeout'), READING_WAIT_MS);
+    setAsking(true);
+    let answer;
+    try {
+      const response = await fetch('/api/recipe-reading', {
+        method: 'POST', signal: controller.signal, body: JSON.stringify(text),
+        headers: { ...await library.importHeaders(), 'Content-Type': 'application/json' },
+      });
+      answer = readingAnswer(response.status, await response.json().catch(() => null), text);
+    } catch {
+      answer = {
+        problem: controller.signal.reason === 'timeout' ? 'Julia waited too long for the AI and stopped. (No HTTP status: the server did not answer.)'
+          : 'Julia could not reach its server to have this read. Check the connection and try again. (No HTTP status: the server did not answer.)',
+      };
+    }
+    clearTimeout(timer);
+    if (controller.signal.aborted && controller.signal.reason !== 'timeout') return;
+    setAsking(false);
+    setRead(answer.reading ? { ...answer, text } : answer);
+  }
+
+  function stopAsking() {
+    request.current?.abort();
+    setAsking(false);
+    reread.current?.focus();
+  }
+
+  async function keep(copyIsFine, wordsOnly = false) {
     if (busy.current) return;
+    if (asking) return setProblem({ field: null, text: 'Julia is still reading. Press Keep when it has finished, or press Stop.' });
     const checked = fieldsToKeep(new FormData(form.current));
     const wrong = checked.problem ?? (checked.ask?.field === agreed.current ? null : checked.ask);
     agreed.current = checked.ask?.field ?? null;
@@ -70,19 +132,22 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     }
     busy.current = true;
     setKeeping(true);
+    let reading;
     try {
       // A Keep whose answer was lost has already stored this id, so that one is not a copy.
       const others = copyIsFine ? [] : (await library.loadLibrary()).filter(recipe => recipe.id !== id);
       const copy = findSameSource(others, checked.fields.source) ?? findSameWords(others, checked.fields);
       const same = copy ?? findSameTitle(others, checked.fields.title);
       if (!same) {
-        await library.keepRecipe(id, checked.fields);
+        // A reading goes with the recipe only while it is of the very words being kept.
+        if (!wordsOnly && read?.reading && sameText(read.text, checked.fields)) reading = read.reading;
+        await library.keepRecipe(id, { ...checked.fields, ...(reading ? { reading } : {}) });
         onKept(id);
         return;
       }
       setAlready({ recipe: same, byName: !copy });
     } catch {
-      setProblem({ field: null, text: 'Julia could not keep this recipe. Everything is still on this page, so press Keep to try again.' });
+      setProblem({ field: null, withReading: Boolean(reading), text: 'Julia could not keep this recipe. Everything is still on this page, so press Keep to try again.' });
     }
     busy.current = false;
     setKeeping(false);
@@ -96,10 +161,17 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
 
   const problemAt = name => problem?.field === name ? <p className={styles.importAlert} role="alert" id="review-problem">{problem.text}</p> : null;
 
+  const stale = Boolean(read?.reading && boxes && !sameText(read.text, boxes));
+  const flagged = read?.flags?.length ?? 0;
+
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
       <form ref={form} noValidate className={styles.importForm} onKeyDown={stopEnter}
-        onSubmit={event => { event.preventDefault(); keep(copyAllowed); }} onInput={() => onEdit(Object.fromEntries(new FormData(form.current)))}>
+        onSubmit={event => { event.preventDefault(); keep(copyAllowed); }} onInput={() => {
+          const typed = new FormData(form.current);
+          setBoxes(readingText(typed));
+          onEdit(Object.fromEntries(typed));
+        }}>
         <h1 className={styles.displayHeading} ref={heading} tabIndex={-1}>Check the recipe</h1>
         <p className={styles.importHint}>Fix anything that looks wrong. Nothing is saved until you press Keep.</p>
         {note ? <p className={styles.importNote}>{note}</p> : null}
@@ -149,7 +221,21 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
             <div data-testid="left-out">{leftOut.map((line, index) => <p key={index}>{line}</p>)}</div>
           </div>
         </details> : null}
+        <div className={styles.importActions}>
+          <button ref={reread} type="button" className={styles.quietButton} disabled={asking || keeping} onClick={askAI}>{asking ? 'Reading...' : read?.reading ? 'Have the AI read it again' : 'Have the AI read it'}</button>
+          {asking ? <button type="button" className={styles.quietButton} onClick={stopAsking}>Stop</button> : null}
+        </div>
+        <div ref={answered}>
+          <p role="status" className={styles.importHint}>{asking ? 'Julia is reading the recipe. This can take up to a minute.' : ''}</p>
+          {read?.problem ? <div className={styles.importAlert} role="alert" data-testid="reading-problem"><p>{read.problem}</p><p>{SAFE}</p></div> : null}
+        </div>
+        {read?.reading ? <ReadingPanel {...read} stale={stale} /> : null}
         {problemAt(null)}
+        {problem?.withReading ? <p><button type="button" className={styles.quietButton} onClick={() => keep(copyAllowed, true)}>Keep the words only, without the AI reading</button></p> : null}
+        {read?.reading ? <p className={styles.importHint} data-testid="keep-note">
+          {stale ? 'Keep saves your words only. Have the AI read it again to keep a reading.'
+            : `Keep saves your words and this reading.${flagged ? ` There ${flagged === 1 ? 'is 1 red flag' : `are ${flagged} red flags`} above, and the reading is kept as shown.` : ''}`}
+        </p> : null}
         {already ? <AlreadyKept {...already} again="Keep this one too" onAgain={() => keep(true)} /> : null}
         <div className={styles.importActions}>
           <button type="submit" className={styles.solidButton} aria-disabled={keeping} onClick={event => {
