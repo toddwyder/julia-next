@@ -10,7 +10,8 @@
 // What it last saw is in ~/.julia-uptime-state.json.
 //
 // To run it every 5 minutes on this machine, `crontab -e` and add the line below, with the
-// repository's main checkout (not a worktree, which gets removed) and a Node 24 (`/usr/bin/node` here is older and cannot run TypeScript):
+// repository's main checkout (not a worktree, which gets removed) and Node 24. `/usr/bin/node` here is
+// older and cannot run TypeScript.
 //
 //   */5 * * * * cd /home/ubuntu/julia-next && /usr/local/bin/node scripts/uptime-check.ts >> $HOME/julia-uptime.log 2>&1
 //
