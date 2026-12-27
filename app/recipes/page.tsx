@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { queryLibrary, yieldLabel } from '../../lib/recipe-display';
 import { browserRecipeStorage, recentRecipes } from '../../lib/recipe-history';
 import { RecipeCommands } from '../site-nav';
+import type { LibraryRead, LibraryRecipe } from './library-read';
 import { useRecipeLibrary, useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
-function entryFacts(recipe) {
+function entryFacts(recipe: LibraryRecipe) {
   const made = yieldLabel(recipe.content);
   return [recipe.totalMinutes !== null && `${recipe.totalMinutes} min`, made && made[0].toLowerCase() + made.slice(1)].filter(Boolean).join(' · ');
 }
@@ -18,8 +19,8 @@ function entryFacts(recipe) {
 export default function LibraryPage() {
   const [query, setQuery] = useState('');
   const [under30, setUnder30] = useState(false);
-  const [recent, setRecent] = useState([]);
-  const read = useRecipeLibrary();
+  const [recent, setRecent] = useState<LibraryRecipe[]>([]);
+  const read = useRecipeLibrary() as LibraryRead;
   const { scope } = useRecipeSource();
   const recipes = read.status === 'ready' ? read.recipes : null;
   useEffect(() => {
@@ -70,7 +71,7 @@ export default function LibraryPage() {
           <section key={group.letter} aria-labelledby={`letter-${group.letter}`}>
             <h2 className={styles.letterHeading} id={`letter-${group.letter}`} tabIndex={-1}>{group.letter}</h2>
             <ul className={styles.jarList} aria-label="Recipes">
-              {group.recipes.map(recipe => <li key={recipe.id} className={`${styles.cartouche} ${styles.libraryEntry}`}>
+              {group.recipes.map((recipe: LibraryRecipe) => <li key={recipe.id} className={`${styles.cartouche} ${styles.libraryEntry}`}>
                 <div className={styles.entryTop}>
                   <Link href={`/recipes/${recipe.id}`} className={styles.entryTitle}>{recipe.title}</Link>
                   {entryFacts(recipe) ? <span className={`${styles.entryMeta} ${recipe.content.kind === 'written' ? styles.writtenMeta : ''}`}>{entryFacts(recipe)}</span> : null}
@@ -89,7 +90,6 @@ export default function LibraryPage() {
           ? <a key={letter} href={`#letter-${letter}`} aria-label={`Jump to ${letter}`}>{letter}</a>
           : <span key={letter} aria-disabled="true">{letter}</span>)}
       </nav>
-      <p className={styles.libraryFooter}><Link href="/icons-todo">Icons to make</Link></p>
     </main>
   );
 }

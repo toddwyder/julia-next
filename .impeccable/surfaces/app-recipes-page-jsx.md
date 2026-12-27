@@ -1,7 +1,7 @@
 ---
 version: 1
 slug: "app-recipes-page-jsx"
-primary_target: "app/recipes/page.jsx"
+primary_target: "app/recipes/page.tsx"
 related_targets: []
 ---
 

@@ -9,6 +9,7 @@ Julia's user features. Each file says what the feature is, how a user reaches it
 | Import: paste a link or a page's text, review, Keep or Discard | [import.md](import.md) | `tests/import.e2e.ts`, `tests/household/import.e2e.ts` | Preview and a local demo server, plus locally |
 | AI reading: check it, Keep, cook with per-step amounts | [recipe-reading.md](recipe-reading.md) | `tests/household/reading.e2e.ts` | Locally only |
 | Vintage look: fonts, colours, masthead | [vintage-look.md](vintage-look.md) | `tests/vintage.e2e.ts`, `tests/household/recipe-form-look.e2e.ts` | Preview and a local demo server, plus locally |
+| Settings on the toolbar, and Icons to make inside it | [settings.md](settings.md) | `tests/household/settings.e2e.ts`, `tests/decisions/settings.e2e.ts` | Locally, and the decision also on a local demo server |
 | Install manifest and icons | [installation-metadata-assets.md](installation-metadata-assets.md) | `tests/install.e2e.ts` | Preview and locally |
 | Written-recipe Cook mode | [written-cook-mode.md](written-cook-mode.md) | `tests/apothecary.e2e.ts`, `tests/household/library.e2e.ts` | Preview and isolated household |
 | Apothecary Library and Recipe pages | [apothecary.md](apothecary.md) | `tests/apothecary.e2e.ts` | Preview and a local demo server |
