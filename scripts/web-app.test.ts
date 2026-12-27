@@ -24,8 +24,8 @@ const REQUIRED_FILES = [
 const SENTRY_DSN = /https:\/\/[0-9a-f]+@[^/\s]+\/\d+/;
 const AXIOM_TOKEN = /xa[ai]t-/;
 
-function walk(dir) {
-  const out = [];
+function walk(dir: string): string[] {
+  const out: string[] = [];
   for (const name of readdirSync(dir)) {
     const p = path.join(dir, name);
     if (statSync(p).isDirectory()) out.push(...walk(p));
@@ -88,7 +88,7 @@ test('(e) empty env skips both halves, makes zero fetches, and never throws', as
   let fetchCalls = 0;
   const fetchImpl = async () => {
     fetchCalls += 1;
-    return { ok: true };
+    return new Response();
   };
 
   const result = await emitBootEvents({ env: {}, fetchImpl });
@@ -98,10 +98,10 @@ test('(e) empty env skips both halves, makes zero fetches, and never throws', as
 });
 
 test('(f) a configured Axiom half posts exactly one event to the dataset URL', async () => {
-  const calls = [];
-  const fetchImpl = async (url, options) => {
-    calls.push({ url, options });
-    return { ok: true };
+  const calls: { url: string; body: string }[] = [];
+  const fetchImpl = async (url: string | URL | Request, options?: RequestInit) => {
+    calls.push({ url: String(url), body: String(options?.body) });
+    return new Response();
   };
 
   const result = await emitBootEvents({
@@ -113,7 +113,7 @@ test('(f) a configured Axiom half posts exactly one event to the dataset URL', a
   assert.equal(calls.length, 1);
   assert.ok(calls[0].url.includes('placeholder-dataset'), 'ingest URL must name the dataset');
 
-  const body = JSON.parse(calls[0].options.body);
+  const body = JSON.parse(calls[0].body);
   assert.ok(Array.isArray(body), 'ingest body must be a JSON array');
   assert.equal(body.length, 1);
   assert.equal(body[0].event, 'julia-next.boot');
@@ -148,12 +148,13 @@ test('(g) a rejecting fetch implementation is swallowed', async () => {
   assert.equal(result.axiom, true);
 });
 
-test('a configured Sentry half initializes once and captures one boot message', async () => {
-  const inits = [];
-  const captured = [];
+test('a cold start readies Sentry for errors and reports nothing to it', async () => {
+  const inits: { dsn: string }[] = [];
+  const sent: unknown[] = [];
   const sentryImpl = {
-    init: (options) => inits.push(options),
-    captureMessage: (message, level) => captured.push([message, level]),
+    init: (options: { dsn: string }) => inits.push(options),
+    captureMessage: (...message: unknown[]) => sent.push(message),
+    captureException: (...error: unknown[]) => sent.push(error),
   };
 
   const result = await emitBootEvents({
@@ -164,7 +165,7 @@ test('a configured Sentry half initializes once and captures one boot message', 
   assert.equal(result.sentry, true);
   assert.equal(inits.length, 1);
   assert.equal(inits[0].dsn, 'placeholder-dsn');
-  assert.deepEqual(captured, [['julia-next: boot', 'info']]);
+  assert.deepEqual(sent, []);
 });
 
 test('a failing Sentry implementation is swallowed', async () => {
@@ -172,7 +173,6 @@ test('a failing Sentry implementation is swallowed', async () => {
     init: () => {
       throw new Error('sentry unavailable');
     },
-    captureMessage: () => {},
   };
 
   const result = await emitBootEvents({
@@ -181,32 +181,4 @@ test('a failing Sentry implementation is swallowed', async () => {
   });
 
   assert.equal(result.sentry, true);
-});
-
-test('a rejecting Sentry captureMessage promise is swallowed without an unhandled rejection', async () => {
-  const unhandled = [];
-  const onUnhandled = (reason) => unhandled.push(reason);
-  process.on('unhandledRejection', onUnhandled);
-
-  try {
-    const sentryImpl = {
-      init: () => {},
-      captureMessage: async () => {
-        throw new Error('sentry capture failed');
-      },
-    };
-
-    const result = await emitBootEvents({
-      env: { NEXT_PUBLIC_SENTRY_DSN: 'placeholder-dsn' },
-      sentryImpl,
-    });
-
-    assert.equal(result.sentry, true);
-
-    // Let any escaped rejection surface before asserting it never happened.
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(unhandled, [], 'emitBootEvents must not produce an unhandled rejection');
-  } finally {
-    process.off('unhandledRejection', onUnhandled);
-  }
 });
