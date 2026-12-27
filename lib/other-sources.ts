@@ -5,6 +5,7 @@
  * Sites whose pages are never asked of another source, subdomains included.
  * Adding "example.com" here leaves that site's refusal as the answer.
  */
+// Owner's decision: the Internet Archive is used for the People Inc sites (Serious Eats, Allrecipes and the rest), so this stays empty.
 export const HOSTS_NEVER_ASKED_ELSEWHERE: readonly string[] = [];
 
 const READER = 'https://r.jina.ai/';
@@ -45,8 +46,8 @@ function pageKey(address: string): string | null {
 
 /** When the archive captured what it served, and `null` unless that is a copy of this very page. */
 export function capturedAt(served: URL, address: string): string | null {
-  const copy = /^(https:\/\/web\.archive\.org)\/web\/(\d{14})(?:[a-z]{2}_)?\/(.+)$/.exec(served.href);
-  return copy && pageKey(copy[3]) === pageKey(address) ? copy[2] : null;
+  const copy = /^https?:\/\/web\.archive\.org\/web\/(\d{14})(?:[a-z]{2}_)?\/(.+)$/.exec(served.href);
+  return copy && pageKey(copy[2]) === pageKey(address) ? copy[1] : null;
 }
 
 /** The address of the copy the archive's index offers, when it is a copy of this very page. */

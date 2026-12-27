@@ -24,8 +24,10 @@ test.beforeEach(async () => {
   requests = [];
   server = createServer((request, response) => {
     requests.push(request.url);
-    response.writeHead(request.url.startsWith('/stew') ? 200 : 402, { 'Content-Type': 'text/html; charset=utf-8' });
-    response.end(`<html><head><script type="application/ld+json">${JSON.stringify(recipe)}</script></head><body>Kitchen</body></html>`);
+    const open = request.url.startsWith('/stew');
+    response.writeHead(open ? 200 : 402, { 'Content-Type': 'text/html; charset=utf-8' });
+    // A refusal that still carried the recipe would be read from it, so this one does not.
+    response.end(open ? `<html><head><script type="application/ld+json">${JSON.stringify(recipe)}</script></head><body>Kitchen</body></html>` : 'Payment required');
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   site = `http://127.0.0.1:${server.address().port}`;

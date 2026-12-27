@@ -47,6 +47,7 @@ test('a saved copy is taken only when the archive says it is of the same page', 
 test('a saved copy that redirects to a different page is refused', () => {
   const replay = (original: string) => new URL(`https://web.archive.org/web/20260101000000id_/${original}`);
   assert.equal(capturedAt(replay(PAGE), PAGE), '20260101000000');
+  assert.equal(capturedAt(new URL(`http://web.archive.org/web/20260101000000/${PAGE}`), PAGE), '20260101000000');
   assert.equal(capturedAt(replay('https://www.kitchen.example/recipes/lantern-bean-stew/'), PAGE), '20260101000000');
   assert.equal(capturedAt(replay('https://kitchen.example/recipes/plum-tart'), PAGE), null);
   assert.equal(capturedAt(new URL('https://kitchen.example/recipes/plum-tart'), PAGE), null);
