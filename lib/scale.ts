@@ -303,7 +303,9 @@ export function mixedAmount(line: string): { amount: string; from: number } | nu
   if (!found) return null;
   const from = found[1].length;
   const amount = MIXED.exec(line.slice(from))?.[0];
-  return amount && together(amount, 1) !== null ? { amount: amount.replace(/\.$/, ''), from } : null;
+  if (!amount || together(amount, 1) === null) return null;
+  // A dot at the very end of the line is a full stop, not part of the unit.
+  return { amount: line.slice(from + amount.length).trim() ? amount : amount.replace(/\.$/, ''), from };
 }
 
 function scalePart(line: string, factor: number): string {

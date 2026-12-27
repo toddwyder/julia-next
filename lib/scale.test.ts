@@ -279,6 +279,7 @@ test('a mixed amount is one amount, in the list and in the step', () => {
   }
   assert.equal(cooked('1 lb 4 oz flour', 'Add the flour.', 1), 'Add 1 lb 4 oz flour.');
   assert.equal(scaleStepText('Add 1 lb 10 oz flour.', 2, []), 'Add 3 lb 4 oz flour.');
+  assert.equal(scaleLine('1 lb. 4 oz. flour', 2), '2 lb 8 oz flour');
 });
 
 test('the size of a pan, a temperature and a time are never scaled, and the note says so', () => {
