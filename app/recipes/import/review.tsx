@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 
+import { copyNote } from '../../../lib/copy-note';
 import { editedReading, fieldsToKeep, missingNote, readingAnswer, readingText } from '../../../lib/import-review';
 import type { IngredientEdit } from '../../../lib/recipe-edit';
 import type { Reading } from '../../../lib/recipe-reading/shape';
@@ -25,6 +26,7 @@ type Problem = { field: string | null; text: string; withReading?: boolean };
 type Kept = { fields: Words & { title: string; source?: string }; ask?: { field: string; text: string }; problem?: undefined };
 type Unkept = { problem: { field: string; text: string }; fields?: undefined; ask?: undefined };
 type Draft = {
+  copy?: unknown;
   title?: string; yield?: string; totalMinutes?: number | null; ingredients: string; steps: string; source?: string;
   leftOut: string[]; doubts?: string[]; unsure?: boolean;
 };
@@ -201,6 +203,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const problemAt = (name: string | null) => problem && problem.field === name ? <p className={styles.importAlert} role="alert" id="review-problem">{problem.text}</p> : null;
 
   const stale = Boolean(read && boxes && !sameText(read.text, boxes));
+  const copy = copyNote(draft.copy);
   const flagged = edited ? flagsFor(edited.reading, read!.text).length : 0;
 
   return (
@@ -226,7 +229,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
           <ul>{doubts.map((line, index) => <li key={index}>{line}</li>)}</ul>
         </div> : null}
         {isWebAddress(draft.source) ? <p className={styles.importHint}>
-          From <a href={draft.source} target="_blank" rel="noopener noreferrer">{new URL(draft.source!).hostname.replace(/^www\./, '')}<span className={styles.srOnly}> (opens in a new tab)</span></a>
+          {copy.before}<a href={draft.source} target="_blank" rel="noopener noreferrer">{new URL(draft.source!).hostname.replace(/^www\./, '')}<span className={styles.srOnly}> (opens in a new tab)</span></a>{copy.after}
         </p> : null}
         <div className={styles.importField}>
           <label htmlFor="review-title">Title</label>
