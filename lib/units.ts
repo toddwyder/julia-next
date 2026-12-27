@@ -40,15 +40,18 @@ export const unitOf = (word: string | null | undefined): Unit | null =>
 
 const DEGREES = String.raw`(?:\s*[°º˚]|\s*degrees?\b|\s*deg\b\.?)`;
 // "350°F", "350 degrees", "180C", "350-375°F"; a bare letter only straight after three digits.
-const TEMPERATURE = new RegExp(String.raw`(?<![\d.,/])(?:(\d{2,3})(?:${DEGREES}\s*[FC]?)?(\s*(?:-|–|to|or)\s*))?(\d{2,3})(?:(${DEGREES})\s*(fahrenheit\b|celsius\b|centigrade\b|[FC](?![\p{L}]))?|\s?(fahrenheit\b|celsius\b)|(?<=\d{3})\s?([FC])(?![\p{L}]))`, 'giu');
+const TEMPERATURE = new RegExp(String.raw`(?<![\d.,]|\d/)(?:(\d{2,3})(?:${DEGREES}\s*([FC](?![\p{L}]))?)?(\s*(?:-|–|to|or)\s*))?(\d{2,3})(?:(${DEGREES})\s*(fahrenheit\b|celsius\b|centigrade\b|[FC](?![\p{L}]))?|\s?(fahrenheit\b|celsius\b)|(?<=\d{3})\s?([FC])(?![\p{L}]))`, 'giu');
 
 type Temperature = { said: string; scale: 'F' | 'C'; degrees: number[] };
 
 function temperatures(sentence: string): Temperature[] {
   return [...sentence.matchAll(TEMPERATURE)].flatMap(found => {
-    const [said, low, , high, degreeSign, ...letters] = found;
+    const [said, low, lowLetter, , high, degreeSign, ...letters] = found;
     const letter = letters.find(Boolean)?.[0].toUpperCase();
     const degrees = (low ? [low, high] : [high]).map(Number);
+    // "350°F or 180°C" is no range: it is one heat in both scales.
+    if (low && (degrees[0] > degrees[1] || lowLetter && letter && lowLetter.toUpperCase() !== letter))
+      return (['F', 'C'] as const).map(scale => ({ said, scale, degrees: [] }));
     // A number of degrees with no letter is an American oven; a small one is an angle or a proof.
     const scale = letter === 'F' || letter === 'C' ? letter : degreeSign && degrees[0] >= 250 ? 'F' : null;
     // "100c flour" is cups, and "a 90° angle" is no heat.
@@ -83,7 +86,11 @@ export function temperatureNote(text: string, system: System): string | null {
 const KEY = 'julia.recipe-ui.v1:units';
 type Storage = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void };
 
+// A choice the device would not keep, held for as long as the page is open.
+let unkept: System | null = null;
+
 export function readSystem(storage: Storage): System {
+  if (unkept) return unkept;
   try {
     const value = storage.getItem(KEY);
     return value === 'metric' || value === 'imperial' ? value : 'written';
@@ -91,5 +98,9 @@ export function readSystem(storage: Storage): System {
 }
 
 export function saveSystem(storage: Storage, system: System) {
-  try { storage.setItem(KEY, system); } catch { /* Storage may be denied; the choice then lasts as long as the page. */ }
+  try {
+    storage.setItem(KEY, system);
+    // Where storage is refused altogether, writing does nothing and says nothing.
+    unkept = storage.getItem(KEY) === system ? null : system;
+  } catch { unkept = system; }
 }

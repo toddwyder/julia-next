@@ -330,6 +330,9 @@ function preferred(all: Said[], system: System): Said {
 const ONE = String.raw`(?:(?:about|approx\.?)\s+)?${QUANTITY}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?`;
 // "(120 g)", "(8 oz/225 g)" or "/ 120 g", straight after an amount.
 const ASIDE = new RegExp(`^(?:\\s*\\(\\s*${ONE}(?:\\s*[/;,]\\s*${ONE})*\\s*\\)|\\s*/\\s*${ONE})`, 'iu');
+// The same in brackets further on, after the ingredient's name: "1 cup flour (120 g)".
+const LATER = new RegExp(`\\s*\\(\\s*${ONE}(?:\\s*[/;,]\\s*${ONE})*\\s*\\)`, 'iu');
+
 const EACH_SAID = new RegExp(`${QUANTITY}(\\s*)${UNIT}`, 'giu');
 
 const saidIn = (text: string): Said[] => [...text.matchAll(EACH_SAID)].map(([, low, join, high, gap, unit]) => ({ low, join, high, gap, unit }));
@@ -415,13 +418,16 @@ function scaleOpening(line: string, factor: number, system: System): string {
     if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
     // "1 cup (120 g)" gives the amount twice: one of the two is said.
     let chosen: Said = { low, join, high, gap, unit };
-    const aside = system !== 'written' && !CONTAINER.test(unit) && unitOf(unit) ? ASIDE.exec(after) : null;
+    // What follows "plus" is an amount of its own, with its own brackets.
+    const plus = after.search(/\s(?:plus|\+)\s/i);
+    const itsOwn = plus < 0 ? after : after.slice(0, plus);
+    const aside = system !== 'written' && !CONTAINER.test(unit) && unitOf(unit) ? ASIDE.exec(itsOwn) ?? LATER.exec(itsOwn) : null;
     const others = aside ? saidIn(aside[0]) : [];
     const twice = others.length > 0 && others.every(other => unitOf(other.unit) && !maybeCelsius(other.unit));
     if (twice) {
       const own = chosen;
       chosen = preferred([own, ...others], system);
-      after = after.slice(aside![0].length);
+      after = after.slice(0, aside!.index) + after.slice(aside!.index + aside![0].length);
     }
     const own = chosen.low === low && chosen.unit === unit;
     const kept = factor === 1 && !converts(numberOf(chosen.low), chosen.unit, system);

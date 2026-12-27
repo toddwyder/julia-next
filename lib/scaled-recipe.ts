@@ -8,7 +8,7 @@ import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { CONTAINER, converts, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
-import type { System } from './units.ts';
+import { unitOf, type System } from './units.ts';
 
 export type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
 export type Piece = { text?: string; amount?: string; after?: boolean; key?: string };
@@ -63,8 +63,9 @@ export function scaledLinked(content: Linked, factor: number, system: System = '
   const scaled = (row: Row, share: number): Row => {
     const { amount } = byId.get(row.ingredientId)!;
     if ('text' in amount) return row;
-    // A linked recipe gives both measures, so its own metric figure is the one said.
-    const { value, unit } = system === 'metric' && amount.metric ? amount.metric : amount.us;
+    // A linked recipe gives both measures, so its own metric figure is the one
+    // said. A count, such as 1 apple, stays a count.
+    const { value, unit } = system === 'metric' && amount.metric && unitOf(amount.us.unit) ? amount.metric : amount.us;
     if (tooBig(value * share * factor) || factor === 1 && !converts(value * share, unit, system)) return row;
     return { ...row, amount: scaleAmount(value * share, unit, factor, system).text };
   };

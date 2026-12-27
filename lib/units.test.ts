@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { demoRecipes } from './recipe-demo-data.js';
 import { noteRange, restated, scaleLine } from './scale.ts';
 import { scaledLinked, scaledReading } from './scaled-recipe.ts';
 import { readSystem, saveSystem, temperatureNote, unitOf } from './units.ts';
@@ -97,4 +98,39 @@ test('helpers leave what they cannot read', () => {
   const storage = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
   assert.equal(readSystem(storage), 'written');
   saveSystem(storage, 'metric');
+});
+
+test('a sentence that gives both scales gets no temperature note', () => {
+  for (const sentence of ['Bake at 350°F or 180°C.', 'Bake at 350° or 180°C.', 'Bake at 350 degrees F or 180 degrees C.', 'Bake at 180°C/350°F.', 'Bake at 350F (180C).'])
+    for (const system of ['metric', 'imperial'] as const) assert.equal(temperatureNote(sentence, system), null, sentence);
+  assert.equal(temperatureNote('Bake at 350°F to 375°F.', 'metric'), '350°F to 375°F is 175–190°C.');
+});
+
+test('a weight given after the ingredient\'s name is scaled and said in place of the cup', () => {
+  assert.equal(metric('1 cup flour (120 g)', 2), '240 g flour');
+  assert.equal(metric('1 cup flour (120 g), sifted'), '120 g flour, sifted');
+  assert.equal(imperial('1 cup flour (120 g)', 2), '2 cups flour');
+  assert.equal(metric('1 cup flour plus 2 tbsp (16 g) for dusting'), '237 ml flour plus 16 g for dusting');
+  assert.equal(metric('1 cup tomatoes (from a 400 g tin)'), '237 ml tomatoes (from a 400 g tin)');
+});
+
+test('a counted ingredient of a built-in recipe stays a count in metric', () => {
+  const conserve = demoRecipes.find(recipe => recipe.id === 'demo-conserve')!;
+  const rows = (factor: number) => Object.fromEntries(scaledLinked(conserve.content as never, factor, 'metric').ingredients.map(row => [row.ingredientId, row.amount]));
+  assert.deepEqual([rows(1).apple, rows(2).apple], ['1', '2']);
+  assert.equal(rows(1).cranberries, '300 g');
+});
+
+test('a choice the device will not keep lasts while the page is open', () => {
+  const held = new Map([['julia.recipe-ui.v1:units', 'imperial']]);
+  const full = { getItem: (key: string) => held.get(key) ?? null, setItem: () => { throw new Error('QuotaExceededError'); } };
+  saveSystem(full, 'metric');
+  assert.equal(readSystem(full), 'metric');
+  // Refused altogether: the stand-in storage writes nothing and raises nothing.
+  const none = { getItem: () => null, setItem: () => {} };
+  saveSystem(none, 'imperial');
+  assert.equal(readSystem(none), 'imperial');
+  const working = { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => void held.set(key, value) };
+  saveSystem(working, 'metric');
+  assert.equal(readSystem(working), 'metric');
 });
