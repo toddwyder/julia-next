@@ -15,6 +15,7 @@ const RETRY_WAITS = [2000, 5000];
 // The route may run for 60 seconds; this leaves time to answer.
 const BUDGET_MS = 50_000;
 const TRY_MS = 40_000;
+const BUSY_READING = 'Julia is already reading a recipe. Try again in a moment.';
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 type Env = Record<string, string | undefined>;
@@ -126,7 +127,7 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
   if (sent === null) return answer(413, 'That is too much text for Julia to read at once.');
   const text = requestedText(sent);
   if (!text) return answer(400, `There is nothing Julia can send: it needs ingredient lines, and no more than ${MAX_LINES} lines in each box.`);
-  if (running) return answer(429, 'Julia is already reading a recipe. Try again in a moment.');
+  if (running) return answer(429, BUSY_READING);
 
   const started = Date.now();
   const counted = () => ({ ms: Date.now() - started, ingredients: linesOf(text.ingredients).length, steps: linesOf(text.steps).length });
@@ -137,6 +138,8 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
     // The stand-in asks no AI, so it is not counted. A limit of 0 stops it too, which
     // is how the message can be looked at on a preview.
     const taken = limit === 0 ? 'reached' : demo ? null : await countRead(request, limit, timing.now?.() ?? started);
+    if (taken === 'gone') throw gone();
+    if (taken === 'contended') return answer(429, BUSY_READING);
     if (taken === 'reached') {
       return {
         response: Response.json({ message: 'Today’s reading limit is reached. Try again tomorrow.' }, { status: 429 }),
