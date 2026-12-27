@@ -99,7 +99,7 @@ export function oneLine(text: unknown, max = 200): string {
 }
 
 /** Redacted before it is cut, so that a cut cannot leave half a secret unrecognized. */
-const clean = (text: unknown, max?: number) => oneLine(redact(String(text ?? '')), max);
+export const clean = (text: unknown, max?: number, secrets?: string[]) => oneLine(redact(String(text ?? ''), secrets), max);
 
 export function formatIssue(issue: Issue, release?: string): string {
   return [
@@ -152,7 +152,8 @@ export const LATEST_APL = `['${AXIOM_DATASET}'] | where event != "julia-next.boo
 export type Row = Record<string, unknown>;
 
 /** Axiom's tabular answer, one array per column, as one object per row. */
-export function rows(answer: { tables?: { fields: { name: string }[]; columns?: unknown[][] }[] }): Row[] {
+export function rows(answer: { status?: { isPartial?: boolean }; tables?: { fields: { name: string }[]; columns?: unknown[][] }[] }): Row[] {
+  if (answer.status?.isPartial) throw new Error('Axiom answered with only part of the events');
   const table = answer.tables?.[0];
   if (!table) throw new Error('Axiom answered without a table');
   const columns = table.columns ?? [];
