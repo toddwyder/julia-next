@@ -6,11 +6,11 @@
 // Listing writes nothing and runs nothing a repository is configured to run.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, type Stats } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 
 import {
-  age, decodeOctal, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUtf8,
+  age, decodeOctal, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUserService, isUtf8,
   OVERDUE_AFTER, parseMounts, parseWorktrees, pullRefusal, REPOSITORY, size, within, type Pull, type Worktree,
 } from './clean-server-plan.ts';
 
@@ -31,6 +31,8 @@ export type Config = {
   lstat?: (path: string | Buffer) => Stats;
   mounts?: () => string[];
   pids?: () => string[];
+  proc?: string;
+  owner?: (dir: string) => number;
   rename?: (from: string, to: string) => void;
 };
 
@@ -107,17 +109,39 @@ function survey(config: Config, path: string, device: number, checkout = false):
   return { bytes, newest, reasons: [...reasons] };
 }
 
-const allPids = () => readdirSync('/proc').filter(name => /^\d+$/.test(name));
+const allPids = (proc: string) => readdirSync(proc).filter(name => /^\d+$/.test(name));
+const owner = (dir: string) => statSync(dir).uid;
+
+/** Whether a process that cannot be looked into could still not be using anything of ours. */
+function harmless(dir: string): boolean {
+  try {
+    const read = (name: string) => readFileSync(`${dir}/${name}`, 'latin1').trimEnd();
+    // An exited process holds nothing.
+    return /\) [ZX] [^)]*$/.test(read('stat')) || isUserService(read('comm'), read('cgroup'), process.getuid!());
+  } catch (error) {
+    return missing(error);
+  }
+}
 
 /**
  * Why `path` cannot be called unused, or null. A process counts if its working directory, root,
- * program, an open or mapped file is inside, or its command line names the path. One that cannot
- * be read might be any of those. Paths are compared byte for byte (`latin1`).
+ * program, an open or mapped file is inside, or its command line names the path. One of ours that
+ * cannot be read might be any of those. Another user's cannot be working in our home, and root's is
+ * judged by what can be read. Paths are compared byte for byte (`latin1`).
  */
 function processUse(config: Config, path: string): string | null {
   const target = Buffer.from(path).toString('latin1');
+  const proc = config.proc ?? '/proc';
   let unreadable = 0;
-  for (const pid of (config.pids ?? allPids)()) {
+  for (const pid of (config.pids ?? (() => allPids(proc)))()) {
+    const dir = `${proc}/${pid}`;
+    let uid: number;
+    try {
+      uid = (config.owner ?? owner)(dir);
+    } catch (error) {
+      if (!missing(error)) unreadable += 1;
+      continue;
+    }
     let blind = false;
     const attempt = <T>(read: () => T): T | undefined => {
       try {
@@ -127,7 +151,6 @@ function processUse(config: Config, path: string): string | null {
         return undefined;
       }
     };
-    const dir = `/proc/${pid}`;
     const links = ['cwd', 'root', 'exe'].map(name => `${dir}/${name}`)
       .concat((attempt(() => readdirSync(`${dir}/fd`)) ?? []).map(fd => `${dir}/fd/${fd}`));
     const held = links.map(link => attempt(() => readlinkSync(link, { encoding: 'buffer' }).toString('latin1')));
@@ -137,7 +160,7 @@ function processUse(config: Config, path: string): string | null {
     }
     const command = attempt(() => readFileSync(`${dir}/cmdline`, 'latin1')) ?? '';
     if (command.includes(target) || held.some(open => open !== undefined && within(open, target))) return 'a process is using it';
-    if (blind) unreadable += 1;
+    if (blind && uid === process.getuid!() && !harmless(dir)) unreadable += 1;
   }
   return unreadable ? `cannot prove unused: ${unreadable} process(es) cannot be read` : null;
 }
@@ -249,39 +272,68 @@ function filesUnder(folder: string): string[] {
 }
 
 /**
- * Removing a worktree deletes git's own folder for it. Why that could lose a commit other than
- * `head`, which GitHub has, or null.
+ * Removing a worktree deletes git's own folder for it, and with it the last mention of some commits.
+ * Those commits, or why the folder keeps the worktree whatever they are.
  */
-function ownRecordRefusal(tree: Worktree): string | null {
+function ownRecord(tree: Worktree): string | { from: string; sha: string }[] {
   const own = git(tree.path, 'rev-parse', '--absolute-git-dir').trim();
   if (UNDER_WAY.some(name => exists(join(own, name)))) return 'a merge, rebase or bisect is half done';
-  // git writes ORIG_HEAD when it makes a worktree, so only one naming another commit counts.
-  const original = join(own, 'ORIG_HEAD');
-  if (exists(original) && readFileSync(original, 'utf8').trim() !== tree.head) return 'its ORIG_HEAD names another commit';
   if (filesUnder(join(own, 'refs')).length || exists(join(own, 'reftable'))) return 'it has refs of its own';
   if (filesUnder(join(own, 'logs')).join() !== 'HEAD') return 'its HEAD reflog is missing, or it has other reflogs';
+  const named: { from: string; sha: string }[] = [];
+  const original = join(own, 'ORIG_HEAD');
+  if (exists(original)) {
+    const sha = readFileSync(original, 'utf8').trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) return 'its ORIG_HEAD cannot be read';
+    named.push({ from: 'ORIG_HEAD', sha });
+  }
   for (const line of readFileSync(join(own, 'logs', 'HEAD'), 'utf8').split('\n').filter(Boolean)) {
     const shas = /^([0-9a-f]{40}) ([0-9a-f]{40}) /.exec(line);
-    if (!shas || shas.slice(1).some(sha => sha !== tree.head && !/^0{40}$/.test(sha))) return 'its HEAD reflog names other commits';
+    if (!shas) return 'its HEAD reflog cannot be read';
+    named.push(...shas.slice(1).filter(sha => !/^0{40}$/.test(sha)).map(sha => ({ from: 'HEAD reflog', sha })));
   }
-  return null;
+  return named;
 }
 
 /**
- * Whether GitHub shows it has a detached `head`: on its main, or at the head of a pull request.
- * Nothing local counts. An error is thrown on, and keeps the worktree.
+ * Whether GitHub has a commit: on its main, in a pull request, or at the tip of a branch. Nothing
+ * local counts. "Not found" is a no, and any other failure is thrown on, which keeps the worktree.
+ * Each commit is asked about once.
  */
-function onGitHub(config: Config, head: string): boolean {
-  if (!/^[0-9a-f]{40}$/.test(head)) return false;
-  const compared = config.ask(`repos/${REPOSITORY}/compare/main...${head}`) as { status?: unknown } | null;
-  if (compared?.status === 'identical' || compared?.status === 'behind') return true;
-  if (compared?.status !== 'ahead' && compared?.status !== 'diverged') return false;
-  const pulls = config.ask(`repos/${REPOSITORY}/commits/${head}/pulls`);
-  return Array.isArray(pulls) && pulls.some(pull => pull?.head?.sha === head);
+function githubProof(config: Config): (sha: string) => boolean {
+  const known = new Map<string, boolean>();
+  let tips: Set<unknown> | undefined;
+  const ask = (path: string) => config.ask(`repos/${REPOSITORY}/${path}`);
+  const branchTips = () => {
+    const refs = ask('git/matching-refs/heads');
+    if (!Array.isArray(refs)) throw new Error('GitHub did not list its branches');
+    return new Set<unknown>(refs.map(ref => ref?.object?.sha));
+  };
+  const look = (sha: string) => {
+    const compared = ask(`compare/main...${sha}`) as { status?: unknown } | null;
+    if (compared?.status === 'identical' || compared?.status === 'behind') return true;
+    if (compared?.status !== 'ahead' && compared?.status !== 'diverged') return false;
+    const pulls = ask(`commits/${sha}/pulls`);
+    if (Array.isArray(pulls) && pulls.some(pull => typeof pull?.number === 'number')) return true;
+    return (tips ??= branchTips()).has(sha);
+  };
+  return sha => {
+    let found = known.get(sha);
+    if (found === undefined) {
+      try {
+        found = /^[0-9a-f]{40}$/.test(sha) && look(sha);
+      } catch (error) {
+        if (!/HTTP (404|422)/.test(`${message(error)} ${(error as { stderr?: unknown }).stderr ?? ''}`)) throw error;
+        found = false;
+      }
+      known.set(sha, found);
+    }
+    return found;
+  };
 }
 
 /** Why a worktree stays, or null if it may go. Listing asks it, and so does removal, just before. */
-function keepReason(config: Config, tree: Worktree, trees: Worktree[], pulls: Pull[]): string | null {
+function keepReason(config: Config, tree: Worktree, trees: Worktree[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
   const common = (cwd: string) => realpathSync(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim());
   if (tree.path === trees[0].path) return 'main checkout';
   if (within(realpathSync(config.repo), tree.path)) return 'this command runs in it';
@@ -292,19 +344,23 @@ function keepReason(config: Config, tree: Worktree, trees: Worktree[], pulls: Pu
   if (tree.branch) {
     const unfinished = pullRefusal(tree, pulls);
     if (unfinished) return unfinished;
-  } else if (!onGitHub(config, tree.head)) return 'GitHub does not show its commit on main or at the head of a pull request';
+  }
   if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return 'uncommitted changes';
   const ignored = git(tree.path, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z')
     .split('\0').filter(entry => entry && !isRebuildable(entry));
   if (ignored.length) return `ignored files would be lost: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`;
   // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
   if (git(tree.path, 'ls-files', '-v', '-z').split('\0').some(line => /^([a-z]|S) /.test(line))) return 'files marked for git to ignore edits to';
-  const own = ownRecordRefusal(tree);
-  if (own) return own;
+  const record = ownRecord(tree);
+  if (typeof record === 'string') return record;
   if (trees.some(other => other.path.startsWith(tree.path + sep))) return 'another worktree is inside it';
   const verdict = judge(config, tree.path, config.worktreeHome, true);
   if (verdict.skip) return verdict.skip === 'recent' ? 'changed in the last 2 days' : 'a process is using it';
-  return verdict.doubt ?? null;
+  if (verdict.doubt) return verdict.doubt;
+  // GitHub is asked last, and only about a worktree that nothing else keeps.
+  if (!tree.branch && !onGitHub(tree.head)) return 'GitHub does not show its commit on main, in a pull request or at a branch tip';
+  const lost = record.find(({ sha }) => !onGitHub(sha));
+  return lost ? `its ${lost.from} names a commit GitHub does not show (${lost.sha.slice(0, 9)})` : null;
 }
 
 /** One line for something only a person removes, with its size and age. */
@@ -335,12 +391,13 @@ function listWorktrees(config: Config, result: Plan): Worktree[] {
   } catch (error) {
     result.unreadable.push(`pull requests, so no worktree is removed: ${message(error)}`);
   }
+  const onGitHub = githubProof(config);
   for (const tree of trees.slice(1)) {
     const what = `worktree (${tree.branch ?? 'detached'})`;
     try {
       // A name that is not valid UTF-8 arrives with this mark in place of its bytes.
       const why = tree.path.includes('\uFFFD') ? 'its path is not valid UTF-8'
-        : pulls ? keepReason(config, tree, trees, pulls) : 'pull requests could not be read';
+        : pulls ? keepReason(config, tree, trees, pulls, onGitHub) : 'pull requests could not be read';
       if (why) {
         mention(config, tree.path, `${what}, ${why}`, result);
       } else {
@@ -400,7 +457,7 @@ function removeWorktree(config: Config, planned: Worktree): string | null {
   const trees = listTrees(config);
   const tree = trees.find(candidate => candidate.path === planned.path);
   if (!tree || tree.head !== planned.head || tree.branch !== planned.branch) return 'its commit or branch changed';
-  const why = keepReason(config, tree, trees, config.pulls());
+  const why = keepReason(config, tree, trees, config.pulls(), githubProof(config));
   if (why) return why;
   if (!lstat(config, tree.path).isDirectory() || realpathSync(tree.path) !== tree.path) return 'it was replaced while being checked';
   // Never --force: git's own refusal of a changed worktree is the last guard.

@@ -99,6 +99,17 @@ export const parseMounts = (mountinfo: string) => mountinfo.split('\n').filter(B
 /** Whether `path` is `folder` or sits under it. */
 export const within = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
 
+/** Where systemd keeps a user's own manager and key agent, which no user process may look into. */
+const USER_SERVICES: [unit: string, names: string[]][] = [
+  ['init.scope', ['systemd', '(sd-pam)']],
+  ['app.slice/gpg-agent.service', ['gpg-agent']],
+];
+
+/** Whether a process is one of those: neither its name nor its unit alone is enough. */
+export const isUserService = (name: string, cgroup: string, uid: number) =>
+  USER_SERVICES.some(([unit, names]) =>
+    names.includes(name) && cgroup === `0::/user.slice/user-${uid}.slice/user@${uid}.service/${unit}`);
+
 export const isUtf8 = (name: Buffer) => Buffer.from(name.toString('utf8'), 'utf8').equals(name);
 
 export const size = (bytes: number) => bytes >= GB / 10 ? `${(bytes / GB).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;

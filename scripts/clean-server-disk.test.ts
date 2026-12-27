@@ -59,13 +59,20 @@ function fixture(t: TestContext) {
   const pulls: Pull[] = [];
   const onMain = new Set([head(main)]);
   const prHeads = new Set<string>();
+  /** Commits a pull request holds below its head, and the tips of the branches on GitHub. */
+  const inPulls = new Set<string>();
+  const tips = new Set<string>();
+  const asked: string[] = [];
   const pids: string[] = [];
-  /** What the two questions about a commit are answered with. An unknown commit is an error. */
+  /** What the questions about commits are answered with. An unknown commit is not found. */
   const ask = (path: string): unknown => {
+    asked.push(path);
+    if (path.includes('/matching-refs/')) return [...tips].map((sha, n) => ({ ref: `refs/heads/b${n}`, object: { sha } }));
     const sha = /[0-9a-f]{40}/.exec(path)![0];
-    if (!onMain.has(sha) && !prHeads.has(sha)) throw new Error('HTTP 404');
+    if (![onMain, prHeads, inPulls, tips].some(set => set.has(sha))) throw new Error('HTTP 404');
     if (path.includes('/compare/')) return { status: onMain.has(sha) ? 'behind' : 'diverged' };
-    return prHeads.has(sha) ? [{ head: { sha } }] : [];
+    if (prHeads.has(sha)) return [{ number: 1, head: { sha } }];
+    return inPulls.has(sha) ? [{ number: 1, head: { sha: 'f'.repeat(40) } }] : [];
   };
   const config: Config = {
     origin: [origin], pulls: () => pulls, ask, pids: () => pids, repo: main, worktreeHome, tmp, sessions,
@@ -79,6 +86,7 @@ function fixture(t: TestContext) {
     const path = join(worktreeHome, name);
     git(main, 'worktree', 'add', '-q', path, name);
     pulls.push({ number: pulls.length + 1, headRefName: name, headRefOid: commit, state, isCrossRepository: false });
+    prHeads.add(commit);
     return path;
   };
   /** A worktree with a detached HEAD at `commit`, as a review makes. */
@@ -93,7 +101,7 @@ function fixture(t: TestContext) {
     idle();
     return apply(next, plan(next));
   };
-  return { base, main, origin, worktreeHome, tmp, sessions, scratch, runs, config, pulls, onMain, prHeads, pids, finished, review, run, idle, clean };
+  return { base, main, origin, worktreeHome, tmp, sessions, scratch, runs, config, pulls, onMain, prHeads, inPulls, tips, asked, pids, finished, review, run, idle, clean };
 }
 type Fixture = ReturnType<typeof fixture>;
 
@@ -149,21 +157,23 @@ const spoiled: [string, RegExp, (path: string, f: Fixture) => void][] = [
   ['a nested worktree', /another worktree/, (path, f) => git(f.main, 'worktree', 'add', '-q', '--detach', join(path, 'node_modules', 'wt'))],
   ['a ref of its own', /refs of its own/, path => git(path, 'update-ref', 'refs/worktree/keep', 'HEAD')],
   ['a rewritten ref of its own', /refs of its own/, path => write(join(adminDir(path), 'refs', 'rewritten', 'onto'), head(path))],
-  ['an ORIG_HEAD naming another commit', /ORIG_HEAD/, path => write(join(adminDir(path), 'ORIG_HEAD'), `${otherCommit(path)}\n`)],
+  ['an ORIG_HEAD naming another commit', /ORIG_HEAD names a commit GitHub does not show/, path => write(join(adminDir(path), 'ORIG_HEAD'), `${otherCommit(path)}\n`)],
   ['a MERGE_HEAD', /half done/, path => write(join(adminDir(path), 'MERGE_HEAD'), `${head(path)}\n`)],
   ['a CHERRY_PICK_HEAD', /half done/, path => write(join(adminDir(path), 'CHERRY_PICK_HEAD'), `${head(path)}\n`)],
   ['a REBASE_HEAD', /half done/, path => write(join(adminDir(path), 'REBASE_HEAD'), `${head(path)}\n`)],
-  ['a commit only its reflog remembers', /reflog names other commits/, path => {
+  ['a commit only its reflog remembers', /reflog names a commit GitHub does not show/, path => {
     const start = head(path);
     const branch = git(path, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
     git(path, 'checkout', '-q', '--detach');
     git(path, 'commit', '-q', '--allow-empty', '-m', 'aside');
     git(path, 'checkout', '-q', branch === 'HEAD' ? start : branch);
   }],
-  ['another commit as the oldest old value in its reflog', /reflog names other commits/, path => {
+  ['another commit as the oldest old value in its reflog', /reflog names a commit GitHub does not show/, path => {
     const line = `${otherCommit(path)} ${head(path)} t <t@t> 1 +0000\tmoved\n`;
     write(join(adminDir(path), 'logs', 'HEAD'), line);
   }],
+  ['a reflog line that cannot be read', /reflog cannot be read/, path => write(join(adminDir(path), 'logs', 'HEAD'), 'moved\n')],
+  ['an ORIG_HEAD that is not a commit', /ORIG_HEAD cannot be read/, path => write(join(adminDir(path), 'ORIG_HEAD'), 'moved\n')],
   ['no reflog to check', /reflog is missing/, path => rmSync(join(adminDir(path), 'logs'), { recursive: true })],
   ['a lock', /locked/, (path, f) => git(f.main, 'worktree', 'lock', path)],
   ['another repository behind it', /another repository/, (path, f) => {
@@ -203,9 +213,67 @@ test('a detached commit needs GitHub to show it, whatever local refs say', t => 
   git(f.main, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   git(f.main, 'push', '-q', 'origin', 'HEAD:refs/heads/pushed');
   const path = f.review();
-  kept(f, path, /could not be checked \(HTTP 404\)/);
+  kept(f, path, /does not show its commit/);
   kept(f, path, /could not be checked/, { ...f.config, ask: () => { throw new Error('rate limit'); } });
   for (const answer of [{}, { status: 'fine' }, null, { status: 'ahead' }]) kept(f, path, /does not show|could not be checked/, { ...f.config, ask: () => answer });
+});
+
+/** Commits once in `path` and goes back, so only its reflog and ORIG_HEAD name the commit. */
+function visit(path: string) {
+  const branch = git(path, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+  const start = head(path);
+  git(path, 'commit', '-q', '--allow-empty', '-m', 'on the way');
+  const passed = head(path);
+  git(path, 'reset', '-q', '--hard', start);
+  assert.equal(git(path, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), branch);
+  return passed;
+}
+
+for (const [where, set] of [['on main', 'onMain'], ['at the head of a pull request', 'prHeads'], ['inside a pull request', 'inPulls'], ['at a branch tip', 'tips']] as const) {
+  test(`a worktree whose reflog and ORIG_HEAD name another commit ${where} is removed`, t => {
+    const f = fixture(t);
+    const paths = [f.finished('work'), f.review('review')];
+    for (const path of paths) f[set].add(visit(path));
+    const result = f.clean();
+    assert.deepEqual(result.needsHuman, []);
+    assert.deepEqual(paths.map(path => existsSync(path)), [false, false]);
+  });
+}
+
+test('a commit GitHub cannot find keeps the worktree, and any other failure does too', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  const passed = visit(path);
+  kept(f, path, new RegExp(`names a commit GitHub does not show \\(${passed.slice(0, 9)}\\)`));
+  f.inPulls.add(passed);
+  const only = (failure: Error | unknown) => ({
+    ...f.config,
+    ask: (question: string) => {
+      if (!question.includes(passed) && !question.includes('matching-refs')) return f.config.ask(question);
+      if (failure instanceof Error) throw failure;
+      return failure;
+    },
+  });
+  kept(f, path, /does not show/, only(Object.assign(new Error('Command failed'), { stderr: 'gh: No commit found (HTTP 422)' })));
+  kept(f, path, /could not be checked/, only(new Error('HTTP 502')));
+  kept(f, path, /does not show|could not be checked/, only({ message: 'odd' }));
+});
+
+test('GitHub is asked once for each commit, and only for a worktree that passes everything else', t => {
+  const f = fixture(t);
+  const dirty = f.review('dirty');
+  write(join(dirty, 'draft'));
+  const fresh = f.review('fresh');
+  const [one, two] = [f.finished('one'), f.finished('two')];
+  const passed = visit(one);
+  f.inPulls.add(passed);
+  git(two, 'reset', '-q', '--hard', passed);
+  git(two, 'reset', '-q', '--hard', f.pulls[1].headRefOid);
+  f.idle();
+  write(join(fresh, 'other', 'tracked'), 'tracked');
+  const planned = plan(f.config);
+  assert.deepEqual(planned.targets.map(target => target.path).sort(), [one, two]);
+  assert.equal(new Set(f.asked).size, f.asked.length, f.asked.join('\n'));
 });
 
 test('a worktree outside the worktree folder is only reported', t => {
@@ -218,11 +286,14 @@ test('a worktree outside the worktree folder is only reported', t => {
 test('a worktree changed in the last 2 days, deep in installed packages, is kept', t => {
   const f = fixture(t);
   const path = f.finished('work');
-  write(join(path, 'node_modules', 'a', 'b', 'c'));
+  const deep = join(path, 'node_modules', 'a', 'b', 'c');
+  write(deep);
   f.idle();
-  age(join(path, 'node_modules', 'a', 'b', 'c'), 47);
+  age(deep, 47);
   assert.deepEqual(targets(f.config), []);
   assert.equal(about(plan(f.config).needsHuman, 'changed in the last 2 days').length, 1);
+  age(deep, 49);
+  assert.deepEqual(targets(f.config), [path]);
 });
 
 test('no worktree goes when GitHub cannot be read, origin is wrong, or the command runs in it', t => {
@@ -286,14 +357,64 @@ test('a mapped file is found under a path that holds a newline', async t => {
   assert.deepEqual(targets(f.config), []);
 });
 
-test('a process that cannot be read keeps everything', { skip: process.getuid!() === 0 }, t => {
+type Entry = { pid: string; uid?: number; comm?: string; cgroup?: string; cmdline?: string; state?: string; sealed?: boolean };
+
+/**
+ * A process table written on disk. Entries are ours unless `uid` says otherwise, and a sealed one
+ * has memory maps that cannot be read.
+ */
+function table(f: Fixture, entries: Entry[]): Config {
+  const proc = mkdtempSync(join(f.base, 'proc-'));
+  for (const { pid, comm = 'sh', cgroup = '0::/user.slice/x.scope', cmdline = comm, state = 'S', sealed } of entries) {
+    const dir = join(proc, pid);
+    mkdirSync(join(dir, 'fd'), { recursive: true });
+    write(join(dir, 'stat'), `${pid} (${comm}) ${state} 1 1\n`);
+    write(join(dir, 'comm'), `${comm}\n`);
+    write(join(dir, 'cgroup'), `${cgroup}\n`);
+    write(join(dir, 'cmdline'), `${cmdline}\0`);
+    write(join(dir, 'maps'), '');
+    if (sealed) chmodSync(join(dir, 'maps'), 0);
+  }
+  const owners = new Map(entries.map(entry => [join(proc, entry.pid), entry.uid ?? process.getuid!()]));
+  return { ...f.config, proc, pids: undefined, owner: dir => owners.get(dir)! };
+}
+
+const me = process.getuid!();
+const service = (unit: string) => `0::/user.slice/user-${me}.slice/user@${me}.service/${unit}`;
+
+/** Whether an old run folder and a finished worktree may both go, given these processes. */
+function unused(t: TestContext, entries: (tree: string) => Entry[]) {
   const f = fixture(t);
   const tree = f.finished('work');
   write(join(f.run(), 'file'));
-  f.pids.push('1');
-  const result = f.clean();
-  assert.deepEqual([tree, f.run()].map(path => existsSync(path)), [true, true]);
-  assert.equal(about(result.needsHuman, 'cannot prove unused').length, 2);
+  const result = f.clean(table(f, entries(tree)));
+  const left = [tree, f.run()].map(path => existsSync(path));
+  return { left, result, tree };
+}
+
+const sealedCases: [string, Partial<Entry>, boolean][] = [
+  ['one of ours', {}, false],
+  ['one of another user', { uid: me + 1 }, true],
+  ['one of root', { uid: 0 }, true],
+  ['one of ours that has exited', { state: 'Z' }, true],
+  ['the user service manager', { comm: 'systemd', cgroup: service('init.scope') }, true],
+  ['its PAM helper', { comm: '(sd-pam)', cgroup: service('init.scope') }, true],
+  ['the gpg agent service', { comm: 'gpg-agent', cgroup: service('app.slice/gpg-agent.service') }, true],
+  ['a shell in the service manager scope', { comm: 'sh', cgroup: service('init.scope') }, false],
+  ['a process only named like the service manager', { comm: 'systemd' }, false],
+];
+
+for (const [what, entry, goes] of sealedCases) {
+  test(`a process that cannot be read, ${what}, ${goes ? 'keeps nothing' : 'keeps everything'}`, { skip: me === 0 }, t => {
+    const { left, result } = unused(t, () => [{ pid: '7', sealed: true, ...entry }]);
+    assert.deepEqual(left, [!goes, !goes]);
+    assert.equal(about(result.needsHuman, 'cannot prove unused').length, goes ? 0 : 2);
+  });
+}
+
+test('a root process whose command line names a worktree keeps it', t => {
+  const { left } = unused(t, tree => [{ pid: '7', uid: 0, sealed: true, cmdline: `tar\0${tree}` }]);
+  assert.deepEqual(left, [true, false]);
 });
 
 test('listing runs nothing the repository is configured to run, and writes nothing', t => {
