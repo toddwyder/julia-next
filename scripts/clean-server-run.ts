@@ -1,8 +1,8 @@
 // The disk side of `pnpm clean-server`. The folders are passed in.
 //
 // It removes old verify-julia runs and old temp folders with a name Julia's tooling gives, both
-// made afresh by the next test run, and worktrees whose pull request is finished and which hold
-// nothing GitHub does not. Everything else it only reports. Listing writes nothing: no fetch, no
+// made afresh by the next test run, and worktrees that hold nothing GitHub does not: those whose
+// pull request is finished, and detached ones. Everything else it only reports. Listing writes nothing: no fetch, no
 // git command that changes the repository.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, type Stats } from 'node:fs';
@@ -40,8 +40,8 @@ const mounts = (config: Config) => (config.mounts ?? (() => parseMounts(readFile
 
 /** `GIT_*` variables are dropped, since they can point git at another repository. */
 function git(cwd: string, ...args: string[]): string {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))) as NodeJS.ProcessEnv;
-  return execFileSync('git', ['--no-optional-locks', ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), GIT_TERMINAL_PROMPT: '0' } as unknown as NodeJS.ProcessEnv;
+  return execFileSync('git', ['--no-optional-locks', ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
 }
 
 /** Names as bytes, since a name need not be valid UTF-8. A missing folder has none. */
@@ -207,8 +207,32 @@ const listTrees = (config: Config) => parseWorktrees(git(config.repo, 'worktree'
 function holdsPrivateHistory(tree: Worktree): boolean {
   if (git(tree.path, 'for-each-ref', 'refs/worktree/', 'refs/bisect/').trim()) return true;
   const logged = (ref: string) => git(tree.path, 'log', '-g', '--format=%H', ref, '--').split('\n').filter(Boolean);
-  const kept = [tree.head, ...logged(`refs/heads/${tree.branch}`)];
+  const kept = [tree.head, ...(tree.branch ? logged(`refs/heads/${tree.branch}`) : [])];
   return git(tree.path, 'rev-list', '--max-count=1', ...logged('HEAD'), '--not', ...kept, '--branches', '--remotes', '--tags').trim() !== '';
+}
+
+/**
+ * Why a detached worktree stays, or null. No pull request vouches for it, so its commit must be on
+ * origin/main or on a branch origin has now. `ls-remote` asks without changing any ref here; a
+ * branch whose tip has not been fetched is not counted.
+ */
+function detachedRefusal(config: Config, tree: Worktree): string | null {
+  const gitDir = git(tree.path, 'rev-parse', '--absolute-git-dir').trim();
+  if (['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'rebase-merge', 'rebase-apply'].some(name => lstatSync(join(gitDir, name), { throwIfNoEntry: false }))) {
+    return 'a merge or rebase is half done';
+  }
+  const present = (commit: string) => {
+    try {
+      git(config.repo, 'cat-file', '-e', `${commit}^{commit}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const branches = git(config.repo, 'ls-remote', '--heads', 'origin').split('\n').filter(Boolean).map(line => line.split('\t')[0]);
+  const held = ['refs/remotes/origin/main', ...branches].filter(present);
+  const onGitHub = held.length > 0 && !git(tree.path, 'rev-list', '--max-count=1', tree.head, '--not', ...held).trim();
+  return onGitHub ? null : 'its commit is not on a branch of origin';
 }
 
 /** Why a worktree stays, or null if it may go. Listing asks it, and so does removal, just before. */
@@ -219,7 +243,7 @@ function keepReason(config: Config, tree: Worktree, trees: Worktree[], pulls: Pu
   if (common(tree.path) !== common(config.repo)) return 'it belongs to another repository';
   if (!config.origin.includes(git(tree.path, 'remote', 'get-url', 'origin').trim())) return 'origin is not this project on GitHub';
   if (tree.locked) return 'locked';
-  const unfinished = pullRefusal(tree, pulls);
+  const unfinished = tree.branch ? pullRefusal(tree, pulls) : detachedRefusal(config, tree);
   if (unfinished) return unfinished;
   if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return 'uncommitted changes';
   const ignored = git(tree.path, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z')
@@ -272,7 +296,7 @@ function listWorktrees(config: Config, result: Plan): Worktree[] {
         mention(config, tree.path, `${what}, ${why}`, result);
       } else {
         const found = judge(config, tree.path, true);
-        result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `its PR is finished and it holds nothing else`, worktree: tree });
+        result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree });
       }
     } catch (error) {
       mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);

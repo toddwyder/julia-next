@@ -100,7 +100,7 @@ test('anything younger than 2 days, or named otherwise, is not removed', t => {
 test('unfinished worktrees, sessions and scratch folders are only reported, with size and age', t => {
   const f = fixture(t);
   const tree = join(f.worktreeHome, 't3-done');
-  git(f.main, 'worktree', 'add', '-q', '--detach', tree);
+  git(f.main, 'worktree', 'add', '-q', '-b', 'unfinished', tree);
   const session = join(f.sessions, encodePath(join(f.worktreeHome, 'removed')));
   const scratch = join(f.scratch, 'proof');
   const review = join(f.tmp, 'julia-review-765');
@@ -273,7 +273,6 @@ const spoiled: [string, RegExp, (path: string, f: ReturnType<typeof fixture>) =>
   ['a later unpushed commit', /not the PR's head/, path => git(path, 'commit', '-q', '--allow-empty', '-m', 'later')],
   ['an open pull request', /PR #9 is open/, (_, f) => f.pulls.push({ ...f.pulls[0], number: 9, state: 'OPEN' })],
   ['no pull request', /no merged or closed PR/, (_, f) => f.pulls.splice(0)],
-  ['a detached HEAD', /detached/, path => git(path, 'checkout', '-q', '--detach')],
   ['an untracked file', /uncommitted/, path => write(join(path, 'draft'))],
   ['an ignored file in build/', /ignored files would be lost: build/, path => write(join(path, 'build', 'draft'))],
   ['an .e2e folder elsewhere', /ignored files would be lost: other\/\.e2e\//, path => write(join(path, 'other', '.e2e', 'x'))],
@@ -288,9 +287,11 @@ const spoiled: [string, RegExp, (path: string, f: ReturnType<typeof fixture>) =>
   ['a bare repository', /bare git repository/, path => git(path, 'init', '-q', '--bare', join(path, 'node_modules', 'inner.git'))],
   ['a nested worktree', /another worktree/, (path, f) => git(f.main, 'worktree', 'add', '-q', '--detach', join(path, 'node_modules', 'wt'))],
   ['a commit only its own history holds', /found nowhere else/, path => {
+    const branch = git(path, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+    const start = branch === 'HEAD' ? git(path, 'rev-parse', 'HEAD').trim() : branch;
     git(path, 'checkout', '-q', '--detach');
     git(path, 'commit', '-q', '--allow-empty', '-m', 'aside');
-    git(path, 'checkout', '-q', 'work');
+    git(path, 'checkout', '-q', start);
   }],
   ['a ref of its own', /found nowhere else/, path => git(path, 'update-ref', 'refs/worktree/keep', 'HEAD')],
   ['a lock', /locked/, (path, f) => git(f.main, 'worktree', 'lock', path)],
@@ -313,6 +314,81 @@ for (const [what, reason, spoil] of spoiled) {
     assert.match(lines[0], reason);
   });
 }
+
+/** A worktree with a detached HEAD at `commit`, as a review makes. */
+function review(f: ReturnType<typeof fixture>, name = 'review', commit = 'origin/main') {
+  const path = join(f.worktreeHome, name);
+  git(f.main, 'worktree', 'add', '-q', '--detach', path, commit);
+  return path;
+}
+
+test('a detached worktree whose commit is on a branch of origin is removed', t => {
+  const f = fixture(t);
+  git(f.main, 'checkout', '-q', '-b', 'topic');
+  git(f.main, 'commit', '-q', '--allow-empty', '-m', 'topic');
+  git(f.main, 'push', '-q', 'origin', 'topic');
+  git(f.main, 'checkout', '-q', 'main');
+  const onMain = review(f, 'on-main');
+  const onTopic = review(f, 'on-topic', 'topic');
+  write(join(onTopic, 'node_modules', 'a'));
+  assert.deepEqual(f.clean().needsHuman, []);
+  assert.deepEqual([onMain, onTopic].map(path => existsSync(path)), [false, false]);
+});
+
+const ABOUT_PULLS = ['a later unpushed commit', 'an open pull request', 'no pull request'];
+
+for (const [what, reason, spoil] of spoiled.filter(([what]) => !ABOUT_PULLS.includes(what))) {
+  test(`a detached worktree with ${what} is kept, with the reason`, t => {
+    const f = fixture(t);
+    const path = review(f);
+    spoil(path, f);
+    const result = f.clean();
+    assert.equal(existsSync(path), true);
+    const lines = about(result.needsHuman, `${path}: worktree (detached)`);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], reason);
+  });
+}
+
+const detachedOnly: [string, RegExp, (path: string, f: ReturnType<typeof fixture>) => void][] = [
+  ['a commit that was never pushed', /not on a branch of origin/, path => git(path, 'commit', '-q', '--allow-empty', '-m', 'local')],
+  ['a commit whose branch origin has deleted', /not on a branch of origin/, (path, f) => {
+    git(path, 'commit', '-q', '--allow-empty', '-m', 'gone');
+    git(path, 'push', '-q', 'origin', 'HEAD:refs/heads/gone');
+    git(f.origin, 'update-ref', '-d', 'refs/heads/gone');
+  }],
+  ['an origin that cannot be asked', /could not be checked/, (_, f) => renameSync(f.origin, `${f.origin}-away`)],
+  ['a half-done rebase', /half done/, path => write(join(git(path, 'rev-parse', '--absolute-git-dir').trim(), 'rebase-merge', 'head-name'))],
+];
+
+for (const [what, reason, spoil] of detachedOnly) {
+  test(`a detached worktree with ${what} is kept, with the reason`, t => {
+    const f = fixture(t);
+    const path = review(f);
+    spoil(path, f);
+    const result = f.clean();
+    assert.equal(existsSync(path), true);
+    assert.match(about(result.needsHuman, `${path}: worktree (detached)`)[0], reason);
+  });
+}
+
+test('a detached worktree that is recent, in use or replaced after listing is kept', async t => {
+  const f = fixture(t);
+  const [recent, mapped, swapped] = ['recent', 'mapped', 'swapped'].map(name => review(f, name));
+  write(join(recent, 'node_modules', 'a'));
+  write(join(mapped, 'node_modules', 'data'), 'x'.repeat(8192));
+  f.idle();
+  age(join(recent, 'node_modules', 'a'), 47);
+  const planned = plan(f.config);
+  assert.deepEqual(planned.targets.map(target => target.path).sort(), [mapped, swapped]);
+  await mapping(t, join(mapped, 'node_modules', 'data'));
+  const elsewhere = join(f.base, 'elsewhere');
+  renameSync(swapped, elsewhere);
+  symlinkSync(elsewhere, swapped);
+  apply(f.config, planned);
+  for (const path of [recent, mapped, swapped]) assert.equal(existsSync(path), true, path);
+  assert.equal(existsSync(join(elsewhere, '.git')), true);
+});
 
 test('a worktree changed in the last 2 days, deep in installed packages, is kept', t => {
   const f = fixture(t);
@@ -387,6 +463,6 @@ test('listing writes nothing: refs, worktrees and files are as they were', t => 
   const refs = () => git(f.main, 'for-each-ref', '--format=%(refname) %(objectname)');
   const before = { refs: refs(), files: snapshot(f.base) };
   assert.match(before.refs, /refs\/remotes\/origin\/gone/);
-  assert.equal(targets(f.config).length, 1);
+  assert.equal(targets(f.config).length, 2);
   assert.deepEqual({ refs: refs(), files: snapshot(f.base) }, before);
 });

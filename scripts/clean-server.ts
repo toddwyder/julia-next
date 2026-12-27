@@ -5,8 +5,9 @@
 //   pnpm clean-server --check    ends 1 if the disk is too full or something is overdue for a person
 //
 // It removes, after 2 days untouched: verify-julia run folders, named test temp folders
-// (`TEMP_PREFIXES` in clean-server-plan.ts) and worktrees whose merged or closed pull request
-// ends at the commit checked out and which hold nothing else. Session folders, scratch folders and
+// (`TEMP_PREFIXES` in clean-server-plan.ts) and worktrees that hold nothing GitHub does not: a
+// branch whose merged or closed pull request ends at the commit checked out, or a detached HEAD
+// on a branch of origin. Session folders, scratch folders and
 // every other worktree are only listed. It ends 1 when something needs a person (with --check,
 // only for lines older than 3 days, or a disk over 85% full or under 10 GB free) and 2 when it
 // could not read what it needed.
