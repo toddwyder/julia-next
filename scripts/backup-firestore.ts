@@ -1,5 +1,5 @@
 // Reading and writing a whole Firestore database over its REST API, for backup and restore.
-import { canonical, documentsRoot, MAX_REQUEST, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
+import { canonical, documentsRoot, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = 'julia-home-261225';
@@ -13,13 +13,14 @@ export type Database = { project: string; origin: string; token: string };
 
 /** A letter first: a project number would name the household project without saying its id. */
 export function projectId(value: string | undefined): string {
-  if (!value || !/^[a-z][a-z0-9-]{4,29}$/.test(value)) throw new Error(`Not a Firebase project id: ${value ?? '(none)'}`);
+  if (!value || !PROJECT_ID.test(value)) throw new Error(`Not a Firebase project id: ${value ?? '(none)'}`);
   return value;
 }
 
 /** The --emulator value, if it is none or a port on this machine. */
 export function localEmulator(value: string | undefined): string | undefined {
-  if (value !== undefined && !(Number(/^(?:127\.0\.0\.1|localhost):(\d{1,5})$/.exec(value)?.[1]) <= 65535)) throw new Error('--emulator takes a local host:port');
+  const port = Number(value === undefined ? 1 : /^(?:127\.0\.0\.1|localhost):(\d{1,5})$/.exec(value)?.[1]);
+  if (!(port >= 1 && port <= 65535)) throw new Error('--emulator takes a local host:port');
   return value;
 }
 
