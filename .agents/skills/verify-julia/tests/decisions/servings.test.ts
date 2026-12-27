@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { scaleAmount, scaleLine, seasonNote } from '../../../../../lib/scale.ts';
+import { scaledCookStep } from '../../../../../lib/scaled-recipe.ts';
 
 const said = (quantity: number, unit: string, factor: number) => scaleAmount(quantity, unit, factor).text;
 
@@ -30,4 +31,10 @@ test('Sixteen ounces and more are said in pounds and ounces: 1 lb 4 oz.', () => 
 test('More than doubled, seasonings say season to taste, and eggs come in halves.', () => {
   assert.deepEqual([seasonNote('salt', 2), seasonNote('salt', 2.5)], [null, 'season to taste']);
   assert.equal(scaleLine('1 egg', 1.5), '1½ eggs');
+});
+
+test('Scaling changes ingredient amounts, never the numbers written inside a step.', () => {
+  const instruction = 'Whisk 2 eggs into 1 cup of milk and rest 10 minutes.';
+  const { pieces } = scaledCookStep({ ingredients: '2 eggs\n1 cup milk', steps: instruction }, { id: 'written-0', instruction }, 2);
+  assert.deepEqual(pieces, [{ text: instruction }]);
 });

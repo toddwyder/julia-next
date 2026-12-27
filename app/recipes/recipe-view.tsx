@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { iconSrc } from '../../lib/ingredient-icons';
 import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
 import { cookableSteps, yieldLabel } from '../../lib/recipe-display';
-import { scaledCookStep, scaledLines, scaledLinked, scaledPieces, scaledReading, type Linked } from '../../lib/scaled-recipe';
+import { scaledCookStep, scaledLines, scaledLinked, scaledReading, type Linked } from '../../lib/scaled-recipe';
 import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
@@ -22,6 +22,8 @@ type Recipe = {
   nutrition: { score: number; glycemicLoad: number; calories: number; protein: number; carbs: number; fat: number } | null;
   content: ({ kind: 'linked' } & Linked) | { kind: 'written'; ingredients: string; steps: string; yield: string | null; reading?: Reading };
 };
+
+const STEPS_UNCHANGED = 'Amounts written inside the steps are not changed.';
 
 // Said beside a salt, spice or leavening line that has been more than doubled.
 function SeasonNote({ name, factor }: { name: string; factor: number }) {
@@ -182,7 +184,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
         {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p> : null}
       </div>
       {!cooking ? <ServingsControl made={made} factor={factor} onChange={setFactor} /> : null}
-      {!cooking && unchanged ? <p className={styles.scaleNote}>{unchanged}</p> : null}
+      {!cooking && factor !== 1 ? <p className={styles.scaleNote}>{STEPS_UNCHANGED}{unchanged ? ` ${unchanged}` : ''}</p> : null}
       {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
       {recipe.origin === 'household' && !cooking ? <p><Link className={styles.editLink} href={`/recipes/${recipe.id}/edit`}>Edit</Link></p> : null}
       {steps.length > 0 && !cooking && currentIndex > 0 && steps.some(s => s.id === lastStep) ? <p className={styles.shoppingUnavailable}>Julia remembers your place: step {currentIndex + 1} of {steps.length}.</p> : null}
@@ -205,7 +207,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <button type="button" disabled={currentIndex === steps.length - 1} onClick={() => moveTo(steps[currentIndex + 1].id)}>Next</button>
           <button type="button" onClick={exitCooking}>Exit cooking</button>
         </div> : null}
-        {cooking && factor !== 1 ? <p className={styles.scaleNote}>Amounts are scaled: {made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}.{unchanged ? ` ${unchanged}` : ''}</p> : null}
+        {cooking && factor !== 1 ? <p className={styles.scaleNote}>Amounts are scaled: {made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}. {STEPS_UNCHANGED}{unchanged ? ` ${unchanged}` : ''}</p> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">
           {steps.map((step, index) => <section key={step.id} id={`step-${step.id}`} data-step-id={step.id}
             ref={element => { if (element) elements.current.set(step.id, element); else elements.current.delete(step.id); }}
@@ -221,8 +223,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
             {cooking ? (() => {
               const rows = amounts!.steps[index].ingredients;
               const named = namedIngredients(rows);
-              const matched = stepWithAmounts(step.instruction, named);
-              const pieces = scaledPieces(matched, factor, rows.filter((row: Row) => /^[\d½]+$/.test(row.amount ?? '')).map((row: Row) => row.name.split(/\s+/).at(-1)!));
+              const pieces = stepWithAmounts(step.instruction, named);
               const rest = unnamedRows(rows, named, pieces);
               return <>
                 <p className={styles.instruction}><StepText pieces={pieces} /></p>

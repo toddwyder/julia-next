@@ -5,7 +5,7 @@ import { keep, review } from '../decisions/library';
 import { TODD, resetHousehold, signIn } from './household';
 
 // What scaling says beside the amounts, on a recipe that gives no yield and no
-// reading: the stand-in does not know it, so its lines are scaled as written.
+// reading: the stand-in does not know it, so only its ingredient lines scale.
 const PIE = {
   title: 'Lantern Pie',
   ingredients: '2 eggs\n1 teaspoon ground cinnamon\n1 cup milk\na pinch of salt',
@@ -31,12 +31,13 @@ test('a recipe with no yield offers half, double and triple, and says what was n
   await expect(list).toContainText('6 eggs');
   await expect(list).toContainText('1 tablespoon ground cinnamon season to taste');
   await expect(browser.locator('p:has-text("Pan size, oven temperature and cooking time were not changed.")')).toBeVisible();
+  await expect(browser.locator('p:has-text("Amounts written inside the steps are not changed.")')).toBeVisible();
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   await screen.getByRole('button', { name: 'Next' }).click();
   const step = browser.locator('section[aria-label="Step 2"]');
-  await expect(step).toContainText('Whisk 6 eggs, 3 cups milk and 1 tablespoon cinnamon, then bake for 40 minutes.');
+  await expect(step).toContainText('Whisk the eggs, milk and cinnamon, then bake for 40 minutes.');
   await expect(step).toContainText('cinnamon: season to taste');
-  await expect(browser.locator('p:has-text("Cooking time was not changed.")')).toBeVisible();
+  await expect(browser.locator('p:has-text("Amounts written inside the steps are not changed. Cooking time was not changed.")')).toBeVisible();
 });
 
 test('at 320 px the servings control is reached and pressed with the keyboard alone', { tags: ['household'] }, async ({ app, browser, screen }) => {
@@ -65,7 +66,7 @@ const HARD = {
   steps: 'Grease a 6 cup Bundt pan.\nAdd 1 teaspoon salt.\nAdd the flour, milk and oil.\nBake at 30 c. for 2 h.',
 };
 
-test('tripled, the list and every step show the same amounts, and pans, heat and time stay', { tags: ['household'] }, async ({ app, browser, screen }) => {
+test('tripled, the list is scaled and every step keeps its own words', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, screen, HARD);
   await keep(browser, screen);
@@ -77,8 +78,8 @@ test('tripled, the list and every step show the same amounts, and pans, heat and
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   const says = [
     'Grease a 6 cup Bundt pan.',
-    'Add 1 tablespoon salt.',
-    'Add 3 lb 12 oz flour, 1½ cups milk and 1¼ cups + 1 Tbsp–1½ cups oil.',
+    'Add 1 teaspoon salt.',
+    'Add the flour, milk and oil.',
     'Bake at 30 c. for 2 h.',
   ];
   for (const [index, said] of says.entries()) {

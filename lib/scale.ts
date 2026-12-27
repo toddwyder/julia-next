@@ -144,7 +144,7 @@ function converted(value: number, measure: Measure, short: boolean): Amount {
 }
 
 // A capital C is Celsius, never a cup.
-export const measureOf = (unit: string) => (unit === 'C' ? undefined : MEASURES.get(unit.toLowerCase().replace(/\.$/, '')));
+const measureOf = (unit: string) => (unit === 'C' ? undefined : MEASURES.get(unit.toLowerCase().replace(/\.$/, '')));
 
 /** `quantity` of `unit` (null or '' for a counted thing), times `factor`, as a kitchen can measure it. */
 export function scaleAmount(quantity: number, unit: string | null, factor: number): Amount {
@@ -158,7 +158,7 @@ export function scaleAmount(quantity: number, unit: string | null, factor: numbe
   return { value: rounded, unit: label, text: `${numberText(rounded)}${label ? ` ${label}` : ''}` };
 }
 
-// ---- amounts inside written words
+// ---- amounts in an ingredient line
 
 const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘]|\d+\/\d+|\d{1,3}(?:,\d{3})+|\d*\.\d+|\d+|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])`;
 const QUANTITY = String.raw`(${NUMBER})(?:(\s*(?:-|–|to|or)\s*)(${NUMBER}))?`;
@@ -168,8 +168,6 @@ const UNIT = String.raw`(${UNIT_WORDS})(?![\p{L}])\.?`;
 const MORE = String.raw`(?:(?:\s*\+\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?)`;
 // A number that is the size of something, not an amount of it: "9-inch", "9x13".
 const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d+(?![\d.]|\s*(?:g|kg|ml|l|oz|lb)\b)|×|(?:inch|in\b|cm\b|°))/u;
-const MEASURED = new RegExp(`(?<![\\p{L}\\d/.,])${QUANTITY}(\\s*)${UNIT}(${MORE}*)`, 'giu');
-const MIXED = new RegExp(`^${NUMBER}\\s*(?:${UNIT_WORDS})(?![\\p{L}])\\.?${MORE}+`, 'iu');
 const PART = new RegExp(`(${NUMBER})\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
 
 // Fraction slashes, minus signs and "1-1/2" written the one way the rest reads.
@@ -181,7 +179,7 @@ const plain = (text: string) => text
   .replace(new RegExp(`(?<![\\d.,])(\\d+),(\\d{1,2})(?=\\s*(?:${UNIT_WORDS})(?![\\p{L}]))`, 'giu'), '$1.$2');
 
 // Past this, a number is nothing anyone cooks with, and it is left as written.
-export const LIMIT = 100_000;
+const LIMIT = 100_000;
 export const tooBig = (value: number) => !(value <= LIMIT);
 
 const VULGAR: Record<string, number> = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8, '⅙': 1 / 6, '⅚': 5 / 6, '⅕': 1 / 5, '⅖': 2 / 5, '⅗': 3 / 5, '⅘': 4 / 5 };
@@ -229,61 +227,16 @@ function together(amount: string, factor: number): string | null {
   return converted(total, parts[0].size![0] === 'volume' ? 'teaspoon' : 'ounce', SHORT.test(parts[0].unit)).text;
 }
 
-// A measure that is per item, or that is the size of a tool or a vessel, does not
-// grow with the recipe. The vessel must follow the measure itself: "1 cup water to
-// the bowl" is an ingredient, and so are "pan juices".
-const PER_ITEM = /^\s*(?:(?:of\s+)?[\p{L}-]+\s+){0,3}?(?:per|each|for each|at a time)(?![\p{L}])/iu;
-const ADJECTIVES = String.raw`(?:(?:baking|glass|ovenproof|oven-safe|casserole|mixing|heavy(?:-bottomed)?|sauce|measuring|bundt|tube|ring|loaf|cake|muffin|pie|tart|springform|roasting|gratin|souffl[eé]|dutch|cast[- ]iron|non-?stick|deep|large|small|medium|square|round)[\s-]+){0,3}`;
-const PANS = String.raw`sauce ?pan|pan|pot|dish|skillet|casserole|tin|mou?ld|bundt|oven`;
-const NOT_A_VESSEL = String.raw`(?![\p{L}])(?!\s+(?:juices?|drippings?|liquid|liquor|roast|sauce|sugar))`;
-const VESSEL = new RegExp(`^[\\s-]*${ADJECTIVES}(?:measure|scoop|ladle|ramekin|bowl|jar|blender|container|${PANS})s?${NOT_A_VESSEL}`, 'iu');
-// Only a volume is the size of a vessel: "400 g tin tomatoes" is that much tomato.
-const WEIGHT = /^(?:g|grams?|kg|kilograms?|oz|ounces?|lbs?|pounds?)$/i;
-const CAPACITY = new RegExp(`${NUMBER}[\\s-]*(?:cups?|c|quarts?|qt|litres?|liters?|l)[\\s-]+${ADJECTIVES}(?:${PANS})s?${NOT_A_VESSEL}`, 'iu');
-
-const HEATING = String.raw`\b(?:bak(?:e[ds]?|ing)|roast(?:ed|ing)?|oven|(?:pre)?heat(?:ed|ing)?|proof(?:ing)?|cook(?:ed|ing)?|temperature)\b[^.;]*\b(?:at|to)\s+(?:about\s+)?`;
-
 // A bare lowercase "c" is as often Celsius as cups, so it is cups only before a
-// food, under 100, and with no word of heat or cold around it. A capital C is
-// always Celsius. When in doubt, the amount is left as written.
-const HEAT_OR_COLD = /\b(?:cool(?:ed|ing|s)?|chill(?:ed|ing|s)?|proof(?:ed|ing|s)?|bak(?:e|ed|es)|baking(?!\s+(?:soda|powder))|roast\w*|(?:pre)?heat(?:ed|ing|s)?|oven|degrees?|temperature|fridge|refrigerat\w*|freez\w*)\b/i;
+// food, under 100, and with no talk of heat on the line. A capital C is always
+// Celsius. When in doubt, the line is left as written.
+const HEAT = /°|\b(?:degrees?|temperature|oven|proof(?:ing)?|(?:pre)?heat(?:ed|ing)?)\b/i;
 const FOOD_ADJECTIVES = 'all[- ]purpose|plain|self[- ]raising|bread|cake|whole[- ]wheat|whole|brown|white|granulated|powdered|packed|heavy|whipping|sour|skim|chicken|beef|vegetable|olive|hot|warm|cold|shredded|grated|chopped|diced|sliced|cooked|uncooked|rolled|dark|unsalted|salted|melted|softened|fresh|frozen|dried|ground|basmati|jasmine|coconut|almond|maple|tomato|lemon|orange|apple|peanut|semi-?sweet|boiling|lukewarm|firmly|sifted';
 const FOODS = 'flour|sugar|water|milk|buttermilk|stock|broth|rice|oil|butter|cream|yogurt|yoghurt|oats?|juice|cheese|honey|syrup|wine|vinegar|sauce|beans?|lentils?|peas|nuts|walnuts|pecans|almonds|chips|raisins|cranberries|berries|tomatoes|onions?|carrots?|celery|spinach|mushrooms|corn|pasta|quinoa|couscous|breadcrumbs|crumbs|cocoa|mayonnaise|salsa|pumpkin|apples?|bananas?|coconut|mix|shortening|lard|molasses|cider|beer|coffee|tea|chocolate|sprouts|greens|basil|parsley|cilantro|herbs|chicken|vegetables|fruit|zucchini|potatoes|squash|kale|cabbage|cauliflower|broccoli|peppers|olives|granola|cornmeal|semolina|starch|half-and-half';
 const BEFORE_FOOD = new RegExp(`^\\.?\\s+(?:of\\s+)?(?:(?:${FOOD_ADJECTIVES})[\\s-]+){0,3}(?:${FOODS})(?![\\p{L}])`, 'iu');
 
-function notCups(number: string, unit: string, before: string, after: string): boolean {
-  if (unit === 'C') return true;
-  if (unit !== 'c') return false;
-  const sentence = `${before.split(/[!?;]|\.\s+(?=\p{Lu})/u).at(-1)} ${after.split(/[!?;]|(?<!^)\.(?:\s|$)/)[0]}`;
-  return numberOf(number) >= 100 || !BEFORE_FOOD.test(after) || HEAT_OR_COLD.test(sentence);
-}
-
-type Keep = (before: string, after: string, unit: string) => boolean;
-
-/** One measured match as said at `factor` times the recipe; the words as written where it is not to change. */
-function sayMeasured(found: string[], before: string, after: string, factor: number, keep: Keep = () => false): string {
-  const [whole, low, join, high, gap, unit, more] = found as (string | undefined)[] as string[];
-  const mixed = !high && more ? together(whole, factor) : null;
-  const tail = mixed === null ? more : '';
-  const said = mixed === null ? whole.slice(0, whole.length - more.length) : whole;
-  // The full stop of a sentence, or of a spelled-out word, is not part of the unit.
-  const stop = said.endsWith('.') && (!SHORT.test(unit) || /^\s*$|^\s+\p{Lu}/u.test(after)) ? '.' : '';
-  const rest = tail && scaleMeasured(tail, factor, keep);
-  if (notCups(high || low, unit, before, after) || !WEIGHT.test(unit) && !tail && VESSEL.test(after) || keep(before, after, unit)) return whole;
-  const amount = mixed ?? scaled(low, join || undefined, high || undefined, gap, unit, factor);
-  return amount === null ? whole : `${amount}${stop}${rest}`;
-}
-
-function scaleMeasured(text: string, factor: number, keep?: Keep): string {
-  return text.replace(MEASURED, (...match) => {
-    const whole = match[0] as string;
-    const at = match.at(-2) as number;
-    return sayMeasured(match.slice(0, -2) as string[], text.slice(0, at), text.slice(at + whole.length), factor, keep);
-  });
-}
-
 /** `word` as said of `quantity` of the thing: "egg" and "eggs". */
-export function agreeWord(word: string, quantity: number): string {
+function agreeWord(word: string, quantity: number): string {
   const piece = PIECE.get(word.toLowerCase());
   if (piece) return quantity > 1 ? PIECES.get(piece)! : piece;
   const singular = [word.replace(/ies$/, 'y'), word.replace(/es$/, ''), word.replace(/s$/, '')]
@@ -306,138 +259,60 @@ function agreeName(rest: string, quantity: number): string {
   return `${size}${words.join('')}${note}`;
 }
 
-const LINE = new RegExp(`^((?:\\([^)]*\\)|[^\\p{L}\\p{N}½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘.(])*(?:(?:zest|juice)(?:\\s+and\\s+(?:zest|juice))?\\s+of\\s+)?)${QUANTITY}`, 'iu');
-const LEADING_UNIT = new RegExp(`^\\s*${UNIT}`, 'iu');
+// A line is scaled only when it opens with a number, a fraction or a range,
+// after at most a bullet, and a unit or a word follows.
+const LINE = new RegExp(`^([^\\p{L}\\p{N}½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘.(]*)${QUANTITY}`, 'iu');
 const AT_AMOUNT = new RegExp(`${QUANTITY}(\\s*)${UNIT}(${MORE}*)`, 'iuy');
+// The same amount said another way, "1 cup (240 ml)".
+const EQUIVALENT = new RegExp(`^(\\s*[(/]\\s*)${QUANTITY}(\\s*)${UNIT}`, 'iu');
 // A number that is a temperature or a time, not a count.
 const HEAT_OR_TIME = /^\s*(?:°|degrees?(?![\p{L}])|[CF](?![\p{L}])|(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?)(?![\p{L}]))/u;
-// A counted line's unit, after any package size: "2 (14 oz) cans".
-const PIECE_WORD = new RegExp(`^(?:\\s*\\([^)]*\\))?\\s*(dozen|${[...PIECE.keys()].sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}-])\\.?`, 'iu');
+// A size may come before the word: "1 9-inch pie crust".
+const FOOD_WORD = /^(?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-)?\p{L}/u;
 
-export type Leading = {
-  lead: string;
-  /** The amount at the start of the line, at `factor` times the recipe: "2¼ cups", "4 cans", "2-4". */
-  amount: string;
-  /** How many of a counted thing that is, or null for a measure. */
-  count: number | null;
-  /** The line after the amount, as written. */
-  rest: string;
-  /** The whole line as the ingredient list shows it. */
-  line: string;
-};
-
-/**
- * The one reading of the amount an ingredient line opens with. The ingredient
- * list shows `line` and cook mode shows `amount`, so the two cannot differ. Null
- * where the line opens with no amount that scales.
- */
-export function leadingAmount(written: string, factor: number): Leading | null {
-  const line = plain(written);
+/** The amount that opens `line`, scaled; the line as it is where it opens with none. */
+function scaleOpening(line: string, factor: number): string {
   const found = LINE.exec(line);
-  if (!found) return null;
+  if (!found) return line;
   const [whole, lead, low, join, high] = found;
-  const rest = line.slice(whole.length);
-  const numbers = [low, high ?? low].map(numberOf);
-  if (SIZE.test(rest) || numbers.some(number => tooBig(number * factor))) return null;
-  const unit = LEADING_UNIT.exec(rest);
-  if (unit) {
-    if (notCups(high ?? low, unit[1], lead, rest.slice(unit[0].length - (unit[0].endsWith('.') ? 1 : 0)))) return null;
-    AT_AMOUNT.lastIndex = lead.length;
-    const measured = AT_AMOUNT.exec(line)!;
-    const after = line.slice(lead.length + measured[0].length);
-    const written = measured[0].replace(after.trim() ? /\.$/ : /(?!)/, '');
-    const amount = factor === 1 ? written : sayMeasured(measured.map(part => part ?? ''), lead, after, factor).replace(after.trim() ? /\.$/ : /(?!)/, '');
-    return { lead, amount, count: null, rest: after, line: `${lead}${amount}${factor === 1 ? after : scaleMeasured(after, factor)}` };
+  if (SIZE.test(line.slice(whole.length)) || [low, high ?? low].some(words => tooBig(numberOf(words) * factor))) return line;
+  AT_AMOUNT.lastIndex = lead.length;
+  const measured = AT_AMOUNT.exec(line);
+  let amount: string;
+  let after: string;
+  if (measured) {
+    const [matched, , , , gap, unit, more] = measured;
+    const mixed = !high && more ? together(matched, factor) : null;
+    const said = mixed === null ? matched.slice(0, matched.length - (more?.length ?? 0)) : matched;
+    after = line.slice(lead.length + said.length);
+    const following = line.slice(lead.length + matched.length - (more?.length ?? 0) - (unit.length + 1));
+    if (unit === 'C' || unit === 'c' && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
+    const converted = mixed ?? scaled(low, join, high, gap, unit, factor);
+    if (converted === null) return line;
+    // The full stop that ends the line is not part of the unit.
+    amount = said.endsWith('.') && !after.trim() ? `${converted}.` : converted;
+    after = after.replace(EQUIVALENT, (all, open: string, first: string, to: string, last: string, space: string, other: string) => {
+      const same = scaled(first, to, last, space, other, factor);
+      return same === null ? all : `${open}${same}`;
+    });
+  } else {
+    const rest = line.slice(whole.length);
+    if (HEAT_OR_TIME.test(rest) || !FOOD_WORD.test(rest)) return line;
+    const [first, last] = [low, high ?? low].map(words => scaleAmount(numberOf(words), '', factor));
+    amount = high ? `${first.text}${join}${last.text}` : last.text;
+    after = agreeName(rest, last.value);
   }
-  if (HEAT_OR_TIME.test(rest)) return null;
-  const last = scaleAmount(numberOf(high ?? low), '', factor);
-  const count = factor === 1 ? line.slice(lead.length, whole.length) : high ? `${scaleAmount(numberOf(low), '', factor).text}${join}${last.text}` : last.text;
-  const piece = PIECE_WORD.exec(rest);
-  const word = piece && (factor === 1 || /^dozen$/i.test(piece[1]) ? piece[1] : agreeWord(piece[1], last.value));
-  return {
-    lead,
-    amount: word ? `${count} ${word}` : count,
-    count: factor === 1 ? numberOf(high ?? low) : last.value,
-    rest: piece ? rest.slice(piece[0].length) : rest,
-    line: `${lead}${count}${factor === 1 ? rest : agreeName(rest, last.value)}`,
-  };
+  // "plus 2 tbsp for dusting" is an amount of its own.
+  const others = after.split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleOpening(part, factor) : part);
+  return `${lead}${amount}${others.join('')}`;
 }
 
-/** One ingredient line at `factor` times the recipe. A line with no number stays as written. */
+/** One ingredient line at `factor` times the recipe. A line that cannot be read stays as written. */
 export function scaleLine(line: string, factor: number): string {
   if (factor === 1) return line;
-  try {
-    // Each side of "plus" is an amount of its own, "1 egg plus 2 tablespoons milk",
-    // unless the two are one mixed amount.
-    const words = plain(line);
-    const mixed = mixedAmount(words);
-    const end = mixed ? mixed.from + mixed.amount.length : 0;
-    const [first, ...others] = words.slice(end).split(/(\s+plus\s+|\s+\+\s+)/i);
-    const scalePart = (part: string) => leadingAmount(part, factor)?.line
-      // A measure can stand after the name: "Salt: 1 teaspoon", "About 2 cups stock".
-      ?? (LINE.test(part) ? part : scaleMeasured(part, factor));
-    const after = others.map((part, index) => index % 2 ? scalePart(part) : part).join('');
-    return mixed ? `${leadingAmount(words.slice(0, end) + first, factor)?.line ?? words.slice(0, end) + first}${after}` : `${scalePart(first)}${after}`;
-  } catch {
-    // A line that cannot be scaled is still the recipe's line.
-    return line;
-  }
-}
-
-/** The mixed amount an ingredient line opens with, such as "1 lb 4 oz", and where it starts. */
-function mixedAmount(line: string): { amount: string; from: number } | null {
-  const found = LINE.exec(line);
-  if (!found) return null;
-  const from = found[1].length;
-  const amount = MIXED.exec(line.slice(from))?.[0];
-  return amount && together(amount, 1) !== null ? { amount, from } : null;
-}
-
-const PORTIONED = /\b(?:among|between|into)\s+(?:the\s+)?$/i;
-const SERVED_IN = /^\s*(?:$|[.,;)])/;
-
-/**
- * The amounts written inside a step's own words. `counted` holds the names of the
- * ingredients that are counted, so that "Add 2 eggs" changes and "2 minutes" does not.
- *
- * Only figures are scaled. A quantity written in words, "two tablespoons of warm
- * water", is left as written: we do not scale free text.
- */
-export function scaleStepText(text: string, factor: number, counted: string[]): string {
-  if (factor === 1) return text;
-  try {
-    return scaleWords(text, factor, counted);
-  } catch {
-    return text;
-  }
-}
-
-// Words that may stand between a number and the thing it counts.
-const BETWEEN = 'large|medium|small|whole|ripe|beaten|lightly|well|fresh|cold|warm|softened|melted|chopped|peeled|sliced|diced|room-temperature|hard-boiled|free-range';
-
-function scaleWords(text: string, factor: number, counted: string[]): string {
-  const measured = scaleMeasured(plain(text), factor, (before, after, unit) =>
-    PER_ITEM.test(after) || /^cups$/i.test(unit) && PORTIONED.test(before) && SERVED_IN.test(after));
-  if (!counted.length) return measured;
-  const names = counted.map(name => [agreeWord(name, 1), agreeWord(name, 2)]).flat()
-    .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const counts = new RegExp(`(?<![\\p{L}\\d/.,-])${QUANTITY}(\\s+(?:(?:${BETWEEN})\\s+){0,2})(${names})(?![\\p{L}])`, 'giu');
-  return measured.replace(counts, (whole: string, low: string, join: string | undefined, high: string | undefined, gap: string, name: string) => {
-    if ([low, high ?? low].some(words => tooBig(numberOf(words) * factor))) return whole;
-    const [first, last] = [low, high ?? low].map(words => scaleAmount(numberOf(words), '', factor));
-    return `${high ? `${first.text}${join}` : ''}${last.text}${gap}${agreeWord(name, last.value)}`;
-  });
-}
-
-/** The last word of each counted line's name: "eggs" from "2 large eggs, beaten". */
-export function countedNames(ingredients: string): string[] {
-  return plain(ingredients).split('\n').flatMap(line => {
-    const found = LINE.exec(line);
-    const rest = found ? line.slice(found[0].length) : '';
-    if (!found || SIZE.test(rest) || LEADING_UNIT.test(rest)) return [];
-    const name = NAMED.exec(rest)![2].trim().split(/\s+/).pop();
-    return name && /^\p{L}{3,}$/u.test(name) ? [name] : [];
-  });
+  const words = plain(line);
+  const said = scaleOpening(words, factor);
+  return said === words ? line : said;
 }
 
 // ---- what a number alone cannot say
@@ -484,6 +359,13 @@ export function noteRange(notes: string, quantity: number, unit: string | null, 
   const rest = plain(notes).slice(whole.length).replace(/^[\s,;]+/, '');
   return amount === null ? null : { amount: amount.trim(), rest: rest || null };
 }
+
+// What the screen names as not scaled when the recipe mentions it.
+const ADJECTIVES = String.raw`(?:(?:baking|glass|ovenproof|oven-safe|casserole|mixing|heavy(?:-bottomed)?|sauce|measuring|bundt|tube|ring|loaf|cake|muffin|pie|tart|springform|roasting|gratin|souffl[eé]|dutch|cast[- ]iron|non-?stick|deep|large|small|medium|square|round)[\s-]+){0,3}`;
+const PANS = String.raw`sauce ?pan|pan|pot|dish|skillet|casserole|tin|mou?ld|bundt|oven`;
+const NOT_A_VESSEL = String.raw`(?![\p{L}])(?!\s+(?:juices?|drippings?|liquid|liquor|roast|sauce|sugar))`;
+const CAPACITY = new RegExp(`${NUMBER}[\\s-]*(?:cups?|c|quarts?|qt|litres?|liters?|l)[\\s-]+${ADJECTIVES}(?:${PANS})s?${NOT_A_VESSEL}`, 'iu');
+const HEATING = String.raw`\b(?:bak(?:e[ds]?|ing)|roast(?:ed|ing)?|oven|(?:pre)?heat(?:ed|ing)?|proof(?:ing)?|cook(?:ed|ing)?|temperature)\b[^.;]*\b(?:at|to)\s+(?:about\s+)?`;
 
 const UNSCALED: [string, RegExp][] = [
   ['pan size', new RegExp(String.raw`\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+|\d[- ]?(?:inch|cm)\b|\b(?:loaf|baking|cake|muffin|sheet|pie|springform) (?:pan|tin|dish|sheet)\b|${CAPACITY.source}`, 'iu')],
