@@ -6,9 +6,9 @@ export const HOUSEHOLD_PROJECT = 'julia-home-261225';
 /** Counts that start again each day; losing one loses nothing. */
 const NOT_KEPT = new Set(['usage']);
 const PAGE = 300;
-const BATCH_WRITES = 200;
-/** Firestore takes 10 MiB in one commit. */
-const BATCH_BYTES = 4_000_000;
+/** A commit is all or nothing. Firestore takes a request of 10 MiB; these stay under it. */
+const BATCH_WRITES = 500;
+const BATCH_BYTES = 9_000_000;
 
 export type Database = { project: string; origin: string; token: string };
 
@@ -97,28 +97,32 @@ export async function readDatabase(database: Database, pageSize = PAGE): Promise
   return documents;
 }
 
-/** Writes each document whole, in batches. Deletes nothing. */
-export async function writeDocuments(database: Database, documents: StoredDocument[]): Promise<number> {
-  const root = documentsRoot(database.project);
-  let writes: unknown[] = [];
+/** The commits that writing these documents takes. */
+export function commits(project: string, documents: StoredDocument[]): unknown[][] {
+  const root = documentsRoot(project);
+  const batches: unknown[][] = [];
   let bytes = 0;
-  let written = 0;
-  const commit = async () => {
-    if (!writes.length) return;
-    await call(database, `${root}:commit`, { writes });
-    written += writes.length;
-    writes = [];
-    bytes = 0;
-  };
-  try {
-    for (const { path, fields } of documents) {
-      const write = { update: { name: `${root}/${path}`, fields } };
-      const size = Buffer.byteLength(canonical(write));
-      if (writes.length === BATCH_WRITES || bytes + size > BATCH_BYTES) await commit();
-      writes.push(write);
-      bytes += size;
+  for (const { path, fields } of documents) {
+    const write = { update: { name: `${root}/${path}`, fields } };
+    const size = Buffer.byteLength(canonical(write));
+    if (!batches.length || batches.at(-1)!.length === BATCH_WRITES || bytes + size > BATCH_BYTES) {
+      batches.push([]);
+      bytes = 0;
     }
-    await commit();
+    batches.at(-1)!.push(write);
+    bytes += size;
+  }
+  return batches;
+}
+
+/** Writes each document whole, one commit after another. Deletes nothing. */
+export async function writeDocuments(database: Database, documents: StoredDocument[]): Promise<number> {
+  let written = 0;
+  try {
+    for (const writes of commits(database.project, documents)) {
+      await call(database, `${documentsRoot(database.project)}:commit`, { writes });
+      written += writes.length;
+    }
   } catch (thrown) {
     throw new Error(`${(thrown as Error).message}. ${written} of ${documents.length} documents were written; running it again is safe`, { cause: thrown });
   }

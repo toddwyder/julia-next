@@ -4,16 +4,20 @@
 //   pnpm -s backup --keep 7           also delete old files there, keeping 7 daily and 4 weekly
 //   pnpm backup --allow-shrink        save although many recipes are gone since the last backup
 //   pnpm backup --out <path>          write somewhere else, outside this repository
-//   pnpm backup --emulator host:port --project <id> --out <path>
+//   pnpm backup --emulator host:port --project <id> --out <path>     a practice project only
 //
 // Exit codes. The daily morning check runs this and alerts on every code but 0.
 //   0  the file is written
-//   1  refused: the command was wrong or asked for something not allowed. Nothing is written
+//   1  refused: the command was wrong or asked for something not allowed, the file there is not a
+//      backup of the same project, or a backup is already running. Nothing is written
 //   2  not everything could be read, or the file could not be saved. Nothing is written
 //   3  the file is written, but old files were not deleted
 //   4  refused because the backup shrank. Nothing is written or deleted
-// Unless the code is 1, the last line of output is JSON: exit, recipes, previousRecipes,
-// documents, file. `-s` keeps pnpm from adding its own lines after it.
+// The last line of output is always JSON: exit and recipes (null when unknown), and when the
+// library was read, previousRecipes, documents and file. `-s` keeps pnpm from adding lines after it.
+//
+// The read goes page by page and is not one moment in time: a recipe changed during it may be
+// saved as it was before or after.
 //
 // Refused as shrunk: a file that would replace one with more recipes (always), and a library with
 // no recipes or over a fifth fewer than the last backup (unless --allow-shrink).
@@ -21,17 +25,19 @@
 // Kept: every recipe and the household member list. The icons-to-make list is worked out from
 // the recipes (lib/missing-icons.js). The daily AI read counts (`usage`) are left out.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { backupName, backupText, buildBackup, checkDocuments, insideCheckout, prune, recipeCount, shrinkCheck } from './backup-format.ts';
+import { BACKUP_FOLDER, backupName, backupText, buildBackup, checkDocuments, insideCheckout, prune, recipeCount, replaceRefusal, shrinkCheck } from './backup-format.ts';
 import { connect, HOUSEHOLD_PROJECT, projectId, readDatabase } from './backup-firestore.ts';
+import { AlreadyRunning, lock } from './backup-lock.ts';
 
 const USAGE = 'usage: pnpm backup [--keep 7] [--allow-shrink] [--out <path>] [--emulator host:port --project <id> --out <path>]';
 const CHECKOUT = join(import.meta.dirname, '..');
-const HOME_FOLDER = join(homedir(), '.local', 'state', 'julia-backups');
+const HOME_FOLDER = join(homedir(), ...BACKUP_FOLDER);
+const place = (path: string) => (existsSync(path) ? realpathSync(path) : resolve(path));
 
 function options(args: string[]) {
   const { values } = parseArgs({
@@ -41,6 +47,8 @@ function options(args: string[]) {
   const project = projectId(values.project ?? HOUSEHOLD_PROJECT);
   // The default files are the household's own; a practice run must not replace one.
   if ((values.emulator !== undefined || project !== HOUSEHOLD_PROJECT) && !values.out) throw new Error('Give --out: the default folder holds only the household backups');
+  if (values.emulator !== undefined && project === HOUSEHOLD_PROJECT) throw new Error('--emulator needs --project with a practice project: its file must not pass for a household backup');
+  if (project !== HOUSEHOLD_PROJECT && values.out && place(dirname(resolve(values.out))) === place(HOME_FOLDER)) throw new Error('The default folder holds only the household backups');
   if (values.keep !== undefined && !/^[1-9]\d*$/.test(values.keep)) throw new Error('--keep takes the number of daily backups to keep');
   if (values.keep !== undefined && values.out !== undefined) throw new Error('--keep deletes only from the default folder, so it cannot go with --out');
   if (insideCheckout(values.out ?? join(HOME_FOLDER, 'any'), CHECKOUT)) throw new Error('A backup is never written inside this repository');
@@ -59,50 +67,75 @@ function save(path: string, text: string) {
   }
 }
 
+type Report = { recipes: number | null; previousRecipes?: number | null; documents?: number; file?: string };
+
 async function main(args: string[]): Promise<number> {
-  let asked: ReturnType<typeof options>;
+  const report: Report = { recipes: null };
+  let exit: number;
   try {
-    asked = options(args);
+    exit = await run(options(args), report);
   } catch (thrown) {
     console.error(`${(thrown as Error).message}\n${USAGE}`);
-    return 1;
+    exit = 1;
   }
-  const report: { recipes?: number; previousRecipes?: number | null; documents?: number; file?: string } = {};
-  const exit = await backUp(asked, report);
   console.log(JSON.stringify({ exit, ...report }));
   return exit;
 }
 
-async function backUp(asked: ReturnType<typeof options>, report: Record<string, unknown>): Promise<number> {
+/** Holds the folder's lock from before the first read until old files are gone. */
+async function run(asked: ReturnType<typeof options>, report: Report): Promise<number> {
+  const capturedAt = new Date().toISOString();
+  const path = resolve(asked.out ?? join(HOME_FOLDER, backupName(capturedAt)));
+  let release: () => void;
+  try {
+    release = lock(dirname(path));
+  } catch (thrown) {
+    console.error(`BACKUP FAILED, no file was written: ${(thrown as Error).message}`);
+    return thrown instanceof AlreadyRunning ? 1 : 2;
+  }
+  try {
+    const refusal = replaceRefusal(path, asked.project);
+    if (refusal) {
+      console.error(`BACKUP REFUSED, nothing was written: ${refusal}`);
+      return 1;
+    }
+    const exit = await backUp(asked, path, capturedAt, report);
+    return exit === 0 && asked.keep !== undefined ? deleteOld(asked.keep, asked.project) : exit;
+  } finally {
+    release();
+  }
+}
+
+async function backUp(asked: ReturnType<typeof options>, path: string, capturedAt: string, report: Report): Promise<number> {
   try {
     const database = await connect(asked.project, asked.emulator);
-    const capturedAt = new Date().toISOString();
     const documents = await readDatabase(database);
-    if (!documents.some(({ path }) => path === 'household/members')) throw new Error('household/members was not there, so this is not the whole library');
-    checkDocuments(documents);
-    const backup = buildBackup(asked.project, capturedAt, documents);
-    const path = resolve(asked.out ?? join(HOME_FOLDER, backupName(capturedAt)));
     const recipes = recipeCount(documents);
+    report.recipes = recipes;
+    if (!documents.some(document => document.path === 'household/members')) throw new Error('household/members was not there, so this is not the whole library');
+    checkDocuments(documents, asked.project);
+    const backup = buildBackup(asked.project, capturedAt, documents);
     const { previous, refusal } = shrinkCheck(path, asked.project, recipes, asked['allow-shrink'] ?? false);
-    Object.assign(report, { recipes, previousRecipes: previous, documents: backup.count, file: path });
+    Object.assign(report, { previousRecipes: previous, documents: backup.count, file: path });
     if (refusal) {
       console.error(`BACKUP REFUSED, nothing was written or deleted: ${refusal}`);
       return 4;
     }
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     if (!asked.out) chmodSync(HOME_FOLDER, 0o700);
     save(path, backupText(backup));
     console.log(`Backed up ${recipes} recipes (${backup.count} documents); the last backup had ${previous ?? 'none to compare'}`);
     console.log(`File: ${path}`);
     console.log(`Size: ${statSync(path).size} bytes`);
+    return 0;
   } catch (thrown) {
     console.error(`BACKUP FAILED, no file was written: ${(thrown as Error).message}`);
     return 2;
   }
-  if (asked.keep === undefined) return 0;
+}
+
+function deleteOld(daily: number, project: string): number {
   try {
-    const removed = prune(HOME_FOLDER, asked.keep);
-    console.log(`Old backups deleted: ${removed.length}`);
+    console.log(`Old backups deleted: ${prune(homedir(), daily, project).length}`);
     return 0;
   } catch (thrown) {
     console.error(`The backup is written, but old backups were not deleted: ${(thrown as Error).message}`);

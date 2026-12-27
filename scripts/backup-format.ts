@@ -107,10 +107,24 @@ const COLLECTIONS = new Set(['household', 'recipes']);
 
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const within = (value: unknown, limit: number) => typeof value === 'number' && Math.abs(value) <= limit;
+const bytes = (text: string) => Buffer.byteLength(text);
+const reserved = (name: string) => /^__.*__$/.test(name);
+
+// Firestore's limits, as firebase.google.com/docs/firestore/quotas gives them.
+const MAX_DOCUMENT = 1_048_576;
+const MAX_VALUE = MAX_DOCUMENT - 89;
+const MAX_NAME = 1500;
+const MAX_DOCUMENT_NAME = 6144;
+const MAX_DEPTH = 20;
+const MAX_SUBCOLLECTIONS = 100;
+
+/** A document's name as Firestore counts it (firebase.google.com/docs/firestore/storage-size). */
+const nameSize = (path: string) => path.split('/').reduce((size, part) => size + bytes(part) + 1, 16);
 
 function isDocumentPath(path: string): boolean {
   const parts = path.split('/');
-  return parts.length % 2 === 0 && parts.every(part => part !== '' && part !== '.' && part !== '..' && !/^__.*__$/.test(part) && Buffer.byteLength(part) <= 1500);
+  return parts.length % 2 === 0 && parts.length / 2 <= MAX_SUBCOLLECTIONS + 1 && path.isWellFormed()
+    && parts.every(part => part !== '' && part !== '.' && part !== '..' && !reserved(part) && bytes(part) <= MAX_NAME);
 }
 
 function isTimestamp(value: unknown): boolean {
@@ -120,53 +134,93 @@ function isTimestamp(value: unknown): boolean {
   return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
 }
 
-/** One entry for each type Firestore stores. */
-const TYPES: Record<string, (value: unknown, depth: number) => boolean> = {
-  nullValue: value => value === null,
-  booleanValue: value => typeof value === 'boolean',
-  integerValue: value => typeof value === 'string' && /^-?\d{1,19}$/.test(value) && BigInt.asIntN(64, BigInt(value)) === BigInt(value),
-  doubleValue: value => Number.isFinite(value) || value === 'NaN' || value === 'Infinity' || value === '-Infinity',
-  timestampValue: isTimestamp,
-  stringValue: value => typeof value === 'string',
-  bytesValue: value => typeof value === 'string' && /^[A-Za-z0-9+/_-]*={0,2}$/.test(value),
-  referenceValue: value => {
-    const path = typeof value === 'string' && /^projects\/[^/]+\/databases\/[^/]+\/documents\/(.+)$/.exec(value)?.[1];
-    return Boolean(path) && isDocumentPath(path as string);
-  },
-  geoPointValue: value => isMap(value) && Object.entries(value).every(([key, at]) => (key === 'latitude' && within(at, 90)) || (key === 'longitude' && within(at, 180))),
-  arrayValue: (value, depth) => {
-    if (!isMap(value) || Object.keys(value).some(key => key !== 'values')) return false;
-    const { values = [] } = value;
-    // Firestore holds no list directly inside a list.
-    return Array.isArray(values) && values.every(item => isValue(item, depth) && !('arrayValue' in (item as Value)));
-  },
-  mapValue: (value, depth) => isMap(value) && Object.keys(value).every(key => key === 'fields') && areFields(value.fields ?? {}, depth + 1),
+/** The bytes a value takes in Firestore, or undefined when Firestore would not take it. */
+type Size = (value: unknown, depth: number, pathBytes: number) => number | undefined;
+const sized = (valid: boolean, size: number) => (valid ? size : undefined);
+
+const isVector = ({ __type__, value, ...more }: Record<string, unknown>) => {
+  const values = (value as { arrayValue?: { values?: unknown } } | undefined)?.arrayValue?.values;
+  return (__type__ as Value | undefined)?.stringValue === '__vector__' && !Object.keys(more).length
+    && Array.isArray(values) && values.length > 0 && values.length <= 2048
+    && values.every(item => isMap(item) && 'doubleValue' in item && valueSize(item, 1, 0) !== undefined);
 };
 
-function isValue(value: unknown, depth: number): boolean {
-  if (!isMap(value)) return false;
+/** One entry for each type Firestore stores. */
+const TYPES: Record<string, Size> = {
+  nullValue: value => sized(value === null, 1),
+  booleanValue: value => sized(typeof value === 'boolean', 1),
+  integerValue: value => sized(typeof value === 'string' && /^-?\d{1,19}$/.test(value) && BigInt.asIntN(64, BigInt(value)) === BigInt(value), 8),
+  doubleValue: value => sized(Number.isFinite(value) || value === 'NaN' || value === 'Infinity' || value === '-Infinity', 8),
+  timestampValue: value => sized(isTimestamp(value), 8),
+  stringValue: value => (typeof value === 'string' && value.isWellFormed() ? bytes(value) + 1 : undefined),
+  bytesValue: value => (typeof value === 'string' && /^[A-Za-z0-9+/_-]*={0,2}$/.test(value) && value.replace(/=+$/, '').length % 4 !== 1
+    ? Buffer.from(value, 'base64').length
+    : undefined),
+  referenceValue: value => {
+    const path = typeof value === 'string' && bytes(value) <= MAX_DOCUMENT_NAME && /^projects\/[^/]+\/databases\/[^/]+\/documents\/(.+)$/.exec(value)?.[1];
+    return path && isDocumentPath(path) ? nameSize(path) : undefined;
+  },
+  geoPointValue: value => sized(isMap(value) && Object.entries(value).every(([key, at]) => (key === 'latitude' && within(at, 90)) || (key === 'longitude' && within(at, 180))), 16),
+  arrayValue: (value, depth, pathBytes) => {
+    if (depth >= MAX_DEPTH || !isMap(value) || Object.keys(value).some(key => key !== 'values')) return undefined;
+    const { values = [] } = value;
+    if (!Array.isArray(values)) return undefined;
+    let size = 0;
+    for (const item of values) {
+      // Firestore holds no list directly inside a list.
+      const each = isMap(item) && !('arrayValue' in item) ? valueSize(item, depth + 1, pathBytes) : undefined;
+      if (each === undefined) return undefined;
+      size += each;
+    }
+    return size;
+  },
+  mapValue: (value, depth, pathBytes) => {
+    if (depth >= MAX_DEPTH || !isMap(value) || Object.keys(value).some(key => key !== 'fields')) return undefined;
+    const { fields = {} } = value;
+    if (!isMap(fields)) return undefined;
+    // The one reserved name Firestore takes: how it writes a vector.
+    if ('__type__' in fields) return isVector(fields) ? 8 * (fields.value as { arrayValue: { values: unknown[] } }).arrayValue.values.length : undefined;
+    return fieldsSize(fields, depth + 1, pathBytes);
+  },
+};
+
+function valueSize(value: unknown, depth: number, pathBytes: number): number | undefined {
+  if (!isMap(value)) return undefined;
   const [type, ...more] = Object.keys(value);
-  return !more.length && Object.hasOwn(TYPES, type ?? '') && TYPES[type](value[type], depth);
+  const size = !more.length && Object.hasOwn(TYPES, type ?? '') ? TYPES[type](value[type], depth, pathBytes) : undefined;
+  return size !== undefined && size <= MAX_VALUE ? size : undefined;
 }
 
-function areFields(fields: unknown, depth: number): boolean {
-  return depth <= 20 && isMap(fields) && Object.entries(fields).every(([name, value]) =>
-    name !== '' && (name === '__type__' || !/^__.*__$/.test(name)) && isValue(value, depth));
+function fieldsSize(fields: Record<string, unknown>, depth: number, pathBytes: number): number | undefined {
+  let size = 0;
+  for (const [name, value] of Object.entries(fields)) {
+    // A nested field's path is the names down to it, joined by dots.
+    const path = pathBytes + (pathBytes ? 1 : 0) + bytes(name);
+    if (name === '' || reserved(name) || !name.isWellFormed() || path > MAX_NAME) return undefined;
+    const each = valueSize(value, depth, path);
+    if (each === undefined) return undefined;
+    size += bytes(name) + 1 + each;
+  }
+  return size;
 }
 
 /**
- * Throws unless every document could be written back. It names a document by its place in the
- * list, never by anything in it.
+ * Throws unless every document could be written into `project` within Firestore's limits. It
+ * names a document by its place in the list, never by anything in it. Index limits depend on
+ * the project's settings, so they cannot be checked here.
  */
-export function checkDocuments(documents: StoredDocument[]): void {
+export function checkDocuments(documents: StoredDocument[], project: string): void {
   const seen = new Set<string>();
   documents.forEach((document: unknown, index) => {
     const fail = (why: string) => new Error(`Document ${index + 1} of ${documents.length} ${why}`);
-    if (!isMap(document) || typeof document.path !== 'string' || !isDocumentPath(document.path)) throw fail('has no well-formed path');
+    if (!isMap(document) || typeof document.path !== 'string' || !isDocumentPath(document.path)
+      || bytes(`${documentsRoot(project)}/${document.path}`) > MAX_DOCUMENT_NAME) throw fail('has no well-formed path');
     if (!COLLECTIONS.has(document.path.split('/')[0])) throw fail('is in a collection Julia does not keep');
     if (seen.has(document.path)) throw fail('is in the file twice');
     seen.add(document.path);
-    if (!areFields(document.fields, 0)) throw fail('has a value Firestore cannot store');
+    const size = isMap(document.fields) ? fieldsSize(document.fields, 0, 0) : undefined;
+    if (size === undefined) throw fail('has a field Firestore cannot store');
+    if (nameSize(document.path) + size + 32 > MAX_DOCUMENT) throw fail('is larger than Firestore allows');
   });
 }
 
@@ -250,15 +304,19 @@ function newestBackup(directory: string, project: string): Backup | undefined {
   return undefined;
 }
 
+/** Why the file at `path` is not this project's to replace, if there is one and it is not. */
+export function replaceRefusal(path: string, project: string): string | undefined {
+  if (!lstatSync(path, { throwIfNoEntry: false }) || readBackup(path)?.project === project) return undefined;
+  return `${path} is there and is not a backup of ${project}, so it is not replaced`;
+}
+
 /**
  * Why a library of `recipes` recipes must not be saved at `path`, if it must not, and the count
  * it was held against. A file is never replaced by one with fewer recipes. Against the last
  * backup, losing all of them or more than a fifth is refused unless `allowShrink`.
  */
 export function shrinkCheck(path: string, project: string, recipes: number, allowShrink: boolean): { previous: number | null; refusal?: string } {
-  const there = lstatSync(path, { throwIfNoEntry: false });
-  const replaced = there && readBackup(path);
-  if (there && !replaced) return { previous: null, refusal: `${path} is there and is not a readable backup, so it is not replaced` };
+  const replaced = readBackup(path);
   if (replaced && recipes < recipeCount(replaced.documents)) {
     const previous = recipeCount(replaced.documents);
     return { previous, refusal: `The library has ${recipes} recipes and ${path} has ${previous}. A backup is never replaced by a smaller one; move it, or give --out` };
@@ -292,20 +350,22 @@ export function insideCheckout(path: string, checkout: string): boolean {
   }
 }
 
-function isBackupFile(path: string): boolean {
-  try {
-    const { schemaVersion, documents } = JSON.parse(readFileSync(path, 'utf8')) as Backup;
-    return typeof schemaVersion === 'number' && Array.isArray(documents);
-  } catch {
-    return false;
-  }
-}
+/** Where the household's backups go, below the home directory. */
+export const BACKUP_FOLDER = ['.local', 'state', 'julia-backups'];
 
-/** Deletes old daily backups. Anything else in the folder, a link included, is left alone. */
-export function prune(directory: string, daily: number): string[] {
-  if (lstatSync(directory).isSymbolicLink()) throw new Error(`${directory} is a link, so nothing in it is deleted`);
+/**
+ * Deletes old daily backups of `project` from the default folder under `home`. Only whole,
+ * checksummed backups of that project go; nothing is deleted if a link is on the way there.
+ */
+export function prune(home: string, daily: number, project: string): string[] {
+  let directory = home;
+  for (const part of BACKUP_FOLDER) {
+    directory = join(directory, part);
+    if (lstatSync(directory).isSymbolicLink()) throw new Error(`${directory} is a link, so nothing is deleted`);
+  }
+  if (realpathSync(directory) !== join(realpathSync(home), ...BACKUP_FOLDER)) throw new Error(`${directory} is reached through a link, so nothing is deleted`);
   const backups = readdirSync(directory, { withFileTypes: true })
-    .filter(entry => entry.isFile() && DAILY_NAME.test(entry.name) && isBackupFile(join(directory, entry.name)))
+    .filter(entry => entry.isFile() && DAILY_NAME.test(entry.name) && readBackup(join(directory, entry.name))?.project === project)
     .map(entry => entry.name);
   const names = expired(backups, daily);
   for (const name of names) unlinkSync(join(directory, name));

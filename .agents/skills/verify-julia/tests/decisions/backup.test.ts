@@ -84,12 +84,12 @@ test("If recipes are deleted, I can get them back from yesterday's backup.", { t
 
   await wipe();
   assert.equal(await stored(), '[]');
-  run('restore.ts', file, '--emulator', host, '--project', project);
+  run('restore.ts', file, '--emulator', host, '--project', project, '--i-know-it-may-be-partial');
   assert.equal(await stored(), before);
 
   // A recipe kept after the backup is not deleted by restoring.
   await writeDocuments(database, [{ path: 'recipes/since', fields: recipe('since') }]);
-  run('restore.ts', file, '--emulator', host, '--project', project);
+  run('restore.ts', file, '--emulator', host, '--project', project, '--i-know-it-may-be-partial');
   const after = await readDatabase(database);
   assert.equal(after.length, backup.count + 1);
   assert.ok(after.some(document => document.path === 'recipes/since'));

@@ -8,7 +8,7 @@ import test, { after, before, beforeEach, type TestContext } from 'node:test';
 
 import { startEmulators } from '../lib/firebase-emulators.ts';
 import { connect, readDatabase, writeDocuments, type Database } from './backup-firestore.ts';
-import { backupText, buildBackup, documentsRoot, type StoredDocument } from './backup-format.ts';
+import { backupText, buildBackup, documentsRoot, type Fields, type StoredDocument, type Value } from './backup-format.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 let emulators: Awaited<ReturnType<typeof startEmulators>>;
@@ -123,4 +123,44 @@ test('one bad value anywhere in a file means nothing is restored', async () => {
     assert.equal(run.status, 1, `${what}: ${run.stdout}${run.stderr}`);
     assert.deepEqual(await readDatabase(database), [], what);
   }
+});
+
+const text = (stringValue: string) => ({ stringValue });
+const nested = (levels: number): Value => (levels === 0 ? text('bottom') : { mapValue: { fields: { d: nested(levels - 1) } } });
+const restore = (documents: StoredDocument[], more: string[] = []) => {
+  const file = join(folder, 'limits.json');
+  writeFileSync(file, backupText(buildBackup(project, 'now', documents)));
+  return command('restore.ts', [file, '--emulator', host, '--project', project, ...more]);
+};
+
+test("a value over one of Firestore's limits means nothing is restored", async () => {
+  const over: [string, Fields][] = [
+    ['a long field name', { ['n'.repeat(1501)]: text('x') }],
+    ['a long field path', { ['a'.repeat(800)]: { mapValue: { fields: { ['b'.repeat(800)]: text('x') } } } }],
+    ['too deep', { deep: nested(21) }],
+    ['too large', { a: text('x'.repeat(600_000)), b: text('x'.repeat(600_000)) }],
+    ['half a character', { a: text('\ud800') }],
+    ['a reserved map', { m: { mapValue: { fields: { __type__: text('other') } } } }],
+    ['bytes that are not base64', { b: { bytesValue: 'A' } }],
+  ];
+  for (const [what, fields] of over) {
+    const run = restore([...recipes(200), { path: 'recipes/zz', fields }]);
+    assert.equal(run.status, 1, `${what}: ${run.stdout}${run.stderr}`);
+    assert.deepEqual(await readDatabase(database), [], what);
+  }
+});
+
+test('values at the limits are restored', async () => {
+  const run = restore([{ path: `recipes/${'i'.repeat(1500)}`, fields: { ['n'.repeat(1500)]: text('x'), deep: nested(20), big: text('x'.repeat(1_000_000)) } }]);
+  assert.equal(run.status, 0, run.stderr);
+});
+
+test('a restore too large to be all or nothing asks first', async () => {
+  const refused = restore(recipes(501));
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /--i-know-it-may-be-partial/);
+  assert.deepEqual(await readDatabase(database), []);
+  const run = restore(recipes(501), ['--i-know-it-may-be-partial']);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal((await readDatabase(database)).length, 501);
 });

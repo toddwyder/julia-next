@@ -69,15 +69,23 @@ test('a reference follows its document into the restored project', () => {
 /** One backup a day for 60 days ending Sunday 2026-12-27. */
 const days = Array.from({ length: 60 }, (_, ago) => `julia-${new Date(Date.UTC(2026, 11, 27 - ago)).toISOString().slice(0, 10)}.json`);
 
+/** A home directory with a default backup folder in it. */
+function home(t: TestContext) {
+  const root = folder(t);
+  const backups = join(root, '.local', 'state', 'julia-backups');
+  mkdirSync(backups, { recursive: true });
+  return { root, backups };
+}
+
 test('old backups go, the newest seven and four weekly ones stay', t => {
   const kept = days.filter(name => !expired(days, 7).includes(name));
   assert.deepEqual(kept, [...days.slice(0, 7), 'julia-2026-12-20.json', 'julia-2026-12-13.json', 'julia-2026-12-06.json', 'julia-2026-11-29.json']);
-  const directory = folder(t);
+  const { root, backups } = home(t);
   const backup = backupText(buildBackup('p', 'now', []));
-  for (const name of [...days, 'julia-2026-01-01.json.bak']) writeFileSync(join(directory, name), backup);
-  writeFileSync(join(directory, 'notes.txt'), '');
-  assert.equal(prune(directory, 7).length, 49);
-  assert.deepEqual(readdirSync(directory).toSorted(), [...kept, 'julia-2026-01-01.json.bak', 'notes.txt'].toSorted());
+  for (const name of [...days, 'julia-2026-01-01.json.bak']) writeFileSync(join(backups, name), backup);
+  writeFileSync(join(backups, 'notes.txt'), '');
+  assert.equal(prune(root, 7, 'p').length, 49);
+  assert.deepEqual(readdirSync(backups).toSorted(), [...kept, 'julia-2026-01-01.json.bak', 'notes.txt'].toSorted());
 });
 
 const command = (script: string, ...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, script), ...args], { encoding: 'utf8' });
@@ -109,26 +117,33 @@ test('a practice run cannot replace a household backup file', () => {
   assert.equal(command('backup.ts', '--emulator', '127.0.0.1:1', '--project', 'demo-julia').status, 1);
 });
 
-test('pruning deletes only real backup files, never through a link', t => {
-  const directory = folder(t);
-  const elsewhere = folder(t);
+test('pruning deletes only whole backups of this project, never through a link', t => {
+  const { root, backups } = home(t);
   const backup = backupText(buildBackup('p', 'now', []));
-  writeFileSync(join(elsewhere, 'target.json'), backup);
-  // Old enough to go, if their names were all that was looked at.
-  symlinkSync(join(elsewhere, 'target.json'), join(directory, 'julia-2020-01-06.json'));
-  writeFileSync(join(directory, 'julia-2020-01-07.json'), 'not a backup');
-  writeFileSync(join(directory, 'julia-2020-01-08.json'), '{"schemaVersion":"one"}');
-  mkdirSync(join(directory, 'julia-2020-01-09.json'));
-  for (const name of days) writeFileSync(join(directory, name), backup);
-  const removed = prune(directory, 7);
+  const elsewhere = join(folder(t), 'target.json');
+  writeFileSync(elsewhere, backup);
+  // Each is old enough to go, if its name were all that was looked at.
+  symlinkSync(elsewhere, join(backups, 'julia-2020-01-01.json'));
+  writeFileSync(join(backups, 'julia-2020-01-02.json'), 'not a backup');
+  writeFileSync(join(backups, 'julia-2020-01-03.json'), '{"schemaVersion":1,"documents":[]}');
+  writeFileSync(join(backups, 'julia-2020-01-04.json'), backup.replace('"now"', '"then"'));
+  writeFileSync(join(backups, 'julia-2020-01-05.json'), backupText(buildBackup('another', 'now', [])));
+  mkdirSync(join(backups, 'julia-2020-01-06.json'));
+  for (const name of days) writeFileSync(join(backups, name), backup);
+  const removed = prune(root, 7, 'p');
   assert.ok(removed.length && removed.every(name => name.startsWith('julia-2026-')), removed.join());
-  for (const day of ['06', '07', '08', '09']) assert.ok(readdirSync(directory).includes(`julia-2020-01-${day}.json`), day);
+  for (const day of [1, 2, 3, 4, 5, 6]) assert.ok(readdirSync(backups).includes(`julia-2020-01-0${day}.json`), `${day}`);
 
-  const link = join(folder(t), 'linked');
-  symlinkSync(directory, link);
-  const before = readdirSync(directory);
-  assert.throws(() => prune(link, 1), /link/);
-  assert.deepEqual(readdirSync(directory), before);
+  // A link anywhere between the home directory and the folder.
+  for (const part of ['.local', join('.local', 'state'), join('.local', 'state', 'julia-backups')]) {
+    const real = home(t);
+    for (const name of days) writeFileSync(join(real.backups, name), backup);
+    const linked = folder(t);
+    mkdirSync(join(linked, part, '..'), { recursive: true });
+    symlinkSync(join(real.root, part), join(linked, part));
+    assert.throws(() => prune(linked, 1, 'p'), /link/, part);
+    assert.equal(readdirSync(real.backups).length, days.length, part);
+  }
 });
 
 test('a damaged file is reported by its place, never by what it says', t => {
@@ -155,4 +170,60 @@ test('a backup is never written inside a checkout of this repository', t => {
     assert.match(run.stderr, /repository/);
   }
   assert.match(readFileSync(join(root, '.gitignore'), 'utf8'), /^julia-\?\?\?\?-\?\?-\?\?\.json$/m);
+});
+
+/** A port that was free a moment ago: nothing answers there. */
+async function deadPort() {
+  const server = createServer();
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as { port: number };
+  await new Promise(done => server.close(done));
+  return port;
+}
+const lastLine = (output: string) => JSON.parse(output.trim().split('\n').at(-1)!);
+const practice = async (out: string, ...more: string[]) =>
+  command('backup.ts', '--emulator', `127.0.0.1:${await deadPort()}`, '--project', 'demo-julia', '--out', out, ...more);
+
+test('a practice run cannot write over anything that is not its own backup', async t => {
+  const directory = folder(t);
+  const household = backupText(buildBackup('julia-home-261225', 'now', []));
+  for (const [name, content] of [['household.json', household], ['notes.txt', 'keep me'], ['damaged.json', household.slice(0, 20)]]) {
+    const out = join(directory, name);
+    writeFileSync(out, content);
+    const run = await practice(out);
+    assert.equal(run.status, 1, `${name}: ${run.stderr}`);
+    assert.equal(readFileSync(out, 'utf8'), content);
+  }
+  // An emulator cannot call itself the household, whose backups those would then pass for.
+  const named = command('backup.ts', '--emulator', `127.0.0.1:${await deadPort()}`, '--out', join(directory, 'new.json'));
+  assert.equal(named.status, 1, named.stderr);
+  // Nor leave a file where tomorrow's household backup will go.
+  const { root, backups } = home(t);
+  const run = spawnSync(process.execPath, [join(import.meta.dirname, 'backup.ts'), '--emulator', `127.0.0.1:${await deadPort()}`, '--project', 'demo-julia', '--out', join(backups, 'julia-2027-01-01.json')], { encoding: 'utf8', env: { ...process.env, HOME: root } });
+  assert.equal(run.status, 1, run.stderr);
+});
+
+test('a second backup does not start while one is running', async t => {
+  const directory = folder(t);
+  const lock = join(directory, '.backup.lock');
+  writeFileSync(lock, String(process.pid));
+  const held = await practice(join(directory, 'b.json'));
+  assert.equal(held.status, 1, held.stderr);
+  assert.match(held.stderr, /already running/);
+  assert.equal(readFileSync(lock, 'utf8'), String(process.pid));
+  // The one that left this lock has ended.
+  writeFileSync(lock, String(spawnSync(process.execPath, ['-e', '']).pid));
+  const stale = await practice(join(directory, 'b.json'));
+  assert.equal(stale.status, 2, stale.stderr);
+  assert.equal(existsSync(lock), false);
+});
+
+test('every way a backup ends says so in its last line, with the recipe count or null', async t => {
+  const directory = folder(t);
+  const refused = command('backup.ts', '--nonsense');
+  assert.deepEqual(lastLine(refused.stdout), { exit: 1, recipes: null });
+  const unread = await practice(join(directory, 'b.json'));
+  assert.equal(unread.status, 2, unread.stderr);
+  assert.equal(lastLine(unread.stdout).exit, 2);
+  assert.equal(lastLine(unread.stdout).recipes, null);
 });
