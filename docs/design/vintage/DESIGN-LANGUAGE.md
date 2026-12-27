@@ -108,8 +108,8 @@ buttons, and `#C35231` for anything terracotta that is a button or title.
 | Sage (via opacity) | `#2D5A27` at 50 % opacity over cream (≈ `#96AC94`) | "Import" and "Add" buttons when their input is empty `[screenshot 01, 03]`. These are `disabled:opacity-50`, not a separate colour. | `[component: page.tsx, AddItemInput]` |
 | Sage (spec only) | `#768B73` | Named "sage-muted" in the spec for toggles and status; not found in any component | `[DESIGN.md]` |
 | Warm grey: menu tab fill | `#EAE8E7` | Active menu pill ("End of summer" in `05`), archived-menus drawer, autocomplete hover | `[component: MenuSelectorDrawer, AddItemInput]` |
-| Pale peach: error banner fill | `#FDF3EB` | Import / sync error banners (with `#C35231` text and border) | `[component: page.tsx, shopping/page, menus/page]` |
-| Terracotta hover | `#A33E20` | Hover state of every solid terracotta button | components, 4 uses in `[live-css]` |
+| Pale peach: error banner fill | `#FDF3EB` | Import / sync error banners (`#C35231` border; text in `#A33E20`, which passes WCAG AA) | `[component: page.tsx, shopping/page, menus/page]` |
+| Terracotta hover | `#A33E20` | Hover state of every solid terracotta button; terracotta text in empty states and error banners | components, 4 uses in `[live-css]` |
 | Green hover / pressed | `#1E3C1A`, `#1E3D1B` | Hover of "EXIT CART" and "Begin Ideation" | `[component: ShoppingListDisplay, EntryBriefForm]` |
 | Darker green (nutrition panel) | `#1E3E2B` heading, `#1B3B2B` button, on `#F7F5F0` panel with `#E5E0D8` border | The nutrition section below "Preparation" (not screenshotted) | `[component: RecipeNutritionSection]` |
 | Ambiguous-ingredient text | `#C05C46` | Ingredient rows the parser was unsure about | `[component: RecipeContent]` |
@@ -173,7 +173,7 @@ Centred stack, 8 px top padding, 24 px bottom padding, then a full-width hairlin
 2. **`❧ The Julia Cookbook ☙`** in Playfair Display, bold, uppercase, `tracking-widest`
    (0.1em), 12 px (14 px tablet+), forest green `#2D4F36`.
 3. **`established 1961`** in Playfair Display, 10 px (12 px tablet+), regular weight,
-   lowercase italic, `tracking-wide`, ink at 50 % opacity.
+   lowercase italic, `tracking-wide`, ink at 70 % opacity (50 % was below WCAG AA).
 4. A tiny 64 px-wide centred hairline at half the divider opacity, 4 px below.
 
 ### 4.2 Navigation tabs
@@ -293,7 +293,8 @@ no shadow.
 - **Prep Execution Engine card** (`06`): 24 px padding, **1 px solid `#2D5A27`
   border**, 32 px bottom margin. `[component: prep/page]`
 - **Empty / error states**: dashed 1 px terracotta border at 40 % on cream, centred
-  Playfair heading in terracotta. `[component: page.tsx, menus/page]`
+  Playfair heading in terracotta hover `#A33E20` (`#C35231` text on cream paper is below WCAG AA).
+  `[component: page.tsx, menus/page]`
 - **Cook-mode step-ingredients panel** (`09`): 10 % green fill, 1 px green at 30 %
   border, Playfair bold 20–24 px green text, items separated by 16 px, no commas.
   `[component: CookModeView]`

@@ -62,7 +62,8 @@ html:has(.shell) {
   text-decoration: none;
   text-align: center;
 }
-.addButton { color: #fffdf8; background: #a24f3f; border-color: #a24f3f; }
+/* Two classes: the recipe pages colour their links, which would put dark ink on this red. */
+.commands .addButton { color: #fffdf8; background: #a24f3f; border-color: #a24f3f; }
 .addButton:hover { background: #893e31; }
 .importButton:hover { background: #ffffff15; }
 .navNotice { position: fixed; z-index: 10; bottom: 20px; left: 50%; transform: translateX(-50%); width: min(90%, 500px); padding: 12px 20px; background: var(--ap-clean); border: 1px solid var(--ap-umber); display: flex; gap: 20px; justify-content: space-between; box-shadow: 0 6px 22px #2e211922; font-size: 16px; }
