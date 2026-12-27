@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
-  disk, isLogFile, judgeWorktree, openPull, parseArgs, parseWorktrees, refusal, sessionFolder,
+  disk, ghCommand, judgeWorktree, openPull, parseArgs, parsePulls, parseWorktrees, rebuildable, refusal, sessionFolder,
   type Pull, type WorktreeFacts,
 } from './clean-server-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
@@ -15,7 +15,7 @@ const GB = 1024 ** 3;
 const HOUR = 3_600_000;
 const finished: WorktreeFacts = {
   main: false, locked: false, name: 't3-a', branch: 't3/done', inUse: false, idleMs: 3 * HOUR,
-  changes: 0, midOperation: false, onGitHub: true, secrets: [],
+  changes: 0, holdsCheckout: false, hidden: 0, midOperation: false, onGitHub: true, valuables: [],
 };
 const action = (facts: Partial<WorktreeFacts>) => judgeWorktree({ ...finished, ...facts }).action;
 
@@ -36,7 +36,7 @@ test('a finished worktree is removed; one still being worked on is kept', () => 
 });
 
 test('work that exists only here is never removed, and a person is told why', () => {
-  for (const onlyHere of [{ changes: 1 }, { onGitHub: false }, { midOperation: true }, { secrets: ['.env.local'] }]) {
+  for (const onlyHere of [{ changes: 1 }, { onGitHub: false }, { midOperation: true }, { holdsCheckout: true }, { hidden: 1 }, { valuables: ['.env.local'] }]) {
     assert.equal(action(onlyHere), 'human', JSON.stringify(onlyHere));
   }
 });
@@ -47,7 +47,8 @@ test('an open pull request is found by branch, or by the commit of a detached ch
     { number: 2, headRefName: 't3/merged', headRefOid: 'bbb', state: 'MERGED', isCrossRepository: false },
     { number: 3, headRefName: 'main', headRefOid: 'ccc', state: 'OPEN', isCrossRepository: true },
   ];
-  const trees = parseWorktrees('worktree /a\nHEAD x\nbranch refs/heads/t3/open\n\nworktree /b\nHEAD aaa\ndetached\n\nworktree /c\nHEAD bbb\nbranch refs/heads/t3/merged\n\nworktree /d\nHEAD x\nbranch refs/heads/main\nlocked why\n\n');
+  const listing = [['/a', 'HEAD x', 'branch refs/heads/t3/open'], ['/b', 'HEAD aaa', 'detached'], ['/c', 'HEAD bbb', 'branch refs/heads/t3/merged'], ['/d', 'HEAD x', 'branch refs/heads/main', 'locked why']];
+  const trees = parseWorktrees(listing.map(([path, ...rest]) => [`worktree ${path}`, ...rest, '', ''].join('\0')).join(''));
   assert.deepEqual(trees.map(tree => openPull(tree, pulls)?.number), [1, 1, undefined, undefined]);
   assert.equal(trees[3].locked, true);
 });
@@ -85,7 +86,7 @@ test('refuses a symlink that leads out, at the path or above it', () => {
     assert.equal(check(join(root, 'real', 'child')), null);
     assert.match(check(join(root, 'out'))!, /symlink/);
     assert.match(check(join(root, 'out', 'child'))!, /symlink/);
-    assert.equal(check(join(base, 'alias', 'real'), join(base, 'alias')), null);
+    assert.match(check(join(base, 'alias', 'real'), join(base, 'alias'))!, /symlink/);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -101,9 +102,17 @@ test('a session folder is gone only when no folder on disk could have named it',
   assert.equal(sessionFolder(`-home-${'x'.repeat(200)}`, read), 'unknown');
 });
 
-test('only log files are taken from the log folder', () => {
-  for (const name of ['a.log', 'server.trace.ndjson', 'server.trace.ndjson.10']) assert.equal(isLogFile(name), true, name);
-  for (const name of ['settings.json', 'state.sqlite', 'log']) assert.equal(isLogFile(name), false, name);
+test('only rebuildable folders may be lost with a worktree', () => {
+  for (const entry of ['node_modules/', 'a/b/.next/', 'dist/x.js', '.agents/skills/x/.e2e/']) assert.equal(rebuildable(entry), true, entry);
+  for (const entry of ['cache/', '.env.local', 'dist', 'next-env.d.ts', 'mybuild/']) assert.equal(rebuildable(entry), false, entry);
+});
+
+test('GitHub is asked about this repository by name, and a cut-off answer is refused', () => {
+  const { args, env } = ghCommand({ GH_REPO: 'someone/else', GH_HOST: 'x', PATH: '/bin' });
+  assert.equal(args[args.indexOf('--repo') + 1], 'toddwyder/julia-next');
+  assert.deepEqual(env, { PATH: '/bin' });
+  assert.throws(() => parsePulls(JSON.stringify(Array(10_000).fill({}))), /not complete/);
+  assert.throws(() => parsePulls('{"message":"API rate limit exceeded"}'), /not complete/);
 });
 
 test('the disk warns above 80% full or under 10 GB free', () => {

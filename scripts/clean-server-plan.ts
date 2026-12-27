@@ -3,7 +3,7 @@
 import { isAbsolute, resolve, sep } from 'node:path';
 
 export const HOUR = 3_600_000;
-export const IDLE = { worktree: 2 * HOUR, session: 24 * HOUR, temp: 24 * HOUR, verifyRun: 48 * HOUR, log: 14 * 24 * HOUR };
+export const IDLE = { worktree: 2 * HOUR, session: 24 * HOUR, temp: 24 * HOUR, verifyRun: 48 * HOUR };
 export const DISK_LIMIT = { percent: 80, freeGb: 10 };
 const GB = 1024 ** 3;
 
@@ -22,10 +22,13 @@ export type Pull = { number: number; headRefName: string; headRefOid: string; st
 
 export type Worktree = { path: string; head: string; branch?: string; locked: boolean; prunable: boolean };
 
-/** Reads `git worktree list --porcelain`. The first entry is the main checkout. */
+/**
+ * Reads `git worktree list --porcelain -z`, where a NUL ends a line and an empty line ends a
+ * worktree, so a path may hold anything. The first entry is the main checkout.
+ */
 export function parseWorktrees(porcelain: string): Worktree[] {
-  return porcelain.split('\n\n').filter(Boolean).map(block => {
-    const lines = block.split('\n');
+  return porcelain.split('\0\0').filter(Boolean).map(block => {
+    const lines = block.split('\0');
     const value = (key: string) => lines.find(line => line.startsWith(`${key} `))?.slice(key.length + 1);
     const has = (key: string) => lines.some(line => line === key || line.startsWith(`${key} `));
     return {
@@ -54,12 +57,16 @@ export type WorktreeFacts = {
   idleMs: number;
   /** `git status --porcelain`, untracked files included. */
   changes: number;
+  /** Another worktree or git checkout sits somewhere inside it. */
+  holdsCheckout: boolean;
+  /** Files git is told not to look at (assume-unchanged, skip-worktree). */
+  hidden: number;
   /** A merge, rebase, cherry-pick or bisect is half done. */
   midOperation: boolean;
-  /** HEAD is on a branch of origin, or inside a merged or closed pull request. */
+  /** HEAD is on a branch of origin, or is the head of its branch's merged or closed pull request. */
   onGitHub: boolean;
-  /** Ignored credential files that the main checkout does not hold an identical copy of. */
-  secrets: string[];
+  /** Ignored files that nothing would rebuild. */
+  valuables: string[];
 };
 
 export type Verdict = { action: 'remove' | 'keep' | 'human'; reason: string };
@@ -74,10 +81,12 @@ export function judgeWorktree(tree: WorktreeFacts): Verdict {
   if (tree.openPull !== undefined) return keep(`PR #${tree.openPull} is open`);
   if (tree.inUse) return keep('a running process is using it');
   if (tree.idleMs < IDLE.worktree) return keep('changed in the last 2 hours');
+  if (tree.holdsCheckout) return human('another checkout is inside it');
   if (tree.changes) return human(`${tree.changes} uncommitted change(s)`);
+  if (tree.hidden) return human(`${tree.hidden} file(s) marked for git to ignore edits to`);
   if (tree.midOperation) return human('a merge or rebase is half done');
   if (!tree.onGitHub) return human('has commits that are not on GitHub');
-  if (tree.secrets.length) return human(`holds its own ${tree.secrets.join(', ')}`);
+  if (tree.valuables.length) return human(`holds ignored files that would be lost: ${tree.valuables.slice(0, 4).join(', ')}${tree.valuables.length > 4 ? ` and ${tree.valuables.length - 4} more` : ''}`);
   return { action: 'remove', reason: 'clean, and every commit is on GitHub' };
 }
 
@@ -93,8 +102,8 @@ export function refusal(path: string, real: string, root: string, realRoot: stri
   // "/tmp/julia-x" has two segments; anything shorter is a whole top-level directory.
   if (path.split(sep).filter(Boolean).length < 2 || root.split(sep).filter(Boolean).length < 1) return 'path is too short';
   if (!inside(path, root)) return 'outside the folder being cleaned';
-  // The root may itself sit behind a symlink; below it, nothing may.
-  if (real !== realRoot + path.slice(root.length)) return 'a symlink leads somewhere else';
+  // Neither the folder being cleaned nor anything below it may be reached through a symlink.
+  if (realRoot !== root || real !== path) return 'a symlink leads somewhere else';
   return null;
 }
 
@@ -128,9 +137,6 @@ export function sessionFolder(name: string, subfolders: (path: string) => string
   return unreadable ? 'unknown' : 'gone';
 }
 
-/** T3 writes `x.log`, `x.ndjson` and rotated `x.log.1`. Anything else in its log folder is left. */
-export const isLogFile = (name: string) => /\.(log|ndjson)(\.\d+)?$/.test(name);
-
 export const gb = (bytes: number) => `${(bytes / GB).toFixed(2)} GB`;
 
 export type Disk = { used: number; free: number };
@@ -141,4 +147,34 @@ export function disk({ used, free }: Disk): { summary: string; warning?: string 
   const summary = `Disk: ${percent}% full, ${(free / GB).toFixed(1)} GB free`;
   if (percent <= DISK_LIMIT.percent && free >= DISK_LIMIT.freeGb * GB) return { summary };
   return { summary, warning: `WARNING: the server disk is ${percent}% full with ${(free / GB).toFixed(1)} GB free (limit: over ${DISK_LIMIT.percent}% full or under ${DISK_LIMIT.freeGb} GB free).` };
+}
+
+/** Folders whose contents a build or a test run makes again. */
+const REBUILDABLE = new Set(['node_modules', '.next', '.turbo', 'dist', 'build', 'coverage', '.e2e', 'test-results', 'playwright-report']);
+
+/** `entry` is a line of `git ls-files --directory`: a folder ends in a slash. */
+export const rebuildable = (entry: string) => entry.split('/').slice(0, -1).some(folder => REBUILDABLE.has(folder));
+
+/** The names session folders of Julia's own worktrees start with. */
+export const sessionPrefixes = (home: string, scratch: string) =>
+  [`${home}/.t3/worktrees/julia-next`, scratch].map(folder => `${encodePath(folder)}-`);
+
+/** Julia's scratch folder also holds work for other projects, which is theirs. */
+export const isJuliaSession = (name: string, prefixes: string[]) =>
+  prefixes.some(prefix => name.startsWith(prefix)) && !/moneypenny/i.test(name);
+
+const REPOSITORY = 'toddwyder/julia-next';
+const PULL_LIMIT = 10_000;
+
+/** The repository is named, so that neither the folder nor the environment can pick another. */
+export function ghCommand(environment: Record<string, string | undefined>): { args: string[]; env: Record<string, string | undefined> } {
+  const { GH_REPO: _repo, GH_HOST: _host, ...env } = environment;
+  return { args: ['pr', 'list', '--repo', REPOSITORY, '--state', 'all', '--limit', String(PULL_LIMIT), '--json', 'number,headRefName,headRefOid,state,isCrossRepository'], env };
+}
+
+/** A list cut off at the limit could be missing the open pull request that protects a worktree. */
+export function parsePulls(json: string): Pull[] {
+  const pulls: unknown = JSON.parse(json);
+  if (!Array.isArray(pulls) || pulls.length >= PULL_LIMIT) throw new Error('the pull request list is not complete');
+  return pulls as Pull[];
 }
