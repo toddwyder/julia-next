@@ -16,7 +16,8 @@ test.beforeEach(emptyLibrary);
 // here instead, by the app's own reading handler with a clock the test sets. No request
 // leaves for the AI: each one is counted, then refused. The household counts up to a limit of 2 in the emulators.
 // The demonstration library keeps no count, so there the limit is 0.
-test('At today’s reading limit nothing I pasted is lost, and Keep saves it as written.', { tags: ['household'], timeout: 300_000 }, async ({ app, browser, screen }) => {
+// At today’s limit nothing pasted is lost, and Keep saves it as written.
+test("Julia reads at most about 200 recipes a day, then tells the person plainly that today's limit is reached and to try tomorrow.", { tags: ['household'], timeout: 300_000 }, async ({ app, browser, screen }) => {
   let asked = 0;
   let now = Date.parse('2026-12-27T07:50:00Z'); // 26 December, 23:50 Pacific.
   const ai = async (): Promise<never> => {

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
-import { householdEmulator, TODD } from '../../../../../lib/household-emulator.ts';
-import { readingAnswer } from '../../../../../lib/import-review.js';
-import { SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
+import { householdEmulator, TODD } from '../household-emulator.ts';
+import { readingAnswer } from '../import-review.js';
+import { SAMPLE_RECIPE } from './stand-in.js';
 
 // The count lives in Firestore, whose address is read as the handler loads, so the emulators start first.
 const household = await householdEmulator();
 Object.assign(process.env, household.env);
-const { handleRecipeReading } = await import('../../../../../lib/recipe-reading/handle-request.ts');
+const { handleRecipeReading } = await import('./handle-request.ts');
 after(() => household.stop());
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -19,7 +19,7 @@ function signedIn() {
 }
 
 // No request leaves this test for the AI: each one is counted, then refused.
-test("Julia reads at most about 200 recipes a day, then tells the person plainly that today's limit is reached and to try tomorrow.", async () => {
+test('the third read of a day with a limit of 2 asks no AI and says so; midnight Pacific starts a new day', async () => {
   let asked = 0;
   const fetchImpl = async (): Promise<never> => {
     asked += 1;
