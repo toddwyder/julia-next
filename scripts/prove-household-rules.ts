@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Proves firestore.rules over the storage API itself: a household identity can
 // create and read a recipe, and a signed-in stranger, a signed-out browser, and
-// an overwrite are all refused. Runs against the local emulators today and
+// half an overwrite are all refused. Runs against the local emulators today and
 // against the real project once its service account exists.
 //
 //   node scripts/prove-household-rules.ts [--target emulator|project]
@@ -181,7 +181,8 @@ async function main() {
     const read = await send(recipeUrl, { token: member.idToken });
     check('the household member reads it back', 200, read.status);
     check('the stored title is the one that was saved', TITLE, JSON.parse(read.text).fields?.title?.stringValue);
-    check('a stored recipe cannot be overwritten', 'not 200', (await send(recipeUrl, { token: member.idToken, method: 'PATCH', body: documentBody(DOCUMENT, 'Changed') })).status === 200 ? 200 : 'not 200');
+    check('a stored recipe cannot be replaced by half a recipe', 'not 200', (await send(recipeUrl, { token: member.idToken, method: 'PATCH', body: { fields: { title: { stringValue: 'Changed' } } } })).status === 200 ? 200 : 'not 200');
+    check('the household member changes the recipe', 200, (await send(recipeUrl, { token: member.idToken, method: 'PATCH', body: documentBody(DOCUMENT, 'Changed') })).status);
     check('a stored recipe cannot be deleted', 'not 200', (await send(recipeUrl, { token: member.idToken, method: 'DELETE' })).status === 200 ? 200 : 'not 200');
     check('a stranger straight to storage is refused', 403, (await send(`${where.firestore}/recipes/stranger-recipe`, { token: stranger.idToken, method: 'PATCH', body: documentBody('stranger-recipe', 'Intruder') })).status);
     check('a stranger cannot read the library', 403, (await send(recipeUrl, { token: stranger.idToken })).status);

@@ -33,8 +33,8 @@ service cloud.firestore {
         && recipe.reading.steps is list && recipe.reading.steps.size() <= 200);
     }
 
-    // A recipe is written once, whole. There is no update or delete yet, so a
-    // retried save can never change or split a stored recipe.
+    // A recipe is always written whole, and keeps its id and the day it was
+    // kept. An edit replaces it. There is no delete yet.
     function isCompleteRecipe(id) {
       let recipe = request.resource.data;
       return recipe.keys().hasOnly(['id', 'title', 'ingredients', 'steps', 'createdAt', 'yield', 'totalMinutes', 'source', 'reading'])
@@ -55,6 +55,8 @@ service cloud.firestore {
     match /recipes/{id} {
       allow read: if isHousehold();
       allow create: if isHousehold() && isCompleteRecipe(id);
+      allow update: if isHousehold() && isCompleteRecipe(id)
+        && request.resource.data.createdAt == resource.data.createdAt;
     }
   }
 }

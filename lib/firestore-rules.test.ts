@@ -45,12 +45,21 @@ test('no browser can change the household list, even a member\'s', async () => {
   await assertFails(deleteDoc(doc(db, 'household', 'members')));
 });
 
-test('a stored recipe cannot be overwritten, changed or deleted', async () => {
+test('either member can change a kept recipe, and nobody can delete it', async () => {
+  await stored('r1');
+  await assertSucceeds(setDoc(doc(household.as(KATINA), 'recipes', 'r1'), recipe('r1', { title: 'Something else' })));
+  await assertSucceeds(getDoc(doc(household.as(TODD), 'recipes', 'r1')));
+  await assertFails(deleteDoc(doc(household.as(TODD), 'recipes', 'r1')));
+});
+
+test('a change must leave a whole recipe with the day it was kept, and only a member may make it', async () => {
   await stored('r1');
   const db = household.as(TODD);
-  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { title: 'Something else' })));
-  await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { title: 'Something else' }));
-  await assertFails(deleteDoc(doc(db, 'recipes', 'r1')));
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { title: '  ' })));
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { createdAt: '2027-01-01T00:00:00.000Z' })));
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { id: 'other-id' })));
+  await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { createdBy: TODD.email }));
+  await assertFails(setDoc(doc(household.as(STRANGER), 'recipes', 'r1'), recipe('r1', { title: 'Intruder' })));
 });
 
 test('only a whole recipe stored under its own id is accepted', async () => {
