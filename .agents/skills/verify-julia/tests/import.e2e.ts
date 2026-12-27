@@ -162,3 +162,20 @@ for (const width of [390, 1440]) {
     expect(review.scrollsInside).toBe(false);
   });
 }
+
+// A quick hand, or a test, can type before the page's scripts have run. The page
+// used to take the words and then lose them, so Read recipe opened no review.
+test('a recipe pasted while the page is still loading is not lost', async ({ browser, screen }) => {
+  let release;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await browser.route(/\/_next\/.*\.js/, async route => {
+    await held;
+    await route.fallback();
+  });
+  await browser.goto('/recipes/import', { waitUntil: 'domcontentloaded' });
+  const typing = screen.getByLabel(BOX).fill('Early Toast\nIngredients\n2 slices bread\nMethod\nToast the bread.');
+  setTimeout(release, 3000);
+  await typing;
+  await screen.getByRole('button', 'Read recipe').tap();
+  await expect(screen.getByLabel('Ingredients, one on each line')).toHaveValue('2 slices bread');
+});

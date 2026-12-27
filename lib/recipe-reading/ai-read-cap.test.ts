@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+
+import { householdEmulator, TODD } from '../household-emulator.ts';
+import { readingAnswer } from '../import-review.js';
+import { SAMPLE_RECIPE } from './stand-in.js';
+
+// The count lives in Firestore, whose address is read as the handler loads, so the emulators start first.
+const household = await householdEmulator();
+Object.assign(process.env, household.env);
+const { handleRecipeReading } = await import('./handle-request.ts');
+after(() => household.stop());
+
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+function signedIn() {
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iss: `https://securetoken.google.com/${household.projectId}`, aud: household.projectId, sub: TODD.uid, user_id: TODD.uid, iat: now, auth_time: now, exp: now + 3600, email: TODD.email, email_verified: true, firebase: { identities: {}, sign_in_provider: 'google.com' } };
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(claims)}.`;
+}
+
+// No request leaves this test for the AI: each one is counted, then refused.
+test('the third read of a day with a limit of 2 asks no AI and says so; midnight Pacific starts a new day', async () => {
+  let asked = 0;
+  const fetchImpl = async (): Promise<never> => {
+    asked += 1;
+    throw new TypeError('no network in this test');
+  };
+  const text = { ingredients: SAMPLE_RECIPE.ingredients, steps: SAMPLE_RECIPE.steps };
+  const readAt = async (time: string) => {
+    const { response, event } = await handleRecipeReading(
+      new Request('http://julia.example/api/recipe-reading', { method: 'POST', body: JSON.stringify(text), headers: { authorization: `Bearer ${signedIn()}` } }),
+      { env: { GEMINI_API_KEY: 'not-a-real-key', AI_READS_PER_DAY: '2' }, fetchImpl, now: () => Date.parse(time) },
+    );
+    return { status: response.status, shown: readingAnswer(response.status, await response.json(), text).problem, outcome: event?.outcome };
+  };
+
+  // Late evening of 26 December, Pacific time.
+  for (const time of ['2026-12-27T07:50:00Z', '2026-12-27T07:55:00Z']) assert.equal((await readAt(time)).outcome, 'no-reply');
+  const third = await readAt('2026-12-27T07:59:00Z');
+  assert.equal(third.shown, 'Today’s reading limit is reached. Try again tomorrow. (HTTP 429)');
+  assert.equal(third.outcome, 'daily-limit');
+  assert.equal(asked, 2);
+
+  // Midnight Pacific time starts a new day.
+  assert.equal((await readAt('2026-12-27T08:01:00Z')).outcome, 'no-reply');
+  assert.equal(asked, 3);
+});
