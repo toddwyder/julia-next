@@ -8,9 +8,11 @@ import { cookableSteps, yieldLabel } from '../../lib/recipe-display';
 import { scaledCookStep, scaledLines, scaledLinked, scaledReading, type Linked } from '../../lib/scaled-recipe';
 import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
+import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
 import ServingsControl from './servings-control';
+import UnitsControl from './units-control';
 import styles from './recipes.module.css';
 
 type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
@@ -96,20 +98,24 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   const activeId = useRef<string>(null);
   // How many times the recipe is being made. It lives on this screen only and is never stored.
   const [factor, setFactor] = useState(1);
+  // Metric or imperial, remembered on this device. The recipe itself keeps its own words.
+  const [system, setSystem] = useState<System>('written');
   const made = servingsOf(recipe.content);
-  const amounts = recipe.content.kind === 'linked' ? scaledLinked(recipe.content, factor) : null;
+  const amounts = recipe.content.kind === 'linked' ? scaledLinked(recipe.content, factor, system) : null;
   const written = recipe.content.kind === 'written' ? recipe.content : null;
   const reading = written?.reading;
-  const writtenList = (times: number) => written ? <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={scaledLines(written.ingredients, times)} factor={times} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div> : null;
+  const writtenList = (times: number, units: System) => written ? <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={scaledLines(written.ingredients, times, units)} factor={times} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div> : null;
 
   useEffect(() => {
     const storage = browserRecipeStorage();
     const saved = readLastStep(storage, scope, recipe);
     activeId.current = saved;
     setLastStep(saved);
+    setSystem(readSystem(storage));
     setRestored(true);
     markOpened(storage, scope, recipe.id);
     const sync = () => {
+      setSystem(readSystem(storage));
       const next = readLastStep(storage, scope, recipe);
       activeId.current = next;
       setLastStep(next);
@@ -151,6 +157,10 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
     };
   }, [restored, linked, cooking, steps, selectStep]);
 
+  function chooseSystem(next: System) {
+    setSystem(next);
+    saveSystem(browserRecipeStorage(), next);
+  }
   function moveTo(id: string) {
     selectStep(id);
     requestAnimationFrame(() => elements.current.get(id)?.focus({ preventScroll: false }));
@@ -167,7 +177,11 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   const currentIndex = Math.max(0, steps.findIndex(s => s.id === lastStep));
   const currentStep = steps[currentIndex];
   // The pan, the oven and the clock stay as they are, and the screen says so where the recipe names them.
-  const unchanged = unchangedNote(cooking ? currentStep?.instruction ?? '' : [...steps.map(step => step.instruction), written?.ingredients ?? ''].join('\n'), factor);
+  const shownWords = cooking ? currentStep?.instruction ?? '' : [...steps.map(step => step.instruction), written?.ingredients ?? ''].join('\n');
+  const unchanged = unchangedNote(shownWords, factor);
+  // Temperatures in a sentence stay as written and are said again beside it.
+  const changed = factor !== 1 || system !== 'written';
+  const aside = [STEPS_UNCHANGED, unchanged, temperatureNote(shownWords, system)].filter(Boolean).join(' ');
 
   return <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
     <article>
@@ -181,10 +195,11 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
         {!linked && recipe.source ? <p className={styles.recipeProvenance}>
           From <a href={recipe.source.url} target="_blank" rel="noopener noreferrer">{recipe.source.label}<span className={styles.srOnly}> (opens in a new tab)</span></a>
         </p> : null}
-        {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p> : null}
+        {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings and timing are unavailable for this written recipe.</p> : null}
       </div>
       {!cooking ? <ServingsControl made={made} factor={factor} onChange={setFactor} /> : null}
-      {!cooking && factor !== 1 ? <p className={styles.scaleNote}>{STEPS_UNCHANGED}{unchanged ? ` ${unchanged}` : ''}</p> : null}
+      {!cooking ? <UnitsControl system={system} onChange={chooseSystem} /> : null}
+      {!cooking && changed ? <p className={styles.scaleNote}>{aside}</p> : null}
       {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
       {recipe.origin === 'household' && !cooking ? <p><Link className={styles.editLink} href={`/recipes/${recipe.id}/edit`}>Edit</Link></p> : null}
       {steps.length > 0 && !cooking && currentIndex > 0 && steps.some(s => s.id === lastStep) ? <p className={styles.shoppingUnavailable}>Julia remembers your place: step {currentIndex + 1} of {steps.length}.</p> : null}
@@ -194,9 +209,9 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
         <SectionHeading id="ingredients-heading">{linked ? 'Ingredients' : 'The Ingredients'}</SectionHeading>
         {linked ? <div data-testid="recipe-ingredients"><IngredientRows rows={amounts!.ingredients} factor={factor} baskets /></div>
           : reading ? <>
-            <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor).ingredients} factor={factor} baskets /></div>
-            <details className={styles.writtenCookIngredients}><summary>Ingredients as written{factor === 1 ? '' : ' (not scaled)'}</summary>{writtenList(1)}</details>
-          </> : writtenList(factor)}
+            <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor, system).ingredients} factor={factor} baskets /></div>
+            <details className={styles.writtenCookIngredients}><summary>Ingredients as written{!changed ? '' : system === 'written' ? ' (not scaled)' : factor === 1 ? ' (not converted)' : ' (not scaled or converted)'}</summary>{writtenList(1, 'written')}</details>
+          </> : writtenList(factor, system)}
       </section> : null}
 
       <section aria-labelledby="preparation-heading">
@@ -207,7 +222,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <button type="button" disabled={currentIndex === steps.length - 1} onClick={() => moveTo(steps[currentIndex + 1].id)}>Next</button>
           <button type="button" onClick={exitCooking}>Exit cooking</button>
         </div> : null}
-        {cooking && factor !== 1 ? <p className={styles.scaleNote}>Amounts are scaled: {made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}. {STEPS_UNCHANGED}{unchanged ? ` ${unchanged}` : ''}</p> : null}
+        {cooking && changed ? <p className={styles.scaleNote}>{factor === 1 ? null : `Amounts are scaled: ${made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}. `}{system === 'written' ? null : `Amounts are in ${system} units. `}{aside}</p> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">
           {steps.map((step, index) => <section key={step.id} id={`step-${step.id}`} data-step-id={step.id}
             ref={element => { if (element) elements.current.set(step.id, element); else elements.current.delete(step.id); }}
@@ -234,14 +249,14 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           </section>)}
         </div> : cooking && currentStep ? <>
           <details className={styles.writtenCookIngredients}>
-            <summary>{factor === 1 ? 'Ingredients as written' : 'Ingredients, scaled'}</summary>
+            <summary>{factor !== 1 ? 'Ingredients, scaled' : system === 'written' ? 'Ingredients as written' : `Ingredients, ${system}`}</summary>
             {/* At another size a read recipe has one list, the recipe screen's own. */}
-            {reading && factor !== 1 ? <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor).ingredients} factor={factor} /></div> : writtenList(factor)}
+            {reading && changed ? <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor, system).ingredients} factor={factor} /></div> : writtenList(factor, system)}
           </details>
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
             {(() => {
-              const { pieces, rows } = scaledCookStep(written!, currentStep, factor);
+              const { pieces, rows } = scaledCookStep(written!, currentStep, factor, system);
               return <>
                 <p className={styles.writtenCookInstruction}><StepText pieces={pieces} /></p>
                 {rows?.length ? <StepUses rows={rows} factor={factor} /> : null}
