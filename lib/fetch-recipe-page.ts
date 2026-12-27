@@ -161,7 +161,7 @@ function refusal(response: IncomingMessage): Refusal | null {
 }
 
 /** How a recipe was come by, for the log. */
-export type Method = 'site' | 'refused-page' | 'reader' | 'archive';
+export type Method = 'site' | 'refused-page' | 'reader' | 'archive' | 'browser';
 /** Said on the review screen when the recipe did not come from the site itself. */
 export type Copy = { from: 'archive'; captured: string } | { from: 'reader' };
 export type PageResult =

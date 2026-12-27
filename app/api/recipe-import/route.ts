@@ -12,8 +12,8 @@ export const maxDuration = 60;
 
 const countLines = (text = '') => text.split('\n').filter(line => line.trim() !== '').length;
 
-// Reads a recipe page for someone importing it and answers with the draft
-// alone. The log holds the outcome, which source had the recipe, the time taken
+// Reads a recipe page for someone importing it, from its link or from the page
+// their browser already read, and answers with the draft alone. The log holds the outcome, which source had the recipe, the time taken
 // and two counts, never the address or any text from the page.
 export async function POST(request: Request) {
   const started = Date.now();
@@ -38,5 +38,5 @@ export async function POST(request: Request) {
     const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'ms', 'ingredients', 'steps'], event);
     console.info(JSON.stringify({ event: 'julia-next.recipe-import', ...event, axiom: axiom.status }));
   });
-  return Response.json(answer, { status: result.status === 'failed' ? 500 : 200 });
+  return Response.json(answer, { status: result.status === 'failed' ? 500 : result.status === 'too-big' ? 413 : 200 });
 }
