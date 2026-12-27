@@ -1,0 +1,121 @@
+// Reading and writing a whole Firestore database over its REST API, for backup and restore.
+import { canonical, documentsRoot, type Fields, type StoredDocument } from './backup-format.ts';
+import { accessToken } from './firebase-session.mjs';
+
+export const HOUSEHOLD_PROJECT = 'julia-home-261225';
+/** Counts that start again each day; losing one loses nothing. */
+const NOT_KEPT = new Set(['usage']);
+const PAGE = 300;
+const BATCH_WRITES = 200;
+/** Firestore takes 10 MiB in one commit. */
+const BATCH_BYTES = 4_000_000;
+
+export type Database = { project: string; origin: string; token: string };
+
+/** A letter first: a project number would name the household project without saying its id. */
+export function projectId(value: string | undefined): string {
+  if (!value || !/^[a-z][a-z0-9-]{4,29}$/.test(value)) throw new Error(`Not a Firebase project id: ${value ?? '(none)'}`);
+  return value;
+}
+
+/**
+ * The emulator, or else the real project, signed in with the Firebase CLI session
+ * that provisioning uses (scripts/firebase-session.mjs).
+ */
+export async function connect(project: string, emulator?: string): Promise<Database> {
+  if (emulator === undefined) return { project, origin: 'https://firestore.googleapis.com', token: await accessToken() };
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(emulator)) throw new Error('--emulator takes a local host:port');
+  return { project, origin: `http://${emulator}`, token: 'owner' };
+}
+
+async function call<Answer>(database: Database, path: string, body?: unknown): Promise<Answer> {
+  const response = await fetch(`${database.origin}/v1/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${database.token}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : canonical(body),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    // Google's status word only: its message can quote what was sent.
+    const status = /"status":\s*"([A-Z_]+)"/.exec(text)?.[1] ?? '';
+    throw new Error(`Firestore answered ${response.status} ${status} for ${database.project}`);
+  }
+  return JSON.parse(text) as Answer;
+}
+
+const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+async function collectionIds(database: Database, parent: string): Promise<string[]> {
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  do {
+    const answer: { collectionIds?: string[]; nextPageToken?: string } = await call(database, `${parent}:listCollectionIds`, { pageSize: PAGE, pageToken });
+    ids.push(...answer.collectionIds ?? []);
+    pageToken = answer.nextPageToken;
+  } while (pageToken);
+  return ids;
+}
+
+type Listed = { name: string; fields?: Fields; createTime?: string };
+
+/** Every document of one collection and of the collections under each, a page at a time. */
+async function readCollection(database: Database, parent: string, collection: string, pageSize: number, into: StoredDocument[]) {
+  const root = `${documentsRoot(database.project)}/`;
+  let pageToken = '';
+  do {
+    // showMissing also lists a deleted document that still has collections under it.
+    const query = new URLSearchParams({ pageSize: String(pageSize), showMissing: 'true', ...(pageToken && { pageToken }) });
+    const answer: { documents?: Listed[]; nextPageToken?: string } = await call(database, `${encoded(parent)}/${encodeURIComponent(collection)}?${query}`);
+    const listed = answer.documents ?? [];
+    for (const document of listed) {
+      if (document.createTime) into.push({ path: document.name.slice(root.length), fields: document.fields ?? {} });
+    }
+    for (let at = 0; at < listed.length; at += 10) {
+      await Promise.all(listed.slice(at, at + 10).map(async ({ name }) => {
+        for (const under of await collectionIds(database, encoded(name))) {
+          await readCollection(database, name, under, pageSize, into);
+        }
+      }));
+    }
+    pageToken = answer.nextPageToken ?? '';
+  } while (pageToken);
+}
+
+/** Everything the database holds but the daily counts. Any failed request fails the whole read. */
+export async function readDatabase(database: Database, pageSize = PAGE): Promise<StoredDocument[]> {
+  const root = documentsRoot(database.project);
+  const documents: StoredDocument[] = [];
+  for (const collection of await collectionIds(database, root)) {
+    if (!NOT_KEPT.has(collection)) await readCollection(database, root, collection, pageSize, documents);
+  }
+  return documents;
+}
+
+/** Writes each document whole, in batches. Deletes nothing. */
+export async function writeDocuments(database: Database, documents: StoredDocument[]): Promise<number> {
+  const root = documentsRoot(database.project);
+  let writes: unknown[] = [];
+  let bytes = 0;
+  let written = 0;
+  const commit = async () => {
+    if (!writes.length) return;
+    await call(database, `${root}:commit`, { writes });
+    written += writes.length;
+    writes = [];
+    bytes = 0;
+  };
+  try {
+    for (const { path, fields } of documents) {
+      const write = { update: { name: `${root}/${path}`, fields } };
+      const size = Buffer.byteLength(canonical(write));
+      if (writes.length === BATCH_WRITES || bytes + size > BATCH_BYTES) await commit();
+      writes.push(write);
+      bytes += size;
+    }
+    await commit();
+  } catch (thrown) {
+    throw new Error(`${(thrown as Error).message}. ${written} of ${documents.length} documents were written; running it again is safe`, { cause: thrown });
+  }
+  return written;
+}
