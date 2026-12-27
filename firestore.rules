@@ -33,8 +33,8 @@ service cloud.firestore {
         && recipe.reading.steps is list && recipe.reading.steps.size() <= 200);
     }
 
-    // A recipe is always written whole, and keeps its id and the day it was
-    // kept. An edit replaces it. There is no delete yet.
+    // A recipe is always whole, and keeps its id and the day it was kept. An
+    // edit changes only what the edit screen holds. There is no delete yet.
     function isCompleteRecipe(id) {
       let recipe = request.resource.data;
       return recipe.keys().hasOnly(['id', 'title', 'ingredients', 'steps', 'createdAt', 'yield', 'totalMinutes', 'source', 'reading'])
@@ -48,6 +48,11 @@ service cloud.firestore {
         && hasValidReading(recipe);
     }
 
+    // What an edit may change. Every other field stays as the recipe was kept.
+    function changesOnlyEditedFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'ingredients', 'steps', 'reading']);
+    }
+
     match /household/members {
       allow get: if isHousehold();
     }
@@ -56,7 +61,7 @@ service cloud.firestore {
       allow read: if isHousehold();
       allow create: if isHousehold() && isCompleteRecipe(id);
       allow update: if isHousehold() && isCompleteRecipe(id)
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && changesOnlyEditedFields();
     }
   }
 }

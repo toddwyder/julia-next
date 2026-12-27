@@ -29,9 +29,9 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
         throw thrown;
       }
     },
-    updateRecipe: async (id, fields) => {
+    updateRecipe: async (id, opened, edited) => {
       try {
-        await updateRecipe(db, id, fields);
+        await updateRecipe(db, id, opened, edited);
         reportRecipeEvent(user, { action: 'save', outcome: 'ok' });
       } catch (thrown) {
         reportRecipeEvent(user, { action: 'save', outcome: 'failed', code: errorCode(thrown) });

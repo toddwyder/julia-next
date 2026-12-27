@@ -4,14 +4,14 @@ import { use, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
-import { addedIngredient, addedStep, draftOf, fieldsToSave, shownIcon, type Draft, type IngredientEdit, type IngredientRow, type StepRow } from '../../../../lib/recipe-edit';
+import { addedIngredient, addedStep, draftOf, fieldsToSave, shownIcon, type Draft, type Fields, type IngredientEdit, type IngredientRow, type StepRow } from '../../../../lib/recipe-edit';
 import { isHeading } from '../../../../lib/recipe-reading/shape';
 import GrowingBox from '../../growing-box';
 import IngredientFields from '../../import/ingredient-fields';
 import { useRecipeSource } from '../../recipe-provider';
 import styles from '../../recipes.module.css';
 
-type Opened = { status: 'loading' | 'missing' | 'error' } | { status: 'ready'; draft: Draft };
+type Opened = { status: 'loading' | 'missing' | 'error' } | { status: 'ready'; draft: Draft; kept: Fields };
 
 const PROBLEMS = {
   loading: 'Loading recipe archive...',
@@ -49,9 +49,13 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
     library.loadRecipe(id).then(
       recipe => {
         if (!current) return;
-        setOpened(recipe?.origin === 'household'
-          ? { status: 'ready', draft: draftOf(recipe.title, recipe.content as { ingredients: string; steps: string }) }
-          : { status: 'missing' });
+        if (recipe?.origin !== 'household') return setOpened({ status: 'missing' });
+        const { ingredients, steps, reading } = recipe.content as Omit<Fields, 'title'>;
+        setOpened({
+          status: 'ready',
+          draft: draftOf(recipe.title, { ingredients, steps, reading }),
+          kept: { title: recipe.title, ingredients, steps, reading },
+        });
       },
       () => { if (current) setOpened({ status: 'error' }); },
     );
@@ -63,10 +67,10 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
     <Link href={recipePage}>Back to the recipe</Link>
   </main>;
 
-  const { draft } = opened;
+  const { draft, kept } = opened;
   const change = (changes: Partial<Draft>) => {
     setProblem(null);
-    setOpened({ status: 'ready', draft: { ...draft, ...changes } });
+    setOpened({ status: 'ready', draft: { ...draft, ...changes }, kept });
   };
   const newKey = () => `new-${Date.now().toString(36)}-${added.current++}`;
   const setIngredient = (key: string, words: string) => change({ ingredients: draft.ingredients.map(row => (row.key === key ? { ...row, words } : row)) });
@@ -83,7 +87,7 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
     setSaving(true);
     setProblem(null);
     try {
-      await library.updateRecipe(id, checked.fields);
+      await library.updateRecipe(id, kept, checked.fields);
     } catch {
       busy.current = false;
       setSaving(false);

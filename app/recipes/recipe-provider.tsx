@@ -20,7 +20,7 @@ export type RecipeLibrary = {
   /** Stores an import once under `id`. */
   keepRecipe: (id: string, fields: Record<string, unknown>) => Promise<unknown>;
   /** Saves an edited recipe over the one kept under `id`. */
-  updateRecipe: (id: string, fields: Fields) => Promise<void>;
+  updateRecipe: (id: string, opened: Fields, edited: Fields) => Promise<void>;
   /** What /api/recipe-import and /api/recipe-reading need to know who is asking. */
   importHeaders: () => Promise<Record<string, string>>;
 };
@@ -45,7 +45,7 @@ export function PracticeRecipeProvider({ dataset, children }: { dataset: { id: s
       loadLibrary,
       loadRecipe: async id => (await loadLibrary()).find(recipe => recipe.id === id) ?? null,
       keepRecipe: async (id, fields) => keepPracticeRecipe(window.localStorage, id, fields),
-      updateRecipe: async (id, fields) => updatePracticeRecipe(window.localStorage, id, fields),
+      updateRecipe: async (id, opened, edited) => updatePracticeRecipe(window.localStorage, id, opened, edited),
       importHeaders: async () => ({}),
     };
   }, [dataset]);

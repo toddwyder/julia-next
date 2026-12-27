@@ -7,12 +7,12 @@ import { MAX_TITLE_LENGTH } from './recipe-record.js';
 import type { Reading, ReadIngredient, ReadStep } from './recipe-reading/shape.js';
 import { isHeading } from './recipe-reading/shape.js';
 import { INGREDIENT_ICONS } from './ingredient-icons-list.js';
-import { namedIngredients } from './step-amounts.js';
+import { linkSteps } from './step-links.ts';
 
 export type IngredientEdit = { quantity?: string; unit?: string; name?: string; icon?: string | null };
 
 /** One line of the ingredients. `read` is what Julia read in it, or null with no reading or a blank line. */
-export type IngredientRow = { key: string; words: string; blank: boolean; added: boolean; read: ReadIngredient | null };
+export type IngredientRow = { key: string; words: string; original: string; blank: boolean; added: boolean; read: ReadIngredient | null };
 /** One line of the preparation. `original` is its words when the recipe was opened. */
 export type StepRow = { key: string; words: string; original: string; blank: boolean; uses: ReadStep['uses'] };
 
@@ -34,7 +34,7 @@ export function draftOf(title: string, { ingredients, steps, reading }: Content)
     title,
     hasReading: Boolean(reading),
     edits: {},
-    ingredients: ingredients.split('\n').map((words, line) => ({ key: `i${line}`, words, blank: !words.trim(), added: false, read: read.get(line) ?? null })),
+    ingredients: ingredients.split('\n').map((words, line) => ({ key: `i${line}`, words, original: words, blank: !words.trim(), added: false, read: read.get(line) ?? null })),
     steps: steps.split('\n').map((words, line) => ({ key: `s${line}`, words, original: words, blank: !words.trim(), uses: uses.get(line) ?? [] })),
   };
 }
@@ -50,7 +50,7 @@ export function iconNamed(name: string): string | null {
 /** A new, empty ingredient line. `id` must not be one the reading already uses. */
 export function addedIngredient(draft: Draft, id: string): IngredientRow {
   const read = draft.hasReading ? { id, line: -1, quantity: null, unit: null, name: '', notes: null, icon: null } : null;
-  return { key: id, words: '', blank: false, added: true, read };
+  return { key: id, words: '', original: '', blank: false, added: true, read };
 }
 
 export const addedStep = (key: string): StepRow => ({ key, words: '', original: '', blank: false, uses: [] });
@@ -68,49 +68,6 @@ function written(ingredient: ReadIngredient): string {
   const aside = notes ? `${/^or\b/i.test(notes) ? ' ' : ', '}${notes}` : '';
   // With no amount the screens show no unit, but the line keeps the one typed.
   return `${[amount || ingredient.unit, name].filter(Boolean).join(' ')}${aside}`;
-}
-
-/** The ids of the ingredients a step's words name, the longest name winning where two overlap. */
-function namedIn(words: string, ingredients: ReadIngredient[]): Set<string> {
-  const rows = ingredients.filter(item => item.name && !isHeading(item)).map(item => ({ ingredientId: item.id, name: item.name, amount: '' }));
-  const taken: [number, number][] = [];
-  const found = new Set<string>();
-  for (const { key, id } of namedIngredients(rows)) {
-    const pattern = new RegExp(`\\b${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?:e?s)?\\b`, 'gi');
-    for (const match of words.matchAll(pattern)) {
-      const [from, to] = [match.index, match.index + match[0].length];
-      if (taken.some(([start, end]) => from < end && to > start)) continue;
-      taken.push([from, to]);
-      found.add(id as string);
-    }
-  }
-  return found;
-}
-
-/**
- * Which ingredients each step uses, after the change. A step keeps what it used
- * unless its new words stopped naming it. A step newly naming an ingredient gets
- * it, with its whole amount only when no other step uses it, else with none.
- */
-function linked(steps: StepRow[], before: ReadIngredient[], after: ReadIngredient[]): ReadStep['uses'][] {
-  const live = new Set(after.filter(item => !isHeading(item)).map(item => item.id));
-  const old = new Set(before.map(item => item.id));
-  const named = steps.map(step => {
-    const then = namedIn(step.original, before);
-    const stillOld = namedIn(step.words, before);
-    const now = namedIn(step.words, after);
-    const changed = step.words !== step.original;
-    const kept = step.uses.filter(({ ingredientId: id }) =>
-      live.has(id) && !(changed && then.has(id) && !stillOld.has(id) && !now.has(id)));
-    const gained = [...now].filter(id => !old.has(id) || (changed && !then.has(id)));
-    return { kept, gained };
-  });
-  const used = new Set(named.flatMap(({ kept }) => kept.map(use => use.ingredientId)));
-  return named.map(({ kept, gained }) => [...kept, ...gained.filter(id => !kept.some(use => use.ingredientId === id)).map(ingredientId => {
-    const share = used.has(ingredientId) ? null : 1;
-    used.add(ingredientId);
-    return { ingredientId, share };
-  })]);
 }
 
 export type Fields = { title: string; ingredients: string; steps: string; reading?: Reading };
@@ -132,7 +89,8 @@ export function fieldsToSave(draft: Draft): Checked {
     }
     if (!row.read || isHeading(row.read)) {
       const words = row.words.replace(/\s*\n\s*/g, ' ');
-      if (words.trim()) lines.push({ words, read: row.read ? { ...row.read, name: words.trim().replace(/\s*:$/, '') } : null });
+      const renamed = row.read && words !== row.original ? { ...row.read, name: words.trim().replace(/\s*:$/, '') } : row.read;
+      if (words.trim()) lines.push({ words, read: renamed });
       continue;
     }
     const edit = row.added ? { ...edits[row.read.id], icon: shownIcon(row, edits[row.read.id]) ?? null } : edits[row.read.id];
@@ -140,7 +98,8 @@ export function fieldsToSave(draft: Draft): Checked {
     if (badAmounts.length) return { problem: 'One amount is not a number. Fix it, or empty it, before you save.' };
     const [read] = reading.ingredients;
     const reworded = row.added || read.quantity !== row.read.quantity || read.unit !== row.read.unit || read.name !== row.read.name;
-    if (!read.name) {
+    // A name Julia left empty is not the person's to fix unless they changed the line.
+    if (!read.name && reworded) {
       if (row.added && read.quantity === null && !read.unit) continue;
       return { problem: 'Every ingredient needs a name. Fill it in, or remove that line.' };
     }
@@ -156,6 +115,6 @@ export function fieldsToSave(draft: Draft): Checked {
 
   const ingredients = lines.flatMap(({ read }, line) => (read ? [{ ...read, line }] : []));
   const cooked = steps.map((step, line) => ({ ...step, line })).filter(step => !step.blank);
-  const uses = linked(cooked, before, ingredients);
+  const uses = linkSteps(cooked, before, ingredients);
   return { fields: { ...fields, reading: { version: 1, ingredients, steps: cooked.map(({ line }, index) => ({ line, uses: uses[index] })) } } };
 }

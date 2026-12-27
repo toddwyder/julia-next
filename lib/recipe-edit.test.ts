@@ -94,3 +94,53 @@ test('a unit typed with no amount stays in the line', () => {
   draft.edits = { i5: { quantity: '', unit: 'pinch' } };
   assert.equal(saved(draft).ingredients.split('\n')[4], 'pinch salt');
 });
+
+/** Toast with flour, read so that only the step that stirs it in uses it. */
+const floured = (steps: string, uses: number[]) => draftOf('Flour', {
+  ingredients: '1 cup flour',
+  steps,
+  reading: {
+    version: 1,
+    ingredients: [{ id: 'i1', line: 0, quantity: 1, unit: 'cup', name: 'flour', notes: null, icon: null }],
+    steps: steps.split('\n').map((_, line) => ({ line, uses: uses.includes(line) ? [{ ingredientId: 'i1', share: 1 }] : [] })),
+  },
+});
+
+test('a step rewritten to dust with an ingredient loses the whole amount it had', () => {
+  const draft = floured('Stir in the flour.', [0]);
+  draft.steps[0].words = 'Dust the pan with flour.';
+  const fields = saved(draft);
+  assert.deepEqual(uses(fields), [[['i1', null]]]);
+  assert.deepEqual(cooked(fields), ['Dust the pan with flour.']);
+});
+
+test('a new ingredient gives its amount to the step that uses it, not to an earlier dusting', () => {
+  const draft = draftOf('Bread', { ingredients: 'salt', steps: 'Lightly dust the surface with flour.\nStir in 1 cup flour.', reading: {
+    version: 1,
+    ingredients: [{ id: 'i1', line: 0, quantity: null, unit: null, name: 'salt', notes: null, icon: null }],
+    steps: [{ line: 0, uses: [] }, { line: 1, uses: [] }],
+  } });
+  draft.ingredients.push(addedIngredient(draft, 'new-1'));
+  draft.edits = { 'new-1': { quantity: '1', unit: 'cup', name: 'flour' } };
+  assert.deepEqual(uses(saved(draft)), [[['new-1', null]], [['new-1', 1]]]);
+});
+
+test('renaming an ingredient to what a step already calls it links the step', () => {
+  const draft = floured('Mix the spelt.', []);
+  draft.edits = { i1: { name: 'spelt' } };
+  const fields = saved(draft);
+  assert.deepEqual(uses(fields), [[['i1', 1]]]);
+  assert.deepEqual(cooked(fields), ['Mix |1 cup|spelt.']);
+});
+
+test('a sentence added beside an unchanged one leaves the amount where it was', () => {
+  const draft = floured('Stir in the flour.', [0]);
+  draft.steps[0].words = 'Heat the oven. Stir in the flour.';
+  assert.deepEqual(uses(saved(draft)), [[['i1', 1]]]);
+});
+
+test('a rewritten step lists what it uses in the order it did', () => {
+  const draft = opened();
+  draft.steps[0].words = 'Beat the butter with half the sugar until very pale.';
+  assert.deepEqual(uses(saved(draft))[0], [['i1', 1], ['i2', 0.5]]);
+});

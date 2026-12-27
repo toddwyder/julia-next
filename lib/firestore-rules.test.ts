@@ -101,3 +101,14 @@ test('an AI reading is optional, and refused unless it is a version 1 map of two
   ]) await assertFails(setDoc(doc(db, 'recipes', 'wrong'), recipe('wrong', { reading: wrong })));
   await assertFails(setDoc(doc(db, 'recipes', 'wrong'), recipe('wrong', { reading, readBy: 'someone' })));
 });
+
+test('a change cannot touch the source, yield or total time of a kept recipe', async () => {
+  const facts = { yield: '4 servings', totalMinutes: 45, source: 'https://kitchen.example/stew' };
+  await household.admin(db => setDoc(doc(db, 'recipes', 'r1'), recipe('r1', facts)));
+  const db = household.as(TODD);
+  for (const wrong of [{ yield: '8' }, { totalMinutes: 5 }, { source: 'https://elsewhere.example/x' }]) {
+    await assertFails(updateDoc(doc(db, 'recipes', 'r1'), wrong));
+  }
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { yield: facts.yield, totalMinutes: facts.totalMinutes })));
+  await assertSucceeds(updateDoc(doc(db, 'recipes', 'r1'), { title: 'Stew' }));
+});
