@@ -7,7 +7,7 @@
 // (lib/recipe-events-route.test.ts holds the route to that).
 //
 // A failed `pnpm backup` logs nowhere triage reads. The morning check reads its exit code, and
-// none but 0 is handled.
+// none but 0 is handled (scripts/backup.ts lists them).
 
 export type Handled = { reason: string } & (
   /** An Axiom event, as the server logs it. */

@@ -2,7 +2,7 @@
 // owner's decision test, .agents/skills/verify-julia/tests/decisions/backup.test.ts.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -73,7 +73,9 @@ test('old backups go, the newest seven and four weekly ones stay', t => {
   const kept = days.filter(name => !expired(days, 7).includes(name));
   assert.deepEqual(kept, [...days.slice(0, 7), 'julia-2026-12-20.json', 'julia-2026-12-13.json', 'julia-2026-12-06.json', 'julia-2026-11-29.json']);
   const directory = folder(t);
-  for (const name of [...days, 'notes.txt', 'julia-2026-01-01.json.bak']) writeFileSync(join(directory, name), '');
+  const backup = backupText(buildBackup('p', 'now', []));
+  for (const name of [...days, 'julia-2026-01-01.json.bak']) writeFileSync(join(directory, name), backup);
+  writeFileSync(join(directory, 'notes.txt'), '');
   assert.equal(prune(directory, 7).length, 49);
   assert.deepEqual(readdirSync(directory).toSorted(), [...kept, 'julia-2026-01-01.json.bak', 'notes.txt'].toSorted());
 });
@@ -105,4 +107,52 @@ test('a backup that cannot read everything ends 2 and writes nothing', async t =
 
 test('a practice run cannot replace a household backup file', () => {
   assert.equal(command('backup.ts', '--emulator', '127.0.0.1:1', '--project', 'demo-julia').status, 1);
+});
+
+test('pruning deletes only real backup files, never through a link', t => {
+  const directory = folder(t);
+  const elsewhere = folder(t);
+  const backup = backupText(buildBackup('p', 'now', []));
+  writeFileSync(join(elsewhere, 'target.json'), backup);
+  // Old enough to go, if their names were all that was looked at.
+  symlinkSync(join(elsewhere, 'target.json'), join(directory, 'julia-2020-01-06.json'));
+  writeFileSync(join(directory, 'julia-2020-01-07.json'), 'not a backup');
+  writeFileSync(join(directory, 'julia-2020-01-08.json'), '{"schemaVersion":"one"}');
+  mkdirSync(join(directory, 'julia-2020-01-09.json'));
+  for (const name of days) writeFileSync(join(directory, name), backup);
+  const removed = prune(directory, 7);
+  assert.ok(removed.length && removed.every(name => name.startsWith('julia-2026-')), removed.join());
+  for (const day of ['06', '07', '08', '09']) assert.ok(readdirSync(directory).includes(`julia-2020-01-${day}.json`), day);
+
+  const link = join(folder(t), 'linked');
+  symlinkSync(directory, link);
+  const before = readdirSync(directory);
+  assert.throws(() => prune(link, 1), /link/);
+  assert.deepEqual(readdirSync(directory), before);
+});
+
+test('a damaged file is reported by its place, never by what it says', t => {
+  const file = join(folder(t), 'damaged.json');
+  const marker = 'synthetic-marker-words';
+  // Broken after the 2-byte é, so a count of characters is not a count of bytes.
+  writeFileSync(file, `{"é": "${marker}" ${marker}}`);
+  const offset = Buffer.byteLength(`{"é": "${marker}" `);
+  for (const runtime of [process.execPath, 'bun']) {
+    const run = spawnSync(runtime, [join(import.meta.dirname, 'restore.ts'), file, '--project', 'demo-julia'], { encoding: 'utf8' });
+    assert.equal(run.status, 1, run.stderr);
+    assert.ok(!`${run.stdout}${run.stderr}`.includes('synthetic'), run.stderr);
+    assert.ok(run.stderr.includes(file) && run.stderr.includes(`byte ${offset}`), run.stderr);
+  }
+});
+
+test('a backup is never written inside a checkout of this repository', t => {
+  const root = join(import.meta.dirname, '..');
+  const link = join(folder(t), 'way-in');
+  symlinkSync(join(root, 'scripts'), link);
+  for (const out of [join(root, 'julia-2026-12-27.json'), join(root, 'new-folder', 'b.json'), join(link, 'b.json')]) {
+    const run = command('backup.ts', '--emulator', '127.0.0.1:1', '--project', 'demo-julia', '--out', out);
+    assert.equal(run.status, 1, `${out}: ${run.stderr}`);
+    assert.match(run.stderr, /repository/);
+  }
+  assert.match(readFileSync(join(root, '.gitignore'), 'utf8'), /^julia-\?\?\?\?-\?\?-\?\?\.json$/m);
 });

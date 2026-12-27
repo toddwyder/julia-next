@@ -4,15 +4,17 @@
 //   pnpm restore <file> --project <id> --emulator host:port    into a local Firestore emulator
 //   pnpm restore <file> --project julia-home-261225 --really-household
 //
-// The file's SHA-256 and schema version are checked before anything is written. Each document
+// The whole file is checked before anything is written: its SHA-256, its schema version, and every
+// document's path and values. Each document
 // in the file is written whole, so a recipe changed since the backup goes back to how it was
 // then. A document that is not in the file is left alone: nothing is deleted.
 //
-// Exit codes: 0 restored. 1 refused, and nothing written. 2 the restore failed; the message says how far it got.
+// Exit codes: 0 restored. 1 refused or misused, and nothing written. 2 the restore failed; the
+// message says how far it got.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { countByCollection, parseBackup, retarget } from './backup-format.ts';
+import { checkDocuments, countByCollection, parseBackup, retarget } from './backup-format.ts';
 import { connect, HOUSEHOLD_PROJECT, projectId, writeDocuments } from './backup-firestore.ts';
 
 const USAGE = 'usage: pnpm restore <file> --project <id> [--emulator host:port] [--really-household]';
@@ -28,7 +30,15 @@ function prepare(args: string[]) {
   if (project === HOUSEHOLD_PROJECT && !values['really-household']) {
     throw new Error(`${project} is the household's own library. To write into it, add --really-household`);
   }
-  return { project, emulator: values.emulator, backup: parseBackup(readFileSync(positionals[0], 'utf8')) };
+  const [file] = positionals;
+  const text = readFileSync(file, 'utf8');
+  try {
+    const backup = parseBackup(text);
+    checkDocuments(backup.documents);
+    return { project, emulator: values.emulator, backup };
+  } catch (thrown) {
+    throw new Error(`${file}: ${(thrown as Error).message}`, { cause: thrown });
+  }
 }
 
 async function main(args: string[]): Promise<number> {

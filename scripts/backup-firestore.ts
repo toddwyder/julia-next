@@ -41,7 +41,12 @@ async function call<Answer>(database: Database, path: string, body?: unknown): P
     const status = /"status":\s*"([A-Z_]+)"/.exec(text)?.[1] ?? '';
     throw new Error(`Firestore answered ${response.status} ${status} for ${database.project}`);
   }
-  return JSON.parse(text) as Answer;
+  try {
+    return JSON.parse(text) as Answer;
+  } catch {
+    // The parse error would quote the answer, which holds recipes.
+    throw new Error(`Firestore's answer for ${database.project} could not be read`);
+  }
 }
 
 const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');

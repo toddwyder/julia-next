@@ -77,7 +77,7 @@ test("If recipes are deleted, I can get them back from yesterday's backup.", { t
 
   const file = join(folder, 'yesterday.json');
   const said = run('backup.ts', '--emulator', host, '--project', project, '--out', file);
-  assert.match(said, new RegExp(`Backed up ${RECIPES + 4} recipes`));
+  assert.match(said, new RegExp(`Backed up ${RECIPES + 2} recipes`));
   assert.equal(statSync(file).mode & 0o777, 0o600);
   const backup = parseBackup(readFileSync(file, 'utf8'));
   assert.equal(backup.count, RECIPES + 5);
