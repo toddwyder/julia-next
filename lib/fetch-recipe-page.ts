@@ -177,17 +177,18 @@ type SiteAnswer = {
   result: PageResult;
   /** The page's address, when the site would not give the page and another source may. */
   askElsewhere?: URL;
-  /** The link as given, before any redirect. */
-  pasted?: URL;
+  /** The link exactly as it was given, before any redirect. */
+  pasted?: string;
 };
 
 export async function askSite(address: unknown, { signal, allowLocalPages, maxBytes }: Asking & { maxBytes: number }): Promise<SiteAnswer> {
   let url: URL | undefined;
-  let pasted: URL | undefined;
+  let pasted: string | undefined;
   const elsewhere = (result: PageResult): SiteAnswer => ({ result, askElsewhere: url, pasted });
   try {
     if (typeof address !== 'string') throw new RefusedAddress();
-    url = pasted = pageAddress(address, undefined, allowLocalPages);
+    pasted = address;
+    url = pageAddress(address, undefined, allowLocalPages);
     const opened = await open(url, { signal, allowLocalPages });
     if (!opened) return { result: { status: 'unreachable' } };
     const { response } = opened;
@@ -223,8 +224,8 @@ type Ask = (source: Source, address: string, headers?: Record<string, string>) =
 
 const pacing = createPacing();
 
-async function askElsewhere(page: URL, pasted: URL | undefined, deadline: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult | null> {
-  const requests = requestsFor(page, undefined, pasted);
+async function askElsewhere(page: URL, pasted: string, deadline: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult | null> {
+  const requests = requestsFor(pasted, page);
   if (!requests) return null;
   const asker = (signal: AbortSignal): Ask => async (source, address, headers) => {
     if (!pacing.take(source)) return null;
@@ -288,5 +289,5 @@ export async function fetchRecipePage(address: unknown, {
   const site = await askSite(address, { signal: AbortSignal.any([deadline, AbortSignal.timeout(timeLimitMs)]), allowLocalPages, maxBytes });
   if (!site.askElsewhere || allowLocalPages) return site.result;
   // When nobody else has it either, what the site said is the answer.
-  return await askElsewhere(site.askElsewhere, site.pasted, deadline, { allowLocalPages, maxBytes }) ?? site.result;
+  return await askElsewhere(site.askElsewhere, site.pasted!, deadline, { allowLocalPages, maxBytes }) ?? site.result;
 }

@@ -28,3 +28,11 @@ test('an ordinary page is not taken for one', () => {
     page('Kitchen notes', `${article}<form>Please complete the captcha to comment.</form>`), page('Robot coupe review', article),
   ]) assert.equal(looksLikeBotCheck(html), false, html.slice(0, 80));
 });
+
+test('a challenge title written with HTML entities or odd spacing is still known', () => {
+  const boilerplate = '<noscript>Enable JavaScript and cookies to continue.</noscript>'.repeat(40);
+  for (const title of [
+    'Just&nbsp;a&nbsp;moment...', 'Checking&#160;your&#x20;browser', 'Access&#x000A0;denied', 'Attention&#32;Required!', '&#74;ust a moment...',
+    'Verify\n  you   are\thuman', 'Are you&nbsp;&nbsp;a robot?', 'Please verify you&#39;re a human',
+  ]) assert.equal(looksLikeBotCheck(`<title>${title}</title><body>${boilerplate}</body>`), true, title);
+});

@@ -6,57 +6,81 @@ import { capturedAt, createPacing, listedCopy, namesPage, requestsFor } from './
 // Every address, listing and time here is made up.
 const PAGE = 'https://kitchen.example/recipes/lantern-bean-stew';
 const sent = (address: string) => {
-  const requests = requestsFor(new URL(address));
+  const requests = requestsFor(address);
   return requests && decodeURIComponent(`${requests.address} ${requests.reader} ${requests.listing}`);
 };
+const refused = (addresses: string[]) => {
+  for (const address of addresses) assert.equal(requestsFor(address), null, address);
+};
 
-test('nobody else is told a link\'s sign-in, tracking marks or fragment', () => {
-  const said = sent('https://ada:hunter2@kitchen.example/recipes/lantern-bean-stew?utm_source=x&fbclid=SECRET1&gclid=SECRET2&ref=SECRET3#SECRET-PART');
+test('nobody else is told a link\'s tracking marks or fragment', () => {
+  const said = sent(`${PAGE}?utm_source=SECRET1&utm_medium=2&utm_campaign=3&utm_content=4&utm_term=5&fbclid=SECRET2&gclid=SECRET3&mc_cid=6&mc_eid=7#SECRET-PART`);
   assert.ok(said?.includes(PAGE));
-  assert.doesNotMatch(said!, /ada|hunter2|SECRET|utm_|clid|ref=/);
+  assert.doesNotMatch(said!, /SECRET|utm_|clid|mc_/);
+  assert.ok(sent(`${PAGE}?`));
 });
 
-test('a link with any other query is asked about nowhere, since the query may choose the recipe', () => {
-  for (const address of [
-    `${PAGE}?share=SECRET`, `${PAGE}?variant=2`, `${PAGE}?print`, 'https://kitchen.example/?p=123', 'https://kitchen.example/recipes/lantern-bean-stew?id=9&utm_source=x',
-  ]) assert.equal(requestsFor(new URL(address)), null, address);
-  // The pasted link counts too, when the site sent it on to an address without its query.
-  assert.equal(requestsFor(new URL(PAGE), [], new URL(`${PAGE}?id=9`)), null);
+test('only an https link with no sign-in is asked about', () => {
+  refused(['http://kitchen.example/recipes/lantern-bean-stew', 'https://ada:hunter2@kitchen.example/recipes/lantern-bean-stew', 'https://ada@kitchen.example/a-b', 'https:\\\\kitchen.example\\share\\abc', 'not a link']);
 });
 
-test('a path that may hold someone\'s share token is asked about nowhere', () => {
-  for (const path of [
+test('any query key but the listed tracking ones, or a doubled or empty one, means nobody is asked', () => {
+  refused([
+    'share=SECRET', 'variant=2', 'print', 'utm_token=SECRET', 'utm_=1', 'UTM_SOURCE=x', 'utm%5Fsource=x', 'ref=x', 'gclsrc=x',
+    'utm_source=a&utm_source=b', '=x', 'utm_source=x&', 'utm_source=x&&fbclid=y', 'id=9&utm_source=x',
+  ].map(query => `${PAGE}?${query}`));
+  refused(['https://kitchen.example/?p=123']);
+  // The pasted link and the page it led to are both held to it.
+  assert.equal(requestsFor(`${PAGE}?id=9`, new URL(PAGE)), null);
+  assert.equal(requestsFor(PAGE, new URL(`${PAGE}?id=9`)), null);
+});
+
+test('a path with anything but plain characters is asked about nowhere', () => {
+  refused([
+    'share%2FAbC123dEf456GhI789', 'recipes%2Fshare%2Fabc', '%73hare/abc', '%2573hare/abc', 'recipes/bean%20stew', 'recipes/cr%C3%A8me-br%C3%BBl%C3%A9e',
+    'recipes/crème-brûlée', 'recipes/bean stew', 'recipes/bean+stew', 'recipes/bean;id=9', 'recipes/a:b', 'recipes\\share\\abc',
+    './share/abc', 'recipes/../lantern-bean-stew', 'recipes/./lantern-bean-stew', '%2e%2e/share/abc', 'recipes/sh\tare/abc',
+  ].map(path => `https://kitchen.example/${path}`));
+});
+
+test('a path that may hold someone\'s way in is asked about nowhere', () => {
+  refused([
     'r/AbC123dEf456GhI789', 'recipes/qzkvjxwpltrmnbvc', 'recipes/a1b2c3d4e5f6a7b8', 'view/Xk9_fQ2-mZ7pLw4T',
-    'recipes/1401d418-ac0b-4b50-ad09-c6f1243fb992', 'recipes/bean-stew-9f8a7b6c5d4e3f2a',
-    'share/abc', 's/abc', 'invite/abc', 'private/bean-stew', 'shared/bean-stew', 't/abc', 'u/ada/lantern-bean-stew', 'Share/abc',
-  ]) assert.equal(requestsFor(new URL(`https://kitchen.example/${path}`)), null, path);
+    'recipes/1401d418-ac0b-4b50-ad09-c6f1243fb992', 'recipes/bean-stew-9f8a7b6c5d4e3f2a', `recipes/${'bean-'.repeat(16)}stew`,
+    'share', 'recipes/share', 'share/abc', 'SHARE/abc', 'Share/abc', 's/abc', 'invite/abc', 'private/bean-stew', 'shared/bean-stew', 't/abc', 'u/ada/lantern-bean-stew',
+    'token/abc', 'auth/abc', 'key/abc', 'recipes/Session/abc',
+  ].map(path => `https://kitchen.example/${path}`));
 });
 
 test('an ordinary readable address is still asked about', () => {
   for (const path of [
-    'recipes/lantern-bean-stew', 'the-food-lab-best-chocolate-chip-cookie-recipe/', 'recipe/10813/best-chocolate-chip-cookies/',
+    'recipes/some-recipe-name/', 'the-food-lab-best-chocolate-chip-cookie-recipe/', 'recipe/10813/best-chocolate-chip-cookies/',
     'recipes/13722-marcella-hazan-s-tomato-sauce-with-onion-and-butter', 'rezepte/745721177147257/Lasagne.html', 'recipes/easy_chocolate_cake_31070',
-    '2014/03/29/30-minute-chicken-parmesan', 'recipes/perfect_guacamole', 'ricette/Spaghetti-alla-Carbonara.html', 'recipes/cr%C3%A8me-br%C3%BBl%C3%A9e-classique',
-  ]) assert.ok(requestsFor(new URL(`https://kitchen.example/${path}`)), path);
+    '2014/03/29/30-minute-chicken-parmesan', 'recipes/perfect_guacamole', 'ricette/Spaghetti-alla-Carbonara.html', 'recipes/keys-lime-pie', 'recipes/~ada/stew',
+  ]) assert.ok(requestsFor(`https://www.kitchen.example/${path}`), path);
 });
 
 test('a host on the skip list is not asked about anywhere else, subdomains included', () => {
   const skip = ['kitchen.example'];
-  for (const address of [PAGE, 'https://www.kitchen.example/a-b', 'https://cooking.kitchen.example/a-b']) assert.equal(requestsFor(new URL(address), skip), null, address);
-  assert.ok(requestsFor(new URL('https://otherkitchen.example/a-b'), skip));
+  for (const address of [PAGE, 'https://www.kitchen.example/a-b', 'https://cooking.kitchen.example/a-b']) assert.equal(requestsFor(address, undefined, skip), null, address);
+  assert.ok(requestsFor('https://otherkitchen.example/a-b', undefined, skip));
 });
 
 const listing = (original: string) => JSON.stringify({ archived_snapshots: { closest: { timestamp: '20260312090000', url: `http://web.archive.org/web/20260312090000/${original}` } } });
 
-test('a page from the reader is believed only when it names itself as the page asked for', () => {
+test('a page from the reader is believed only when it declares, in full, that it is the page asked for', () => {
   const canonical = (href: string) => `<head><link href="${href}" rel="canonical"></head>`;
   const og = (url: string) => `<head><meta property="og:url" content="${url}" /></head>`;
-  for (const html of [canonical(PAGE), canonical('http://www.kitchen.example/recipes/lantern-bean-stew/'), canonical('/recipes/lantern-bean-stew'), og(PAGE), canonical(`${PAGE}?amp;utm_source=x`)]) {
+  for (const html of [canonical(PAGE), canonical('https://www.kitchen.example/recipes/lantern-bean-stew/'), canonical('https://KITCHEN.example:443/recipes/lantern-bean-stew'), og(PAGE), canonical(`${PAGE}?utm_source=x&amp;fbclid=y`)]) {
     assert.equal(namesPage(html, PAGE), true, html);
   }
   for (const html of [
+    canonical('/recipes/lantern-bean-stew'), og('/recipes/lantern-bean-stew'), canonical('//kitchen.example/recipes/lantern-bean-stew'), canonical('lantern-bean-stew'), canonical(''),
+    canonical('http://kitchen.example/recipes/lantern-bean-stew'), canonical('https://kitchen.example/recipes/Lantern-Bean-Stew'),
+    canonical('https://kitchen.example/recipes/plum-tart/../lantern-bean-stew'), canonical('https://kitchen.example/recipes/lantern%2Dbean-stew'),
+    canonical(`${PAGE}?variant=2`), canonical(`${PAGE}?utm_token=2`), canonical('https://cooking.kitchen.example/recipes/lantern-bean-stew'),
     canonical('https://kitchen.example/recipes/plum-tart'), canonical('https://elsewhere.example/recipes/lantern-bean-stew'), canonical('https://kitchen.example/'),
-    og('https://kitchen.example/recipes/plum-tart'), canonical('https://kitchen.example/recipes/plum-tart') + og(PAGE),
+    og('https://kitchen.example/recipes/plum-tart'), canonical('https://kitchen.example/recipes/plum-tart') + og(PAGE), canonical('/recipes/lantern-bean-stew') + og(PAGE),
     '<head><title>Lantern Bean Stew</title></head>', '', `<a rel="canonical" href="${PAGE}">link</a>`,
   ]) assert.equal(namesPage(html, PAGE), false, html);
 });

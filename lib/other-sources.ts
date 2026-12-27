@@ -12,54 +12,66 @@ const READER = 'https://r.jina.ai/';
 const ARCHIVE_INDEX = 'https://archive.org/wayback/available';
 const ARCHIVE_COPIES = 'https://web.archive.org';
 
-const TRACKING = /^(?:utm_.*|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|igsh|igshid|mc_cid|mc_eid|mkt_tok|srsltid|vero_id|_ga|_gl|_hsenc|_hsmi|__s|ref|smid)$/i;
-const meaningful = (url: URL) => [...url.searchParams].filter(([name]) => !TRACKING.test(name));
-const bare = (hostname: string) => hostname.replace(/^www\./, '');
-
-// What follows one of these in a path is usually one person's way in.
-const PRIVATE_PREFIX = /^(?:share|shared|s|invite|private|t|u)$/i;
+// What may go to another source is listed here; everything else stays with the site.
+// The only query keys a link may carry, and they are dropped before it is sent on.
+const TRACKING = new Set(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid', 'mc_cid', 'mc_eid']);
+// No "%", so nothing encoded can hide what a part of the path says.
+const PLAIN_PATH = /^[A-Za-z0-9._~/-]*$/;
+// A part of a path that names someone's way in, or comes just before it.
+const PRIVATE_PART = /^(?:share|shared|s|invite|private|t|u|token|auth|key|session)$/i;
+const LONGEST_PART = 80;
 const LONG = 16;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 // A part of a readable address: a word written the way words are, or a number, "30min", "2nd".
-const WORD = /^(?:\p{Lu}?[\p{Ll}\p{M}]+|\p{Lu}+|[\p{Lo}\p{M}]+)$/u;
+const WORD = /^(?:[A-Z]?[a-z]+|[A-Z]+)$/;
 const NUMBER = /^\d+(?:st|nd|rd|th|x|g|ml|min|mins|minute|hour|day|inch|ingredient|cup|step)?$/i;
-const VOWEL = /[aeiouy]/i;
-// A word of any length in Latin letters has a vowel; a run of random letters often has none.
-const readable = (part: string) => NUMBER.test(part)
-  || (WORD.test(part) && (part.length < 4 || !/^[a-z]+$/i.test(part) || VOWEL.test(part)));
+// A word of any length has a vowel; a run of random letters often has none.
+const readable = (part: string) => NUMBER.test(part) || (WORD.test(part) && (part.length < 4 || /[aeiouy]/i.test(part)));
 
-function decoded(segment: string): string {
-  try { return decodeURIComponent(segment); } catch { return segment; }
+const bare = (hostname: string) => hostname.replace(/^www\./, '');
+const key = (pair: string) => pair.split('=', 1)[0];
+
+/** An https address with no sign-in, split as it is written: nothing resolved or decoded. */
+function written(address: string): { host: string; path: string; query: string[] } | null {
+  const found = /^https:\/\/([A-Za-z0-9._-]+)(?::443)?(\/[^?#]*)?(?:\?([^#]*))?(?:#.*)?$/i.exec(address.trim());
+  if (!found) return null;
+  const [, host, path = '/', query = ''] = found;
+  return { host: host.toLowerCase(), path, query: query ? query.split('&') : [] };
 }
 
 /** Whether a segment could be a secret: long, and not words and numbers a person could read out. */
 function opaque(segment: string): boolean {
-  const name = decoded(segment).replace(/\.[a-z]{2,5}$/i, '');
+  const name = segment.replace(/\.[a-z]{2,5}$/i, '');
   if (UUID.test(name)) return true;
   if (name.length < LONG || /^\d+$/.test(name)) return false;
-  const parts = name.split(/[-_+]+/).filter(Boolean);
-  // One unbroken run of letters this long is not taken for a word.
+  const parts = name.split(/[-_]+/).filter(Boolean);
+  // One unbroken run this long is not taken for a word.
   return parts.length < 2 || !parts.every(readable);
 }
 
-function mayHoldToken(path: string): boolean {
-  const segments = path.split('/').filter(Boolean);
-  return segments.some(opaque) || segments.slice(0, -1).some(segment => PRIVATE_PREFIX.test(segment));
+const plainPart = (segment: string) => segment !== '.' && segment !== '..' && segment.length <= LONGEST_PART
+  && !PRIVATE_PART.test(segment) && !opaque(segment);
+
+/** Whether a link is plain enough to show to someone other than its own site. */
+function mayBeShown(address: string): boolean {
+  const parts = written(address);
+  if (!parts) return false;
+  const keys = parts.query.map(key);
+  return PLAIN_PATH.test(parts.path) && parts.path.split('/').every(plainPart)
+    && keys.every(name => TRACKING.has(name)) && new Set(keys).size === keys.length;
 }
 
 /**
- * What another source is told about a page: its host and path, never a sign-in,
- * tracking mark or fragment. `null` when the page may not be asked about: its
- * host is skipped, its path may hold a share token, or it has any other query,
- * which may both carry a token and choose the recipe.
- *
- * `pasted` is the link as it was given, where the site sent it on somewhere else.
+ * What another source is told about a page: its host and path, never a query or
+ * fragment. `null` when the page may not be asked about: its host is skipped, or
+ * the link as pasted or the page it led to is not plainly a public page's.
  */
-export function requestsFor(page: URL, skip = HOSTS_NEVER_ASKED_ELSEWHERE, pasted: URL = page): { address: string; reader: string; listing: string } | null {
-  const host = bare(page.hostname);
+export function requestsFor(pasted: string, page?: URL, skip = HOSTS_NEVER_ASKED_ELSEWHERE): { address: string; reader: string; listing: string } | null {
+  if (!mayBeShown(pasted) || (page && !mayBeShown(page.href))) return null;
+  const url = page ?? new URL(pasted.trim());
+  const host = bare(url.hostname);
   if (skip.some(skipped => host === skipped || host.endsWith(`.${skipped}`))) return null;
-  if ([page, pasted].some(url => meaningful(url).length || mayHoldToken(url.pathname))) return null;
-  const address = `${page.protocol}//${page.host}${page.pathname}`;
+  const address = `https://${url.host}${url.pathname}`;
   return { address, reader: `${READER}${address}`, listing: `${ARCHIVE_INDEX}?url=${encodeURIComponent(address)}` };
 }
 
@@ -68,7 +80,8 @@ function pageKey(address: string): string | null {
   let url: URL;
   try { url = new URL(address); } catch { return null; }
   const port = ['', '80', '443'].includes(url.port) ? '' : url.port;
-  return `${bare(url.hostname)}:${port}${url.pathname.replace(/\/+$/, '')}?${meaningful(url).map(String).sort().join('&')}`;
+  const query = [...url.searchParams].filter(([name]) => !TRACKING.has(name));
+  return `${bare(url.hostname)}:${port}${url.pathname.replace(/\/+$/, '')}?${query.map(String).sort().join('&')}`;
 }
 
 const attribute = (tag: string, name: string) => {
@@ -76,23 +89,24 @@ const attribute = (tag: string, name: string) => {
   return found ? (found[1] ?? found[2] ?? found[3]).replaceAll('&amp;', '&') : null;
 };
 
+/** What a page's address says it is: its host, path and query, "www.", a last slash and tracking marks aside. */
+function identity(address: string): string | null {
+  const parts = written(address);
+  return parts && `${bare(parts.host)}${parts.path.replace(/\/+$/, '')}?${parts.query.filter(pair => !TRACKING.has(key(pair))).join('&')}`;
+}
+
 /**
- * Whether a fetched page says it is the page that was asked for: the host and
- * path of its canonical link, or failing that of its `og:url`. A page that names
- * neither cannot be checked, and is not believed.
+ * Whether a fetched page says it is the page that was asked for: its canonical
+ * link, or failing that its `og:url`, is that address written in full. A page
+ * that declares neither, or a relative one, cannot be checked and is not believed.
  */
 export function namesPage(html: string, address: string): boolean {
   const tags = html.match(/<(?:link|meta)\b[^<>]{0,2000}>/gi) ?? [];
   const canonical = tags.find(tag => attribute(tag, 'rel')?.toLowerCase() === 'canonical');
   const openGraph = tags.find(tag => attribute(tag, 'property')?.toLowerCase() === 'og:url');
   const named = canonical ? attribute(canonical, 'href') : openGraph ? attribute(openGraph, 'content') : null;
-  if (!named) return false;
-  const hostAndPath = (value: string) => {
-    const url = new URL(value, address);
-    url.search = '';
-    return pageKey(url.href);
-  };
-  try { return hostAndPath(named) === hostAndPath(address); } catch { return false; }
+  const declared = named ? identity(named) : null;
+  return declared !== null && declared === identity(address);
 }
 
 /** When the archive captured what it served, and `null` unless that is a copy of this very page. */
