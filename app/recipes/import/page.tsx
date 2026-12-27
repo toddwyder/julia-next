@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { cameBack, loadProgress, saveProgress } from '../../../lib/import-progress';
+import { cameBack, loadProgress, saveProgress, type ImportDraft, type ImportReview } from '../../../lib/import-progress';
 import { importProblem } from '../../../lib/import-review';
 import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
@@ -12,7 +12,12 @@ import styles from '../recipes.module.css';
 import AlreadyKept, { findSameSource } from './already-kept';
 import Review from './review';
 
-const sameSite = (one, other) => new URL(one).hostname.replace(/^www\./, '') === new URL(other).hostname.replace(/^www\./, '');
+type Recipe = NonNullable<ReturnType<typeof findSameSource>>;
+type Draft = ImportDraft & { source?: string };
+type Open = ImportReview & { copyAllowed?: boolean };
+type Problem = ReturnType<typeof importProblem>;
+
+const sameSite = (one: string, other: string) => new URL(one).hostname.replace(/^www\./, '') === new URL(other).hostname.replace(/^www\./, '');
 
 export default function ImportPage() {
   const library = useRecipeSource();
@@ -20,14 +25,17 @@ export default function ImportPage() {
   const [input, setInput] = useState('');
   const [failedLink, setFailedLink] = useState('');
   const [reading, setReading] = useState(false);
-  const [problem, setProblem] = useState(null);
-  const [already, setAlready] = useState(null);
-  const [review, setReview] = useState(null);
-  const box = useRef(null);
-  const read = useRef(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [already, setAlready] = useState<{ recipe: Recipe; link: string } | null>(null);
+  const [review, setReview] = useState<Open | null>(null);
+  // Until the page has loaded, what is typed is lost: the box is emptied or put back,
+  // and the button sends a bare form. So neither takes anything before then.
+  const [ready, setReady] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const read = useRef<AbortController>(null);
   const onScreen = useRef(false);
   const restored = useRef(false);
-  const savedReview = useRef(null);
+  const savedReview = useRef<Open | null>(null);
 
   function startOver() {
     saveProgress(library.scope, { input: '', failedLink: '', review: null });
@@ -65,6 +73,7 @@ export default function ImportPage() {
       return;
     }
     restored.current = true;
+    setReady(true);
     const progress = cameBack() ? loadProgress(library.scope) : null;
     if (!progress) return startOver();
     setInput(progress.input);
@@ -74,11 +83,11 @@ export default function ImportPage() {
 
   // The id is made here, once per review, so every press of Keep on this review
   // stores the same one recipe.
-  function openReview(draft, copyAllowed = false) {
+  function openReview(draft: Draft, copyAllowed = false) {
     setReview({ id: newRecipeId(), draft, copyAllowed });
   }
 
-  function fail(status, link) {
+  function fail(status: string, link: string) {
     const found = importProblem(status);
     if (found.paste) {
       // A site's front page is nobody's recipe, so it is not worth keeping.
@@ -88,14 +97,14 @@ export default function ImportPage() {
     setProblem(found);
   }
 
-  async function readLink(link, copyAllowed = false) {
+  async function readLink(link: string, copyAllowed = false) {
     if (!navigator.onLine) return fail('offline', link);
     read.current?.abort();
     const { signal } = read.current = new AbortController();
     setReading(true);
     let status = 'failed';
-    let draft;
-    let same;
+    let draft: Draft | undefined;
+    let same: Recipe | undefined;
     try {
       // The library may be out of reach; Keep looks again before it stores anything.
       const recipes = await library.loadLibrary().catch(() => []);
@@ -118,7 +127,7 @@ export default function ImportPage() {
     else fail(status, link);
   }
 
-  function handleSubmit(event) {
+  function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (reading) return;
     setProblem(null);
@@ -142,7 +151,7 @@ export default function ImportPage() {
     box.current?.focus();
   }
 
-  function handleKept(id) {
+  function handleKept(id: string) {
     // Leaving has already forgotten this import.
     if (!onScreen.current) return;
     saveProgress(library.scope, { input: '', failedLink: '', review: null });
@@ -154,8 +163,8 @@ export default function ImportPage() {
     requestAnimationFrame(() => box.current?.focus());
   }
 
-  if (review) return <Review key={review.id} {...review} onKept={handleKept} onDiscard={handleDiscard}
-    onEdit={fields => saveProgress(library.scope, { input, failedLink, review: { ...review, draft: { ...review.draft, ...fields } } })} />;
+  if (review) return <Review key={review.id} {...review} copyAllowed={review.copyAllowed ?? false} onKept={handleKept} onDiscard={handleDiscard}
+    onEdit={(fields: Record<string, unknown>) => saveProgress(library.scope, { input, failedLink, review: { ...review, draft: { ...review.draft, ...fields } } })} />;
 
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
@@ -172,12 +181,12 @@ export default function ImportPage() {
         {already ? <AlreadyKept recipe={already.recipe} again="Read the link again anyway" onAgain={() => { setAlready(null); readLink(already.link, true); }} /> : null}
         <div className={styles.importField}>
           <label htmlFor="import-input">Paste a link, or the recipe&rsquo;s text</label>
-          <textarea id="import-input" ref={box} rows={7} value={input} readOnly={reading} aria-describedby={problem ? 'import-problem import-promise' : 'import-promise'}
+          <textarea id="import-input" ref={box} rows={7} value={input} readOnly={reading || !ready} aria-describedby={problem ? 'import-problem import-promise' : 'import-promise'}
             autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={event => setInput(event.target.value)} />
         </div>
         <p className={styles.importHint} id="import-promise">Nothing is saved until you press Keep.</p>
         <div className={styles.importActions}>
-          <button type="submit" className={styles.solidButton} disabled={reading}>Read recipe</button>
+          <button type="submit" className={styles.solidButton} disabled={reading || !ready}>Read recipe</button>
           {reading ? <button type="button" className={styles.quietButton} onClick={stopReading}>Stop</button> : null}
         </div>
         <p role="status" className={styles.importHint}>{reading ? 'Reading the recipe. This can take a few seconds.' : ''}</p>
