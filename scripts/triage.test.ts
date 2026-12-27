@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import { rows, type Issue, type Row } from './observe-plan.ts';
 import {
-  axiomWork, handledCounts, newOrReturned, parseArgs, plan, regressedAt, sentryErrors, sentryWork, settle,
+  axiomWork, handledCounts, sinceFixes, newOrReturned, parseArgs, plan, regressedAt, sentryErrors, sentryWork, settle,
   weeklyNote, windowSeconds, type Pull, type State,
 } from './triage-plan.ts';
 import { handOut, readState } from './triage-state.ts';
@@ -110,7 +110,7 @@ test('a fixed error is handed out again when new events arrive after the fix wen
   const back = { ...issue('1', 'TypeError'), lastSeen: hour(5) };
   assert.equal(newOrReturned(fixed, back, undefined), true);
   const again = plan(fixed, [sentryWork(back)], [], run(24), 3);
-  assert.equal(again.work[0].note, 'came back after it was fixed');
+  assert.equal(again.work[0].note, 'came back after it was fixed (#5)');
   const out = again.state.handed.at(-1)!;
   assert.deepEqual([out.kind, out.tries], ['regressed', 1]);
 });
@@ -171,7 +171,45 @@ test('a failing group is retried, and handed out again if it outlasts its fix', 
   const fixed = settle(out, [pull(7, hour(1), 'MERGED', hour(2), 'Triage: axiom:julia-next.recipe-reading')]);
   // The failures read at hour 24 may be from before the fix; those read from hour 6 on are not.
   assert.deepEqual(plan(fixed, [], failing, run(24), 3).work, []);
-  assert.equal(plan(fixed, [], failing, run(30), 3).work[0].note, 'came back after it was fixed');
+  assert.equal(plan(fixed, [], failing, run(30), 3).work[0].note, 'came back after it was fixed (#7)');
+});
+
+const GROUP = 'axiom:julia-next.recipe-reading';
+const broke = () => axiomWork([row('julia-next.recipe-reading', 'broken')]);
+const groupPull = (state: string, mergedAt: string | null = null) => pull(7, hour(1), state, mergedAt, `Triage: ${GROUP}`);
+
+test('failures after a merge are handed out though the daily window began before it', async () => {
+  // Merged at hour 10, failing at noon; the run at hour 33 reads from hour 9.
+  const fixed = settle(plan(empty, [], broke(), run(0), 3).state, [groupPull('MERGED', hour(10))]);
+  const asked: string[] = [];
+  const after = await sinceFixes(fixed, broke(), hour(9), hour(33), async from => { asked.push(from); return broke(); });
+  assert.deepEqual(asked, [hour(10.5)]);
+  const step = plan(fixed, [], after, { started: hour(33), read: hour(33), from: hour(9) }, 3);
+  assert.equal(step.work[0].note, 'came back after it was fixed (#7)');
+  // Nothing since the fix: the failures in the whole window were from before it.
+  const quiet = await sinceFixes(fixed, broke(), hour(9), hour(33), async () => []);
+  assert.deepEqual(plan(fixed, [], quiet, { started: hour(33), read: hour(33), from: hour(9) }, 3).work, []);
+  // Still deploying: there is nothing to read yet.
+  assert.deepEqual(await sinceFixes(fixed, broke(), hour(9), hour(10.2), async () => assert.fail('read')), []);
+});
+
+test('a group with an open pull request is not handed out again after a quiet day', () => {
+  const open = [groupPull('OPEN')];
+  const out = settle(plan(empty, [], broke(), run(0), 3).state, open);
+  const quiet = plan(out, [], [], run(24), 3).state;
+  const back = plan(settle(quiet, open), [], broke(), run(48), 3);
+  assert.deepEqual([back.work, back.state.handed.length, back.state.handed[0].pr], [[], 1, 7]);
+  // The same when the group was already quiet before the pull request was opened.
+  const early = plan(plan(empty, [], broke(), run(0), 3).state, [], [], run(2), 3).state;
+  assert.deepEqual(plan(settle(early, open), [], broke(), run(48), 3).work, []);
+});
+
+test('Sentry calling an error back does not beat the deploy time or an open pull request', () => {
+  const back = (state: State, hours: number) =>
+    newOrReturned(state, { ...issue('1', 'TypeError'), lastSeen: hour(hours) }, hour(hours));
+  const fixed = settle(first(), [pull(5, hour(1), 'MERGED', hour(10))]);
+  assert.deepEqual([back(fixed, 10.25), back(fixed, 11)], [false, true]);
+  assert.equal(back(settle(first(), [pull(5, hour(1), 'OPEN')]), 30), false);
 });
 
 test('failures that do not count are counted by their reason', () => {

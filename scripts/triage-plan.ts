@@ -68,9 +68,10 @@ export function windowSeconds(state: State, now: number): number {
 
 /**
  * `seen` is the last time Sentry had the error when it was read. `mark` is the line a fix's pull
- * request carries. `note` says why an error is here again.
+ * request carries. `note` says why an error is here again. `from` is set on an Axiom failure that
+ * was counted only from after its fix.
  */
-export type Work = { key: string; source: 'sentry' | 'axiom'; title: string; detail: string; look: string; mark: string; note?: string; seen?: string };
+export type Work = { key: string; source: 'sentry' | 'axiom'; title: string; detail: string; look: string; mark: string; note?: string; seen?: string; from?: string };
 const markFor = (key: string) => `Triage: ${key}`;
 
 const latest = (state: State, key: string) => state.handed.filter(out => out.key === key).at(-1);
@@ -96,16 +97,21 @@ function handledAt(out: HandOut): number | undefined {
   return out.tries === undefined ? Date.parse(out.at) + RETRY_AFTER : undefined;
 }
 
+/** The fix's pull request is still open, so the error is taken care of. */
+const awaitingMerge = (out: HandOut) => out.pr !== undefined && !out.fixedAt;
+
 /**
  * Never handed out, or back since it last was: events after it was handled, or Sentry itself
- * saying it has come back.
+ * saying it has come back. Neither counts while the fix is unmerged or still deploying.
  */
 export function newOrReturned(state: State, issue: Issue, regression: string | undefined): boolean {
   const out = latest(state, sentryKey(issue.id));
   if (!out) return true;
+  if (awaitingMerge(out)) return false;
   const handled = handledAt(out);
   if (handled !== undefined && Date.parse(issue.lastSeen) > handled + DEPLOY) return true;
-  return regression !== undefined && Date.parse(regression) > Date.parse(out.at);
+  const after = out.fixedAt ? Math.max(Date.parse(out.at), Date.parse(out.fixedAt) + DEPLOY) : Date.parse(out.at);
+  return regression !== undefined && Date.parse(regression) > after;
 }
 
 export function sentryWork(issue: Issue, secrets: string[] = [], regression?: string): Work {
@@ -203,6 +209,23 @@ export function settle(state: State, pulls: Pull[]): State {
   return { ...state, handed };
 }
 
+/**
+ * `items` were counted from `from`. A group whose fix went live after that is counted again from
+ * then, so that failures from before the fix do not count and those after it are not missed.
+ */
+export async function sinceFixes(state: State, items: Work[], from: string, now: string, read: (from: string) => Promise<Work[]>): Promise<Work[]> {
+  let result = items;
+  for (const out of state.handed) {
+    if (!out.key.startsWith('axiom:') || !out.fixedAt || out !== latest(state, out.key)) continue;
+    const live = Date.parse(out.fixedAt) + DEPLOY;
+    if (live <= Date.parse(from)) continue;
+    const since = new Date(live).toISOString();
+    const found = live < Date.parse(now) ? (await read(since)).find(item => item.key === out.key) : undefined;
+    result = [...result.filter(item => item.key !== out.key), ...(found ? [{ ...found, from: since }] : [])];
+  }
+  return result;
+}
+
 /** `started` and `read` are when this run began reading and had finished; `from` is how far back Axiom was read. */
 export type Run = { started: string; read: string; from: string };
 
@@ -216,22 +239,24 @@ export function plan(state: State, sentry: Work[], axiom: Work[], run: Run, limi
   const held = (state.waiting ?? []).map(item => axiom.find(now => now.key === item.key) ?? item);
   const failing = [...held, ...axiom.filter(item => !held.some(other => other.key === item.key))];
   const keys = new Set(failing.map(item => item.key));
-  // A group that stopped failing is closed, so that its return is handed out again.
-  let handed = state.handed.map(out => out.key.startsWith('axiom:') && !out.closedAt && !keys.has(out.key) ? { ...out, closedAt: run.read } : out);
+  // A group that stopped failing is closed, so that its return is handed out again. Not while its
+  // fix waits to be merged: a quiet day is not the end of it.
+  let handed = state.handed.map(out => out.key.startsWith('axiom:') && !out.closedAt && !awaitingMerge(out) && !keys.has(out.key) ? { ...out, closedAt: run.read } : out);
 
   const record = new Map<string, Pick<HandOut, 'kind' | 'tries' | 'first'>>();
   const fresh: Work[] = [];
   const add = (item: Work, kind: 'new' | 'regressed') => {
     record.set(item.key, { kind, tries: 1 });
-    fresh.push(kind === 'new' ? item : { ...item, note: 'came back after it was fixed' });
+    const pr = latest(state, item.key)?.pr;
+    fresh.push(kind === 'new' ? item : { ...item, note: `came back after it was fixed${pr ? ` (#${pr})` : ''}` });
   };
   for (const item of sentry) add(item, latest(state, item.key) ? 'regressed' : 'new');
   for (const item of failing) {
     const out = latest(state, item.key);
     if (!out) add(item, 'new');
-    else if (out.closedAt) add(item, 'regressed');
-    // Still failing in a window that begins after the fix went live.
-    else if (out.fixedAt && Date.parse(run.from) > Date.parse(out.fixedAt) + DEPLOY) add(item, 'regressed');
+    // Fixed: only failures counted from after the fix went live bring it back.
+    else if (out.fixedAt) { if (Date.parse(item.from ?? run.from) >= Date.parse(out.fixedAt) + DEPLOY) add(item, 'regressed'); }
+    else if (out.closedAt && !awaitingMerge(out)) add(item, 'regressed');
   }
 
   const retries: Work[] = [];

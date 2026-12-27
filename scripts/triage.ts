@@ -23,7 +23,7 @@ import { redact, seenSince, type Row } from './observe-plan.ts';
 import { axiomReader, issues, request, secrets, sentryToken } from './observe-read.ts';
 import {
   alsoForSentry, axiomWork, FAILURES_APL, formatPlan, handledCounts, newOrReturned, parseArgs, plan, regressedAt,
-  sentryErrors, sentryWork, settle, weeklyNote, windowSeconds, type Command, type Merged, type Pull, type SentrySent,
+  sentryErrors, sentryWork, settle, sinceFixes, weeklyNote, windowSeconds, type Command, type Merged, type Pull, type SentrySent,
   type State, type Work,
 } from './triage-plan.ts';
 import { handOut, readState } from './triage-state.ts';
@@ -102,8 +102,11 @@ async function triage(command: Command, stored: State) {
   // One at a time, because each asks 1Password.
   const fromSentry = await read(sentry(state, now), { fresh: [], open: [] });
   const window = windowSeconds(state, now);
-  const fromAxiom = await read(axiom(window, now), []);
-  const run = { started: new Date(now).toISOString(), read: new Date().toISOString(), from: new Date(now - window * 1000).toISOString() };
+  const from = new Date(now - window * 1000).toISOString();
+  const counted = async () => sinceFixes(state, await axiom(window, now), from, new Date(now).toISOString(),
+    since => axiom(Math.ceil((now - Date.parse(since)) / 1000), now));
+  const fromAxiom = await read(counted(), []);
+  const run = { started: new Date(now).toISOString(), read: new Date().toISOString(), from };
   const planned = plan(state, fromSentry.fresh, fromAxiom, run, command.limit, fromSentry.open);
   // After a source that could not be read, nothing is remembered.
   return { ...planned, unread, state: unread.length ? undefined : planned.state };
