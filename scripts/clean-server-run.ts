@@ -146,33 +146,67 @@ function systemService(dir: string, ours: string[]): boolean {
   return /^0::\/(system\.slice\/|init\.scope$)/.test(unit) && !ours.some(own => inUnit(own, unit) || inUnit(unit, own));
 }
 
+/** The daemons a `sudo` session can leave behind, by the name the kernel keeps (15 characters). */
+const LEFTOVER_DAEMONS = new Map([['dbus-daemon', 'dbus-daemon'], ['gnome-keyring-d', 'gnome-keyring-daemon']]);
+/** Boot time is kept in whole seconds, and the clock can be nudged. */
+const CLOCK_SLACK = 60_000;
+
+/**
+ * Whether this is one of those, root's, and running since before the worktree `path` was made. It
+ * started with no folder there to be in. It could have moved in since; these two do not.
+ */
+function olderDaemon(proc: string, dir: string, path: string): boolean {
+  const program = LEFTOVER_DAEMONS.get(read(dir, 'comm'));
+  if (!program || basename(read(dir, 'cmdline').split('\0')[0]) !== program) return false;
+  if (!/^Uid:\t0\t0\t0\t0$/m.test(read(dir, 'status'))) return false;
+  const stat = read(dir, 'stat');
+  const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+  const booted = Number(/^btime (\d+)$/m.exec(readFileSync(`${proc}/stat`, 'latin1'))?.[1]);
+  const perSecond = Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8', timeout: 10_000 }));
+  const made = statSync(path).birthtimeMs;
+  // A missing number makes this false, as does a filesystem that records no creation time.
+  return made > 0 && (booted + ticks / perSecond) * 1000 + CLOCK_SLACK < made;
+}
+
 /** Whether a process that cannot be looked into could still not be using `path`. Unsure is no. */
-function irrelevant(dir: string, uid: number, path: string, ours: string[]): boolean {
+function irrelevant(proc: string, dir: string, uid: number, path: string, ours: string[], worktree: boolean): boolean {
   try {
     if (holdsNothing(dir)) return true;
     if (uid === process.getuid!()) return isUserService(read(dir, 'comm'), read(dir, 'cgroup'), uid);
-    return shutOut(dir, path) || systemService(dir, ours);
+    return shutOut(dir, path) || systemService(dir, ours) || (worktree && olderDaemon(proc, dir, path));
   } catch (error) {
     return missing(error);
   }
 }
 
+const IN_USE = 'a process is using it';
+
 /**
- * Why `path` cannot be called unused, or null. A process counts if its working directory, root,
- * program, an open or mapped file is inside, or its command line names the path. One that cannot
- * be read might be any of those, unless what can be read shows it is not. Paths are compared byte
- * for byte (`latin1`).
+ * Why `path` cannot be called unused, or null, naming every process that says so. A process counts
+ * if its working directory, root, program, an open or mapped file is inside, or its command line
+ * names the path. One that cannot be read might be any of those, unless what can be read shows it
+ * is not. Paths are compared byte for byte (`latin1`).
  */
-function processUse(config: Config, path: string): string | null {
+function processUse(config: Config, path: string, worktree: boolean): string | null {
   const target = Buffer.from(path).toString('latin1');
   const proc = config.proc ?? '/proc';
-  const unreadable: { pid: string; uid: number | string }[] = [];
+  const inUse: string[] = [];
+  const unreadable: string[] = [];
+  const named = (pid: string, uid: number | string, why: string) => {
+    let name = '?';
+    try {
+      name = read(`${proc}/${pid}`, 'comm');
+    } catch {
+      // Gone, or unreadable: the number still says which.
+    }
+    return `pid ${pid}, user ${uid}, ${name}: ${why}`;
+  };
   const all = (config.pids ?? (() => allPids(proc)))().flatMap(pid => {
     const dir = `${proc}/${pid}`;
     try {
       return [{ pid, dir, uid: (config.owner ?? owner)(dir) }];
     } catch (error) {
-      if (!missing(error)) unreadable.push({ pid, uid: '?' });
+      if (!missing(error)) unreadable.push(named(pid, '?', 'cannot be read'));
       return [];
     }
   });
@@ -193,26 +227,28 @@ function processUse(config: Config, path: string): string | null {
         return undefined;
       }
     };
-    const links = ['cwd', 'root', 'exe'].map(name => `${dir}/${name}`)
-      .concat((attempt(() => readdirSync(`${dir}/fd`)) ?? []).map(fd => `${dir}/fd/${fd}`));
-    const held = links.map(link => attempt(() => readlinkSync(link, { encoding: 'buffer' }).toString('latin1')));
+    const link = (name: string) => attempt(() => readlinkSync(`${dir}/${name}`, { encoding: 'buffer' }).toString('latin1'));
+    const held: [why: string, open: string | undefined][] = [
+      ['its working folder is inside', link('cwd')],
+      ['its root is inside', link('root')],
+      ['it runs a program inside', link('exe')],
+      ...(attempt(() => readdirSync(`${dir}/fd`)) ?? []).map((fd): [string, string | undefined] => ['it has a file inside open', link(`fd/${fd}`)]),
+    ];
     for (const line of (attempt(() => readFileSync(`${dir}/maps`, 'latin1')) ?? '').split('\n')) {
       const at = line.indexOf('/');
-      if (at >= 0) held.push(decodeOctal(line.slice(at)));
+      if (at >= 0) held.push(['it has a file inside mapped', decodeOctal(line.slice(at))]);
     }
     const command = attempt(() => readFileSync(`${dir}/cmdline`, 'latin1')) ?? '';
-    if (command.includes(target) || held.some(open => open !== undefined && within(open, target))) return 'a process is using it';
-    if (blind && !irrelevant(dir, uid, path, ours)) unreadable.push({ pid, uid });
+    const holds = held.find(([, open]) => open !== undefined && within(open, target))?.[0]
+      ?? (command.includes(target) ? 'its command line names it' : undefined);
+    if (holds) inUse.push(named(pid, uid, holds));
+    else if (blind && !irrelevant(proc, dir, uid, path, ours, worktree)) unreadable.push(named(pid, uid, 'cannot be read'));
   }
-  if (!unreadable.length) return null;
-  const named = unreadable.slice(0, 4).map(({ pid, uid }) => {
-    try {
-      return `${pid} ${read(`${proc}/${pid}`, 'comm')} of user ${uid}`;
-    } catch {
-      return pid;
-    }
-  });
-  return `cannot prove unused: ${unreadable.length} process(es) cannot be read (${named.join(', ')}${unreadable.length > 4 ? ', ...' : ''})`;
+  const reasons = [
+    ...(inUse.length ? [`${IN_USE} (${inUse.join('; ')})`] : []),
+    ...(unreadable.length ? [`cannot prove unused (${unreadable.join('; ')})`] : []),
+  ];
+  return reasons.join(', ') || null;
 }
 
 /** Null if `folder` is a real directory reached through no symlink, or is not there at all. */
@@ -257,7 +293,7 @@ function wayProblem(config: Config, path: string, root: string): string | null {
   return null;
 }
 
-type Verdict = { skip?: 'recent' | 'open'; doubt?: string; bytes: number; newest: number; identity: string };
+type Verdict = { skip?: 'recent'; doubt?: string; bytes: number; newest: number; identity: string };
 
 /** Why verify-julia may still be using a run folder, or null: every checkout's `run.json` is read. */
 function activeRun(config: Config, path: string): string | null {
@@ -292,8 +328,7 @@ function judge(config: Config, path: string, root: string, checkout = false): Ve
   const verdict = { bytes: found.bytes, newest: found.newest, identity: `${info.dev}:${info.ino}` };
   if (Date.now() - found.newest < IDLE_BEFORE_REMOVAL) return { ...verdict, skip: 'recent' };
   if (found.reasons.length) return { ...verdict, doubt: found.reasons.join(', ') };
-  const use = processUse(config, path);
-  if (use === 'a process is using it') return { ...verdict, skip: 'open' };
+  const use = processUse(config, path, checkout);
   return use ? { ...verdict, doubt: use } : verdict;
 }
 
@@ -447,7 +482,7 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
   if (typeof named === 'string') return why(named);
   if (trees.some(other => other.path.startsWith(tree.path + sep))) return why('another worktree is inside it');
   const verdict = judge(config, tree.path, config.worktreeHome, true);
-  if (verdict.skip) return why(verdict.skip === 'recent' ? 'changed in the last 2 days' : 'a process is using it');
+  if (verdict.skip) return why('changed in the last 2 days');
   if (verdict.doubt) return why(verdict.doubt);
   return { why: null, named, state: JSON.stringify([tree.head, tree.branch, named, verdict.newest, verdict.identity]) };
 }
@@ -538,7 +573,7 @@ export function plan(config: Config): Plan {
  */
 function remove(config: Config, path: string): string | null {
   const verdict = judge(config, path, runsOf(config));
-  if (verdict.skip) return verdict.skip === 'recent' ? 'it changed since it was listed' : 'a process is using it';
+  if (verdict.skip) return 'it changed since it was listed';
   if (verdict.doubt) return verdict.doubt;
   const rename = config.rename ?? renameSync;
   const aside = join(dirname(path), `${QUARANTINE}${randomBytes(8).toString('hex')}`);

@@ -361,8 +361,11 @@ test('a mapped file is found under a path that holds a newline', async t => {
 
 type Entry = {
   pid: string; uid?: number; comm?: string; cgroup?: string; cmdline?: string; state?: string; sealed?: boolean;
-  gids?: number[]; caps?: string; kernel?: boolean;
+  gids?: number[]; caps?: string; kernel?: boolean; started?: number;
 };
+
+const BOOTED = Math.floor(Date.now() / 1000) - 30 * 86_400;
+const HZ = Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }));
 
 /** Adds an entry to a process table on disk. A sealed one has memory maps that cannot be read. */
 function enter(proc: string, entry: Entry) {
@@ -370,7 +373,10 @@ function enter(proc: string, entry: Entry) {
   const gids = entry.gids ?? [uid === process.getuid!() ? process.getgid!() : uid];
   const dir = join(proc, pid);
   mkdirSync(join(dir, 'fd'), { recursive: true });
-  write(join(dir, 'stat'), `${pid} (${comm}) ${state} 1 1 1 0 -1 ${entry.kernel ? 0x00200040 : 0x400000} 0\n`);
+  // Field 22 is when it started, in clock ticks since boot. Without one, the entry has no start.
+  const ticks = entry.started === undefined ? '' : ` ${'0 '.repeat(11)}${Math.round((entry.started / 1000 - BOOTED) * HZ)}`;
+  write(join(dir, 'stat'), `${pid} (${comm}) ${state} 1 1 1 0 -1 ${entry.kernel ? 0x00200040 : 0x400000} 0${ticks}\n`);
+  write(join(proc, 'stat'), `cpu 0\nbtime ${BOOTED}\n`);
   write(join(dir, 'status'), `Uid:\t${[uid, uid, uid, uid].join('\t')}\nGid:\t${Array(4).fill(gids[0]).join('\t')}\nGroups:\t${gids.join(' ')} \nCapEff:\t${entry.caps ?? (uid ? '0000000000000000' : '000001ffffffffff')}\n`);
   write(join(dir, 'comm'), `${comm}\n`);
   write(join(dir, 'cgroup'), `${cgroup}\n`);
@@ -434,7 +440,7 @@ for (const [what, entry, goes] of sealedCases) {
 
 test('the processes that block are named', { skip: me === 0 }, t => {
   const { result } = unused(t, () => [{ pid: '7', uid: 0, sealed: true, comm: 'dbus-daemon' }]);
-  assert.equal(about(result.needsHuman, '7 dbus-daemon of user 0').length, 2);
+  assert.equal(about(result.needsHuman, 'pid 7, user 0, dbus-daemon: cannot be read').length, 2);
 });
 
 test('a root process whose command line names a worktree keeps it', t => {
@@ -738,4 +744,51 @@ test('a half-deleted folder is reported where it is, then and on the next run', 
   } finally {
     for (const name of left()) chmodSync(join(f.runs, name, 'stuck'), 0o700);
   }
+});
+
+const HOUR = 3_600_000;
+const session = `0::/user.slice/user-${me}.slice/session-1.scope`;
+/** A root daemon left in one of our sessions, unreadable, started an hour before the folders were made. */
+const leftover = (change: Partial<Entry> = {}): Entry => ({
+  pid: '7', uid: 0, sealed: true, cgroup: session, comm: 'dbus-daemon',
+  cmdline: '/usr/bin/dbus-daemon\0--session', started: Date.now() - HOUR, ...change,
+});
+const keyring = { comm: 'gnome-keyring-d', cmdline: '/usr/bin/gnome-keyring-daemon\0--start' };
+
+for (const [what, change] of [['dbus-daemon', {}], ['gnome-keyring-daemon (its name cut short by the kernel)', keyring]] as const) {
+  test(`a root ${what} older than a worktree does not keep it, but still keeps a run folder`, { skip: me === 0 }, t => {
+    const { left } = unused(t, () => [leftover(change)]);
+    assert.deepEqual(left, [false, true]);
+  });
+}
+
+const notLeftover: [string, () => Partial<Entry>][] = [
+  ['with another name', () => ({ comm: 'bash', cmdline: 'bash' })],
+  ['whose name only contains a listed one', () => ({ comm: 'dbus-daemon-evi', cmdline: '/usr/bin/dbus-daemon-evil' })],
+  ['with the cut name of another program', () => ({ comm: 'gnome-keyring-d', cmdline: '/usr/bin/gnome-keyring-diff' })],
+  ['not owned by root', () => ({ uid: other, gids: [process.getgid!()] })],
+  ['of ours', () => ({ uid: me })],
+  ['started after the worktree was made', () => ({ started: Date.now() + HOUR })],
+  ['with no start time', () => ({ started: undefined })],
+];
+
+for (const [what, change] of notLeftover) {
+  test(`a daemon ${what} keeps everything`, { skip: me === 0 }, t => {
+    const { left } = unused(t, () => [leftover(change())]);
+    assert.deepEqual(left, [true, true]);
+  });
+}
+
+test('every process that blocks is named, with its user, name and why', { skip: me === 0 }, async t => {
+  const f = fixture(t);
+  const tree = f.finished('work');
+  const run = f.run();
+  write(join(run, 'file'));
+  const sealed = [11, 12, 13, 14, 15, 16].map(n => ({ pid: String(n), uid: 0, sealed: true, cgroup: session }));
+  const config = table(f, [...sealed, { pid: '21', cmdline: `tar\0${tree}` }, { pid: '22', cmdline: `tar\0${tree}` }, { pid: '23', cmdline: `tar\0${run}` }]);
+  const lines = f.clean(config).needsHuman;
+  const line = about(lines, `${tree}: worktree`)[0];
+  for (const { pid } of sealed) assert.ok(line.includes(`pid ${pid}, user 0, sh: cannot be read`), line);
+  for (const pid of ['21', '22']) assert.ok(line.includes(`pid ${pid}, user ${me}, sh: its command line names it`), line);
+  assert.equal(about(lines, `pid 23, user ${me}, sh: its command line names it`).length, 1);
 });
