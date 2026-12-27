@@ -1,0 +1,808 @@
+// What `pnpm clean-server` does to a real disk. Each case builds its own folders and git
+// repositories and runs the cleaner on them. What GitHub would answer, and which processes to
+// look at, are passed in as plain data.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import {
+  chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync,
+  renameSync, rmSync, symlinkSync, writeFileSync, type Stats,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+
+import { encodePath, sessionPrefixes, type Pull } from './clean-server-plan.ts';
+import { apply, plan, type Config } from './clean-server-run.ts';
+import { scratchDir } from './scratch-dir.mjs';
+
+const identity = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), ...identity } as unknown as NodeJS.ProcessEnv;
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const head = (cwd: string) => git(cwd, 'rev-parse', 'HEAD').trim();
+const adminDir = (tree: string) => git(tree, 'rev-parse', '--absolute-git-dir').trim();
+
+function write(path: string, text = 'x') {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+/** Makes everything under `path` look untouched for `hours`. Links are not followed. */
+function age(path: string | Buffer, hours = 100) {
+  const at = new Date(Date.now() - hours * 3_600_000);
+  if (lstatSync(path).isDirectory()) {
+    for (const name of readdirSync(path, { encoding: 'buffer' })) age(Buffer.concat([Buffer.from(path), Buffer.from('/'), name]), hours);
+  }
+  lutimesSync(path, at, at);
+}
+
+function fixture(t: TestContext) {
+  mkdirSync(scratchDir, { recursive: true });
+  const base = realpathSync(mkdtempSync(join(scratchDir, 'cs-test-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const main = join(base, 'main');
+  const origin = join(base, 'origin.git');
+  git(base, 'init', '-q', '-b', 'main', main);
+  git(base, 'init', '-q', '--bare', origin);
+  git(main, 'remote', 'add', 'origin', origin);
+  write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n.e2e*\n');
+  // Tracked, so git lists what is ignored beneath each folder and not the folder itself.
+  for (const folder of ['.agents/skills/verify-julia', 'other']) write(join(main, folder, 'tracked'));
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '-m', 'first');
+  git(main, 'push', '-q', 'origin', 'main');
+  const worktreeHome = join(base, 'home', '.t3', 'worktrees', 'julia-next');
+  const tmp = join(base, 'tmp');
+  const sessions = join(tmp, 'claude');
+  const scratch = join(base, 'scratch');
+  const runs = join(scratch, 'verify-julia', '0123456789abcdef');
+  for (const folder of [worktreeHome, sessions, runs]) mkdirSync(folder, { recursive: true });
+
+  const pulls: Pull[] = [];
+  const onMain = new Set([head(main)]);
+  const prHeads = new Set<string>();
+  /** Commits a pull request holds below its head, and the tips of the branches on GitHub. */
+  const inPulls = new Set<string>();
+  const tips = new Set<string>();
+  const asked: string[] = [];
+  const pids: string[] = [];
+  /** What the questions about commits are answered with. An unknown commit is not found. */
+  const ask = (path: string): unknown => {
+    asked.push(path);
+    if (path.includes('/matching-refs/')) return [...tips].map((sha, n) => ({ ref: `refs/heads/b${n}`, object: { sha } }));
+    const sha = /[0-9a-f]{40}/.exec(path)![0];
+    if (![onMain, prHeads, inPulls, tips].some(set => set.has(sha))) throw new Error('HTTP 404');
+    if (path.includes('/compare/')) return { status: onMain.has(sha) ? 'behind' : 'diverged' };
+    if (prHeads.has(sha)) return [{ number: 1, head: { sha } }];
+    return inPulls.has(sha) ? [{ number: 1, head: { sha: 'f'.repeat(40) } }] : [];
+  };
+  const config: Config = {
+    origin: [origin], pulls: () => pulls, ask, pids: () => pids, repo: main, worktreeHome, tmp, sessions,
+    sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch,
+  };
+
+  /** A worktree on a branch whose one commit ends a merged pull request. */
+  const finished = (name: string, state = 'MERGED') => {
+    const commit = git(main, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', name).trim();
+    git(main, 'branch', name, commit);
+    const path = join(worktreeHome, name);
+    git(main, 'worktree', 'add', '-q', path, name);
+    pulls.push({ number: pulls.length + 1, headRefName: name, headRefOid: commit, state, isCrossRepository: false });
+    prHeads.add(commit);
+    return path;
+  };
+  /** A worktree with a detached HEAD at `commit`, as a review makes. */
+  const review = (name = 'review', commit = 'main') => {
+    const path = join(worktreeHome, name);
+    git(main, 'worktree', 'add', '-q', '--detach', path, commit);
+    return path;
+  };
+  const run = (suffix = 'abc123') => join(runs, `2026-12-01T00-00-00-000Z-${suffix}`);
+  const idle = () => age(base);
+  const clean = (next: Config = config) => {
+    idle();
+    return apply(next, plan(next));
+  };
+  return { base, main, origin, worktreeHome, tmp, sessions, scratch, runs, config, pulls, onMain, prHeads, inPulls, tips, asked, pids, finished, review, run, idle, clean };
+}
+type Fixture = ReturnType<typeof fixture>;
+
+const about = (lines: string[], text: string) => lines.filter(line => line.includes(text));
+const targets = (config: Config) => plan(config).targets.map(target => target.path).sort();
+
+function kept(f: Fixture, path: string, reason: RegExp, config = f.config) {
+  const result = f.clean(config);
+  assert.equal(existsSync(path), true, path);
+  const lines = about(result.needsHuman, `${path}: worktree`);
+  assert.equal(lines.length, 1, `${path} is listed once`);
+  assert.match(lines[0], reason);
+}
+
+const ALLOWED = ['node_modules/a/i.js', '.next/x', 'next-env.d.ts', 'tsconfig.tsbuildinfo', 'firebase-debug.log', '.emulators-1.json', '.agents/skills/verify-julia/.e2e/report.json'];
+
+test('a finished worktree and a reviewed commit on GitHub are removed, with what a build remakes', t => {
+  const f = fixture(t);
+  const merged = f.finished('merged');
+  const closed = f.finished('closed', 'CLOSED');
+  const onMain = f.review('on-main');
+  git(f.main, 'commit', '-q', '--allow-empty', '-m', 'pr');
+  f.prHeads.add(head(f.main));
+  const prHead = f.review('pr-head');
+  for (const name of ALLOWED) write(join(merged, name));
+  const result = f.clean();
+  assert.deepEqual(result.needsHuman, []);
+  assert.deepEqual([merged, closed, onMain, prHead].map(path => existsSync(path)), [false, false, false, false]);
+  assert.match(git(f.main, 'branch', '--list', 'merged'), /merged/, 'the branch stays');
+});
+
+const E2E = '.agents/skills/verify-julia/.e2e';
+const otherCommit = (path: string) => git(path, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'aside').trim();
+
+/** Each breaks exactly one condition of a worktree that could otherwise go. */
+const spoiled: [string, RegExp, (path: string, f: Fixture) => void][] = [
+  ['an untracked file', /uncommitted/, path => write(join(path, 'draft'))],
+  ['a change hidden by a replace ref', /uncommitted/, path => {
+    write(join(path, 'other', 'tracked'), 'changed');
+    git(path, 'add', 'other/tracked');
+    const pretend = git(path, 'commit-tree', git(path, 'write-tree').trim(), '-m', 'pretend').trim();
+    git(path, 'replace', 'HEAD', pretend);
+  }],
+  ['an ignored file in build/', /ignored files would be lost: build/, path => write(join(path, 'build', 'draft'))],
+  ['an .e2e folder elsewhere', /ignored files would be lost/, path => write(join(path, 'other', '.e2e', 'x'))],
+  ['a folder named like the test output', /ignored files would be lost/, path => write(join(path, `${E2E}-keep`, 'x'))],
+  ['a symlink where the test output goes', /ignored files would be lost/, (path, f) => symlinkSync(f.scratch, join(path, E2E))],
+  ['installed packages below the root', /ignored files would be lost/, path => write(join(path, 'sub', 'node_modules', 'x'))],
+  ['an assume-unchanged file', /ignore edits/, path => git(path, 'update-index', '--assume-unchanged', '.gitignore')],
+  ['a skip-worktree file', /ignore edits/, path => git(path, 'update-index', '--skip-worktree', '.gitignore')],
+  ['a nested repository', /git checkout/, path => git(path, 'init', '-q', join(path, 'node_modules', 'inner'))],
+  ['a bare repository', /bare git repository/, path => git(path, 'init', '-q', '--bare', join(path, 'node_modules', 'inner.git'))],
+  ['a nested worktree', /another worktree/, (path, f) => git(f.main, 'worktree', 'add', '-q', '--detach', join(path, 'node_modules', 'wt'))],
+  ['a ref of its own', /refs of its own/, path => git(path, 'update-ref', 'refs/worktree/keep', 'HEAD')],
+  ['a rewritten ref of its own', /refs of its own/, path => write(join(adminDir(path), 'refs', 'rewritten', 'onto'), head(path))],
+  ['an ORIG_HEAD naming another commit', /ORIG_HEAD names a commit GitHub does not show/, path => write(join(adminDir(path), 'ORIG_HEAD'), `${otherCommit(path)}\n`)],
+  ['a MERGE_HEAD', /half done/, path => write(join(adminDir(path), 'MERGE_HEAD'), `${head(path)}\n`)],
+  ['a CHERRY_PICK_HEAD', /half done/, path => write(join(adminDir(path), 'CHERRY_PICK_HEAD'), `${head(path)}\n`)],
+  ['a REBASE_HEAD', /half done/, path => write(join(adminDir(path), 'REBASE_HEAD'), `${head(path)}\n`)],
+  ['a commit only its reflog remembers', /reflog names a commit GitHub does not show/, path => {
+    const start = head(path);
+    const branch = git(path, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+    git(path, 'checkout', '-q', '--detach');
+    git(path, 'commit', '-q', '--allow-empty', '-m', 'aside');
+    git(path, 'checkout', '-q', branch === 'HEAD' ? start : branch);
+  }],
+  ['another commit as the oldest old value in its reflog', /reflog names a commit GitHub does not show/, path => {
+    const line = `${otherCommit(path)} ${head(path)} t <t@t> 1 +0000\tmoved\n`;
+    write(join(adminDir(path), 'logs', 'HEAD'), line);
+  }],
+  ['a reflog line that cannot be read', /reflog cannot be read/, path => write(join(adminDir(path), 'logs', 'HEAD'), 'moved\n')],
+  ['a fetched commit GitHub does not show', /FETCH_HEAD names a commit GitHub does not show/, path => write(join(adminDir(path), 'FETCH_HEAD'), `${otherCommit(path)}\tnot-for-merge\tbranch 'x' of elsewhere\n`)],
+  ['a FETCH_HEAD that cannot be read', /FETCH_HEAD cannot be read/, path => write(join(adminDir(path), 'FETCH_HEAD'), 'moved\n')],
+  ['an ORIG_HEAD that is not a commit', /ORIG_HEAD cannot be read/, path => write(join(adminDir(path), 'ORIG_HEAD'), 'moved\n')],
+  ['no reflog to check', /reflog is missing/, path => rmSync(join(adminDir(path), 'logs'), { recursive: true })],
+  ['a lock', /locked/, (path, f) => git(f.main, 'worktree', 'lock', path)],
+  ['another repository behind it', /another repository/, (path, f) => {
+    const other = join(f.base, 'other-clone');
+    git(f.base, 'clone', '-q', f.origin, other);
+    writeFileSync(join(path, '.git'), `gitdir: ${join(other, '.git')}\n`);
+  }],
+];
+
+for (const [kind, make] of [['branch', (f: Fixture) => f.finished('work')], ['detached', (f: Fixture) => f.review('work')]] as const) {
+  for (const [what, reason, spoil] of spoiled) {
+    test(`a ${kind} worktree with ${what} is kept, with the reason`, t => {
+      const f = fixture(t);
+      const path = make(f);
+      spoil(path, f);
+      kept(f, path, reason);
+    });
+  }
+}
+
+test('a branch worktree goes only on the word of its pull request', t => {
+  const f = fixture(t);
+  const later = f.finished('later');
+  git(later, 'commit', '-q', '--allow-empty', '-m', 'later');
+  const none = f.finished('none');
+  f.pulls.pop();
+  const open = f.finished('open');
+  f.pulls.push({ ...f.pulls[1], number: 9, state: 'OPEN' });
+  kept(f, later, /not the PR's head/);
+  kept(f, open, /PR #9 is open/);
+  kept(f, none, /no merged or closed PR/);
+});
+
+test('a detached commit needs GitHub to show it, whatever local refs say', t => {
+  const f = fixture(t);
+  git(f.main, 'commit', '-q', '--allow-empty', '-m', 'local only');
+  git(f.main, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(f.main, 'push', '-q', 'origin', 'HEAD:refs/heads/pushed');
+  const path = f.review();
+  kept(f, path, /does not show its commit/);
+  kept(f, path, /could not be checked/, { ...f.config, ask: () => { throw new Error('rate limit'); } });
+  for (const answer of [{}, { status: 'fine' }, null, { status: 'ahead' }]) kept(f, path, /does not show|could not be checked/, { ...f.config, ask: () => answer });
+});
+
+/** Commits once in `path` and goes back, so only its reflog and ORIG_HEAD name the commit. */
+function visit(path: string) {
+  const branch = git(path, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+  const start = head(path);
+  git(path, 'commit', '-q', '--allow-empty', '-m', 'on the way');
+  const passed = head(path);
+  git(path, 'reset', '-q', '--hard', start);
+  assert.equal(git(path, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), branch);
+  return passed;
+}
+
+for (const [where, set] of [['on main', 'onMain'], ['at the head of a pull request', 'prHeads'], ['inside a pull request', 'inPulls'], ['at a branch tip', 'tips']] as const) {
+  test(`a worktree whose reflog and ORIG_HEAD name another commit ${where} is removed`, t => {
+    const f = fixture(t);
+    const paths = [f.finished('work'), f.review('review')];
+    for (const path of paths) f[set].add(visit(path));
+    const result = f.clean();
+    assert.deepEqual(result.needsHuman, []);
+    assert.deepEqual(paths.map(path => existsSync(path)), [false, false]);
+  });
+}
+
+test('a commit GitHub cannot find keeps the worktree, and any other failure does too', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  const passed = visit(path);
+  kept(f, path, new RegExp(`names a commit GitHub does not show \\(${passed.slice(0, 9)}\\)`));
+  f.inPulls.add(passed);
+  const only = (failure: Error | unknown) => ({
+    ...f.config,
+    ask: (question: string) => {
+      if (!question.includes(passed)) return f.config.ask(question);
+      if (failure instanceof Error) throw failure;
+      return failure;
+    },
+  });
+  kept(f, path, /does not show/, only(Object.assign(new Error('Command failed'), { stderr: 'gh: No commit found (HTTP 422)' })));
+  kept(f, path, /could not be checked/, only(new Error('HTTP 502')));
+  kept(f, path, /does not show|could not be checked/, only({ message: 'odd' }));
+});
+
+test('GitHub is asked once for each commit, and only for a worktree that passes everything else', t => {
+  const f = fixture(t);
+  const dirty = f.review('dirty');
+  write(join(dirty, 'draft'));
+  const fresh = f.review('fresh');
+  const [one, two] = [f.finished('one'), f.finished('two')];
+  const passed = visit(one);
+  f.inPulls.add(passed);
+  git(two, 'reset', '-q', '--hard', passed);
+  git(two, 'reset', '-q', '--hard', f.pulls[1].headRefOid);
+  f.idle();
+  write(join(fresh, 'other', 'tracked'), 'tracked');
+  const planned = plan(f.config);
+  assert.deepEqual(planned.targets.map(target => target.path).sort(), [one, two]);
+  assert.equal(new Set(f.asked).size, f.asked.length, f.asked.join('\n'));
+});
+
+test('a worktree outside the worktree folder is only reported', t => {
+  const f = fixture(t);
+  const path = join(f.scratch, 'elsewhere');
+  git(f.main, 'worktree', 'add', '-q', '--detach', path, 'main');
+  kept(f, path, /outside the worktree folder/);
+});
+
+test('a worktree changed in the last 2 days, deep in installed packages, is kept', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  const deep = join(path, 'node_modules', 'a', 'b', 'c');
+  write(deep);
+  f.idle();
+  age(deep, 47);
+  assert.deepEqual(targets(f.config), []);
+  assert.equal(about(plan(f.config).needsHuman, 'changed in the last 2 days').length, 1);
+  age(deep, 49);
+  assert.deepEqual(targets(f.config), [path]);
+});
+
+test('no worktree goes when GitHub cannot be read, origin is wrong, or the command runs in it', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  f.idle();
+  const failing = { ...f.config, pulls: () => { throw new Error('API rate limit exceeded'); } };
+  assert.deepEqual(plan(failing).targets, []);
+  assert.equal(apply(failing, plan(failing)).unreadable.length, 1);
+  for (const config of [{ ...f.config, origin: ['https://example.invalid/x.git'] }, { ...f.config, repo: path }]) apply(config, plan(config));
+  assert.equal(existsSync(path), true);
+});
+
+async function running(t: TestContext, f: Fixture, command: string, args: string[], options: { cwd?: string } = {}) {
+  const child = spawn(command, args, { cwd: f.base, ...options, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise(resolve => child.stdout.once('data', resolve));
+  f.pids.push(String(child.pid));
+  return child;
+}
+
+/** A process that maps `file` and then holds no descriptor on it, so only its maps show it. */
+async function mapping(t: TestContext, f: Fixture, file: string) {
+  // Python's own mmap keeps a descriptor, so the call is made directly.
+  const child = await running(t, f, 'python3', ['-I', '-c', [
+    'import ctypes, os, sys, time',
+    'libc = ctypes.CDLL(None)',
+    'libc.mmap.restype = ctypes.c_void_p',
+    'libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]',
+    'fd = os.open(sys.argv[1], os.O_RDONLY)',
+    'libc.mmap(None, 4096, 1, 2, fd, 0)',
+    'os.close(fd)',
+    'print("ready", flush=True)',
+    'time.sleep(60)',
+  ].join('\n'), Buffer.from(file).toString('base64')].map((arg, index) => index === 2 ? arg.replace('sys.argv[1]', '__import__("base64").b64decode(sys.argv[1])') : arg));
+  const held = readdirSync(`/proc/${child.pid}/fd`).map(fd => readlinkSync(`/proc/${child.pid}/fd/${fd}`));
+  assert.ok(!held.includes(file), 'no descriptor, only the mapping');
+}
+
+test('a folder a process is in, has open, has mapped or names is not removed', async t => {
+  const f = fixture(t);
+  const [inside, opened, mapped, named, socket] = ['1', '2', '3', '4', '5'].map(n => f.run(`abc12${n}`));
+  for (const path of [inside, opened, mapped, named, socket]) write(join(path, 'data'), 'x'.repeat(8192));
+  f.idle();
+  await running(t, f, 'sh', ['-c', 'echo ready; exec sleep 60'], { cwd: inside });
+  await running(t, f, 'sh', ['-c', 'exec 3<"$1"; echo ready; exec sleep 60', 'sh', join(opened, 'data')]);
+  await mapping(t, f, join(mapped, 'data'));
+  await running(t, f, 'sh', ['-c', 'echo ready; sleep 60; true', 'sh', `--dir=${named}`]);
+  await running(t, f, 'python3', ['-I', '-c', 'import socket,time\ns=socket.socket(socket.AF_UNIX)\ns.bind("s.sock")\ns.listen()\nprint("ready",flush=True)\ntime.sleep(60)'], { cwd: socket });
+  age(socket);
+  apply(f.config, plan(f.config));
+  for (const path of [inside, opened, mapped, named, socket]) assert.equal(existsSync(path), true, path);
+});
+
+test('a mapped file is found under a path that holds a newline', async t => {
+  const f = fixture(t);
+  const path = f.review('a\nb');
+  write(join(path, 'node_modules', 'data'), 'x'.repeat(8192));
+  f.idle();
+  await mapping(t, f, join(path, 'node_modules', 'data'));
+  assert.deepEqual(targets(f.config), []);
+});
+
+type Entry = {
+  pid: string; uid?: number; comm?: string; cgroup?: string; cmdline?: string; state?: string; sealed?: boolean;
+  gids?: number[]; caps?: string; kernel?: boolean; started?: number;
+};
+
+const BOOTED = Math.floor(Date.now() / 1000) - 30 * 86_400;
+const HZ = Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }));
+
+/** Adds an entry to a process table on disk. A sealed one has memory maps that cannot be read. */
+function enter(proc: string, entry: Entry) {
+  const { pid, uid = process.getuid!(), comm = 'sh', cgroup = '0::/user.slice/x.scope', cmdline = comm, state = 'S', sealed } = entry;
+  const gids = entry.gids ?? [uid === process.getuid!() ? process.getgid!() : uid];
+  const dir = join(proc, pid);
+  mkdirSync(join(dir, 'fd'), { recursive: true });
+  // Field 22 is when it started, in clock ticks since boot. Without one, the entry has no start.
+  const ticks = entry.started === undefined ? '' : ` ${'0 '.repeat(11)}${Math.round((entry.started / 1000 - BOOTED) * HZ)}`;
+  write(join(dir, 'stat'), `${pid} (${comm}) ${state} 1 1 1 0 -1 ${entry.kernel ? 0x00200040 : 0x400000} 0${ticks}\n`);
+  write(join(proc, 'stat'), `cpu 0\nbtime ${BOOTED}\n`);
+  write(join(dir, 'status'), `Uid:\t${[uid, uid, uid, uid].join('\t')}\nGid:\t${Array(4).fill(gids[0]).join('\t')}\nGroups:\t${gids.join(' ')} \nCapEff:\t${entry.caps ?? (uid ? '0000000000000000' : '000001ffffffffff')}\n`);
+  write(join(dir, 'comm'), `${comm}\n`);
+  write(join(dir, 'cgroup'), `${cgroup}\n`);
+  write(join(dir, 'cmdline'), `${cmdline}\0`);
+  write(join(dir, 'maps'), '');
+  if (sealed) chmodSync(join(dir, 'maps'), 0);
+}
+
+/** The group the test folders are said to belong to. No process is in it unless a case says so. */
+const SHARED = 4242;
+
+/**
+ * The permissions the cases are written against, whatever this machine's own are: every folder
+ * above the test folder is open to all, and the test folder to its owner and group only.
+ */
+const permissions = (base: string) => (path: string | Buffer) => {
+  const info = lstatSync(path);
+  if (`${base}/`.startsWith(`${path.toString().replace(/\/$/, '')}/`)) {
+    info.mode = 0o040000 | (path.toString() === base ? 0o750 : 0o755);
+    info.gid = SHARED;
+  }
+  return info as Stats;
+};
+
+/** A process table written on disk, and a cleaner that reads it. Entries are ours unless `uid` says otherwise. */
+function table(f: Fixture, entries: Entry[]): Config & { proc: string } {
+  const proc = mkdtempSync(join(f.base, 'proc-'));
+  const owners = new Map<string, number>();
+  for (const entry of entries) {
+    enter(proc, entry);
+    owners.set(join(proc, entry.pid), entry.uid ?? process.getuid!());
+  }
+  return { ...f.config, proc, pids: undefined, owner: dir => owners.get(dir) ?? process.getuid!(), lstat: permissions(f.base) };
+}
+
+const me = process.getuid!();
+const service = (unit: string) => `0::/user.slice/user-${me}.slice/user@${me}.service/${unit}`;
+
+/** Whether an old run folder and a finished worktree may both go, given these processes. */
+function unused(t: TestContext, entries: (tree: string) => Entry[]) {
+  const f = fixture(t);
+  const tree = f.finished('work');
+  write(join(f.run(), 'file'));
+  const result = f.clean(table(f, entries(tree)));
+  const left = [tree, f.run()].map(path => existsSync(path));
+  return { left, result, tree };
+}
+
+const system = (unit: string) => `0::/system.slice/${unit}`;
+const other = me + 1;
+const sealedCases: [string, Partial<Entry> | Partial<Entry>[], boolean][] = [
+  ['one of ours', {}, false],
+  ['another user who cannot enter the folder', { uid: other }, true],
+  ['another user in the folder\'s group', { uid: other, gids: [SHARED] }, false],
+  ['another user allowed to read anything', { uid: other, caps: '0000000000000004' }, false],
+  ['root in one of our sessions', { uid: 0, cgroup: `0::/user.slice/user-${me}.slice/session-1.scope` }, false],
+  ['a root system service', { uid: 0, cgroup: system('cron.service') }, true],
+  ['root in a service that also runs our processes', [{ uid: 0, cgroup: system('agents.service') }, { pid: '8', sealed: false, cgroup: system('agents.service') }], false],
+  ['a kernel thread', { uid: 0, kernel: true }, true],
+  ['one of ours that has exited', { state: 'Z' }, true],
+  ['the user service manager', { comm: 'systemd', cgroup: service('init.scope') }, true],
+  ['its PAM helper', { comm: '(sd-pam)', cgroup: service('init.scope') }, true],
+  ['the gpg agent service', { comm: 'gpg-agent', cgroup: service('app.slice/gpg-agent.service') }, true],
+  ['a shell in the service manager scope', { comm: 'sh', cgroup: service('init.scope') }, false],
+  ['a process only named like the service manager', { comm: 'systemd' }, false],
+];
+
+for (const [what, entry, goes] of sealedCases) {
+  test(`a process that cannot be read, ${what}, ${goes ? 'keeps nothing' : 'keeps everything'}`, { skip: me === 0 }, t => {
+    const { left, result } = unused(t, () => [entry].flat().map(part => ({ pid: '7', sealed: true, ...part })));
+    assert.deepEqual(left, [!goes, !goes]);
+    assert.equal(about(result.needsHuman, 'cannot prove unused').length, goes ? 0 : 2);
+  });
+}
+
+test('the processes that block are named', { skip: me === 0 }, t => {
+  const { result } = unused(t, () => [{ pid: '7', uid: 0, sealed: true, comm: 'dbus-daemon' }]);
+  assert.equal(about(result.needsHuman, 'pid 7, user 0, dbus-daemon: cannot be read').length, 2);
+});
+
+test('a root process whose command line names a worktree keeps it', t => {
+  const { left } = unused(t, tree => [{ pid: '7', uid: 0, sealed: true, cgroup: system('backup.service'), cmdline: `tar\0${tree}` }]);
+  assert.deepEqual(left, [true, false]);
+});
+
+test('listing runs nothing the repository is configured to run, and writes nothing', t => {
+  const f = fixture(t);
+  f.finished('work');
+  f.review();
+  write(join(f.run(), 'file'));
+  const marker = join(f.base, 'ran');
+  const hook = join(f.base, 'monitor.sh');
+  write(hook, `#!/bin/sh\ntouch '${marker}'\n`);
+  chmodSync(hook, 0o755);
+  git(f.main, 'config', 'core.fsmonitor', hook);
+  f.idle();
+  const snapshot = () => readdirSync(f.base, { recursive: true, encoding: 'utf8' }).sort().map(name => `${name} ${lstatSync(join(f.base, name)).mtimeMs}`);
+  const before = snapshot();
+  assert.equal(targets(f.config).length, 3);
+  assert.equal(existsSync(marker), false, 'the configured monitor did not run');
+  assert.deepEqual(snapshot(), before);
+});
+
+test('old verify-julia runs are removed, with the emptied checkout folder', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'server.log'));
+  assert.deepEqual(f.clean().needsHuman, []);
+  assert.deepEqual([f.run(), f.runs].map(path => existsSync(path)), [false, false]);
+});
+
+test('nothing under /tmp is removed, however it is named', t => {
+  const f = fixture(t);
+  const paths = ['firebase-session-Aa1111', 'playwright-artifacts-Aa1111', 'julia-review-765'].map(name => join(f.tmp, name));
+  for (const path of paths) write(join(path, 'file'));
+  f.clean();
+  for (const path of paths) assert.equal(existsSync(path), true, path);
+});
+
+test('unfinished worktrees, sessions and scratch folders are only reported, with size and age', t => {
+  const f = fixture(t);
+  const tree = join(f.worktreeHome, 't3-done');
+  git(f.main, 'worktree', 'add', '-q', '-b', 'unfinished', tree);
+  const session = join(f.sessions, encodePath(join(f.worktreeHome, 'removed')));
+  const scratch = join(f.scratch, 'proof');
+  const review = join(f.tmp, 'julia-review-765');
+  const stray = join(f.worktreeHome, 'stray');
+  const theirs = join(f.sessions, '-home-u--t3-worktrees-Moneypenny-t3-a');
+  const leftover = join(f.runs, '.clean-server-quarantine-abc');
+  for (const path of [session, scratch, review, stray, theirs, leftover]) write(join(path, 'file'));
+  const result = f.clean();
+  for (const path of [tree, session, scratch, review, stray, leftover]) {
+    assert.equal(existsSync(path), true, path);
+    const lines = about(result.needsHuman, `${path}: `);
+    assert.equal(lines.length, 1, path);
+    assert.match(lines[0], /, \d+\.\d+ [MG]B, 4d old$/);
+  }
+  assert.equal(existsSync(theirs), true);
+  assert.deepEqual(about(result.needsHuman, 'Moneypenny'), []);
+});
+
+test('only lines older than 3 days count for the check', t => {
+  const f = fixture(t);
+  const [old, young] = [join(f.scratch, 'old'), join(f.scratch, 'young')];
+  for (const path of [old, young]) write(join(path, 'file'));
+  f.idle();
+  age(old, 73);
+  age(young, 71);
+  const result = plan(f.config);
+  assert.equal(about(result.fresh, `${young}: `).length, 1);
+  assert.equal(about(result.fresh, `${old}: `).length, 0);
+  assert.equal(about(result.needsHuman, `${old}: `).length, 1);
+});
+
+test('a git checkout or a bare repository inside keeps a run folder', t => {
+  const f = fixture(t);
+  const [checkout, bare] = [f.run('abc121'), f.run('abc122')];
+  write(join(checkout, 'deep', '.git'), 'gitdir: elsewhere');
+  git(f.base, 'init', '-q', '--bare', join(bare, 'repo.git'));
+  const result = f.clean();
+  for (const path of [checkout, bare]) {
+    assert.equal(existsSync(path), true, path);
+    assert.equal(about(result.needsHuman, `${path}: not removed`).length, 1, path);
+  }
+});
+
+test('a symlinked cleanup folder, or one reached through a symlink, is not touched', t => {
+  const f = fixture(t);
+  const elsewhere = join(f.base, 'elsewhere');
+  const name = '2026-12-01T00-00-00-000Z-abc123';
+  write(join(elsewhere, name, 'keep'));
+  symlinkSync(elsewhere, join(f.scratch, 'verify-julia', 'fedcba9876543210'));
+  symlinkSync(f.scratch, join(f.base, 'scratch-link'));
+  write(join(f.run(), 'keep'));
+  f.clean({ ...f.config, scratch: join(f.base, 'scratch-link') });
+  assert.equal(existsSync(join(f.run(), 'keep')), true);
+  f.clean();
+  assert.equal(existsSync(join(elsewhere, name, 'keep')), true);
+});
+
+test('a symlink swapped in after every check is moved back, and its target is untouched', t => {
+  for (const swapParent of [false, true]) {
+    const f = fixture(t);
+    write(join(f.run(), 'file'));
+    const elsewhere = join(f.base, 'elsewhere');
+    write(join(elsewhere, '2026-12-01T00-00-00-000Z-abc123', 'keep'));
+    write(join(elsewhere, 'keep'));
+    let swapped = false;
+    const config: Config = {
+      ...f.config,
+      rename: (from, to) => {
+        if (!swapped) {
+          swapped = true;
+          const victim = swapParent ? f.runs : f.run();
+          renameSync(victim, join(f.base, 'moved'));
+          symlinkSync(elsewhere, victim);
+        }
+        renameSync(from, to);
+      },
+    };
+    const result = f.clean(config);
+    assert.equal(swapped, true);
+    assert.equal(existsSync(join(elsewhere, 'keep')), true);
+    assert.equal(existsSync(join(elsewhere, '2026-12-01T00-00-00-000Z-abc123', 'keep')), true);
+    assert.equal(about(result.needsHuman, 'replaced while').length, 1);
+  }
+});
+
+test('a mount at, above or below a folder, or on the cleanup root, keeps it', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'mnt', 'file'));
+  const root = join(f.scratch, 'verify-julia');
+  const refused = (point: string, path: string) => {
+    const result = f.clean({ ...f.config, mounts: () => ['/', point] });
+    assert.equal(existsSync(path), true, point);
+    assert.ok(about(result.needsHuman, path).some(line => line.includes('mounted')), point);
+  };
+  for (const point of [join(f.run(), 'mnt'), f.run(), f.runs, root]) refused(point, f.run());
+  const tree = f.finished('work');
+  refused(f.worktreeHome, tree);
+});
+
+test('another device anywhere from the cleanup root down keeps a folder', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'mnt', 'file'));
+  for (const odd of [join(f.run(), 'mnt'), f.runs]) {
+    const result = f.clean({
+      ...f.config,
+      lstat: path => {
+        const info = lstatSync(path);
+        if (String(path) === odd) info.dev += 1;
+        return info as Stats;
+      },
+    });
+    assert.equal(existsSync(f.run()), true, odd);
+    assert.equal(about(result.needsHuman, `${f.run()}: not removed`).length, 1, odd);
+  }
+});
+
+test('a name that is not UTF-8 is skipped and reported', t => {
+  const f = fixture(t);
+  mkdirSync(f.run(), { recursive: true });
+  const raw = Buffer.concat([Buffer.from(`${f.run()}/raw-`), Buffer.from([0x80])]);
+  writeFileSync(raw, 'x');
+  const top = Buffer.concat([Buffer.from(`${f.scratch}/raw-`), Buffer.from([0x80])]);
+  mkdirSync(top);
+  const result = f.clean();
+  assert.equal(existsSync(raw), true);
+  assert.equal(existsSync(top), true);
+  assert.equal(about(result.needsHuman, 'valid UTF-8').length, 2);
+});
+
+test('a change after listing stops a removal', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'file'));
+  const [committed, asked] = [f.finished('committed'), f.review('asked')];
+  f.idle();
+  const planned = plan(f.config);
+  assert.equal(planned.targets.length, 3);
+  write(join(f.run(), 'file'), 'new');
+  git(committed, 'commit', '-q', '--allow-empty', '-m', 'later');
+  f.onMain.clear();
+  const result = apply(f.config, planned);
+  for (const path of [f.run(), committed, asked]) assert.equal(existsSync(path), true, path);
+  assert.equal(result.needsHuman.filter(line => /not removed|could not remove/.test(line)).length, 3);
+});
+
+test('a fetched commit that GitHub has lets the worktree go', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  write(join(adminDir(path), 'FETCH_HEAD'), `${head(f.main)}\t\tbranch 'main' of origin\n`);
+  f.clean();
+  assert.equal(existsSync(path), false);
+});
+
+/** Plans, then removes while `meanwhile` happens during the first question asked of GitHub. */
+function during(f: Fixture, meanwhile: () => void, config: Config = f.config) {
+  f.idle();
+  const planned = plan(config);
+  let happened = false;
+  return apply({ ...config, ask: question => {
+    if (!happened) {
+      happened = true;
+      meanwhile();
+    }
+    return config.ask(question);
+  } }, planned);
+}
+
+test('a commit made while GitHub is being asked keeps the worktree', t => {
+  const f = fixture(t);
+  const path = f.review();
+  const result = during(f, () => git(path, 'commit', '-q', '--allow-empty', '-m', 'late'));
+  assert.equal(existsSync(path), true);
+  assert.equal(about(result.needsHuman, `${path}: not removed`).length, 1);
+});
+
+test('a change backdated while GitHub is being asked still keeps the worktree', t => {
+  const f = fixture(t);
+  const path = f.review();
+  const result = during(f, () => {
+    write(join(path, 'node_modules', 'late'));
+    age(path);
+  });
+  assert.equal(existsSync(path), true);
+  assert.match(about(result.needsHuman, `${path}: not removed`)[0], /changed since it was listed/);
+});
+
+test('a process that arrives while GitHub is being asked keeps the worktree', t => {
+  const f = fixture(t);
+  const path = f.review();
+  const config = table(f, []);
+  const result = during(f, () => enter(config.proc, { pid: '9', cmdline: `tar\0${path}` }), config);
+  assert.equal(existsSync(path), true);
+  assert.match(about(result.needsHuman, `${path}: not removed`)[0], /process is using it/);
+});
+
+test('a mount anywhere above a folder, or a mount table that cannot be read, keeps it', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'file'));
+  const tree = f.finished('work');
+  const both = [f.run(), tree];
+  const tables: [() => string[], RegExp, string[]][] = [
+    [() => ['/', f.scratch], /something is mounted there/, [f.run()]],
+    [() => ['/', join(f.base, 'home')], /something is mounted there/, [tree]],
+    [() => ['/', f.base], /something is mounted there/, both],
+    [() => ['/', dirname(f.base)], /something is mounted there/, both],
+    [() => [], /mount table cannot be read/, both],
+    [() => { throw new Error('EACCES'); }, /mount table cannot be read/, both],
+  ];
+  for (const [mounts, reason, paths] of tables) {
+    // The one not named may go, so each table gets its own.
+    if (!existsSync(f.run())) write(join(f.run(), 'file'));
+    const result = f.clean({ ...f.config, mounts, pulls: () => (paths.includes(tree) ? f.pulls : []) });
+    for (const path of paths) {
+      assert.equal(existsSync(path), true, path);
+      assert.match(about(result.needsHuman, path)[0] ?? '', reason);
+    }
+  }
+});
+
+test('a run that run.json names as active is kept, however old', t => {
+  const f = fixture(t);
+  const [active, done] = [f.run('abc121'), f.run('abc122')];
+  for (const path of [active, done]) write(join(path, 'launch.json'));
+  write(join(f.runs, 'run.json'), JSON.stringify({ mode: 'remote', evidenceDir: active }));
+  const result = f.clean();
+  assert.deepEqual([active, done].map(path => existsSync(path)), [true, false]);
+  assert.equal(about(result.needsHuman, `${active}: not removed, run.json names it as an active run`).length, 1);
+});
+
+test('a run.json that cannot be read keeps every run', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'launch.json'));
+  write(join(f.runs, 'run.json'), '{');
+  const result = f.clean();
+  assert.equal(existsSync(f.run()), true);
+  assert.equal(about(result.needsHuman, 'run.json cannot be read').length, 1);
+});
+
+test('a run is as old as the newest file inside it', t => {
+  const f = fixture(t);
+  const deep = join(f.run(), 'next', 'a', 'b');
+  write(deep);
+  f.idle();
+  age(deep, 1);
+  assert.deepEqual(targets(f.config), []);
+});
+
+test('a half-deleted folder is reported where it is, then and on the next run', { skip: process.getuid!() === 0 }, t => {
+  const f = fixture(t);
+  write(join(f.run(), 'stuck', 'file'));
+  chmodSync(join(f.run(), 'stuck'), 0o500);
+  const left = () => readdirSync(f.runs).filter(name => name.startsWith('.clean-server-quarantine-'));
+  try {
+    const result = f.clean();
+    const aside = join(f.runs, left()[0]);
+    assert.equal(about(result.needsHuman, `${f.run()}: not removed`).filter(line => line.includes(aside)).length, 1);
+    assert.equal(about(plan(f.config).needsHuman, aside).length, 1);
+  } finally {
+    for (const name of left()) chmodSync(join(f.runs, name, 'stuck'), 0o700);
+  }
+});
+
+const HOUR = 3_600_000;
+const session = `0::/user.slice/user-${me}.slice/session-1.scope`;
+/** A root daemon left in one of our sessions, unreadable, started an hour before the folders were made. */
+const leftover = (change: Partial<Entry> = {}): Entry => ({
+  pid: '7', uid: 0, sealed: true, cgroup: session, comm: 'dbus-daemon',
+  cmdline: '/usr/bin/dbus-daemon\0--session', started: Date.now() - HOUR, ...change,
+});
+const keyring = { comm: 'gnome-keyring-d', cmdline: '/usr/bin/gnome-keyring-daemon\0--start' };
+
+for (const [what, change] of [['dbus-daemon', {}], ['gnome-keyring-daemon (its name cut short by the kernel)', keyring]] as const) {
+  test(`a root ${what} older than a worktree does not keep it, but still keeps a run folder`, { skip: me === 0 }, t => {
+    const { left } = unused(t, () => [leftover(change)]);
+    assert.deepEqual(left, [false, true]);
+  });
+}
+
+const notLeftover: [string, () => Partial<Entry>][] = [
+  ['with another name', () => ({ comm: 'bash', cmdline: 'bash' })],
+  ['whose name only contains a listed one', () => ({ comm: 'dbus-daemon-evi', cmdline: '/usr/bin/dbus-daemon-evil' })],
+  ['with the cut name of another program', () => ({ comm: 'gnome-keyring-d', cmdline: '/usr/bin/gnome-keyring-diff' })],
+  ['not owned by root', () => ({ uid: other, gids: [SHARED] })],
+  ['of ours', () => ({ uid: me })],
+  ['started after the worktree was made', () => ({ started: Date.now() + HOUR })],
+  ['with no start time', () => ({ started: undefined })],
+];
+
+for (const [what, change] of notLeftover) {
+  test(`a daemon ${what} keeps everything`, { skip: me === 0 }, t => {
+    const { left } = unused(t, () => [leftover(change())]);
+    assert.deepEqual(left, [true, true]);
+  });
+}
+
+test('every process that blocks is named, with its user, name and why', { skip: me === 0 }, async t => {
+  const f = fixture(t);
+  const tree = f.finished('work');
+  const run = f.run();
+  write(join(run, 'file'));
+  const sealed = [11, 12, 13, 14, 15, 16].map(n => ({ pid: String(n), uid: 0, sealed: true, cgroup: session }));
+  const config = table(f, [...sealed, { pid: '21', cmdline: `tar\0${tree}` }, { pid: '22', cmdline: `tar\0${tree}` }, { pid: '23', cmdline: `tar\0${run}` }]);
+  const lines = f.clean(config).needsHuman;
+  const line = about(lines, `${tree}: worktree`)[0];
+  for (const { pid } of sealed) assert.ok(line.includes(`pid ${pid}, user 0, sh: cannot be read`), line);
+  for (const pid of ['21', '22']) assert.ok(line.includes(`pid ${pid}, user ${me}, sh: its command line names it`), line);
+  assert.equal(about(lines, `pid 23, user ${me}, sh: its command line names it`).length, 1);
+});
