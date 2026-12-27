@@ -104,7 +104,7 @@ test('a session folder is gone only when no folder on disk could have named it',
 
 test('only rebuildable folders may be lost with a worktree', () => {
   for (const entry of ['node_modules/', 'a/b/.next/', 'dist/x.js', '.agents/skills/x/.e2e/']) assert.equal(rebuildable(entry), true, entry);
-  for (const entry of ['cache/', '.env.local', 'dist', 'next-env.d.ts', 'mybuild/']) assert.equal(rebuildable(entry), false, entry);
+  for (const entry of ['cache/', '.env.local', 'dist', 'next-env.d.ts/', 'mybuild/']) assert.equal(rebuildable(entry), false, entry);
 });
 
 test('GitHub is asked about this repository by name, and a cut-off answer is refused', () => {

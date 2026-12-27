@@ -37,7 +37,7 @@ function fixture(t: TestContext) {
   const main = join(base, 'main');
   git(base, 'init', '-q', '--bare', '-b', 'main', origin);
   git(base, 'clone', '-q', origin, main);
-  write(join(main, '.gitignore'), 'node_modules/\n.next/\ndist/\ncache/\n.env.local\nnotes.local\n');
+  write(join(main, '.gitignore'), 'node_modules/\n.next/\ndist/\ncache/\n.env.local\nnotes.local\nnext-env.d.ts*\n*.tsbuildinfo\n*-debug.log\n.emulators*\n');
   write(join(main, 'app.txt'), 'app\n');
   git(main, 'add', '-A');
   git(main, 'commit', '-qm', 'first');
@@ -118,6 +118,38 @@ test('ignored files and edits Git is told to hide keep a worktree', t => {
   for (const path of [env_, notes, assumed, skipped]) {
     assert.equal(existsSync(path), true, path);
     assert.equal(about(result.needsHuman, `${path} `).length, 1, path);
+  }
+});
+
+for (const name of ['next-env.d.ts', 'tsconfig.tsbuildinfo', 'firebase-debug.log', 'firestore-debug.log', 'ui-debug.log', '.emulators-6815160d.json']) {
+  test(`the generated file ${name} does not keep a worktree`, t => {
+    const f = fixture(t);
+    const done = f.tree('done');
+    write(join(done, name));
+    assert.deepEqual(f.run().needsHuman, []);
+    assert.equal(existsSync(done), false);
+  });
+}
+
+test('a name only like a generated file, or one below the root, still keeps a worktree', t => {
+  const f = fixture(t);
+  const names = [
+    'next-env.d.ts.bak', 'other.tsbuildinfo', 'notes-debug.log', '.emulators.json', '.emulators-1.json.bak',
+    'sub/next-env.d.ts', 'sub/tsconfig.tsbuildinfo', 'sub/firebase-debug.log', 'sub/.emulators-1.json',
+  ];
+  const trees = names.map((name, index) => {
+    const path = f.tree(`like-${index}`);
+    write(join(path, 'sub', 'tracked'));
+    git(path, 'add', '-A');
+    git(path, 'commit', '-qm', 'folder');
+    git(path, 'push', '-q', 'origin', `HEAD:refs/heads/like-${index}`);
+    write(join(path, name));
+    return path;
+  });
+  const result = f.run();
+  for (const [index, path] of trees.entries()) {
+    assert.equal(existsSync(path), true, names[index]);
+    assert.equal(about(result.needsHuman, `${path} `).filter(line => line.includes('ignored files')).length, 1, names[index]);
   }
 });
 

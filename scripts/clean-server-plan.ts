@@ -152,8 +152,11 @@ export function disk({ used, free }: Disk): { summary: string; warning?: string 
 /** Folders whose contents a build or a test run makes again. */
 const REBUILDABLE = new Set(['node_modules', '.next', '.turbo', 'dist', 'build', 'coverage', '.e2e', 'test-results', 'playwright-report']);
 
+/** Files a build or an emulator run makes again, by exact name and only at the worktree root. */
+const GENERATED = /^(next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/;
+
 /** `entry` is a line of `git ls-files --directory`: a folder ends in a slash. */
-export const rebuildable = (entry: string) => entry.split('/').slice(0, -1).some(folder => REBUILDABLE.has(folder));
+export const rebuildable = (entry: string) => GENERATED.test(entry) || entry.split('/').slice(0, -1).some(folder => REBUILDABLE.has(folder));
 
 /** The names session folders of Julia's own worktrees start with. */
 export const sessionPrefixes = (home: string, scratch: string) =>
