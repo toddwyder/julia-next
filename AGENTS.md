@@ -6,6 +6,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Run `pnpm decisions` first: it prints the owner's product decisions, which are tests in `.agents/skills/verify-julia/tests/decisions/`. Ask the owner before changing a decision test.
 - Which tool runs what is written in `package.json`.
 - `pnpm live-check` drives import, review and cook mode with the real AI. No check enforces running it; `scripts/live-check.ts` says when and how.
+- `pnpm observe` shows what production logged. Run it before fixing a bug in production behaviour and after a merge (`pnpm observe --since 1h --fail-on-errors`). No check enforces running it; `scripts/observe.ts` says how.
 
 ## Enforced rules
 
