@@ -11,7 +11,7 @@ import IngredientFields from '../../import/ingredient-fields';
 import { useRecipeSource } from '../../recipe-provider';
 import styles from '../../recipes.module.css';
 
-type Opened = { status: 'loading' | 'missing' | 'error' } | { status: 'ready'; draft: Draft; kept: Fields };
+type Opened = { status: 'loading' | 'missing' | 'error' } | { status: 'ready'; draft: Draft; kept: Draft };
 
 const PROBLEMS = {
   loading: 'Loading recipe archive...',
@@ -51,11 +51,8 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
         if (!current) return;
         if (recipe?.origin !== 'household') return setOpened({ status: 'missing' });
         const { ingredients, steps, reading } = recipe.content as Omit<Fields, 'title'>;
-        setOpened({
-          status: 'ready',
-          draft: draftOf(recipe.title, { ingredients, steps, reading }),
-          kept: { title: recipe.title, ingredients, steps, reading },
-        });
+        const kept = draftOf(recipe.title, { ingredients, steps, reading });
+        setOpened({ status: 'ready', draft: kept, kept });
       },
       () => { if (current) setOpened({ status: 'error' }); },
     );
@@ -87,7 +84,7 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
     setSaving(true);
     setProblem(null);
     try {
-      await library.updateRecipe(id, kept, checked.fields);
+      await library.updateRecipe(id, kept, draft);
     } catch {
       busy.current = false;
       setSaving(false);

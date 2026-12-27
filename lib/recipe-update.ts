@@ -2,13 +2,14 @@
 // preview's practice library. Only what the person changed is written, so
 // everything else stays byte for byte as it was stored. The words and their
 // reading answer for each other, so another member reads the old recipe or the
-// new one, never a mix. The last Save of a field wins.
+// new one. Where two people changed the same thing, the last Save wins.
 
 import { deleteField, doc, runTransaction, type Firestore } from 'firebase/firestore';
 
 import { PRACTICE_KEY, readPracticeRecipes } from './practice-library.js';
-import { decodeRecipeText } from './recipe-display.js';
-import type { Fields } from './recipe-edit.ts';
+import { decodeRecipeText, fromStoredRecipe } from './recipe-display.js';
+import { draftOf, fieldsToSave, type Draft, type Fields } from './recipe-edit.ts';
+import { rebase } from './recipe-rebase.ts';
 import { parseReading } from './recipe-reading/shape.js';
 import { recipeRecord, type Recipe } from './recipe-record.js';
 
@@ -33,8 +34,22 @@ const sameReading = (one: Fields, other: Fields) =>
 type Changes = Partial<Pick<Recipe, 'title' | 'ingredients' | 'steps' | 'reading'>>;
 
 /**
- * What to write over `stored`. `opened` is the recipe as the person was shown
- * it and `edited` what they saved. A reading of undefined is to be removed.
+ * The person's changes, from the recipe they `opened` to what they `edited`,
+ * made to the recipe as it is stored now. So what another member saved in the
+ * meantime stays, unless this person changed the same thing.
+ */
+function mergedChanges(stored: Recipe, opened: Draft, edited: Draft): Changes {
+  const shown = fromStoredRecipe(stored);
+  const content = shown.content as Omit<Fields, 'title'>;
+  const current = draftOf(shown.title, content);
+  const merged = fieldsToSave(rebase(opened, edited, current));
+  if ('problem' in merged) throw new Error(merged.problem);
+  return changesTo(stored, { title: shown.title, ingredients: content.ingredients, steps: content.steps, reading: content.reading }, merged.fields);
+}
+
+/**
+ * What to write over `stored`, which shows as `opened`, to make it `edited`. A
+ * reading of undefined is to be removed.
  */
 function changesTo(stored: Recipe, opened: Fields, edited: Fields): Changes {
   // The same checks as for a new recipe, on the words as the person sees them.
@@ -46,26 +61,24 @@ function changesTo(stored: Recipe, opened: Fields, edited: Fields): Changes {
   const steps = storedText(edited.steps, stored.steps);
   if (ingredients !== stored.ingredients) changes.ingredients = ingredients;
   if (steps !== stored.steps) changes.steps = steps;
-  // Against what is stored now, so that the reading written always fits the words written.
-  const now = { title: '', ingredients: decodeRecipeText(stored.ingredients), steps: decodeRecipeText(stored.steps), reading: stored.reading };
-  if (edited.reading ? !sameReading(now, edited) : stored.reading) changes.reading = edited.reading;
+  if (edited.reading ? !sameReading(opened, edited) : stored.reading) changes.reading = edited.reading;
   return changes;
 }
 
-export async function updateRecipe(db: Firestore, id: string, opened: Fields, edited: Fields): Promise<void> {
+export async function updateRecipe(db: Firestore, id: string, opened: Draft, edited: Draft): Promise<void> {
   const ref = doc(db, 'recipes', id);
   await runTransaction(db, async transaction => {
     const stored = await transaction.get(ref);
     if (!stored.exists()) throw new Error('There is no recipe to change.');
-    const changes = changesTo(stored.data() as Recipe, opened, edited);
+    const changes = mergedChanges(stored.data() as Recipe, opened, edited);
     if (!Object.keys(changes).length) return;
     transaction.update(ref, 'reading' in changes && !changes.reading ? { ...changes, reading: deleteField() } : changes);
   });
 }
 
-export function updatePracticeRecipe(storage: Pick<Storage, 'getItem' | 'setItem'>, id: string, opened: Fields, edited: Fields): void {
+export function updatePracticeRecipe(storage: Pick<Storage, 'getItem' | 'setItem'>, id: string, opened: Draft, edited: Draft): void {
   const recipes: Recipe[] = readPracticeRecipes(storage);
   if (!recipes.some(recipe => recipe.id === id)) throw new Error('There is no recipe to change.');
-  const changed = (stored: Recipe) => ({ ...stored, ...changesTo(stored, opened, edited) });
+  const changed = (stored: Recipe) => ({ ...stored, ...mergedChanges(stored, opened, edited) });
   storage.setItem(PRACTICE_KEY, JSON.stringify({ version: 1, recipes: recipes.map(recipe => (recipe.id === id ? changed(recipe) : recipe)) }));
 }

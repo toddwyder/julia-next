@@ -19,6 +19,8 @@ export type StepRow = { key: string; words: string; original: string; blank: boo
 export type Draft = {
   title: string;
   hasReading: boolean;
+  /** The share of each ingredient all the steps took together when opened. */
+  totals: Record<string, number>;
   ingredients: IngredientRow[];
   steps: StepRow[];
   /** Changes to what Julia read, by ingredient id, as on the review screen. */
@@ -34,6 +36,8 @@ export function draftOf(title: string, { ingredients, steps, reading }: Content)
     title,
     hasReading: Boolean(reading),
     edits: {},
+    totals: (reading?.steps.flatMap(step => step.uses) ?? []).reduce<Record<string, number>>(
+      (sums, { ingredientId: id, share }) => ({ ...sums, [id]: (sums[id] ?? 0) + (share ?? 0) }), {}),
     ingredients: ingredients.split('\n').map((words, line) => ({ key: `i${line}`, words, original: words, blank: !words.trim(), added: false, read: read.get(line) ?? null })),
     steps: steps.split('\n').map((words, line) => ({ key: `s${line}`, words, original: words, blank: !words.trim(), uses: uses.get(line) ?? [] })),
   };
@@ -115,6 +119,6 @@ export function fieldsToSave(draft: Draft): Checked {
 
   const ingredients = lines.flatMap(({ read }, line) => (read ? [{ ...read, line }] : []));
   const cooked = steps.map((step, line) => ({ ...step, line })).filter(step => !step.blank);
-  const uses = linkSteps(cooked, before, ingredients);
+  const uses = linkSteps(cooked, before, ingredients, draft.totals);
   return { fields: { ...fields, reading: { version: 1, ingredients, steps: cooked.map(({ line }, index) => ({ line, uses: uses[index] })) } } };
 }

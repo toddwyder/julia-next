@@ -3,8 +3,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { iconSrc } from '../../lib/ingredient-icons';
+import { cookStep } from '../../lib/cook-step';
 import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
-import { cookableSteps, projectAmounts, readingAmounts, writtenCookStep, yieldLabel } from '../../lib/recipe-display';
+import { cookableSteps, projectAmounts, readingAmounts, yieldLabel } from '../../lib/recipe-display';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
@@ -214,7 +215,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
             {(() => {
-              const { pieces, rows } = writtenCookStep(recipe.content, currentStep);
+              const { pieces, rows } = cookStep(written!, currentStep);
               return <>
                 <p className={styles.writtenCookInstruction}><StepText pieces={pieces} /></p>
                 {rows?.length ? <StepUses rows={rows} /> : null}
