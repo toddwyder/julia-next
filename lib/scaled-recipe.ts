@@ -6,7 +6,7 @@ import { cookStep } from './cook-step.ts';
 import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { agreeWord, countedNames, scaleAmount, scaleLine, scaleStepText } from './scale.ts';
+import { agreeWord, countedNames, measureOf, noteRange, scaleAmount, scaleLine, scaleStepText } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 
 export type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
@@ -31,10 +31,12 @@ export function scaledReading(reading: Reading, factor: number): { ingredients: 
     const { quantity, unit, name } = byId.get(row.ingredientId)!;
     if (row.heading || quantity === null || share === null) return row;
     const amount = scaleAmount(quantity * share, unit, factor);
-    // With no unit the number counts the thing itself, and a note beside it is the size of each one.
-    return unit === null
-      ? { ...row, amount: amount.text, name: pluralizeName(name, amount.value) }
-      : { ...row, amount: amount.text, notes: row.notes ? scaleStepText(row.notes, factor, []) : row.notes };
+    const named = unit === null ? pluralizeName(name, amount.value) : row.name;
+    const range = row.notes ? noteRange(row.notes, quantity, unit, factor * share) : null;
+    if (range) return { ...row, name: named, amount: range.amount, notes: range.rest };
+    // Beside a measure a note may add to it; beside a count it is the size of each one.
+    const noted = unit !== null && measureOf(unit) && row.notes ? scaleStepText(row.notes, factor, []) : row.notes;
+    return { ...row, name: named, amount: amount.text, notes: noted };
   };
   const steps = new Map(reading.steps.map((step): [string, Row[]] => {
     const id = `written-${step.line}`;

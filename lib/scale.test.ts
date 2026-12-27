@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { fromStoredRecipe } from './recipe-display.js';
 import { SAMPLE_ANSWER } from './recipe-reading/stand-in.js';
-import { scaleAmount, scaleLine, scaleStepText, seasonNote, servingsOf, servingsText, unchangedNote } from './scale.ts';
+import { scaleAmount, scaleLine, scaleStepText, seasonNote, servingsOf, servingsText, unchangedNote, stepSeasonings } from './scale.ts';
 import { demoRecipes } from './recipe-demo-data.js';
 import { scaledCookStep as cookStep, scaledLinked, scaledReading, type Linked } from './scaled-recipe.ts';
 
@@ -102,13 +102,13 @@ test('an ingredient line keeps its words and changes every amount in them', () =
     ['1 cup unsalted butter, softened', 2, '2 cups unsalted butter, softened'],
     ['1/2 cup sugar', 2, '1 cup sugar'],
     ['1 1/2 cups (190g) flour', 2, '3 cups (380g) flour'],
-    ['1 cup plus 2 tablespoons milk', 2, '2 cups plus ¼ cup milk'],
+    ['1 cup plus 2 tablespoons milk', 2, '2¼ cups milk'],
     ['2 eggs', 1.5, '3 eggs'],
     ['1 large egg', 2, '2 large eggs'],
     ['2 eggs', 0.5, '1 egg'],
     ['2 cloves garlic, minced', 0.5, '1 clove garlic, minced'],
     ['1 (14 oz) can tomatoes', 2, '2 (14 oz) cans tomatoes'],
-    ['2-3 tsp vanilla', 2, '4-6 tsp vanilla'],
+    ['2-3 tsp vanilla', 2, '1 Tbsp + 1 tsp–2 Tbsp vanilla'],
     ['1 to 2 cups stock', 2, '2 to 4 cups stock'],
     ['1-1 1/4 cups stock', 2, '2-2½ cups stock'],
     ['1-2 eggs', 2, '2-4 eggs'],
@@ -179,7 +179,7 @@ test('a counted ingredient still takes its amount when doubling makes it plural'
 
 test('a range that would land in two measures keeps one, in cook mode too', () => {
   const { pieces } = cookStep({ ingredients: '2-3 tsp vanilla', steps: '' }, { id: 'written-0', instruction: 'Add the vanilla.' }, 2);
-  assert.deepEqual(pieces.filter(piece => piece.amount).map(piece => piece.amount), ['4-6 tsp']);
+  assert.deepEqual(pieces.filter(piece => piece.amount).map(piece => piece.amount), ['1 Tbsp + 1 tsp–2 Tbsp']);
 });
 
 test('temperatures and times are never rewritten, however they are spelled', () => {
@@ -256,4 +256,102 @@ test('scaling never changes the recipe it was given', () => {
   const linked = { baseServings: 4, ingredients: [{ id: 'f', name: 'flour', amount: { us: { value: 1, unit: 'cup' } } }], steps: [] };
   assert.equal(scaledLinked(linked, 1.5).ingredients[0].amount, '1½ cups');
   assert.equal(JSON.stringify(recipe), before);
+});
+
+// ---- review round 2: each with the reviewer's own input, and the words the screen shows.
+
+/** A step of a written recipe as cook mode says it. */
+function cooked(ingredients: string, instruction: string, factor: number, reading?: Parameters<typeof cookStep>[0]['reading']) {
+  const { pieces } = cookStep({ ingredients, steps: instruction, reading }, { id: 'written-0', instruction }, factor);
+  return pieces.map(piece => (piece.amount ? piece.after ? ` (${piece.amount})` : `${piece.amount} ` : piece.text)).join('');
+}
+
+test('a mixed amount is one amount, in the list and in the step', () => {
+  const rows: [string, number, string, string][] = [
+    ['1 lb 4 oz flour', 2, '2 lb 8 oz flour', 'Add 2 lb 8 oz flour.'],
+    ['1 lb 10 oz flour', 2, '3 lb 4 oz flour', 'Add 3 lb 4 oz flour.'],
+    ['1 cup + 2 tbsp flour', 2, '2¼ cups flour', 'Add 2¼ cups flour.'],
+    ['1 cup 2 tbsp flour', 2, '2¼ cups flour', 'Add 2¼ cups flour.'],
+  ];
+  for (const [line, factor, listed, step] of rows) {
+    assert.equal(scaleLine(line, factor), listed);
+    assert.equal(cooked(line, 'Add the flour.', factor), step);
+  }
+  assert.equal(cooked('1 lb 4 oz flour', 'Add the flour.', 1), 'Add 1 lb 4 oz flour.');
+  assert.equal(scaleStepText('Add 1 lb 10 oz flour.', 2, []), 'Add 3 lb 4 oz flour.');
+});
+
+test('the size of a pan, a temperature and a time are never scaled, and the note says so', () => {
+  const rows: [string, string][] = [
+    ['Grease a 6 cup Bundt pan.', 'Pan size was not changed.'],
+    ['Use a 2 quart Dutch oven.', 'Pan size was not changed.'],
+    ['Butter a 6 cup ring mold.', 'Pan size was not changed.'],
+    ['Bake at 30 c.', 'Oven temperature was not changed.'],
+    ['Bake for 2 h.', 'Cooking time was not changed.'],
+  ];
+  for (const [words, note] of rows) {
+    assert.equal(scaleStepText(words, 2, []), words);
+    assert.equal(scaleLine(words, 2), words);
+    assert.equal(unchangedNote(words, 2), note);
+  }
+  assert.equal(scaleStepText('Add 1 cup pan juices to 2 c water.', 2, []), 'Add 2 cups pan juices to 4 cups water.');
+});
+
+test('a weight in a tin or a jar is the ingredient itself, and grows', () => {
+  assert.equal(scaleLine('400 g tin tomatoes', 2), '800 g tin tomatoes');
+  assert.equal(scaleLine('8 oz jar salsa', 2), '1 lb jar salsa');
+});
+
+test('a reading scales the count of a package and leaves its size', () => {
+  const reading = { version: 1 as const, ingredients: [{ id: 't', line: 0, quantity: 1, unit: 'can', name: 'tomatoes', notes: '14 oz can' }], steps: [{ line: 0, uses: [{ ingredientId: 't', share: 1 }] }] };
+  const [row] = scaledReading(reading, 2).ingredients;
+  assert.deepEqual([row.amount, row.name, row.notes], ['2 cans', 'tomatoes', '14 oz can']);
+  assert.equal(cooked('1 (14 oz) can tomatoes', 'Add the tomatoes.', 2, reading), 'Add 2 cans tomatoes.');
+});
+
+test('a range keeps both ends, each said by the same unit rules', () => {
+  const reading = { version: 1 as const, ingredients: [{ id: 's', line: 0, quantity: 1, unit: 'cup', name: 'stock', notes: '1–2 cups' }], steps: [{ line: 0, uses: [{ ingredientId: 's', share: 1 }] }] };
+  const [row] = scaledReading(reading, 2).ingredients;
+  assert.deepEqual([row.amount, row.notes], ['2–4 cups', null]);
+  assert.deepEqual(scaledReading(reading, 2).steps.get('written-0')!.map(used => [used.amount, used.notes]), [['2–4 cups', null]]);
+  assert.equal(cooked('1–2 cups stock', 'Add the stock.', 2, reading), 'Add 2–4 cups stock.');
+  const lines: [string, string, string][] = [
+    ['7–8 Tbsp oil', '¾ cup + 2 Tbsp–1 cup oil', 'Add ¾ cup + 2 Tbsp–1 cup oil.'],
+    ['8–10 oz oil', '1 lb–1 lb 4 oz oil', 'Add 1 lb–1 lb 4 oz oil.'],
+  ];
+  for (const [line, listed, step] of lines) {
+    assert.equal(scaleLine(line, 2), listed);
+    assert.equal(cooked(line, 'Add the oil.', 2), step);
+  }
+});
+
+test('a fraction slash is a fraction and a minus sign between numbers is a range', () => {
+  assert.equal(scaleLine('1⁄2 cup milk', 2), '1 cup milk');
+  assert.equal(cooked('1⁄2 cup milk', 'Add the milk.', 2), 'Add 1 cup milk.');
+  assert.equal(scaleStepText('Add 1⁄2 cup milk.', 2, []), 'Add 1 cup milk.');
+  assert.equal(scaleLine('1−2 cups milk', 2), '2-4 cups milk');
+  assert.equal(cooked('1−2 cups milk', 'Add the milk.', 2), 'Add 2-4 cups milk.');
+  // "1-1/2" is one and a half, not a range that runs downward.
+  assert.equal(scaleLine('1-1/2 cups milk', 2), '3 cups milk');
+  assert.equal(cooked('1-1/2 cups milk', 'Add the milk.', 2), 'Add 3 cups milk.');
+});
+
+test('a yield in dozens counts the things', () => {
+  const made = (words: string) => servingsOf({ kind: 'written', yield: words });
+  assert.deepEqual(['Makes 2 dozen cookies', 'a dozen', 'Makes one dozen rolls', 'half a dozen', '2 1/2 dozen', '100 dozen'].map(made), [24, 12, 12, 6, 30, null]);
+});
+
+test('a seasoning the step already measures still says season to taste', () => {
+  const said = (factor: number) => stepSeasonings('1 teaspoon salt\n2 cups flour\n1 tsp ground cinnamon', 'Add 1 teaspoon salt.', factor);
+  assert.deepEqual([said(3), said(2)], [['salt'], []]);
+});
+
+test('an enormous amount is shown as the exact whole number', () => {
+  assert.equal(scaleLine('400,000 cups water', 2), '800,000 cups water');
+  assert.equal(cooked('400,000 cups water', 'Add the water.', 2), 'Add 800,000 cups water.');
+});
+
+test('a sentence keeps its full stop after a scaled amount', () => {
+  assert.equal(scaleStepText('Add 1 cup. Then add 1 tbsp.', 2, []), 'Add 2 cups. Then add 2 Tbsp.');
+  assert.equal(scaleStepText('Add 2 tbsp. of oil.', 2, []), 'Add ¼ cup of oil.');
 });

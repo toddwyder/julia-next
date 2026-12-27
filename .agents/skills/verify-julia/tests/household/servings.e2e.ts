@@ -58,3 +58,50 @@ test('at 320 px the servings control is reached and pressed with the keyboard al
     return shown === document.activeElement && document.documentElement.scrollWidth <= window.innerWidth;
   })).toBe(true);
 });
+
+const HARD = {
+  title: 'Lantern Cake',
+  ingredients: '1 lb 4 oz flour\n1 teaspoon salt\n1 (14 oz) can tomatoes\n1\u20442 cup milk\n7\u20138 Tbsp oil',
+  steps: 'Grease a 6 cup Bundt pan.\nAdd 1 teaspoon salt.\nAdd the flour, milk and oil.\nBake at 30 c. for 2 h.',
+};
+
+test('tripled, the list and every step show the same amounts, and pans, heat and time stay', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await review(app, screen, HARD);
+  await keep(browser, screen);
+  await browser.reload();
+  await screen.getByRole('group', { name: 'Servings' }).getByRole('button', { name: 'Triple' }).click();
+  const list = screen.getByTestId('recipe-ingredients');
+  for (const shown of ['3 lb 12 oz flour', '1 tablespoon salt', '3 (14 oz) cans tomatoes', '1½ cups milk', '1¼ cups + 1 Tbsp–1½ cups oil'])
+    await expect(list).toContainText(shown);
+  await screen.getByRole('button', { name: 'Start cooking' }).click();
+  const says = [
+    'Grease a 6 cup Bundt pan.',
+    'Add 1 tablespoon salt.',
+    'Add 3 lb 12 oz flour, 1½ cups milk and 1¼ cups + 1 Tbsp–1½ cups oil.',
+    'Bake at 30 c. for 2 h.',
+  ];
+  for (const [index, said] of says.entries()) {
+    if (index) await screen.getByRole('button', { name: 'Next' }).click();
+    const step = browser.locator(`section[aria-label="Step ${index + 1}"]`);
+    await expect(browser.locator(`section[aria-label="Step ${index + 1}"] > p`).first()).toHaveText(said);
+    if (index === 0) await expect(browser.locator('p:has-text("Pan size was not changed.")')).toBeVisible();
+    if (index === 1) await expect(step).toContainText('salt: season to taste');
+    if (index === 3) await expect(browser.locator('p:has-text("Oven temperature and cooking time were not changed.")')).toBeVisible();
+  }
+});
+
+test('a yield in dozens counts the cookies', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await review(app, screen, PIE);
+  await screen.getByLabel('Serves or makes').fill('2 dozen cookies');
+  await keep(browser, screen);
+  await browser.reload();
+  const servings = screen.getByRole('group', { name: 'Servings' });
+  await expect(servings).toContainText('Servings: 24');
+  await servings.getByRole('button', { name: 'More servings' }).click();
+  await expect(servings).toContainText('Servings: 25');
+  await servings.getByRole('button', { name: 'Double' }).click();
+  await expect(servings).toContainText('Servings: 48');
+  await expect(screen.getByTestId('recipe-ingredients')).toContainText('4 eggs');
+});

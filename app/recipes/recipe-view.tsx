@@ -6,7 +6,7 @@ import { iconSrc } from '../../lib/ingredient-icons';
 import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
 import { cookableSteps, yieldLabel } from '../../lib/recipe-display';
 import { scaledCookStep, scaledLines, scaledLinked, scaledPieces, scaledReading, type Linked } from '../../lib/scaled-recipe';
-import { seasonNote, servingsOf, servingsText, unchangedNote } from '../../lib/scale';
+import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
@@ -243,7 +243,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
               return <>
                 <p className={styles.writtenCookInstruction}><StepText pieces={pieces} /></p>
                 {rows?.length ? <StepUses rows={rows} factor={factor} /> : null}
-                {rows ? null : <SeasonedNames names={pieces.filter(piece => piece.amount).map(piece => piece.key!)} factor={factor} />}
+                {rows ? null : <SeasonedNames names={stepSeasonings(written!.ingredients, currentStep.instruction, factor)} factor={factor} />}
               </>;
             })()}
           </section>
