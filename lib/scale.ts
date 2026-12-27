@@ -83,9 +83,10 @@ function written(value: number, measure: Measure, short: boolean): Amount {
 const both = (first: Amount, second: Amount): Amount => ({ ...first, text: `${first.text} + ${second.text}` });
 
 /**
- * A volume, from teaspoons: the one or two measures nearest to it. Among equally
- * near ones, the largest cup measure comes first, then tablespoons (whole or
- * half), then teaspoons, and what follows the first is less than the next size up.
+ * A volume, from teaspoons, in one or two measures: the nearest there is, a tie
+ * going up. Among equals the largest measures come first: cups, then tablespoons
+ * (whole or half), then teaspoons, and what follows the first is less than the
+ * next size up. From a cup up, cups always lead.
  */
 function volume(total: number, short: boolean): Amount {
   if (total < 3 - 1 / 16) {
@@ -98,7 +99,7 @@ function volume(total: number, short: boolean): Amount {
   const cupValues = [near48 + 1, near48, near48 - 1].flatMap(whole => CUP_PARTS.slice(0, -1).reverse().map(part => whole + part))
     .filter(value => value >= 1 / 4 - EPSILON);
   // Teaspoons left over after a tablespoon measure: less than the half tablespoon that would take them.
-  const small = [1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 5 / 4];
+  const small = [1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 9 / 8, 5 / 4];
   const said: Said[] = [];
   for (const cup of cupValues) said.push({ teaspoons: cup * 48, amount: () => written(cup, 'cup', short) });
   for (const cup of cupValues) {
@@ -108,14 +109,15 @@ function volume(total: number, short: boolean): Amount {
       said.push({ teaspoons: cup * 48 + spoons, amount: () => both(written(cup, 'cup', short), written(spoons, 'teaspoon', short)) });
   }
   const halves = Math.floor((total / 3) * 2 + EPSILON) / 2;
-  for (const spoons of [halves + 0.5, halves, halves - 0.5].filter(value => value >= 1)) {
+  for (const spoons of total < 48 ? [halves + 0.5, halves, halves - 0.5].filter(value => value >= 1) : []) {
     said.push({ teaspoons: spoons * 3, amount: () => written(spoons, 'tablespoon', short) });
     for (const rest of small) said.push({ teaspoons: spoons * 3 + rest, amount: () => both(written(spoons, 'tablespoon', short), written(rest, 'teaspoon', short)) });
   }
   const off = (one: Said) => Math.abs(one.teaspoons - total);
-  // Within half a percent, or a sixteenth of a teaspoon, is the same amount.
-  const near = Math.min(...said.map(off)) + Math.max(1 / 16, total * 0.005);
-  return said.find(one => off(one) <= near)!.amount();
+  const least = Math.min(...said.map(off)) + EPSILON;
+  const closest = said.filter(one => off(one) <= least);
+  const up = Math.max(...closest.map(one => one.teaspoons));
+  return closest.find(one => one.teaspoons > up - EPSILON)!.amount();
 }
 
 /** Sixteen ounces and more are said in pounds and ounces: "1 lb 4 oz". */

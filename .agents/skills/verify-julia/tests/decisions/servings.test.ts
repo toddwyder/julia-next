@@ -14,10 +14,17 @@ test('A scaled amount is said in the largest cup measure, then tablespoons, then
   assert.deepEqual([4, 8, 12, 16].map(spoons => said(spoons, 'tablespoon', 1)), ['¼ cup', '½ cup', '¾ cup', '1 cup']);
   assert.equal(said(3, 'tablespoon', 3), '½ cup + 1 tablespoon');
   assert.equal(said(2.25, 'tablespoon', 3), '6½ tablespoons + ¾ teaspoon');
+  assert.equal(said(3, 'tablespoon', 2.25), '6½ tablespoons + ¾ teaspoon');
+  assert.equal(said(3, 'tbsp', 3), '½ cup + 1 Tbsp');
+  assert.equal(said(2, 'tsp', 2), '1 Tbsp + 1 tsp');
+  assert.equal(said(0.25, 'cup', 0.5), '2 tablespoons');
+  // From a cup up, cups lead; what would take a third measure rounds to the nearest, a tie upward.
+  assert.equal(said(17.25, 'tablespoon', 1), '1 cup + 1½ tablespoons');
+  assert.equal(said(1, 'cup', 1.1), '1 cup + 1½ tablespoons');
 });
 
 test('Sixteen ounces and more are said in pounds and ounces: 1 lb 4 oz.', () => {
-  assert.equal(said(10, 'oz', 2), '1 lb 4 oz');
+  assert.deepEqual([said(8, 'oz', 2), said(10, 'oz', 2)], ['1 lb', '1 lb 4 oz']);
 });
 
 test('More than doubled, seasonings say season to taste, and eggs come in halves.', () => {
