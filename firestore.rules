@@ -52,6 +52,23 @@ service cloud.firestore {
       allow get: if isHousehold();
     }
 
+    // How many recipes the AI has been asked to read on each day
+    // (lib/recipe-reading/daily-cap.ts). One whole-number count per day, which
+    // only ever goes up by one and is never deleted. A member could still add to
+    // it by hand: the server writes with the member's own sign-in, so the rules
+    // cannot tell the two apart.
+    match /usage/{day} {
+      function isDay() {
+        return day.matches('ai-reads-[0-9]{4}-[0-9]{2}-[0-9]{2}');
+      }
+      function isCount() {
+        return request.resource.data.keys().hasOnly(['count']) && request.resource.data.count is int;
+      }
+      allow get: if isDay() && isHousehold();
+      allow create: if isDay() && isHousehold() && isCount() && request.resource.data.count == 1;
+      allow update: if isDay() && isHousehold() && isCount() && request.resource.data.count == resource.data.count + 1;
+    }
+
     match /recipes/{id} {
       allow read: if isHousehold();
       allow create: if isHousehold() && isCompleteRecipe(id);
