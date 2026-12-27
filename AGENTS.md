@@ -7,6 +7,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Which tool runs what is written in `package.json`.
 - `pnpm live-check` drives import, review and cook mode with the real AI. No check enforces running it; `scripts/live-check.ts` says when and how.
 - `pnpm observe` shows what production logged. Run it before fixing a bug in production behaviour and after a merge (`pnpm observe --since 1h --fail-on-errors`). No check enforces running it; `scripts/observe.ts` says how.
+- `pnpm clean-server` lists what agents left on the server, `--apply` removes finished worktrees and old test folders and `--check` says when the disk is too full or something needs a person; `scripts/clean-server.ts` says what it touches.
 - Vercel's free plan stops deployments for a day after 100, so `vercel.json` deploys only `main`, `temp-live-check` and branches whose name starts with the word preview and a slash. For a preview of a builder's work, push `HEAD` to a new branch named that way and delete the branch afterwards. `scripts/vercel-config.test.ts` guards this.
 - `pnpm triage` lists the production errors that need a builder; `scripts/triage-handled.ts` holds the failures that do not count.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
