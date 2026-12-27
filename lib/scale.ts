@@ -294,7 +294,9 @@ export function scaleLine(line: string, factor: number): string {
   const end = mixed && together(mixed.amount, factor) !== null ? mixed.from + mixed.amount.length : 0;
   // Each side of "plus" is an amount of its own: "1 egg plus 2 tablespoons milk".
   const parts = words.slice(end).split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index % 2 ? part : scalePart(part, factor));
-  return `${scaleMeasured(words.slice(0, end), factor)}${parts.join('')}`;
+  // Inside the line the last unit's dot only shortens it.
+  const head = words.slice(end).trim() ? words.slice(0, end).replace(/\.$/, '') : words.slice(0, end);
+  return `${scaleMeasured(head, factor)}${parts.join('')}`;
 }
 
 /** The mixed amount an ingredient line opens with, such as "1 lb 4 oz", and where it starts. */
