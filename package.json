@@ -14,6 +14,8 @@
     "observe": "bun scripts/observe.ts",
     "triage": "bun scripts/triage.ts",
     "uptime": "node scripts/uptime-check.ts",
+    "backup": "bun scripts/backup.ts",
+    "restore": "bun scripts/restore.ts",
     "guard:boundaries": "depcruise --config .dependency-cruiser.mjs app lib",
     "check:recipes-model": "bun scripts/check-recipes-model.mjs",
     "prove:recipe-events": "node scripts/prove-recipe-events.mjs",
