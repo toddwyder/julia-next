@@ -1,4 +1,4 @@
-import { emitBootEvents } from './lib/boot-events.js';
+import { emitBootEvents } from './lib/boot-events.ts';
 import { captureApplicationError } from './lib/delivery-events.js';
 
 // Next.js calls `register()` once per server runtime at startup. Only the
