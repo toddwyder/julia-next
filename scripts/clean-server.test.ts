@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  disk, ghCommand, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isTempName, isUtf8, parseArgs, parseMounts,
+  disk, ghCommand, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUtf8, parseArgs, parseMounts,
   parsePulls, parseWorktrees, pullRefusal, sessionPrefixes, type Pull,
 } from './clean-server-plan.ts';
 
@@ -15,15 +15,6 @@ test('arguments: a dry run unless told otherwise', () => {
   assert.equal(parseArgs(['--check']), 'check');
   assert.throws(() => parseArgs(['--check', '--apply']), /usage/);
   assert.throws(() => parseArgs(['--force']), /usage/);
-});
-
-test('only the exact temp names Julia tooling makes', () => {
-  for (const name of ['firebase-session-05e6Es', 'lockfiles-npm-AbC123', 'playwright-artifacts-x1Y2z3', 'julia-triage-AAAAAA']) {
-    assert.equal(isTempName(name), true, name);
-  }
-  for (const name of ['julia-review-765', 'julia-pr794-review.NeQQ5K', 'firebase-session-05e6E', 'firebase-session-05e6Es1', 'firebase-session-05e.Es', 'lockfiles-mine-AbC123', 'x-firebase-session-05e6Es', 'claude-1000']) {
-    assert.equal(isTempName(name), false, name);
-  }
 });
 
 test('only verify-julia run folders, by the names it gives them', () => {

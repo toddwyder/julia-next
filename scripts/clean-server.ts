@@ -4,11 +4,10 @@
 //   pnpm clean-server --apply    remove the listed items
 //   pnpm clean-server --check    ends 1 if the disk is too full or something is overdue for a person
 //
-// It removes, after 2 days untouched: verify-julia run folders, named test temp folders
-// (`TEMP_PREFIXES` in clean-server-plan.ts) and worktrees that hold nothing GitHub does not: a
-// branch whose merged or closed pull request ends at the commit checked out, or a detached HEAD
-// on a branch of origin. Session folders, scratch folders and
-// every other worktree are only listed. It ends 1 when something needs a person (with --check,
+// It removes, after 2 days untouched: verify-julia run folders, and worktrees under the T3
+// worktree folder that hold nothing else and whose commit GitHub shows it has: a branch whose
+// merged or closed pull request ends there, or a detached HEAD on GitHub's main or at a pull
+// request's head. Everything else is only listed. It ends 1 when something needs a person (with --check,
 // only for lines older than 3 days, or a disk over 85% full or under 10 GB free) and 2 when it
 // could not read what it needed.
 import { execFileSync } from 'node:child_process';
@@ -16,17 +15,21 @@ import { statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { disk, ghCommand, parseArgs, parsePulls, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
+import { disk, ghCommand, ghEnvironment, parseArgs, parsePulls, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { scratchDir } from './scratch-dir.mjs';
+
+const gh = (args: string[], env: Record<string, string | undefined>) =>
+  execFileSync('gh', args, { env: env as NodeJS.ProcessEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
 
 const config: Config = {
   repo: process.cwd(),
   origin: ['https://github.com/toddwyder/julia-next.git', 'https://github.com/toddwyder/julia-next', 'git@github.com:toddwyder/julia-next.git'],
   pulls: () => {
     const { args, env } = ghCommand(process.env);
-    return parsePulls(execFileSync('gh', args, { env: env as NodeJS.ProcessEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
+    return parsePulls(gh(args, env));
   },
+  ask: path => JSON.parse(gh(['api', path], ghEnvironment(process.env))),
   worktreeHome: join(homedir(), '.t3', 'worktrees', 'julia-next'),
   tmp: '/tmp',
   sessions: `/tmp/claude-${process.getuid!()}`,

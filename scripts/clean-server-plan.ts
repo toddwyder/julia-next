@@ -19,22 +19,6 @@ export function parseArgs(args: string[]): Mode {
   throw new Error(USAGE);
 }
 
-/**
- * The only folders that may be removed from /tmp: the prefixes Julia's tests and scripts give
- * `mkdtemp`, and the two Playwright gives its own. Each is followed by exactly six characters.
- */
-export const TEMP_PREFIXES = [
-  'agent-brief-', 'agent-links-', 'doc-models-clean-', 'doc-models-evidence-', 'doc-models-plant-',
-  'emulator-ports-', 'firebase-session-', 'font-hosts-', 'font-sources-', 'julia-triage-',
-  'lockfiles-clean-', 'lockfiles-installed-', 'lockfiles-npm-', 'lockfiles-unlocked-', 'lockfiles-yarn-',
-  'new-files-typescript-', 'no-adr-clean-', 'no-adr-plant-', 'no-fakes-', 'node-gyp-headers-',
-  'personal-paths-fixture-', 'personal-paths-nested-', 'skill-names-', 'test-owners-', 'vendor-fonts-',
-  'playwright-artifacts-', 'playwright_chromiumdev_profile-',
-];
-
-export const isTempName = (name: string) =>
-  TEMP_PREFIXES.some(prefix => name.startsWith(prefix) && /^[A-Za-z0-9]{6}$/.test(name.slice(prefix.length)));
-
 /** verify-julia names a checkout's folder by a hash, and each run in it by its time and a suffix. */
 export const isCheckoutName = (name: string) => /^[0-9a-f]{16}$/.test(name);
 export const isRunName = (name: string) => /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[0-9a-f]{6}$/.test(name);
@@ -71,18 +55,24 @@ const BROWSER_TEST_OUTPUT = '.agents/skills/verify-julia/.e2e/';
 
 /**
  * Ignored entries (`git ls-files --directory`) that may be lost with a worktree: exact paths from
- * its root. A folder's entry ends in a slash; a file's or a symlink's does not.
+ * its root. A folder's entry ends in a slash; a file's or a symlink's does not. Whatever is inside
+ * one of the listed folders is rebuildable by definition, hand-written files included.
  */
 export const isRebuildable = (entry: string) => entry === BROWSER_TEST_OUTPUT ||
   /^(node_modules\/|\.next\/|next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/.test(entry);
 
-const REPOSITORY = 'toddwyder/julia-next';
+export const REPOSITORY = 'toddwyder/julia-next';
 const PULL_LIMIT = 10_000;
+
+/** `gh` without the variables that could point it at another repository. */
+export function ghEnvironment(environment: Record<string, string | undefined>): Record<string, string | undefined> {
+  const { GH_REPO: _repo, GH_HOST: _host, ...env } = environment;
+  return env;
+}
 
 /** The repository is named, so that neither the folder nor the environment can pick another. */
 export function ghCommand(environment: Record<string, string | undefined>): { args: string[]; env: Record<string, string | undefined> } {
-  const { GH_REPO: _repo, GH_HOST: _host, ...env } = environment;
-  return { args: ['pr', 'list', '--repo', REPOSITORY, '--state', 'all', '--limit', String(PULL_LIMIT), '--json', 'number,headRefName,headRefOid,state,isCrossRepository'], env };
+  return { args: ['pr', 'list', '--repo', REPOSITORY, '--state', 'all', '--limit', String(PULL_LIMIT), '--json', 'number,headRefName,headRefOid,state,isCrossRepository'], env: ghEnvironment(environment) };
 }
 
 /** A list cut off at the limit could be missing the open pull request that protects a worktree. */
@@ -104,7 +94,7 @@ export function parseWorktrees(porcelain: string): Worktree[] {
 
 /** The mount points of `/proc/self/mountinfo`, which writes a space and the like as `\040`. */
 export const parseMounts = (mountinfo: string) => mountinfo.split('\n').filter(Boolean)
-  .map(line => line.split(' ')[4].replace(/\\([0-7]{3})/g, (_, code) => String.fromCharCode(parseInt(code, 8))));
+  .map(line => decodeOctal(line.split(' ')[4]));
 
 /** Whether `path` is `folder` or sits under it. */
 export const within = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
@@ -125,3 +115,6 @@ export function disk({ used, free }: { used: number; free: number }): { summary:
   if (percent <= DISK_LIMIT.percent && free >= DISK_LIMIT.freeGb * GB) return { summary };
   return { summary, warning: `WARNING: the server disk is ${percent}% full with ${(free / GB).toFixed(1)} GB free (limit: over ${DISK_LIMIT.percent}% full or under ${DISK_LIMIT.freeGb} GB free).` };
 }
+
+/** `/proc/<pid>/maps` writes a newline and the like in a path as `\012`. */
+export const decodeOctal = (text: string) => text.replace(/\\([0-7]{3})/g, (_, code) => String.fromCharCode(parseInt(code, 8)));
