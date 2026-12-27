@@ -20,9 +20,9 @@ const toolsDir = join(root, 'formal', '.tools');
 
 const TLA_VERSION = '1.8.0';
 const TLA_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar`;
-// The GitHub release asset digest of tla2tools.jar in v1.8.0, re-uploaded 2026-12-26:
+// The GitHub release asset digest of tla2tools.jar in v1.8.0, re-uploaded again 2026-12-27 01:47 UTC:
 // api.github.com/repos/tlaplus/tlaplus/releases/tags/v1.8.0
-const TLA_SHA256 = 'cb415ca1d408c5201e7c039921969700e7829451ebc53605b3e500b866e7b04d';
+const TLA_SHA256 = '660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8';
 const TLA_JAR = join(toolsDir, `tla2tools-${TLA_VERSION}.jar`);
 
 const CHECKS = [
