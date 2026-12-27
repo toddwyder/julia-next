@@ -1,15 +1,15 @@
-// What `pnpm clean-server` does to a real disk. Each case builds its own git repository, origin,
-// worktrees and temp folders, then runs the cleaner on them. The pull request list is plain data.
+// What `pnpm clean-server` does to a real disk. Each case builds its own folders, and a git
+// repository where one is needed, then runs the cleaner on them.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
-  appendFileSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-  realpathSync, rmSync, symlinkSync, writeFileSync, lstatSync,
+  existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync,
+  renameSync, rmSync, symlinkSync, writeFileSync, type Stats,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { encodePath, sessionPrefixes, type Pull } from './clean-server-plan.ts';
+import { encodePath, sessionPrefixes } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -23,9 +23,11 @@ function write(path: string, text = 'x') {
 }
 
 /** Makes everything under `path` look untouched for `hours`. Links are not followed. */
-function age(path: string, hours = 100) {
+function age(path: string | Buffer, hours = 100) {
   const at = new Date(Date.now() - hours * 3_600_000);
-  if (lstatSync(path).isDirectory()) for (const name of readdirSync(path)) age(join(path, name), hours);
+  if (lstatSync(path).isDirectory()) {
+    for (const name of readdirSync(path, { encoding: 'buffer' })) age(Buffer.concat([Buffer.from(path), Buffer.from('/'), name]), hours);
+  }
   lutimesSync(path, at, at);
 }
 
@@ -33,283 +35,211 @@ function fixture(t: TestContext) {
   mkdirSync(scratchDir, { recursive: true });
   const base = realpathSync(mkdtempSync(join(scratchDir, 'cs-test-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  const origin = join(base, 'origin.git');
   const main = join(base, 'main');
-  git(base, 'init', '-q', '--bare', '-b', 'main', origin);
-  git(base, 'clone', '-q', origin, main);
-  write(join(main, '.gitignore'), 'node_modules/\n.next/\ndist/\ncache/\n.env.local\nnotes.local\nnext-env.d.ts*\n*.tsbuildinfo\n*-debug.log\n.emulators*\n');
-  write(join(main, 'app.txt'), 'app\n');
-  git(main, 'add', '-A');
-  git(main, 'commit', '-qm', 'first');
-  git(main, 'push', '-q', 'origin', 'HEAD:main');
-  const trees = join(base, 'home', '.t3', 'worktrees', 'julia-next');
+  git(base, 'init', '-q', '-b', 'main', main);
+  git(main, 'commit', '-q', '--allow-empty', '-m', 'first');
+  const worktreeHome = join(base, 'home', '.t3', 'worktrees', 'julia-next');
   const tmp = join(base, 'tmp');
   const sessions = join(tmp, 'claude');
   const scratch = join(base, 'scratch');
-  const logs = join(base, 'logs');
-  for (const folder of [trees, sessions, join(scratch, 'verify-julia'), logs]) mkdirSync(folder, { recursive: true });
-  let pulls: Pull[] = [];
-  const config: Config = {
-    repo: main, origin, worktreeRoots: [trees, scratch, tmp], tmp, sessions,
-    sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch, pulls: () => pulls,
-  };
-  const tree = (name: string, ...args: string[]) => {
-    const path = join(trees, name);
-    git(main, 'worktree', 'add', '-q', ...(args.length ? args : ['--detach']), path);
-    return path;
-  };
+  const runs = join(scratch, 'verify-julia', '0123456789abcdef');
+  for (const folder of [worktreeHome, sessions, runs]) mkdirSync(folder, { recursive: true });
+  const config: Config = { repo: main, worktreeHome, tmp, sessions, sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch };
+  const temp = (suffix = 'Aa1111') => join(tmp, `firebase-session-${suffix}`);
+  const run = (suffix = 'abc123') => join(runs, `2026-12-01T00-00-00-000Z-${suffix}`);
   const idle = () => age(base);
-  const run = () => {
+  const clean = (next: Config = config) => {
     idle();
-    return apply(config, plan(config));
+    return apply(next, plan(next));
   };
-  return { base, origin, main, trees, tmp, sessions, scratch, logs, config, tree, idle, run, setPulls: (next: Pull[]) => { pulls = next; } };
+  return { base, main, worktreeHome, tmp, sessions, scratch, runs, config, temp, run, idle, clean };
 }
 
 const about = (lines: string[], text: string) => lines.filter(line => line.includes(text));
+const targets = (config: Config) => plan(config).targets.map(target => target.path).sort();
 
-test('a finished worktree with only rebuildable folders is removed', t => {
+test('old test output and old named temp folders are removed, with the emptied checkout folder', t => {
   const f = fixture(t);
-  const done = f.tree('done');
-  write(join(done, 'node_modules', 'a', 'index.js'));
-  write(join(done, '.next', 'x'));
-  const result = f.run();
+  write(join(f.run(), 'server.log'));
+  write(join(f.temp(), 'firebase-tools.json'));
+  const result = f.clean();
   assert.deepEqual(result.needsHuman, []);
-  assert.equal(existsSync(done), false);
+  assert.deepEqual([f.run(), f.runs, f.temp()].map(path => existsSync(path)), [false, false, false]);
 });
 
-test('a worktree path with a newline is read whole, beside one that is its prefix', t => {
+test('anything younger than 2 days, or named otherwise, is not removed', t => {
   const f = fixture(t);
-  const prefix = f.tree('a');
-  const odd = f.tree('a\nb');
-  write(join(prefix, 'uncommitted'));
-  const result = f.run();
-  assert.equal(existsSync(odd), false, 'the clean one with a newline is removed');
-  assert.equal(existsSync(prefix), true, 'the dirty one it starts like is kept');
-  assert.deepEqual(result.unreadable, []);
+  const young = f.temp('Young1');
+  const others = [join(f.tmp, 'julia-review-765'), join(f.tmp, 'firebase-session-toolong1'), join(f.runs, 'notes'), join(f.scratch, 'verify-julia', 'mine', '2026-12-01T00-00-00-000Z-abc123')];
+  for (const path of [young, ...others]) write(join(path, 'file'));
+  f.idle();
+  age(young, 47);
+  apply(f.config, plan(f.config));
+  for (const path of [young, ...others]) assert.equal(existsSync(path), true, path);
 });
 
-test('a worktree holding another worktree is never removed', t => {
+test('worktrees, sessions and scratch folders are only reported, with size and age', t => {
   const f = fixture(t);
-  for (const folder of ['cache', 'dist']) {
-    const outer = f.tree(`outer-${folder}`);
-    const inner = join(outer, folder, 'inner');
-    git(f.main, 'worktree', 'add', '-q', '--detach', inner);
-    write(join(inner, 'only-here'));
-    const result = f.run();
-    assert.equal(existsSync(join(inner, 'only-here')), true, folder);
-    assert.equal(about(result.needsHuman, `outer-${folder} `).length, 1, folder);
-  }
-});
-
-test('ignored files and edits Git is told to hide keep a worktree', t => {
-  const f = fixture(t);
-  const env_ = f.tree('cache-env');
-  write(join(env_, 'cache', '.env.local'), 'KEY=1');
-  const notes = f.tree('notes');
-  write(join(notes, 'notes.local'), 'mine');
-  const assumed = f.tree('assumed');
-  git(assumed, 'update-index', '--assume-unchanged', 'app.txt');
-  appendFileSync(join(assumed, 'app.txt'), 'edit');
-  const skipped = f.tree('skipped');
-  git(skipped, 'update-index', '--skip-worktree', 'app.txt');
-  appendFileSync(join(skipped, 'app.txt'), 'edit');
-  const result = f.run();
-  for (const path of [env_, notes, assumed, skipped]) {
+  const tree = join(f.worktreeHome, 't3-done');
+  git(f.main, 'worktree', 'add', '-q', '--detach', tree);
+  const session = join(f.sessions, encodePath(join(f.worktreeHome, 'removed')));
+  const scratch = join(f.scratch, 'proof');
+  const review = join(f.tmp, 'julia-review-765');
+  const stray = join(f.worktreeHome, 'stray');
+  const theirs = join(f.sessions, '-home-u--t3-worktrees-Moneypenny-t3-a');
+  for (const path of [session, scratch, review, stray, theirs]) write(join(path, 'file'));
+  const result = f.clean();
+  for (const path of [tree, session, scratch, review, stray]) {
     assert.equal(existsSync(path), true, path);
-    assert.equal(about(result.needsHuman, `${path} `).length, 1, path);
+    const lines = about(result.needsHuman, `${path}: `);
+    assert.equal(lines.length, 1, path);
+    assert.match(lines[0], /, \d+\.\d+ [MG]B, 4d old$/);
   }
+  assert.equal(existsSync(theirs), true);
+  assert.deepEqual(about(result.needsHuman, 'Moneypenny'), []);
 });
 
-for (const name of ['next-env.d.ts', 'tsconfig.tsbuildinfo', 'firebase-debug.log', 'firestore-debug.log', 'ui-debug.log', '.emulators-6815160d.json']) {
-  test(`the generated file ${name} does not keep a worktree`, t => {
-    const f = fixture(t);
-    const done = f.tree('done');
-    write(join(done, name));
-    assert.deepEqual(f.run().needsHuman, []);
-    assert.equal(existsSync(done), false);
-  });
-}
-
-test('a name only like a generated file, or one below the root, still keeps a worktree', t => {
+test('a git checkout or a bare repository inside keeps a folder', t => {
   const f = fixture(t);
-  const names = [
-    'next-env.d.ts.bak', 'other.tsbuildinfo', 'notes-debug.log', '.emulators.json', '.emulators-1.json.bak',
-    'sub/next-env.d.ts', 'sub/tsconfig.tsbuildinfo', 'sub/firebase-debug.log', 'sub/.emulators-1.json',
-  ];
-  const trees = names.map((name, index) => {
-    const path = f.tree(`like-${index}`);
-    write(join(path, 'sub', 'tracked'));
-    git(path, 'add', '-A');
-    git(path, 'commit', '-qm', 'folder');
-    git(path, 'push', '-q', 'origin', `HEAD:refs/heads/like-${index}`);
-    write(join(path, name));
-    return path;
-  });
-  const result = f.run();
-  for (const [index, path] of trees.entries()) {
-    assert.equal(existsSync(path), true, names[index]);
-    assert.equal(about(result.needsHuman, `${path} `).filter(line => line.includes('ignored files')).length, 1, names[index]);
+  write(join(f.temp('Check1'), 'deep', '.git'), 'gitdir: elsewhere');
+  git(f.base, 'init', '-q', '--bare', join(f.temp('Bare11'), 'deep', 'repo.git'));
+  git(f.base, 'init', '-q', '--bare', f.run());
+  const result = f.clean();
+  for (const path of [f.temp('Check1'), f.temp('Bare11'), f.run()]) {
+    assert.equal(existsSync(path), true, path);
+    assert.equal(about(result.needsHuman, `${path}: not removed`).length, 1, path);
   }
 });
 
-test('a symlinked cleanup folder is refused, and nothing behind it is touched', t => {
+test('a symlink is refused: as the target, as its parent, and as a folder to read', t => {
   const f = fixture(t);
   const elsewhere = join(f.base, 'elsewhere');
-  write(join(elsewhere, 'julia-x', 'keep'));
-  write(join(elsewhere, `${encodePath(f.trees)}-gone`, 'keep'));
-  write(join(elsewhere, 'abc', 'run', 'keep'));
-  mkdirSync(join(elsewhere, 'empty'));
-  const linked: Config = { ...f.config, tmp: join(f.base, 'tmp-link'), sessions: join(f.base, 'sessions-link'), scratch: join(f.base, 'scratch-link') };
-  mkdirSync(linked.scratch);
-  symlinkSync(elsewhere, linked.tmp);
-  symlinkSync(elsewhere, linked.sessions);
-  symlinkSync(elsewhere, join(linked.scratch, 'verify-julia'));
-  // A run folder reached through a symlinked checkout folder.
-  symlinkSync(join(elsewhere, 'abc'), join(f.scratch, 'verify-julia', 'link'));
-  f.idle();
-  apply(linked, plan(linked));
-  apply(f.config, plan(f.config));
-  for (const path of ['julia-x/keep', `${encodePath(f.trees)}-gone/keep`, 'abc/run/keep', 'empty']) {
-    assert.equal(existsSync(join(elsewhere, path)), true, path);
-  }
+  write(join(elsewhere, 'firebase-session-Aa1111', 'keep'));
+  write(join(elsewhere, '2026-12-01T00-00-00-000Z-abc123', 'keep'));
+  symlinkSync(elsewhere, f.temp('Link11'));
+  symlinkSync(elsewhere, join(f.scratch, 'verify-julia', 'fedcba9876543210'));
+  symlinkSync(elsewhere, join(f.base, 'tmp-link'));
+  f.clean();
+  f.clean({ ...f.config, tmp: join(f.base, 'tmp-link') });
+  assert.equal(existsSync(join(elsewhere, 'firebase-session-Aa1111', 'keep')), true);
+  assert.equal(existsSync(join(elsewhere, '2026-12-01T00-00-00-000Z-abc123', 'keep')), true);
 });
 
-test('a symlinked worktree folder is refused', t => {
+test('a symlink swapped in after listing stops the removal', t => {
   const f = fixture(t);
-  const done = f.tree('done');
-  const alias = join(f.base, 'trees-link');
-  symlinkSync(f.trees, alias);
-  f.idle();
-  apply({ ...f.config, worktreeRoots: [alias] }, plan({ ...f.config, worktreeRoots: [alias] }));
-  assert.equal(existsSync(done), true);
-});
-
-test('a recent change deep in installed packages means somebody is working', t => {
-  const f = fixture(t);
-  const busy = f.tree('busy');
-  write(join(busy, 'node_modules', 'a', 'b', 'c.js'));
-  f.idle();
-  writeFileSync(join(busy, 'node_modules', 'a', 'b', 'c.js'), 'new');
-  apply(f.config, plan(f.config));
-  assert.equal(existsSync(busy), true);
-});
-
-test('whatever changes between listing and removing stops the removal', async t => {
-  const f = fixture(t);
-  const touched = f.tree('touched');
-  write(join(touched, 'node_modules', 'a', 'b.js'));
-  const entered = f.tree('entered');
-  const committed = f.tree('committed', '-b', 'committed');
-  const reopened = f.tree('reopened', '-b', 'reopened');
-  const temp = join(f.tmp, 'julia-temp');
-  write(join(temp, 'deep', 'file'));
+  write(join(f.temp(), 'file'));
+  write(join(f.run(), 'file'));
+  const elsewhere = join(f.base, 'elsewhere');
+  write(join(elsewhere, '2026-12-01T00-00-00-000Z-abc123', 'keep'));
+  write(join(elsewhere, 'keep'));
   f.idle();
   const planned = plan(f.config);
-  assert.equal(planned.targets.length, 5);
-
-  writeFileSync(join(touched, 'node_modules', 'a', 'b.js'), 'new');
-  const process_ = spawn('sleep', ['60'], { cwd: entered, stdio: 'ignore' });
-  t.after(() => process_.kill());
-  await new Promise(resolve => process_.once('spawn', resolve));
-  git(committed, 'commit', '-q', '--allow-empty', '-m', 'only here');
-  age(join(f.main, '.git'));
-  f.setPulls([{ number: 1, headRefName: 'reopened', headRefOid: 'x', state: 'OPEN', isCrossRepository: false }]);
-  writeFileSync(join(temp, 'deep', 'file'), 'new');
-
+  assert.equal(planned.targets.length, 2);
+  renameSync(f.temp(), join(f.base, 'moved-temp'));
+  symlinkSync(elsewhere, f.temp());
+  renameSync(f.runs, join(f.base, 'moved-runs'));
+  symlinkSync(elsewhere, f.runs);
   const result = apply(f.config, planned);
-  for (const path of [touched, entered, committed, reopened, temp]) {
+  assert.equal(existsSync(join(elsewhere, 'keep')), true);
+  assert.equal(existsSync(join(elsewhere, '2026-12-01T00-00-00-000Z-abc123', 'keep')), true);
+  assert.equal(readlinkSync(f.temp()), elsewhere);
+  assert.equal(result.needsHuman.filter(line => line.includes('not removed')).length, 2);
+});
+
+test('a change after listing stops the removal', t => {
+  const f = fixture(t);
+  write(join(f.temp(), 'deep', 'file'));
+  f.idle();
+  const planned = plan(f.config);
+  writeFileSync(join(f.temp(), 'deep', 'file'), 'new');
+  assert.equal(about(apply(f.config, planned).needsHuman, 'changed since').length, 1);
+  assert.equal(existsSync(f.temp()), true);
+});
+
+test('another device inside, or a mount point at or under it, keeps a folder', t => {
+  const f = fixture(t);
+  const [inner, bound, top] = [f.temp('Inner1'), f.temp('Bound1'), f.temp('Topdev')];
+  for (const path of [inner, bound, top]) write(join(path, 'mnt', 'file'));
+  const config: Config = {
+    ...f.config,
+    lstat: path => {
+      const info = lstatSync(path);
+      if (String(path) === join(inner, 'mnt') || String(path) === top) info.dev += 1;
+      return info as Stats;
+    },
+    mounts: () => ['/', join(bound, 'mnt')],
+  };
+  const result = f.clean(config);
+  for (const path of [inner, bound, top]) {
     assert.equal(existsSync(path), true, path);
-    assert.equal(about(result.needsHuman, path).length, 1, path);
+    assert.equal(about(result.needsHuman, `${path}: not removed`).length, 1, path);
   }
 });
 
-test('a branch deleted on origin no longer counts, whatever the fetch settings say', t => {
+test('a name that is not UTF-8 is skipped and reported', t => {
   const f = fixture(t);
-  const gone = f.tree('gone', '-b', 'gone');
-  git(gone, 'commit', '-q', '--allow-empty', '-m', 'work');
-  git(gone, 'push', '-q', 'origin', 'gone');
-  git(f.main, 'config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
-  git(f.origin, 'update-ref', '-d', 'refs/heads/gone');
-  f.run();
-  assert.equal(existsSync(gone), true);
+  mkdirSync(f.temp(), { recursive: true });
+  const raw = Buffer.concat([Buffer.from(`${f.temp()}/raw-`), Buffer.from([0x80])]);
+  writeFileSync(raw, 'x');
+  const top = Buffer.concat([Buffer.from(`${f.scratch}/raw-`), Buffer.from([0x80])]);
+  mkdirSync(top);
+  const result = f.clean();
+  assert.equal(existsSync(raw), true);
+  assert.equal(existsSync(top), true);
+  assert.equal(about(result.needsHuman, 'valid UTF-8').length, 2);
 });
 
-test('a finished pull request covers its own head commit and nothing else', t => {
-  const f = fixture(t);
-  const merged = f.tree('merged', '-b', 'merged');
-  git(merged, 'commit', '-q', '--allow-empty', '-m', 'squashed');
-  const behind = f.tree('behind', '-b', 'behind');
-  git(behind, 'commit', '-q', '--allow-empty', '-m', 'first');
-  const first = git(behind, 'rev-parse', 'HEAD').trim();
-  git(behind, 'commit', '-q', '--allow-empty', '-m', 'second');
-  const second = git(behind, 'rev-parse', 'HEAD').trim();
-  git(behind, 'reset', '-q', '--hard', first);
-  const other = f.tree('other', '-b', 'other');
-  git(other, 'commit', '-q', '--allow-empty', '-m', 'other');
-  const pull = (headRefName: string, headRefOid: string): Pull => ({ number: 1, headRefName, headRefOid, state: 'MERGED', isCrossRepository: false });
-  f.setPulls([pull('merged', git(merged, 'rev-parse', 'HEAD').trim()), pull('behind', second), pull('unrelated', git(other, 'rev-parse', 'HEAD').trim())]);
-  f.run();
-  assert.deepEqual([merged, behind, other].map(path => existsSync(path)), [false, true, true]);
-});
+async function running(t: TestContext, command: string, args: string[], options: { cwd?: string } = {}) {
+  const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise(resolve => child.stdout.once('data', resolve));
+  return child;
+}
 
-test('no worktree is removed when GitHub cannot be read or origin is another repository', t => {
+test('a folder a process is in, has open, or has only mapped is not removed', async t => {
   const f = fixture(t);
-  const done = f.tree('done');
+  const [inside, opened, mapped] = [f.temp('Cwd111'), f.temp('Open11'), f.temp('Maps11')];
+  for (const path of [inside, opened, mapped]) write(join(path, 'data'), 'x'.repeat(8192));
   f.idle();
-  const failing = { ...f.config, pulls: () => { throw new Error('API rate limit exceeded'); } };
-  const result = apply(failing, plan(failing));
-  assert.equal(result.unreadable.length, 1);
-  const wrong = { ...f.config, origin: '/somewhere/else.git' };
-  assert.equal(apply(wrong, plan(wrong)).unreadable.length, 1);
-  assert.equal(existsSync(done), true);
+  await running(t, 'sh', ['-c', 'echo ready; exec sleep 60'], { cwd: inside });
+  await running(t, 'sh', ['-c', 'exec 3<"$1"; echo ready; exec sleep 60', 'sh', join(opened, 'data')]);
+  // Maps the file, then closes every descriptor on it, so only /proc/<pid>/maps shows it.
+  const child = await running(t, 'python3', ['-I', '-c', [
+    'import ctypes, os, sys, time',
+    'libc = ctypes.CDLL(None)',
+    'libc.mmap.restype = ctypes.c_void_p',
+    'libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]',
+    'fd = os.open(sys.argv[1], os.O_RDONLY)',
+    'libc.mmap(None, 4096, 1, 2, fd, 0)',
+    'os.close(fd)',
+    'print("ready", flush=True)',
+    'time.sleep(60)',
+  ].join('\n'), join(mapped, 'data')]);
+  const held = readdirSync(`/proc/${child.pid}/fd`).map(fd => readlinkSync(`/proc/${child.pid}/fd/${fd}`));
+  assert.deepEqual(held.filter(path => path.startsWith(mapped)), [], 'no descriptor, only the mapping');
+  apply(f.config, plan(f.config));
+  assert.deepEqual([inside, opened, mapped].map(path => existsSync(path)), [true, true, true]);
 });
 
-test('only session folders of Julia folders that are gone are removed', t => {
-  const f = fixture(t);
-  const named = (path: string) => join(f.sessions, encodePath(path));
-  const julia = named(join(f.trees, 'removed'));
-  const scratch = named(join(f.scratch, 'removed'));
-  const others = [
-    named(join(f.base, 'home', '.t3', 'worktrees', 'Moneypenny', 'removed')),
-    named(join(f.scratch, 'moneypenny-review')),
-    named(join(f.base, 'removed')),
-  ];
-  for (const path of [julia, scratch, ...others]) write(join(path, 'file'));
-  f.run();
-  assert.deepEqual([julia, scratch].map(path => existsSync(path)), [false, false]);
-  assert.deepEqual(others.map(path => existsSync(path)), [true, true, true]);
-});
+/** Every path under `folder` with its time of last change. */
+function snapshot(folder: string): string[] {
+  return readdirSync(folder, { recursive: true, encoding: 'utf8' }).sort()
+    .map(name => `${name} ${lstatSync(join(folder, name)).mtimeMs}`);
+}
 
-test('temp and test folders: old ones go, ones holding a git checkout stay', t => {
+test('listing writes nothing: refs, worktrees and files are as they were', t => {
   const f = fixture(t);
-  const old = join(f.tmp, 'julia-old');
-  const checkout = join(f.tmp, 'julia-checkout');
-  const run = join(f.scratch, 'verify-julia', 'abc', 'run');
-  write(join(old, 'file'));
-  write(join(checkout, 'deep', '.git', 'HEAD'));
-  write(join(run, 'file'));
-  const result = f.run();
-  assert.deepEqual([old, run, dirname(run), checkout].map(path => existsSync(path)), [false, false, false, true]);
-  assert.equal(about(result.needsHuman, checkout).length, 1);
-});
-
-test('git variables in the environment do not redirect the cleaner', t => {
-  const f = fixture(t);
-  const done = f.tree('done');
+  const origin = join(f.base, 'origin.git');
+  git(f.base, 'init', '-q', '--bare', origin);
+  git(f.main, 'remote', 'add', 'origin', origin);
+  git(f.main, 'push', '-q', 'origin', 'main', 'main:gone');
+  git(origin, 'update-ref', '-d', 'refs/heads/gone');
+  git(f.main, 'worktree', 'add', '-q', '--detach', join(f.worktreeHome, 't3-a'));
+  write(join(f.temp(), 'file'));
   f.idle();
-  process.env.GIT_DIR = f.origin;
-  t.after(() => { delete process.env.GIT_DIR; });
-  assert.deepEqual(apply(f.config, plan(f.config)).unreadable, []);
-  assert.equal(existsSync(done), false);
-});
-
-test('logs and the package store are left alone', t => {
-  const f = fixture(t);
-  write(join(f.logs, 'old.log'));
-  f.run();
-  assert.equal(existsSync(join(f.logs, 'old.log')), true);
-  for (const file of ['clean-server.ts', 'clean-server-run.ts']) {
-    assert.doesNotMatch(readFileSync(join(import.meta.dirname, file), 'utf8'), /'prune'\]|userdata/, file);
-  }
+  const refs = () => git(f.main, 'for-each-ref', '--format=%(refname) %(objectname)');
+  const before = { refs: refs(), files: snapshot(f.base) };
+  assert.match(before.refs, /refs\/remotes\/origin\/gone/);
+  assert.equal(targets(f.config).length, 1);
+  assert.deepEqual({ refs: refs(), files: snapshot(f.base) }, before);
 });

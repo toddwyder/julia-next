@@ -1,330 +1,254 @@
-// The disk side of `pnpm clean-server`. Folders and the pull request list are passed in.
+// The disk side of `pnpm clean-server`. The folders are passed in.
 //
-// A removal happens only after the whole case for it has been checked again, immediately before.
-// Anything unexpected keeps the thing and says so.
+// It removes two kinds of folder, both made afresh by the next test run: old verify-julia runs and
+// old temp folders with a name Julia's tooling gives. Everything else it only reports. Listing
+// writes nothing: no fetch, no git command that could touch the repository.
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readlinkSync, realpathSync, rmdirSync, rmSync, statSync, type Stats } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, type Stats } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
 
 import {
-  IDLE, isJuliaSession, judgeWorktree, openPull, parseWorktrees, rebuildable, refusal, sessionFolder,
-  type Pull, type Verdict, type Worktree,
+  age, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRunName, isTempName, isUtf8, parseMounts,
+  parseWorktrees, size, within,
 } from './clean-server-plan.ts';
 
 export type Config = {
   repo: string;
-  /** The addresses `origin` may have. Any other and no worktree is removed. */
-  origin: string[] | string;
-  worktreeRoots: string[];
+  /** Where T3 makes this repo's worktrees. */
+  worktreeHome: string;
   tmp: string;
   sessions: string;
   sessionPrefixes: string[];
   scratch: string;
-  pulls: () => Pull[];
+  /** Replaced in tests, which cannot mount anything. */
+  lstat?: (path: string | Buffer) => Stats;
+  mounts?: () => string[];
 };
 
-export type Target = {
-  kind: 'worktree' | 'temp checkout' | 'session folder' | 'test output';
-  path: string;
-  root: string;
-  bytes: number;
-  why: string;
-  head?: string;
-  branch?: string;
-};
-
-export type Plan = { targets: Target[]; needsHuman: string[]; kept: string[]; unreadable: string[] };
+export type Target = { path: string; bytes: number; age: string };
+export type Plan = { targets: Target[]; needsHuman: string[]; unreadable: string[] };
 
 const message = (error: unknown) => (error instanceof Error ? error.message.split('\n')[0] : String(error));
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+const lstat = (config: Config, path: string | Buffer) => (config.lstat ?? lstatSync)(path);
+const mounts = (config: Config) => (config.mounts ?? (() => parseMounts(readFileSync('/proc/self/mountinfo', 'utf8'))))();
 
-/**
- * `--no-optional-locks`: looking at a worktree must not make it look recently used. `GIT_*`
- * variables are dropped, since they can point git at another repository.
- */
-function git(cwd: string, ...args: string[]): string {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))) as NodeJS.ProcessEnv;
-  return execFileSync('git', ['--no-optional-locks', ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-}
-
-const stat = (path: string): Stats | null => lstatSync(path, { throwIfNoEntry: false }) ?? null;
-
-/** Null for a folder that is not there. A folder reached through a symlink is refused. */
-function rootProblem(root: string): string | null {
-  if (!stat(root)) return null;
-  return realpathSync(root) === root && stat(root)!.isDirectory() ? null : 'it is a symlink or is reached through one';
-}
-
-/** Why `path` under `root` may not be removed, or null. Every removal asks this last. */
-function guard(path: string, root: string): string | null {
+/** Names as bytes, since a name need not be valid UTF-8. A missing folder has none. */
+function names(folder: string | Buffer): Buffer[] {
   try {
-    const info = lstatSync(path);
-    if (info.isSymbolicLink()) return 'it is a symlink';
-    if (info.uid !== process.getuid!()) return 'it belongs to another user';
-    return rootProblem(root) ?? refusal(path, realpathSync(path), root, realpathSync(root));
+    return readdirSync(folder, { encoding: 'buffer' });
   } catch (error) {
-    return message(error);
+    if (missing(error)) return [];
+    throw error;
   }
 }
 
-/** Working directories, programs and open files of the processes this user can see. */
-function inUse(path: string): boolean {
-  const uses = (link: string) => {
-    try {
-      const used = readlinkSync(link);
-      return used === path || used.startsWith(path + sep);
-    } catch {
-      return false; // the process ended, or belongs to someone else
-    }
-  };
-  return readdirSync('/proc').filter(name => /^\d+$/.test(name)).some(pid => {
-    if (['cwd', 'root', 'exe'].some(name => uses(`/proc/${pid}/${name}`))) return true;
-    try {
-      return readdirSync(`/proc/${pid}/fd`).some(fd => uses(`/proc/${pid}/fd/${fd}`));
-    } catch {
-      return false;
-    }
-  });
-}
+type Survey = { bytes: number; newest: number; reasons: string[] };
 
 /**
- * Walks everything under `path`: the newest change anywhere, the space removal would free (a file
- * hard-linked from elsewhere, as pnpm installs are, frees none) and every `.git` inside. Throws
- * on anything it cannot read, so that it is never mistaken for empty.
+ * Walks everything under `path` without following links: its size, its newest change, and every
+ * reason it could be more than disposable output. Throws on anything it cannot read.
  */
-function survey(path: string): { bytes: number; newest: number; gits: string[] } {
-  const links = new Map<string, { seen: number; of: number; bytes: number }>();
-  const gits: string[] = [];
+function survey(config: Config, path: string, device: number): Survey {
+  const reasons = new Set<string>();
   let bytes = 0;
   let newest = 0;
-  const walk = (entry: string) => {
-    const info = stat(entry);
-    if (!info) return;
+  const walk = (entry: Buffer) => {
+    let info: Stats;
+    try {
+      info = lstat(config, entry);
+    } catch (error) {
+      if (missing(error)) return;
+      throw error;
+    }
     newest = Math.max(newest, info.mtimeMs);
-    if (!info.isDirectory()) {
-      const key = `${info.dev}:${info.ino}`;
-      const file = links.get(key) ?? { seen: 0, of: info.nlink, bytes: info.blocks * 512 };
-      file.seen += 1;
-      links.set(key, file);
+    bytes += info.blocks * 512;
+    if (info.dev !== device) {
+      reasons.add('another filesystem is mounted inside it');
       return;
     }
-    bytes += info.blocks * 512;
-    let names: string[] = [];
-    try {
-      names = readdirSync(entry);
-    } catch (error) {
-      if (!missing(error)) throw error;
-    }
-    for (const name of names) {
-      if (name === '.git') gits.push(join(entry, name));
-      walk(join(entry, name));
+    if (!info.isDirectory()) return;
+    const children = names(entry);
+    const has = new Set(children.map(child => child.toString('latin1')));
+    if (has.has('.git')) reasons.add('it holds a git checkout');
+    if (has.has('HEAD') && has.has('objects') && has.has('refs')) reasons.add('it holds a bare git repository');
+    for (const child of children) {
+      if (!isUtf8(child)) reasons.add('it holds a file name that is not valid UTF-8');
+      walk(Buffer.concat([entry, Buffer.from(sep), child]));
     }
   };
-  walk(path);
-  for (const file of links.values()) if (file.seen >= file.of) bytes += file.bytes;
-  return { bytes, newest, gits };
+  walk(Buffer.from(path));
+  return { bytes, newest, reasons: [...reasons] };
 }
 
-const listTrees = (config: Config) => parseWorktrees(git(config.repo, 'worktree', 'list', '--porcelain', '-z'));
-const holdsWorktree = (path: string, trees: Worktree[]) => trees.some(tree => tree.path.startsWith(path + sep));
-
-/** A fresh view of the repository, its branches on GitHub and its pull requests. Throws if unsure. */
-function repository(config: Config): { trees: Worktree[]; pulls: Pull[] } {
-  const url = git(config.repo, 'remote', 'get-url', 'origin').trim();
-  if (![config.origin].flat().includes(url)) throw new Error(`origin is ${url}, not this project on GitHub`);
-  // Explicit, so that a narrowed fetch setting cannot leave a deleted branch looking present.
-  git(config.repo, 'fetch', '--prune', '--quiet', 'origin', '+refs/heads/*:refs/remotes/origin/*');
-  return { trees: listTrees(config), pulls: config.pulls() };
-}
-
-function inspect(tree: Worktree, trees: Worktree[], pulls: Pull[]): { verdict: Verdict; bytes: number } {
-  const gitDir = git(tree.path, 'rev-parse', '--absolute-git-dir').trim();
-  const finished = pulls.some(pull => (pull.state === 'MERGED' || pull.state === 'CLOSED')
-    && !pull.isCrossRepository && pull.headRefName === tree.branch && pull.headRefOid === tree.head);
-  const onGitHub = finished
-    || git(tree.path, 'for-each-ref', '--count=1', '--contains', tree.head, 'refs/remotes/origin/').trim() !== '';
-  const changes = git(tree.path, 'status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean).length;
-  // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
-  const hidden = git(tree.path, 'ls-files', '-v', '-z').split('\0').filter(line => /^([a-z]|S) /.test(line)).length;
-  const valuables = git(tree.path, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z')
-    .split('\0').filter(entry => entry && !rebuildable(entry));
-  const files = survey(tree.path);
-  // Git's own records change on a checkout or commit that touches no file in the tree.
-  const newest = Math.max(files.newest, survey(gitDir).newest);
-  const verdict = judgeWorktree({
-    main: tree.path === trees[0].path,
-    locked: tree.locked,
-    name: basename(tree.path),
-    branch: tree.branch,
-    openPull: openPull(tree, pulls)?.number,
-    inUse: inUse(tree.path),
-    idleMs: Date.now() - newest,
-    holdsCheckout: holdsWorktree(tree.path, trees) || files.gits.some(path => path !== join(tree.path, '.git')),
-    changes,
-    hidden,
-    midOperation: ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'rebase-merge', 'rebase-apply'].some(name => stat(join(gitDir, name))),
-    onGitHub,
-    valuables,
-  });
-  return { verdict, bytes: files.bytes };
-}
-
-const label = (tree: Worktree) => `${tree.path} (${tree.branch ?? 'detached'})`;
-
-function planWorktrees(config: Config, result: Plan) {
-  try {
-    const { trees, pulls } = repository(config);
-    for (const tree of trees.slice(1).filter(tree => !tree.prunable)) {
-      try {
-        const { verdict, bytes } = inspect(tree, trees, pulls);
-        if (verdict.action === 'human') result.needsHuman.push(`${label(tree)}: ${verdict.reason}`);
-        else if (verdict.action === 'keep') result.kept.push(`${label(tree)}: ${verdict.reason}`);
-        else {
-          const root = config.worktreeRoots.find(candidate => tree.path.startsWith(candidate + sep));
-          const why = root ? guard(tree.path, root) : 'it is not where worktrees are made';
-          if (why) result.needsHuman.push(`${label(tree)}: not removed, ${why}`);
-          else result.targets.push({ kind: 'worktree', path: tree.path, root: root!, bytes, why: verdict.reason, head: tree.head, branch: tree.branch });
-        }
-      } catch (error) {
-        result.unreadable.push(`${tree.path}: ${message(error)}`);
+/**
+ * Every working directory, root, program, open file and mapped file of the processes this user
+ * can see, byte for byte (`latin1`).
+ */
+function openPaths(): string[] {
+  const paths: string[] = [];
+  const attempt = (read: () => void) => {
+    try {
+      read();
+    } catch { /* the process ended, or belongs to someone else */ }
+  };
+  const link = (path: string) => attempt(() => paths.push(readlinkSync(path, { encoding: 'buffer' }).toString('latin1')));
+  for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+    for (const name of ['cwd', 'root', 'exe']) link(`/proc/${pid}/${name}`);
+    attempt(() => readdirSync(`/proc/${pid}/fd`).forEach(fd => link(`/proc/${pid}/fd/${fd}`)));
+    attempt(() => {
+      for (const line of readFileSync(`/proc/${pid}/maps`, 'latin1').split('\n')) {
+        const at = line.indexOf('/');
+        if (at >= 0) paths.push(line.slice(at));
       }
-    }
+    });
+  }
+  return paths;
+}
+
+function inUse(path: string): boolean {
+  const bytes = Buffer.from(path).toString('latin1');
+  return openPaths().some(open => within(open, bytes));
+}
+
+/** Null if `folder` is a real directory reached through no symlink, or is not there at all. */
+function parentProblem(config: Config, folder: string): string | null {
+  try {
+    return lstat(config, folder).isDirectory() && realpathSync(folder) === folder ? null : 'it is not a real directory, or is reached through a symlink';
   } catch (error) {
-    result.unreadable.push(`worktrees, none will be removed: ${message(error)}`);
+    return missing(error) ? null : message(error);
   }
 }
 
-const isFolder = (path: string) => {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-};
-const subfolders = (path: string): string[] | null => {
-  try {
-    return readdirSync(path, { withFileTypes: true })
-      .filter(entry => entry.isDirectory() || (entry.isSymbolicLink() && isFolder(join(path, entry.name))))
-      .map(entry => entry.name);
-  } catch {
-    return null;
-  }
-};
+type Verdict = { skip?: 'recent' | 'open'; doubt?: string; bytes: number; newest: number; identity: string };
 
-/** Whether a folder target is one this command owns, by name. */
-function wanted(config: Config, kind: Target['kind'], path: string, trees: Worktree[]): boolean {
-  if (kind === 'temp checkout') return basename(path).startsWith('julia-') && !trees.some(tree => tree.path === path);
-  if (kind === 'session folder') return isJuliaSession(basename(path), config.sessionPrefixes) && sessionFolder(basename(path), subfolders) === 'gone';
-  return true;
+/** The whole case for removing `path`. Listing asks it, and so does removal, just before. */
+function judge(config: Config, path: string): Verdict {
+  const none = { bytes: 0, newest: 0, identity: '' };
+  const parent = dirname(path);
+  const unsafe = parentProblem(config, parent);
+  if (unsafe) return { ...none, doubt: `the folder it is in: ${unsafe}` };
+  const info = lstat(config, path);
+  if (info.isSymbolicLink()) return { ...none, doubt: 'it is a symlink' };
+  if (!info.isDirectory()) return { ...none, doubt: 'it is not a directory' };
+  if (info.uid !== process.getuid!()) return { ...none, doubt: 'it belongs to another user' };
+  const device = lstat(config, parent).dev;
+  // A bind mount of the same filesystem keeps its device number, so the mount table is read too.
+  if (info.dev !== device || mounts(config).some(point => within(point, path))) return { ...none, doubt: 'something is mounted there' };
+  const found = survey(config, path, device);
+  const verdict = { bytes: found.bytes, newest: found.newest, identity: `${info.dev}:${info.ino}` };
+  if (Date.now() - found.newest < IDLE_BEFORE_REMOVAL) return { ...verdict, skip: 'recent' };
+  if (inUse(path)) return { ...verdict, skip: 'open' };
+  return found.reasons.length ? { ...verdict, doubt: found.reasons.join(', ') } : verdict;
 }
 
-const IDLE_FOR = { 'temp checkout': IDLE.temp, 'session folder': IDLE.session, 'test output': IDLE.verifyRun };
-
-/** The case against removing a folder: `recent` is ordinary, `doubt` is for a person. */
-function judgeFolder(kind: keyof typeof IDLE_FOR, path: string, root: string, trees: Worktree[]): { recent?: string; doubt?: string; bytes: number } {
-  const files = survey(path);
-  if (Date.now() - files.newest < IDLE_FOR[kind]) return { recent: 'it changed recently', bytes: 0 };
-  if (inUse(path)) return { recent: 'a running process is using it', bytes: 0 };
-  if (holdsWorktree(path, trees) || files.gits.length) return { doubt: 'it holds a git checkout, check it for unpushed work', bytes: 0 };
-  const why = guard(path, root);
-  return why ? { doubt: why, bytes: 0 } : { bytes: files.bytes };
-}
-
-/** The names in a cleanup folder. A symlinked folder is reported and not read. */
-function entries(root: string, result: Plan): string[] {
+/** The entries of a folder that is safe to read, with names that are not UTF-8 reported. */
+function entries(config: Config, folder: string, result: Plan): string[] {
   try {
-    const why = rootProblem(root);
-    if (why) {
-      result.needsHuman.push(`${root}: not cleaned, ${why}`);
+    const unsafe = parentProblem(config, folder);
+    if (unsafe) {
+      result.needsHuman.push(`${folder}: not read, ${unsafe}`);
       return [];
     }
-    return readdirSync(root);
+    return names(folder).flatMap(name => {
+      if (isUtf8(name)) return [name.toString('utf8')];
+      result.needsHuman.push(`${folder}: holds a name that is not valid UTF-8 (${name.toString('hex')}), left alone`);
+      return [];
+    });
   } catch (error) {
-    if (!missing(error)) result.unreadable.push(`${root}: ${message(error)}`);
+    result.unreadable.push(`${folder}: ${message(error)}`);
     return [];
   }
 }
 
-function planFolders(config: Config, kind: keyof typeof IDLE_FOR, root: string, why: string, trees: Worktree[], result: Plan) {
-  for (const name of entries(root, result)) {
-    const path = join(root, name);
+const runsOf = (config: Config) => join(config.scratch, 'verify-julia');
+
+function listTargets(config: Config, result: Plan) {
+  const consider = (path: string) => {
     try {
-      const info = stat(path);
-      if (!info?.isDirectory() || info.uid !== process.getuid!() || !wanted(config, kind, path, trees)) continue;
-      const found = judgeFolder(kind, path, root, trees);
-      if (found.doubt) result.needsHuman.push(`${path}: ${found.doubt}`);
-      else if (!found.recent) result.targets.push({ kind, path, root, bytes: found.bytes, why });
+      // Another user's folders are theirs to clean, and are not news.
+      if (lstat(config, path).uid !== process.getuid!()) return;
+      const verdict = judge(config, path);
+      if (verdict.skip) return;
+      if (verdict.doubt) result.needsHuman.push(`${path}: not removed, ${verdict.doubt}`);
+      else result.targets.push({ path, bytes: verdict.bytes, age: age(Date.now() - verdict.newest) });
     } catch (error) {
       result.unreadable.push(`${path}: ${message(error)}`);
     }
+  };
+  const runs = runsOf(config);
+  for (const checkout of entries(config, runs, result).filter(isCheckoutName)) {
+    const folder = join(runs, checkout);
+    for (const run of entries(config, folder, result).filter(isRunName)) consider(join(folder, run));
   }
+  for (const name of entries(config, config.tmp, result).filter(isTempName)) consider(join(config.tmp, name));
+}
+
+/** One line for something only a person removes. */
+function mention(config: Config, path: string, what: string, result: Plan) {
+  try {
+    const info = lstat(config, path);
+    if (!info.isDirectory()) return;
+    const found = survey(config, path, info.dev);
+    result.needsHuman.push(`${path}: ${what}, ${size(found.bytes)}, ${age(Date.now() - found.newest)}`);
+  } catch (error) {
+    result.needsHuman.push(`${path}: ${what}, size and age unknown (${message(error)})`);
+  }
+}
+
+function listReports(config: Config, result: Plan) {
+  let trees: { path: string; branch?: string }[] = [];
+  try {
+    // Listing worktrees only reads. `GIT_*` variables could point it at another repository.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))) as NodeJS.ProcessEnv;
+    trees = parseWorktrees(execFileSync('git', ['--no-optional-locks', 'worktree', 'list', '--porcelain', '-z'], { cwd: config.repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  } catch (error) {
+    result.unreadable.push(`worktrees: ${message(error)}`);
+  }
+  for (const tree of trees.slice(1)) mention(config, tree.path, `worktree (${tree.branch ?? 'detached'})`, result);
+  const loose = (folder: string, what: string, wanted: (name: string) => boolean) => {
+    for (const name of entries(config, folder, result).filter(wanted)) {
+      const path = join(folder, name);
+      if (!trees.some(tree => tree.path === path)) mention(config, path, what, result);
+    }
+  };
+  loose(config.worktreeHome, 'folder that is not a worktree', () => true);
+  loose(config.sessions, 'session folder', name => isJuliaSession(name, config.sessionPrefixes));
+  // verify-julia is cleaned above, and emulator-runs is the emulators' own record.
+  loose(config.scratch, 'scratch folder', name => name !== 'verify-julia' && name !== 'emulator-runs');
+  loose(config.tmp, 'temp folder', name => name.startsWith('julia-'));
 }
 
 export function plan(config: Config): Plan {
-  const result: Plan = { targets: [], needsHuman: [], kept: [], unreadable: [] };
-  for (const root of config.worktreeRoots) {
-    const why = rootProblem(root);
-    if (why) result.needsHuman.push(`${root}: worktrees there are not removed, ${why}`);
-  }
-  planWorktrees(config, result);
-  let trees: Worktree[] = [];
-  try {
-    trees = listTrees(config);
-  } catch { /* already reported; every folder is still searched for a .git */ }
-  planFolders(config, 'temp checkout', config.tmp, 'untouched for 24 hours', trees, result);
-  planFolders(config, 'session folder', config.sessions, 'its folder is gone', trees, result);
-  const runs = join(config.scratch, 'verify-julia');
-  for (const checkout of entries(runs, result)) {
-    const root = join(runs, checkout);
-    const info = stat(root);
-    if (info?.isDirectory()) planFolders(config, 'test output', root, 'older than 2 days', trees, result);
-    else if (info?.isSymbolicLink()) result.needsHuman.push(`${root}: not cleaned, it is a symlink`);
-  }
+  const result: Plan = { targets: [], needsHuman: [], unreadable: [] };
+  listTargets(config, result);
+  listReports(config, result);
   return result;
 }
 
-function removeWorktree(config: Config, target: Target): string | null {
-  const { trees, pulls } = repository(config);
-  const tree = trees.find(candidate => candidate.path === target.path);
-  if (!tree) return 'it is no longer a worktree';
-  if (tree.head !== target.head || tree.branch !== target.branch) return 'its commit or branch changed';
-  const { verdict } = inspect(tree, trees, pulls);
-  if (verdict.action !== 'remove') return verdict.reason;
-  const why = guard(target.path, target.root);
-  if (why) return why;
-  // Never --force: git's own refusal of a changed worktree is the last guard.
-  git(trees[0].path, 'worktree', 'remove', '--', target.path);
+function remove(config: Config, path: string): string | null {
+  const verdict = judge(config, path);
+  if (verdict.skip) return verdict.skip === 'recent' ? 'it changed since it was listed' : 'a process has it open';
+  if (verdict.doubt) return verdict.doubt;
+  // The last look, with nothing between it and the removal: still the same real directory.
+  const info = lstat(config, path);
+  if (!info.isDirectory() || `${info.dev}:${info.ino}` !== verdict.identity || realpathSync(path) !== path) return 'it was replaced while being checked';
+  rmSync(path, { recursive: true });
   return null;
-}
-
-function removeFolder(config: Config, kind: keyof typeof IDLE_FOR, target: Target): string | null {
-  const trees = listTrees(config);
-  if (!wanted(config, kind, target.path, trees)) return 'its folder is no longer known to be gone';
-  const found = judgeFolder(kind, target.path, target.root, trees);
-  const why = found.recent ?? found.doubt ?? guard(target.path, target.root);
-  if (why) return why;
-  rmSync(target.path, { recursive: true });
-  return null;
-}
-
-/** A checkout's test folder, once its last run is gone. `rmdir` refuses one with anything in it. */
-function removeEmptyParent(config: Config, run: string) {
-  const parent = dirname(run);
-  if (guard(parent, join(config.scratch, 'verify-julia'))) return;
-  try {
-    rmdirSync(parent);
-  } catch { /* it still has runs in it */ }
 }
 
 export function apply(config: Config, planned: Plan): Plan {
   const needsHuman = [...planned.needsHuman];
-  for (const target of planned.targets) {
+  for (const { path } of planned.targets) {
     try {
-      const why = target.kind === 'worktree' ? removeWorktree(config, target) : removeFolder(config, target.kind, target);
-      if (why) needsHuman.push(`${target.path}: not removed, ${why}`);
-      else if (target.kind === 'test output') removeEmptyParent(config, target.path);
+      const why = remove(config, path);
+      if (why) needsHuman.push(`${path}: not removed, ${why}`);
+      else if (dirname(dirname(path)) === runsOf(config) && !parentProblem(config, dirname(path))) {
+        // A checkout's folder, once its last run is gone. `rmdir` refuses one with anything in it.
+        if (!names(dirname(path)).length) rmdirSync(dirname(path));
+      }
     } catch (error) {
-      needsHuman.push(`${target.path}: could not remove, ${message(error)}`);
+      needsHuman.push(`${path}: could not remove, ${message(error)}`);
     }
   }
   return { ...planned, needsHuman };

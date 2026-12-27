@@ -1,47 +1,33 @@
-// `pnpm clean-server` removes what builder agents leave behind on the shared server.
+// `pnpm clean-server` looks after the shared server's disk.
 //
-//   pnpm clean-server            list what would be removed and how much space that frees
-//   pnpm clean-server --apply    remove it
-//   pnpm clean-server --check    only say whether the disk is too full
+//   pnpm clean-server            list what would be removed, and what needs a person. Writes nothing.
+//   pnpm clean-server --apply    remove the listed items
+//   pnpm clean-server --check    ends 1 if the disk is over 85% full or anything needs a person
 //
-// It touches four things and nothing else: worktrees of this repo, /tmp/julia-* folders, session
-// folders of Julia worktrees that are gone, and verify-julia runs older than 2 days. It ends 1
-// when something needs a person (or, with --check, when the disk is too full) and 2 when it
-// could not read what it needed.
-import { execFileSync } from 'node:child_process';
+// It removes only verify-julia run folders and named test temp folders (`TEMP_PREFIXES` in
+// clean-server-plan.ts), untouched for 2 days. Worktrees, session folders and scratch folders are
+// only listed: a person removes them after checking that their work is on GitHub. It ends 1 when
+// something needs a person and 2 when it could not read what it needed.
 import { statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { disk, gb, ghCommand, parseArgs, parsePulls, sessionPrefixes, type Mode } from './clean-server-plan.ts';
-import { apply, plan, type Config, type Plan } from './clean-server-run.ts';
+import { disk, parseArgs, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
+import { apply, plan, type Config } from './clean-server-run.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const config: Config = {
   repo: process.cwd(),
-  origin: ['https://github.com/toddwyder/julia-next.git', 'https://github.com/toddwyder/julia-next', 'git@github.com:toddwyder/julia-next.git'],
-  worktreeRoots: [join(homedir(), '.t3', 'worktrees', 'julia-next'), scratchDir, '/tmp'],
+  worktreeHome: join(homedir(), '.t3', 'worktrees', 'julia-next'),
   tmp: '/tmp',
   sessions: `/tmp/claude-${process.getuid!()}`,
   sessionPrefixes: sessionPrefixes(homedir(), scratchDir),
   scratch: scratchDir,
-  pulls: () => {
-    const { args, env } = ghCommand(process.env);
-    return parsePulls(execFileSync('gh', args, { env: env as NodeJS.ProcessEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }));
-  },
 };
 
 const section = (title: string, lines: string[]) => {
   if (lines.length) console.log(`\n${title}:\n${lines.map(line => `  ${line}`).join('\n')}`);
 };
-
-function report(result: Plan, mode: Mode) {
-  console.log(mode === 'apply' ? 'Listed for removal:' : 'Would remove:');
-  for (const target of result.targets) console.log(`  ${gb(target.bytes)}  ${target.kind}: ${target.path} (${target.why})`);
-  const total = result.targets.reduce((sum, target) => sum + target.bytes, 0);
-  console.log(`Total: ${result.targets.length} item(s), about ${gb(total)}`);
-  section('Kept', result.kept);
-}
 
 function diskNow() {
   const fs = statfsSync('/');
@@ -50,12 +36,16 @@ function diskNow() {
 
 function main(mode: Mode): number {
   const before = diskNow();
+  const planned = plan(config);
   if (mode === 'check') {
     console.log(before.warning ?? before.summary);
-    return before.warning ? 1 : 0;
+    section('Needs a human', planned.needsHuman);
+    section('Could not read', planned.unreadable);
+    return before.warning || planned.needsHuman.length ? 1 : planned.unreadable.length ? 2 : 0;
   }
-  const planned = plan(config);
-  report(planned, mode);
+  console.log(mode === 'apply' ? 'Listed for removal:' : 'Would remove:');
+  for (const target of planned.targets) console.log(`  ${size(target.bytes)}  ${target.path} (${target.age})`);
+  console.log(`Total: ${planned.targets.length} item(s), about ${size(planned.targets.reduce((sum, target) => sum + target.bytes, 0))}`);
   const result = mode === 'apply' ? apply(config, planned) : planned;
   section('Needs a human', result.needsHuman);
   section('Could not read', result.unreadable);

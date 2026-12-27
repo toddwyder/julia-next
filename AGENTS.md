@@ -7,7 +7,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Which tool runs what is written in `package.json`.
 - `pnpm live-check` drives import, review and cook mode with the real AI. No check enforces running it; `scripts/live-check.ts` says when and how.
 - `pnpm observe` shows what production logged. Run it before fixing a bug in production behaviour and after a merge (`pnpm observe --since 1h --fail-on-errors`). No check enforces running it; `scripts/observe.ts` says how.
-- `pnpm clean-server` lists the finished worktrees and temp folders agents left on the server, `--apply` removes them and `--check` warns when the disk is too full; `scripts/clean-server.ts` says what it touches.
+- `pnpm clean-server` lists what agents left on the server, `--apply` removes old test folders and `--check` says when the disk is too full or something needs a person; `scripts/clean-server.ts` says what it touches.
 - `pnpm triage` lists the production errors that need a builder; `scripts/triage-handled.ts` holds the failures that do not count.
 
 ## Enforced rules
