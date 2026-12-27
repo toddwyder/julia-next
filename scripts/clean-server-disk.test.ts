@@ -385,6 +385,22 @@ function enter(proc: string, entry: Entry) {
   if (sealed) chmodSync(join(dir, 'maps'), 0);
 }
 
+/** The group the test folders are said to belong to. No process is in it unless a case says so. */
+const SHARED = 4242;
+
+/**
+ * The permissions the cases are written against, whatever this machine's own are: every folder
+ * above the test folder is open to all, and the test folder to its owner and group only.
+ */
+const permissions = (base: string) => (path: string | Buffer) => {
+  const info = lstatSync(path);
+  if (`${base}/`.startsWith(`${path.toString().replace(/\/$/, '')}/`)) {
+    info.mode = 0o040000 | (path.toString() === base ? 0o750 : 0o755);
+    info.gid = SHARED;
+  }
+  return info as Stats;
+};
+
 /** A process table written on disk, and a cleaner that reads it. Entries are ours unless `uid` says otherwise. */
 function table(f: Fixture, entries: Entry[]): Config & { proc: string } {
   const proc = mkdtempSync(join(f.base, 'proc-'));
@@ -393,7 +409,7 @@ function table(f: Fixture, entries: Entry[]): Config & { proc: string } {
     enter(proc, entry);
     owners.set(join(proc, entry.pid), entry.uid ?? process.getuid!());
   }
-  return { ...f.config, proc, pids: undefined, owner: dir => owners.get(dir) ?? process.getuid!() };
+  return { ...f.config, proc, pids: undefined, owner: dir => owners.get(dir) ?? process.getuid!(), lstat: permissions(f.base) };
 }
 
 const me = process.getuid!();
@@ -402,8 +418,6 @@ const service = (unit: string) => `0::/user.slice/user-${me}.slice/user@${me}.se
 /** Whether an old run folder and a finished worktree may both go, given these processes. */
 function unused(t: TestContext, entries: (tree: string) => Entry[]) {
   const f = fixture(t);
-  // Only this user and group may enter, as in a home folder.
-  chmodSync(f.base, 0o750);
   const tree = f.finished('work');
   write(join(f.run(), 'file'));
   const result = f.clean(table(f, entries(tree)));
@@ -416,7 +430,7 @@ const other = me + 1;
 const sealedCases: [string, Partial<Entry> | Partial<Entry>[], boolean][] = [
   ['one of ours', {}, false],
   ['another user who cannot enter the folder', { uid: other }, true],
-  ['another user in our group', { uid: other, gids: [process.getgid!()] }, false],
+  ['another user in the folder\'s group', { uid: other, gids: [SHARED] }, false],
   ['another user allowed to read anything', { uid: other, caps: '0000000000000004' }, false],
   ['root in one of our sessions', { uid: 0, cgroup: `0::/user.slice/user-${me}.slice/session-1.scope` }, false],
   ['a root system service', { uid: 0, cgroup: system('cron.service') }, true],
@@ -766,7 +780,7 @@ const notLeftover: [string, () => Partial<Entry>][] = [
   ['with another name', () => ({ comm: 'bash', cmdline: 'bash' })],
   ['whose name only contains a listed one', () => ({ comm: 'dbus-daemon-evi', cmdline: '/usr/bin/dbus-daemon-evil' })],
   ['with the cut name of another program', () => ({ comm: 'gnome-keyring-d', cmdline: '/usr/bin/gnome-keyring-diff' })],
-  ['not owned by root', () => ({ uid: other, gids: [process.getgid!()] })],
+  ['not owned by root', () => ({ uid: other, gids: [SHARED] })],
   ['of ours', () => ({ uid: me })],
   ['started after the worktree was made', () => ({ started: Date.now() + HOUR })],
   ['with no start time', () => ({ started: undefined })],

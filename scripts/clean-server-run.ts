@@ -124,14 +124,15 @@ function holdsNothing(dir: string): boolean {
 }
 
 /** Whether another user's permissions stop it from entering `path`: some folder on the way is shut to it. */
-function shutOut(dir: string, path: string): boolean {
+function shutOut(config: Config, dir: string, path: string): boolean {
   const status = read(dir, 'status');
   const field = (name: string) => new RegExp(`^${name}:(.*)$`, 'm').exec(status)![1].trim().split(/\s+/);
   const uid = Number(field('Uid')[3]);
   if (uid === 0 || (BigInt(`0x${field('CapEff')[0]}`) & CAP_DAC) !== 0n) return false;
   const gids = new Set([field('Gid')[3], ...field('Groups')].map(Number));
+  // `path` is reached through no symlink, so `lstat` sees each folder itself.
   for (let folder = path; ; folder = dirname(folder)) {
-    const info = statSync(folder);
+    const info = lstat(config, folder);
     const bit = info.uid === uid ? 0o100 : gids.has(info.gid) ? 0o010 : 0o001;
     if (!(info.mode & bit)) return true;
     if (folder === dirname(folder)) return false;
@@ -169,11 +170,11 @@ function olderDaemon(proc: string, dir: string, path: string): boolean {
 }
 
 /** Whether a process that cannot be looked into could still not be using `path`. Unsure is no. */
-function irrelevant(proc: string, dir: string, uid: number, path: string, ours: string[], worktree: boolean): boolean {
+function irrelevant(config: Config, proc: string, dir: string, uid: number, path: string, ours: string[], worktree: boolean): boolean {
   try {
     if (holdsNothing(dir)) return true;
     if (uid === process.getuid!()) return isUserService(read(dir, 'comm'), read(dir, 'cgroup'), uid);
-    return shutOut(dir, path) || systemService(dir, ours) || (worktree && olderDaemon(proc, dir, path));
+    return shutOut(config, dir, path) || systemService(dir, ours) || (worktree && olderDaemon(proc, dir, path));
   } catch (error) {
     return missing(error);
   }
@@ -242,7 +243,7 @@ function processUse(config: Config, path: string, worktree: boolean): string | n
     const holds = held.find(([, open]) => open !== undefined && within(open, target))?.[0]
       ?? (command.includes(target) ? 'its command line names it' : undefined);
     if (holds) inUse.push(named(pid, uid, holds));
-    else if (blind && !irrelevant(proc, dir, uid, path, ours, worktree)) unreadable.push(named(pid, uid, 'cannot be read'));
+    else if (blind && !irrelevant(config, proc, dir, uid, path, ours, worktree)) unreadable.push(named(pid, uid, 'cannot be read'));
   }
   const reasons = [
     ...(inUse.length ? [`${IN_USE} (${inUse.join('; ')})`] : []),
