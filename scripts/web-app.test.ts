@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { emitBootEvents } from '../lib/boot-events.js';
+import { emitBootEvents } from '../lib/boot-events.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -13,7 +13,7 @@ const REQUIRED_FILES = [
   'app/layout.jsx',
   'app/page.jsx',
   'instrumentation.js',
-  'lib/boot-events.js',
+  'lib/boot-events.ts',
   '.env.example',
   '.gitignore',
 ];
