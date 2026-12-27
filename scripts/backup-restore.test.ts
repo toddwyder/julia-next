@@ -164,3 +164,13 @@ test('a restore too large to be all or nothing asks first', async () => {
   assert.equal(run.status, 0, run.stderr);
   assert.equal((await readDatabase(database)).length, 501);
 });
+
+test('bytes that are not Base64 at the end of a large file write nothing, with the flag or without', async () => {
+  const documents = [...recipes(500), { path: 'recipes/zz', fields: { b: { bytesValue: 'AB==' } } }];
+  for (const more of [[], ['--i-know-it-may-be-partial']]) {
+    const run = restore(documents, more);
+    assert.equal(run.status, 1, `${more}: ${run.stdout}`);
+    assert.match(run.stderr, /cannot store/);
+    assert.deepEqual(await readDatabase(database), []);
+  }
+});

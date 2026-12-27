@@ -97,20 +97,23 @@ export async function readDatabase(database: Database, pageSize = PAGE): Promise
   return documents;
 }
 
-/** The commits that writing these documents takes. */
+/** The commits that writing these documents takes, each counted as the request body that is sent. */
 export function commits(project: string, documents: StoredDocument[]): unknown[][] {
   const root = documentsRoot(project);
+  const wrapper = Buffer.byteLength(canonical({ writes: [] }));
   const batches: unknown[][] = [];
   let bytes = 0;
   for (const { path, fields } of documents) {
     const write = { update: { name: `${root}/${path}`, fields } };
     const size = Buffer.byteLength(canonical(write));
-    if (!batches.length || batches.at(-1)!.length === BATCH_WRITES || bytes + size > BATCH_BYTES) {
-      batches.push([]);
-      bytes = 0;
+    // The 1 is the comma before it.
+    if (!batches.length || batches.at(-1)!.length === BATCH_WRITES || bytes + 1 + size > BATCH_BYTES) {
+      batches.push([write]);
+      bytes = wrapper + size;
+    } else {
+      batches.at(-1)!.push(write);
+      bytes += 1 + size;
     }
-    batches.at(-1)!.push(write);
-    bytes += size;
   }
   return batches;
 }

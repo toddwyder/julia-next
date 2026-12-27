@@ -37,7 +37,7 @@ formal/.tools/
 next-env.d.ts
 *.tsbuildinfo
 
-# Household backups (pnpm backup) never belong in the repository
+# Household backups (pnpm -s backup) never belong in the repository
 julia-backups/
 julia-????-??-??.json
 

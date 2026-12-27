@@ -2,12 +2,13 @@
 // owner's decision test, .agents/skills/verify-julia/tests/decisions/backup.test.ts.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { backupText, buildBackup, expired, parseBackup, prune, retarget, type Fields, type Value } from './backup-format.ts';
+import { commits } from './backup-firestore.ts';
+import { backupText, buildBackup, canonical, checkDocuments, expired, parseBackup, prune, retarget, type Fields, type Value } from './backup-format.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 function folder(t: TestContext): string {
@@ -203,19 +204,99 @@ test('a practice run cannot write over anything that is not its own backup', asy
   assert.equal(run.status, 1, run.stderr);
 });
 
+const lockRecord = (pid: number) => JSON.stringify({ julia: 'backup-lock', pid });
+const endedPid = () => spawnSync(process.execPath, ['-e', '']).pid!;
+const minutesAgo = (file: string, minutes: number) => utimesSync(file, new Date(Date.now() - minutes * 60_000), new Date(Date.now() - minutes * 60_000));
+
 test('a second backup does not start while one is running', async t => {
   const directory = folder(t);
-  const lock = join(directory, '.backup.lock');
-  writeFileSync(lock, String(process.pid));
+  const lock = join(directory, '.julia-backup.lock');
+  writeFileSync(lock, lockRecord(process.pid));
   const held = await practice(join(directory, 'b.json'));
   assert.equal(held.status, 1, held.stderr);
   assert.match(held.stderr, /already running/);
-  assert.equal(readFileSync(lock, 'utf8'), String(process.pid));
-  // The one that left this lock has ended.
-  writeFileSync(lock, String(spawnSync(process.execPath, ['-e', '']).pid));
-  const stale = await practice(join(directory, 'b.json'));
-  assert.equal(stale.status, 2, stale.stderr);
-  assert.equal(existsSync(lock), false);
+  assert.equal(readFileSync(lock, 'utf8'), lockRecord(process.pid));
+});
+
+test('what a crashed backup left behind never blocks the next one', async t => {
+  const left: [string, number, number, number, number][] = [
+    // what, the lock's owner and age, the clearing file's owner and age
+    ['both owners ended', endedPid(), 0, endedPid(), 0],
+    ['a clearing file over ten minutes old', endedPid(), 0, process.pid, 11],
+    ['a lock over an hour old, its number reused', process.pid, 61, endedPid(), 0],
+  ];
+  for (const [what, owner, age, clearer, clearingAge] of left) {
+    const directory = folder(t);
+    for (const [name, pid, minutes] of [['.julia-backup.lock', owner, age], ['.julia-backup.lock.clearing', clearer, clearingAge]] as const) {
+      writeFileSync(join(directory, name), lockRecord(pid));
+      minutesAgo(join(directory, name), minutes);
+    }
+    const run = await practice(join(directory, 'b.json'));
+    // 2: it got past the lock and found nothing to read.
+    assert.equal(run.status, 2, `${what}: ${run.stderr}`);
+    assert.deepEqual(readdirSync(directory), [], what);
+  }
+});
+
+test('nothing but a lock record is ever deleted to take the lock', async t => {
+  const household = backupText(buildBackup('julia-home-261225', 'now', []));
+  for (const name of ['.backup.lock', '.julia-backup.lock', '.julia-backup.lock.clearing']) {
+    const directory = folder(t);
+    writeFileSync(join(directory, name), household);
+    minutesAgo(join(directory, name), 120);
+    for (const out of [name, 'b.json']) {
+      const run = await practice(join(directory, out));
+      assert.notEqual(run.status, 0);
+      assert.equal(readFileSync(join(directory, name), 'utf8'), household, `${name}, --out ${out}: ${run.stderr}`);
+    }
+  }
+  // A lock's name is never a backup's.
+  const run = await practice(join(folder(t), '.julia-backup.lock'));
+  assert.equal(run.status, 1, run.stderr);
+});
+
+test('a folder that others can write to is refused', async t => {
+  const directory = folder(t);
+  chmodSync(directory, 0o770);
+  const run = await practice(join(directory, 'b.json'));
+  assert.equal(run.status, 1, run.stderr);
+  assert.deepEqual(readdirSync(directory), []);
+});
+
+test('a value Firestore would not decode is refused', () => {
+  const document = (value: Value) => [{ path: 'recipes/a', fields: { v: value } }];
+  for (const value of [
+    ...['AA', 'AAA', 'AB==', 'a-_b', 'AA =', '===='].map(bytesValue => ({ bytesValue })),
+    { timestampValue: '0001-01-01T00:00:00+01:00' },
+    { timestampValue: '9999-12-31T23:00:00-02:00' },
+    { timestampValue: '2026-01-01T00:00:00+99:99' },
+    { integerValue: '01' },
+    reference('another-project'),
+  ]) assert.throws(() => checkDocuments(document(value), 'source-project'), /cannot store/, JSON.stringify(value));
+  for (const value of [{ bytesValue: '' }, { bytesValue: 'AA==' }, { timestampValue: '2026-01-01T00:00:00+05:30' }, reference('source-project')]) {
+    checkDocuments(document(value), 'source-project');
+  }
+});
+
+test('a commit is counted as the request that is sent, commas and all', () => {
+  const root = 'projects/demo-julia/databases/(default)/documents';
+  const write = (path: string, stringValue: string) => canonical({ update: { name: `${root}/${path}`, fields: { v: { stringValue } } } });
+  // Ten writes that alone come to the limit exactly, so only the wrapper and commas go over.
+  const documents = Array.from({ length: 10 }, (_, index) => ({
+    path: `recipes/r${index}`, fields: { v: { stringValue: 'x'.repeat(900_000 - write(`recipes/r${index}`, '').length) } },
+  }));
+  const batches = commits('demo-julia', documents);
+  for (const writes of batches) assert.ok(Buffer.byteLength(canonical({ writes })) <= 9_000_000);
+  assert.equal(batches.flat().length, 10);
+});
+
+test('every place that names the two commands says to run them with -s', () => {
+  const root = join(import.meta.dirname, '..');
+  for (const file of ['AGENTS.md', '.gitignore', 'scripts/backup.ts', 'scripts/restore.ts', 'scripts/backup-format.ts', 'scripts/triage-handled.ts']) {
+    assert.doesNotMatch(readFileSync(join(root, file), 'utf8'), /pnpm (backup|restore)\b/, file);
+  }
+  const run = spawnSync('pnpm', ['-s', 'backup', '--nonsense'], { cwd: root, encoding: 'utf8' });
+  assert.equal(lastLine(run.stdout).exit, 1, run.stdout);
 });
 
 test('every way a backup ends says so in its last line, with the recipe count or null', async t => {

@@ -1,4 +1,4 @@
-// The backup file, and the parts of `pnpm backup` and `pnpm restore` that need no network:
+// The backup file, and the parts of `pnpm -s backup` and `pnpm -s restore` that need no network:
 // what the file holds, what may be restored from it, and which files may be replaced or deleted.
 //
 // A document's fields are kept exactly as Firestore's REST API writes them, each value tagged
@@ -127,77 +127,85 @@ function isDocumentPath(path: string): boolean {
     && parts.every(part => part !== '' && part !== '.' && part !== '..' && !reserved(part) && bytes(part) <= MAX_NAME);
 }
 
+/** RFC 3339, within the years Firestore holds once any offset is applied. */
 function isTimestamp(value: unknown): boolean {
-  const date = typeof value === 'string' && /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.exec(value)?.[1];
-  if (!date || date.startsWith('0000')) return false;
+  const parts = typeof value === 'string' && /^(\d{4}-\d{2}-\d{2})(T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.\d{1,9})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
+  if (!parts) return false;
+  const [, date, time, offset] = parts;
   const day = new Date(`${date}T00:00:00Z`);
-  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
+  if (Number.isNaN(day.getTime()) || !day.toISOString().startsWith(date)) return false;
+  const instant = Date.parse(`${date}${time}${offset}`);
+  return instant >= Date.parse('0001-01-01T00:00:00Z') && instant <= Date.parse('9999-12-31T23:59:59Z');
 }
 
 /** The bytes a value takes in Firestore, or undefined when Firestore would not take it. */
-type Size = (value: unknown, depth: number, pathBytes: number) => number | undefined;
+type Size = (value: unknown, depth: number, pathBytes: number, project: string) => number | undefined;
 const sized = (valid: boolean, size: number) => (valid ? size : undefined);
 
 const isVector = ({ __type__, value, ...more }: Record<string, unknown>) => {
   const values = (value as { arrayValue?: { values?: unknown } } | undefined)?.arrayValue?.values;
   return (__type__ as Value | undefined)?.stringValue === '__vector__' && !Object.keys(more).length
     && Array.isArray(values) && values.length > 0 && values.length <= 2048
-    && values.every(item => isMap(item) && 'doubleValue' in item && valueSize(item, 1, 0) !== undefined);
+    && values.every(item => isMap(item) && 'doubleValue' in item && valueSize(item, 1, 0, '') !== undefined);
 };
 
 /** One entry for each type Firestore stores. */
 const TYPES: Record<string, Size> = {
   nullValue: value => sized(value === null, 1),
   booleanValue: value => sized(typeof value === 'boolean', 1),
-  integerValue: value => sized(typeof value === 'string' && /^-?\d{1,19}$/.test(value) && BigInt.asIntN(64, BigInt(value)) === BigInt(value), 8),
+  integerValue: value => sized(typeof value === 'string' && /^(0|-?[1-9]\d{0,18})$/.test(value) && BigInt.asIntN(64, BigInt(value)) === BigInt(value), 8),
   doubleValue: value => sized(Number.isFinite(value) || value === 'NaN' || value === 'Infinity' || value === '-Infinity', 8),
   timestampValue: value => sized(isTimestamp(value), 8),
   stringValue: value => (typeof value === 'string' && value.isWellFormed() ? bytes(value) + 1 : undefined),
-  bytesValue: value => (typeof value === 'string' && /^[A-Za-z0-9+/_-]*={0,2}$/.test(value) && value.replace(/=+$/, '').length % 4 !== 1
-    ? Buffer.from(value, 'base64').length
-    : undefined),
-  referenceValue: value => {
-    const path = typeof value === 'string' && bytes(value) <= MAX_DOCUMENT_NAME && /^projects\/[^/]+\/databases\/[^/]+\/documents\/(.+)$/.exec(value)?.[1];
-    return path && isDocumentPath(path) ? nameSize(path) : undefined;
+  // Standard Base64 and only its one spelling: decoding and encoding again gives the same text.
+  bytesValue: value => {
+    const decoded = typeof value === 'string' ? Buffer.from(value, 'base64') : undefined;
+    return decoded && decoded.toString('base64') === value ? decoded.length : undefined;
+  },
+  referenceValue: (value, _depth, _pathBytes, project) => {
+    const root = `${documentsRoot(project)}/`;
+    if (typeof value !== 'string' || bytes(value) > MAX_DOCUMENT_NAME || !value.startsWith(root)) return undefined;
+    const path = value.slice(root.length);
+    return isDocumentPath(path) ? nameSize(path) : undefined;
   },
   geoPointValue: value => sized(isMap(value) && Object.entries(value).every(([key, at]) => (key === 'latitude' && within(at, 90)) || (key === 'longitude' && within(at, 180))), 16),
-  arrayValue: (value, depth, pathBytes) => {
+  arrayValue: (value, depth, pathBytes, project) => {
     if (depth >= MAX_DEPTH || !isMap(value) || Object.keys(value).some(key => key !== 'values')) return undefined;
     const { values = [] } = value;
     if (!Array.isArray(values)) return undefined;
     let size = 0;
     for (const item of values) {
       // Firestore holds no list directly inside a list.
-      const each = isMap(item) && !('arrayValue' in item) ? valueSize(item, depth + 1, pathBytes) : undefined;
+      const each = isMap(item) && !('arrayValue' in item) ? valueSize(item, depth + 1, pathBytes, project) : undefined;
       if (each === undefined) return undefined;
       size += each;
     }
     return size;
   },
-  mapValue: (value, depth, pathBytes) => {
+  mapValue: (value, depth, pathBytes, project) => {
     if (depth >= MAX_DEPTH || !isMap(value) || Object.keys(value).some(key => key !== 'fields')) return undefined;
     const { fields = {} } = value;
     if (!isMap(fields)) return undefined;
     // The one reserved name Firestore takes: how it writes a vector.
     if ('__type__' in fields) return isVector(fields) ? 8 * (fields.value as { arrayValue: { values: unknown[] } }).arrayValue.values.length : undefined;
-    return fieldsSize(fields, depth + 1, pathBytes);
+    return fieldsSize(fields, depth + 1, pathBytes, project);
   },
 };
 
-function valueSize(value: unknown, depth: number, pathBytes: number): number | undefined {
+function valueSize(value: unknown, depth: number, pathBytes: number, project: string): number | undefined {
   if (!isMap(value)) return undefined;
   const [type, ...more] = Object.keys(value);
-  const size = !more.length && Object.hasOwn(TYPES, type ?? '') ? TYPES[type](value[type], depth, pathBytes) : undefined;
+  const size = !more.length && Object.hasOwn(TYPES, type ?? '') ? TYPES[type](value[type], depth, pathBytes, project) : undefined;
   return size !== undefined && size <= MAX_VALUE ? size : undefined;
 }
 
-function fieldsSize(fields: Record<string, unknown>, depth: number, pathBytes: number): number | undefined {
+function fieldsSize(fields: Record<string, unknown>, depth: number, pathBytes: number, project: string): number | undefined {
   let size = 0;
   for (const [name, value] of Object.entries(fields)) {
     // A nested field's path is the names down to it, joined by dots.
     const path = pathBytes + (pathBytes ? 1 : 0) + bytes(name);
     if (name === '' || reserved(name) || !name.isWellFormed() || path > MAX_NAME) return undefined;
-    const each = valueSize(value, depth, path);
+    const each = valueSize(value, depth, path, project);
     if (each === undefined) return undefined;
     size += bytes(name) + 1 + each;
   }
@@ -218,7 +226,7 @@ export function checkDocuments(documents: StoredDocument[], project: string): vo
     if (!COLLECTIONS.has(document.path.split('/')[0])) throw fail('is in a collection Julia does not keep');
     if (seen.has(document.path)) throw fail('is in the file twice');
     seen.add(document.path);
-    const size = isMap(document.fields) ? fieldsSize(document.fields, 0, 0) : undefined;
+    const size = isMap(document.fields) ? fieldsSize(document.fields, 0, 0, project) : undefined;
     if (size === undefined) throw fail('has a field Firestore cannot store');
     if (nameSize(document.path) + size + 32 > MAX_DOCUMENT) throw fail('is larger than Firestore allows');
   });
@@ -367,7 +375,11 @@ export function prune(home: string, daily: number, project: string): string[] {
   const backups = readdirSync(directory, { withFileTypes: true })
     .filter(entry => entry.isFile() && DAILY_NAME.test(entry.name) && readBackup(join(directory, entry.name))?.project === project)
     .map(entry => entry.name);
-  const names = expired(backups, daily);
-  for (const name of names) unlinkSync(join(directory, name));
-  return names;
+  return expired(backups, daily).filter(name => {
+    // Read again now: the file may not be the one that was listed.
+    const path = join(directory, name);
+    if (readBackup(path)?.project !== project) return false;
+    unlinkSync(path);
+    return true;
+  });
 }

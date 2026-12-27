@@ -1,8 +1,8 @@
-// `pnpm restore` puts a backup file back.
+// `pnpm -s restore` puts a backup file back. Always run it with `-s`.
 //
-//   pnpm restore <file> --project <id>                         into a project you name
-//   pnpm restore <file> --project <id> --emulator host:port    into a local Firestore emulator
-//   pnpm restore <file> --project julia-home-261225 --really-household
+//   pnpm -s restore <file> --project <id>                         into a project you name
+//   pnpm -s restore <file> --project <id> --emulator host:port    into a local Firestore emulator
+//   pnpm -s restore <file> --project julia-home-261225 --really-household
 //
 // The whole file is checked before anything is written: its SHA-256, its schema version, and every
 // document's path and values against Firestore's limits. Up to 500 documents (and 9 MB) are then
@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util';
 import { checkDocuments, countByCollection, parseBackup, retarget } from './backup-format.ts';
 import { commits, connect, HOUSEHOLD_PROJECT, projectId, writeDocuments } from './backup-firestore.ts';
 
-const USAGE = 'usage: pnpm restore <file> --project <id> [--emulator host:port] [--really-household] [--i-know-it-may-be-partial]';
+const USAGE = 'usage: pnpm -s restore <file> --project <id> [--emulator host:port] [--really-household] [--i-know-it-may-be-partial]';
 
 function prepare(args: string[]) {
   const { values, positionals } = parseArgs({
@@ -37,7 +37,7 @@ function prepare(args: string[]) {
   try {
     const backup = parseBackup(text);
     const documents = backup.documents.map(({ path, fields }) => ({ path, fields }));
-    checkDocuments(documents, project);
+    checkDocuments(documents, backup.project);
     for (const document of documents) document.fields = retarget(document.fields, backup.project, project);
     checkDocuments(documents, project);
     const parts = commits(project, documents).length;
