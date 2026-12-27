@@ -93,6 +93,8 @@ export default defineConfig({
   retries: 0,
   ...(stack ? { workers: 1 } : {}),
   // A local run's dev server compiles each page on first use, and other runs
-  // may share the machine: a wait longer than the 5 s default is not a failure.
-  assertionTimeout: 20_000,
+  // may share the machine. A page's address changes only once its route has
+  // compiled, and on a cold, busy server that has taken over 20 s. This is how
+  // long a wait may poll; one that is met returns at once.
+  assertionTimeout: 60_000,
 });
