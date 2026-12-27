@@ -1,5 +1,6 @@
 // The failures `pnpm triage` hands to nobody, and why. This file is the whole list: a failure
-// that is not here counts.
+// that is not here counts. A failed save or a fault in the recipe reader is also sent to Sentry;
+// triage-plan.ts leaves it to Sentry only when the event is really there.
 //
 // A browser report with a bad or expired sign-in token is turned away with a 401 by
 // app/api/recipe-events and leaves no Sentry issue and no Axiom event, so it needs no entry
@@ -28,7 +29,5 @@ export const HANDLED: Handled[] = [
   { event: READING, outcome: 'busy', reason: 'The AI said it is busy, after retries.' },
   { event: READING, outcome: 'cancelled', reason: 'The person left before the AI answered.' },
   { event: REPORTS, action: 'sign-in', outcome: 'turned-away', reason: 'Someone outside the household signed in and was turned away.' },
-  { event: REPORTS, outcome: 'failed', reason: 'Each one also goes to Sentry, and is handed out from there.' },
-  { event: SITE, outcome: 'failed', reason: 'A fault in the reader also goes to Sentry, and is handed out from there.' },
   { title: /julia-next: controlled application error proof/, reason: 'Thrown on purpose by app/api/observability-proof.' },
 ];
