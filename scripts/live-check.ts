@@ -12,6 +12,9 @@
 // The preview reports to neither Sentry nor Axiom unless its env vars say so, and the run
 // prints which. After the journeys it runs `pnpm observe --fail-on-errors` over the run's
 // window, which reads PRODUCTION: an error logged there during the run fails it.
+//
+// It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
+// could not be written.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -23,7 +26,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import {
   addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER,
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
-  type Action, type Command, type Deployment, type EnvVar, type Observed,
+  writeReport, type Action, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
 import { previewSignals } from './observe-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
@@ -33,6 +36,7 @@ const work = join(scratchDir, 'live-check');
 const worktree = join(work, 'worktree');
 const secrets: string[] = [];
 const stop = new AbortController();
+const outcome: RunReport = { journeys: [], failure: null, cleanup: [], production: 'unchecked' };
 
 const say = (line: string) => console.log(redact(line, secrets));
 const reason = (error: unknown) => redact(error instanceof Error ? error.message : String(error), secrets);
@@ -173,7 +177,8 @@ async function deploy(api: Vercel, sha: string): Promise<string> {
 
 const alerts = async (page: Page) => (await page.getByRole('alert').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
 
-async function journey(browser: Browser, base: string, gate: string, link: string, shots: string) {
+/** Returns the review's line saying where the recipe came from. */
+async function journey(browser: Browser, base: string, gate: string, link: string, shots: string): Promise<string | null> {
   const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
   // The secret goes to the reading route and nowhere else, not to every host the page calls.
   await page.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
@@ -193,6 +198,9 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
     await reading.or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
     if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
     say(`  review: ${await page.getByTestId('reading').locator('img[src^="/icons/"]').count()} icons`);
+    const [line] = await page.locator('form p', { hasText: /^From / }).allInnerTexts();
+    const from = line?.replace('(opens in a new tab)', '').replace(/\s+/g, ' ').trim() ?? null;
+    if (from) say(`  ${from}`);
     await shot('1-review');
 
     await page.getByRole('button', { name: 'Keep', exact: true }).click();
@@ -216,6 +224,7 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
       await next.click();
       await page.getByRole('group', { name: 'Cook mode' }).getByText(`Step ${number + 1} of`).waitFor();
     }
+    return from;
   } catch (error) {
     await shot('failure').catch(() => {});
     throw error;
@@ -237,6 +246,7 @@ async function productionIsQuiet(started: number): Promise<boolean> {
     child.on('error', fail);
     child.on('close', done);
   });
+  outcome.production = code === 0 ? 'quiet' : code === 1 ? 'errors' : 'unchecked';
   if (code !== 0) say(code === 1 ? 'Failed: production logged an error during this run.' : 'Failed: production’s errors could not be checked.');
   return code === 0;
 }
@@ -270,10 +280,15 @@ async function check(api: Vercel, links: string[], from: string): Promise<string
     for (const [index, link] of links.entries()) {
       stopIfAsked();
       say(`\n${link}`);
-      try { await journey(browser, base, gate, link, join(shots, String(index + 1))); } catch (error) {
+      const folder = join(shots, String(index + 1));
+      try {
+        const source = await journey(browser, base, gate, link, folder);
+        outcome.journeys.push({ link, failure: null, from: source, shots: folder });
+      } catch (error) {
         stopIfAsked();
         say(`  FAILED: ${reason(error)}`);
         failed.push(link);
+        outcome.journeys.push({ link, failure: reason(error), from: null, shots: folder });
       }
     }
   } finally {
@@ -290,7 +305,9 @@ async function main(args: Command): Promise<boolean> {
   const { observed, unread } = await observe(api);
   const found = [...unread, ...blockers(observed)];
   if (found.length) {
-    say(`Not starting. Left by an earlier run, or a run still going:\n  ${found.join('\n  ')}\nOnce no run is going: pnpm live-check --cleanup`);
+    outcome.failure = `Not starting. Left by an earlier run, or a run still going: ${found.join('; ')}. Once no run is going: pnpm live-check --cleanup`;
+    say(outcome.failure);
+    outcome.cleanup = found;
     return false;
   }
   await git('fetch', '--quiet', 'origin', 'main');
@@ -308,6 +325,7 @@ async function main(args: Command): Promise<boolean> {
     passed = !failed.length;
     say(passed ? '\nEvery journey finished.' : `\nFailed: ${failed.join(', ')}`);
   } catch (error) {
+    outcome.failure = stop.signal.aborted ? 'The run was stopped.' : reason(error);
     say(stop.signal.aborted ? '\nStopped.' : `\nFailed: ${reason(error)}`);
   } finally {
     passed = report(await cleanUp(api)) && passed;
@@ -317,6 +335,7 @@ async function main(args: Command): Promise<boolean> {
 }
 
 function report(problems: string[]): boolean {
+  outcome.cleanup = problems;
   say(problems.length
     ? `Cleanup is NOT complete:\n  ${problems.join('\n  ')}\nRun: pnpm live-check --cleanup`
     : 'Cleanup complete: nothing left.');
@@ -334,9 +353,19 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   });
 }
 
+let args: Command | undefined;
 try {
-  process.exitCode = await main(parseArgs(process.argv.slice(2))) && !stop.signal.aborted ? 0 : 1;
+  args = parseArgs(process.argv.slice(2));
+  process.exitCode = await main(args) && !stop.signal.aborted ? 0 : 1;
 } catch (error) {
-  console.error(reason(error));
+  outcome.failure = reason(error);
+  console.error(outcome.failure);
   process.exitCode = 1;
+}
+if (args && !args.cleanup && args.report) {
+  const problem = await writeReport(args.report, outcome);
+  if (problem) {
+    console.error(redact(problem, secrets));
+    process.exitCode = 2;
+  }
 }

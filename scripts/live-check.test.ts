@@ -1,13 +1,14 @@
 // What `pnpm live-check` sends, changes and deletes. Nothing here touches a network: the
 // run against the real services is the check itself.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import {
   addLiveTestGate, AI_KEY, blockers, deploymentRequest, envRequest, GATE_KEY, parseArgs,
-  planCleanup, redact, TEMP_BRANCH, worktreeOfTempBranch, type Observed,
+  planCleanup, redact, TEMP_BRANCH, worktreeOfTempBranch, writeReport, type Observed, type RunReport,
 } from './live-check-plan.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -38,7 +39,9 @@ test('cleanup deletes our preview env vars, the branch previews, then the branch
     envs: [
       { id: '1', key: AI_KEY, target: ['production'] },
       { id: '2', key: AI_KEY, target: ['preview'], gitBranch: TEMP_BRANCH },
-      { id: '3', key: GATE_KEY, target: 'preview' },
+      { id: '3', key: GATE_KEY, target: 'preview', gitBranch: TEMP_BRANCH },
+      { id: '5', key: AI_KEY, target: ['preview'] },
+      { id: '6', key: GATE_KEY, target: ['preview'], gitBranch: 'preview/other' },
       { id: '4', key: 'AXIOM_TOKEN', target: ['preview'] },
     ],
     deployments: [
@@ -61,6 +64,28 @@ test('cleanup deletes our preview env vars, the branch previews, then the branch
   ]);
 });
 
+test('a preview env var not scoped to the temporary branch is neither deleted nor in the way', () => {
+  for (const gitBranch of [undefined, null, 'preview/other']) {
+    const observed = { ...clean, envs: [{ id: '1', key: AI_KEY, target: ['preview'], gitBranch }] };
+    assert.deepEqual(planCleanup(observed), { actions: [], refusals: [] });
+    assert.deepEqual(blockers(observed), []);
+  }
+});
+
+test('the report is written into a folder that did not exist, and a failed write is said, not thrown', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'live-check-report-'));
+  const report: RunReport = { journeys: [], failure: null, cleanup: [], production: 'quiet' };
+  try {
+    const path = join(folder, 'new', 'report.json');
+    assert.equal(await writeReport(path, report), null);
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), report);
+    // A file where a folder has to be.
+    assert.match((await writeReport(join(path, 'report.json'), report))!, /^The report could not be written: /);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('a key that also serves production is refused, never deleted', () => {
   const observed = { ...clean, envs: [{ id: '1', key: AI_KEY, target: ['production', 'preview'] }] };
   assert.deepEqual(planCleanup(observed).actions, []);
@@ -73,7 +98,7 @@ test('a run is refused over a leftover env var or branch, not over a leftover de
   assert.deepEqual(blockers({ ...clean, deployments: [{ uid: 'd', meta: { githubCommitRef: TEMP_BRANCH } }] }), []);
   assert.equal(blockers({ ...clean, remoteBranch: true }).length, 1);
   assert.equal(blockers({ ...clean, localBranch: true }).length, 1);
-  assert.equal(blockers({ ...clean, envs: [{ id: '1', key: GATE_KEY, target: ['preview'] }] }).length, 1);
+  assert.equal(blockers({ ...clean, envs: [{ id: '1', key: GATE_KEY, target: ['preview'], gitBranch: TEMP_BRANCH }] }).length, 1);
 });
 
 test('finds the worktree that holds the temporary branch', () => {

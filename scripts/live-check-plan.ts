@@ -1,6 +1,9 @@
 // The parts of `pnpm live-check` that need no network: what to send to Vercel, what the
 // temporary branch changes, and what a cleanup has to delete.
 
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+
 export const PROJECT = {
   name: 'julia-next',
   id: 'prj_aLufIsVzqwHdoEbjY4SIY6RGAvsX',
@@ -71,15 +74,16 @@ export function previewEnvs(envs: EnvVar[]): EnvVar[] {
 }
 
 /**
- * What to delete, the secrets first. An entry that also serves production or development is
- * somebody's own setting: it is refused, never deleted.
+ * What to delete, the secrets first. An env var is ours only when it is scoped to the temporary
+ * branch: any other is somebody's own setting and stays. One that also serves production or
+ * development is refused, so that a person takes preview off it.
  */
 export function planCleanup(observed: Observed): { actions: Action[]; refusals: string[] } {
   const actions: Action[] = [];
   const refusals: string[] = [];
   for (const env of previewEnvs(observed.envs)) {
-    if (targets(env).every(target => target === 'preview')) actions.push({ kind: 'delete-env', id: env.id, key: env.key });
-    else refusals.push(`${env.key} is set for ${targets(env).join(' and ')}; take preview off it by hand.`);
+    if (!targets(env).every(target => target === 'preview')) refusals.push(`${env.key} is set for ${targets(env).join(' and ')}; take preview off it by hand.`);
+    else if (env.gitBranch === TEMP_BRANCH) actions.push({ kind: 'delete-env', id: env.id, key: env.key });
   }
   for (const deployment of observed.deployments) {
     if (deployment.meta?.githubCommitRef === TEMP_BRANCH && deployment.target !== 'production') {
@@ -117,13 +121,38 @@ export function worktreeOfTempBranch(porcelain: string): string | null {
   return block?.match(/^worktree (.+)$/m)?.[1] ?? null;
 }
 
-export type Command = { cleanup: true } | { cleanup: false; links: string[]; from: string };
+/** One link's run: why it failed, the review's "From" line, and where its screenshots are. */
+export type Journey = { link: string; failure: string | null; from: string | null; shots: string };
+
+/** What `--report` writes, for a caller that must not read the console. Secrets are already out. */
+export type RunReport = {
+  journeys: Journey[];
+  /** Why the run could not go on, which says nothing about the links not yet tried. */
+  failure: string | null;
+  /** What cleanup could not delete or verify. */
+  cleanup: string[];
+  production: 'quiet' | 'errors' | 'unchecked';
+};
+
+/** Writes the report, making its folder. Returns what went wrong, or null. */
+export async function writeReport(path: string, report: RunReport): Promise<string | null> {
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify(report));
+    return null;
+  } catch (error) {
+    return `The report could not be written: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+export type Command = { cleanup: true } | { cleanup: false; links: string[]; from: string; report?: string };
 
 export function parseArgs(args: string[]): Command {
-  const usage = 'usage: pnpm live-check [--from <ref>] <recipe-link>...  |  pnpm live-check --cleanup';
+  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] <recipe-link>...  |  pnpm live-check --cleanup';
   const rest = args.filter(arg => arg !== '--');
   if (rest.length === 1 && rest[0] === '--cleanup') return { cleanup: true };
   let from = 'origin/main';
+  let report: string | undefined;
   const links: string[] = [];
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
@@ -131,11 +160,14 @@ export function parseArgs(args: string[]): Command {
       const ref = rest[index += 1];
       if (!ref || ref.startsWith('-')) throw new Error(usage);
       from = ref;
+    } else if (arg === '--report') {
+      report = rest[index += 1];
+      if (!report || report.startsWith('-')) throw new Error(usage);
     } else if (/^https?:\/\/\S+$/.test(arg)) links.push(arg);
     else throw new Error(`Not a recipe link: ${arg}\n${usage}`);
   }
   if (!links.length) throw new Error(usage);
-  return { cleanup: false, links, from };
+  return { cleanup: false, links, from, ...(report ? { report } : {}) };
 }
 
 export function redact(text: string, secrets: string[]): string {
