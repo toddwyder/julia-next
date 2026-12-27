@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 
 import { householdEmulator, TODD } from '../../../../../lib/household-emulator.ts';
 import { readingAnswer } from '../../../../../lib/import-review.js';
-import { SAMPLE_ANSWER, SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
+import { SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
 
 // The count lives in Firestore, whose address is read as the handler loads, so the emulators start first.
 const household = await householdEmulator();
@@ -18,12 +18,12 @@ function signedIn() {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(claims)}.`;
 }
 
-// The real AI is not asked here: the handler is given a stand-in for Google that counts its calls.
+// No request leaves this test for the AI: each one is counted, then refused.
 test("Julia reads at most about 200 recipes a day, then tells the person plainly that today's limit is reached and to try tomorrow.", async () => {
   let asked = 0;
-  const fetchImpl = async () => {
+  const fetchImpl = async (): Promise<never> => {
     asked += 1;
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(SAMPLE_ANSWER) }] } }] });
+    throw new TypeError('no network in this test');
   };
   const text = { ingredients: SAMPLE_RECIPE.ingredients, steps: SAMPLE_RECIPE.steps };
   const readAt = async (time: string) => {
@@ -35,13 +35,13 @@ test("Julia reads at most about 200 recipes a day, then tells the person plainly
   };
 
   // Late evening of 26 December, Pacific time.
-  for (const time of ['2026-12-27T07:50:00Z', '2026-12-27T07:55:00Z']) assert.equal((await readAt(time)).status, 200);
+  for (const time of ['2026-12-27T07:50:00Z', '2026-12-27T07:55:00Z']) assert.equal((await readAt(time)).outcome, 'no-reply');
   const third = await readAt('2026-12-27T07:59:00Z');
   assert.equal(third.shown, 'Today’s reading limit is reached. Try again tomorrow. (HTTP 429)');
   assert.equal(third.outcome, 'daily-limit');
   assert.equal(asked, 2);
 
   // Midnight Pacific time starts a new day.
-  assert.equal((await readAt('2026-12-27T08:01:00Z')).status, 200);
+  assert.equal((await readAt('2026-12-27T08:01:00Z')).outcome, 'no-reply');
   assert.equal(asked, 3);
 });

@@ -50,7 +50,7 @@ test('a recipe is read, and marked uncounted, when the count cannot be kept', as
   let asked = 0;
   const { response, uncounted } = await handleRecipeReading(asking(), {
     env: { GEMINI_API_KEY: 'not-a-real-key', AI_READS_PER_DAY: '1' },
-    fetchImpl: async () => { asked += 1; return Response.json({ candidates: [{ content: { parts: [{ text: '{}' }] } }] }); },
+    fetchImpl: async () => { asked += 1; throw new TypeError('no network'); },
   });
   assert.deepEqual([asked, uncounted], [1, true]);
   assert.notEqual(response.status, 429);

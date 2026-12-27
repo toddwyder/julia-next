@@ -2,7 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { handleRecipeReading } from '../../../../../lib/recipe-reading/handle-request.ts';
-import { SAMPLE_ANSWER, SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
+import { SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
 import { readingSettled, storedRecipes } from '../household/household';
 import { BOX, KEPT, emptyLibrary, enter, pasted, review } from './library';
 
@@ -13,13 +13,16 @@ const demo = process.env.JULIA_VERIFY_DEMO === '1';
 test.beforeEach(emptyLibrary);
 
 // The dev server's stand-in reader is never counted, so the browser's request is answered
-// here instead, by the app's own reading handler with a stand-in for Google that counts its
-// calls and a clock the test sets. The household counts up to a limit of 2 in the emulators.
+// here instead, by the app's own reading handler with a clock the test sets. No request
+// leaves for the AI: each one is counted, then refused. The household counts up to a limit of 2 in the emulators.
 // The demonstration library keeps no count, so there the limit is 0.
 test('At today’s reading limit nothing I pasted is lost, and Keep saves it as written.', { tags: ['household'], timeout: 300_000 }, async ({ app, browser, screen }) => {
   let asked = 0;
   let now = Date.parse('2026-12-27T07:50:00Z'); // 26 December, 23:50 Pacific.
-  const ai = () => { asked += 1; return structuredClone(SAMPLE_ANSWER); };
+  const ai = async (): Promise<never> => {
+    asked += 1;
+    throw new TypeError('no network in this test');
+  };
   await browser.route(/\/api\/recipe-reading$/, async route => {
     const { response } = await handleRecipeReading(
       new Request('http://julia.example/api/recipe-reading', { method: 'POST', body: route.request.postData, headers: route.request.headers }),
@@ -27,19 +30,20 @@ test('At today’s reading limit nothing I pasted is lost, and Keep saves it as 
         env: demo
           ? { JULIA_PREVIEW_DEMO: '1', JULIA_AI_READ_FAKE: '1', AI_READS_PER_DAY: '0' }
           : { GEMINI_API_KEY: 'not-a-real-key', AI_READS_PER_DAY: '2' },
-        standIn: async () => ai(),
-        fetchImpl: async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(ai()) }] } }] }),
+        standIn: ai,
+        fetchImpl: ai,
         now: () => now,
       },
     );
     await route.fulfill({ status: response.status, contentType: 'application/json', body: await response.text() });
   });
   await enter(browser);
+  const problem = screen.getByTestId('reading-problem');
 
   if (!demo) {
     for (let read = 1; read <= 2; read++) {
       await review(app, screen, SAMPLE_RECIPE);
-      await expect(screen.getByTestId('reading')).toBeVisible();
+      await expect(problem).toContainText('The AI did not answer.');
       await screen.getByRole('button', { name: 'Discard' }).click();
     }
   }
@@ -50,7 +54,7 @@ test('At today’s reading limit nothing I pasted is lost, and Keep saves it as 
   await screen.getByLabel(BOX).fill(pasted(TOAST));
   await screen.getByRole('button', { name: 'Read recipe' }).click();
   await readingSettled(browser);
-  await expect(screen.getByTestId('reading-problem')).toContainText(LIMIT);
+  await expect(problem).toContainText(LIMIT);
   expect(asked).toBe(calls);
   await expect(screen.getByLabel('Title')).toHaveValue(TOAST.title);
   await expect(screen.getByLabel('Ingredients, one on each line')).toHaveValue(TOAST.ingredients);
@@ -67,7 +71,7 @@ test('At today’s reading limit nothing I pasted is lost, and Keep saves it as 
     // Midnight Pacific time starts a new day.
     now = Date.parse('2026-12-27T08:01:00Z');
     await review(app, screen, SAMPLE_RECIPE);
-    await expect(screen.getByTestId('reading')).toBeVisible();
+    await expect(problem).toContainText('The AI did not answer.');
     expect(asked).toBe(3);
   }
 });
