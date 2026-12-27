@@ -230,9 +230,17 @@ const SOURCES: Source[] = [
   {
     via: 'archive', limitMs: TOTAL_LIMIT_MS,
     async page(url, ask, { archiveIndex, archiveCopies }) {
-      const listed = await ask(`${archiveIndex}?url=${encodeURIComponent(url.href)}`, { Accept: 'application/json' });
-      let timestamp: unknown;
-      try { timestamp = JSON.parse(listed ?? '').archived_snapshots.closest.timestamp; } catch { return null; }
+      const address = `${archiveIndex}?url=${encodeURIComponent(url.href)}`;
+      const list = async () => {
+        try { return JSON.parse(await ask(address, { Accept: 'application/json' }) ?? ''); } catch (error) {
+          if (error instanceof SyntaxError) return null;
+          throw error;
+        }
+      };
+      let listed = await list();
+      // The index often gives up on its own search and says so; asking again usually works.
+      if (listed?.error) listed = await list();
+      const timestamp: unknown = listed?.archived_snapshots?.closest?.timestamp;
       // `id_` asks for the page as the archive received it, without its own toolbar and rewriting.
       return typeof timestamp === 'string' && /^\d{14}$/.test(timestamp) ? ask(`${archiveCopies}${timestamp}id_/${url.href}`) : null;
     },

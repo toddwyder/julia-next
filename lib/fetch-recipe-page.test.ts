@@ -48,13 +48,17 @@ const pages: Record<string, RequestListener> = {
 };
 
 // Stand-ins for the reader and the web archive. Each test says what they hold.
-const holds: { reader?: string; archive?: string; timestamp?: unknown } = {};
+const holds: { reader?: string; archive?: string; timestamp?: unknown; indexGivesUp?: number } = {};
 const asked: string[] = [];
 const elsewhere: RequestListener = (request, response) => {
   asked.push(request.url!);
   const answer = (body: string | undefined, type = 'text/html') => { response.writeHead(body === undefined ? 403 : 200, { 'Content-Type': type }); response.end(body); };
   if (request.url!.startsWith('/reader/')) return answer(holds.reader);
   if (request.url!.startsWith('/index?')) {
+    if (holds.indexGivesUp) {
+      holds.indexGivesUp -= 1;
+      return answer(JSON.stringify({ archived_snapshots: {}, error: { code: 'timeout' } }), 'application/json');
+    }
     const closest = holds.timestamp === undefined ? undefined : { timestamp: holds.timestamp };
     return answer(JSON.stringify({ archived_snapshots: { closest } }), 'application/json');
   }
@@ -133,7 +137,7 @@ test('ordinary public addresses pass the guard', () => {
 
 const otherSources = () => ({ reader: `${site}/reader/`, archiveIndex: `${site}/index`, archiveCopies: `${site}/web/` });
 const blocked = async (path: string, has: typeof holds, options?: Options) => {
-  Object.assign(holds, { reader: undefined, archive: undefined, timestamp: undefined }, has);
+  Object.assign(holds, { reader: undefined, archive: undefined, timestamp: undefined, indexGivesUp: 0 }, has);
   asked.length = 0;
   return read(path, { otherSources: otherSources(), ...options });
 };
@@ -158,6 +162,12 @@ test('a refused page is asked of the reader, then of the web archive, and keeps 
   assert.equal(byArchive.draft?.title, 'From the archive');
   assert.equal(byArchive.draft?.source, `${site}/refused`);
   assert.deepEqual(asked.slice(1), [`/index?url=${encodeURIComponent(`${site}/refused`)}`, `/web/20260101000000id_/${site}/refused`]);
+});
+
+test('an archive index that gives up is asked once more', async () => {
+  const held = { timestamp: '20260101000000', archive: page() };
+  assert.equal((await blocked('/refused', { ...held, indexGivesUp: 1 })).via, 'archive');
+  assert.equal((await blocked('/refused', { ...held, indexGivesUp: 2 })).status, 'blocked');
 });
 
 test('a site that fails or says nothing is asked of the others too', async () => {
