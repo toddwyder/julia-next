@@ -41,7 +41,7 @@ test('On a recipe I can change the number of servings, or pick double or half, a
   expect(await amounts(browser)).toEqual(original);
   await servings.getByRole('button', { name: 'Double' }).click();
   await expect(servings).toContainText('Servings: 8');
-  expect(await amounts(browser)).toEqual(['1 pint', '1 cup', '4 teaspoons', '1 quart', '½ teaspoon']);
+  expect(await amounts(browser)).toEqual(['2 cups', '1 cup', '1 tablespoon + 1 teaspoon', '4 cups', '½ teaspoon']);
   // Nothing overflows a phone.
   expect(await browser.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await app.screenshot('servings-doubled');
@@ -49,10 +49,10 @@ test('On a recipe I can change the number of servings, or pick double or half, a
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   const [first, second] = await cookedSteps(browser, screen, 2);
   expect(first).toEqual({
-    says: 'Beat 1 pint butter with half the sugar (½ cup) until pale.',
-    uses: ['1 pint butter, unsalted, softened', '½ cup sugar'],
+    says: 'Beat 2 cups butter with half the sugar (½ cup) until pale.',
+    uses: ['2 cups butter, unsalted, softened', '½ cup sugar'],
   });
-  expect(second.says).toBe('Mix in 4 teaspoons lemon zest, then stir in 1 quart flour and ½ teaspoon salt to make a soft dough.');
+  expect(second.says).toBe('Mix in 1 tablespoon + 1 teaspoon lemon zest, then stir in 4 cups flour and ½ teaspoon salt to make a soft dough.');
   await app.screenshot('servings-cook-doubled');
 
   expect(await stored(browser)).toBe(before);

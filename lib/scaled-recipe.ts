@@ -7,7 +7,7 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { agreeWord, countedNames, scaleAmount, scaleLine, scaleStepText } from './scale.ts';
-import { ingredientsFrom, namedIngredients } from './step-amounts.js';
+import { namedIngredients } from './step-amounts.js';
 
 export type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
 export type Piece = { text?: string; amount?: string; after?: boolean; key?: string };
@@ -18,8 +18,8 @@ export type Linked = { baseServings: number; ingredients: { id: string; name: st
 type Match = { key: string; id: string | number; amount: string };
 
 /** The ingredient text at `factor` times the recipe. */
-export function scaledLines(text: string, factor: number, options?: { agree: boolean }): string {
-  return text.split('\n').map(line => scaleLine(line, factor, options)).join('\n');
+export function scaledLines(text: string, factor: number): string {
+  return text.split('\n').map(line => scaleLine(line, factor)).join('\n');
 }
 
 /** `readingAmounts` at `factor` times the recipe. */
@@ -81,17 +81,23 @@ export function scaledPieces(pieces: Piece[], factor: number, counted: string[])
   });
 }
 
-/** `cookStep` at `factor` times the recipe. */
+// A measured amount comes through with its thousands separator, as the list shows it.
+const grouped = (amount: string) => amount.replace(/\b\d{4,}\b/g, number => Number(number).toLocaleString('en'));
+
+/**
+ * `cookStep` at `factor` times the recipe. An amount that cannot be scaled stays
+ * as written: a cook is never left without the step.
+ */
 export function scaledCookStep(content: Written, step: Step, factor: number): { pieces: Piece[]; rows?: Row[] } {
   const { pieces, rows } = cookStep(content, step);
-  if (factor === 1) return { pieces, rows };
-  // What each placed amount was matched from, and the same thing scaled.
+  if (factor === 1) return { pieces: pieces.map(piece => (piece.amount ? { ...piece, amount: grouped(piece.amount) } : piece)), rows };
   const scaledRows = rows && scaledReading(content.reading!, factor).steps.get(step.id);
-  const matched: Match[] = rows ? namedIngredients(rows) : ingredientsFrom(content.ingredients);
-  const lines: Match[] = rows ? [] : ingredientsFrom(scaledLines(content.ingredients, factor, { agree: false }));
+  // Which row each placed amount was matched from.
+  const matched: Match[] = rows ? namedIngredients(rows) : [];
   const amountFor = ({ key, amount }: Piece) => {
-    const { id } = matched.find(item => item.key === key && item.amount === amount)!;
-    return rows ? scaledRows!.find(row => row.ingredientId === id)!.amount! : lines.find(line => line.id === id && line.key === key)!.amount;
+    if (!rows) return grouped(scaleLine(amount!, factor));
+    const id = matched.find(item => item.key === key && item.amount === amount)?.id;
+    return scaledRows?.find(row => row.ingredientId === id)?.amount ?? amount;
   };
   const swapped = pieces.map(piece => (piece.amount ? { ...piece, amount: amountFor(piece) } : piece));
   return { pieces: scaledPieces(swapped, factor, countedNames(content.ingredients)), rows: scaledRows };

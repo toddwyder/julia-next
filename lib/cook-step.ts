@@ -10,7 +10,18 @@ type Content = { ingredients: string; steps: string; reading?: Reading };
 type Piece = { text?: string; amount?: string; after?: boolean; key?: string };
 type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null };
 
-export function cookStep(content: Content, step: { id: string; instruction: string }): { pieces: Piece[]; rows?: Row[] } {
+// Spellings the amount matcher does not read, written the way it does. Line
+// breaks stay, so a reading still fits its lines.
+const readable = (ingredients: string) => ingredients
+  .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+  .replace(/\btbls\b\.?/gi, 'tbsp')
+  .replace(/\bpts\b\.?/gi, 'pint')
+  .replace(/[⅙⅚⅕⅖⅗⅘]/g, part => ` ${SIXTHS_AND_FIFTHS[part]}`)
+  .replace(/^ /gm, '');
+const SIXTHS_AND_FIFTHS: Record<string, string> = { '⅙': '1/6', '⅚': '5/6', '⅕': '1/5', '⅖': '2/5', '⅗': '3/5', '⅘': '4/5' };
+
+export function cookStep(given: Content, step: { id: string; instruction: string }): { pieces: Piece[]; rows?: Row[] } {
+  const content = { ...given, ingredients: readable(given.ingredients) };
   const { instruction } = step;
   const ingredients = content.reading?.ingredients ?? [];
   // Each clause of the step, judged on its own.

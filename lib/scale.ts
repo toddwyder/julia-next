@@ -6,6 +6,9 @@
 // equivalents (https://www.nist.gov/pml/owm/publications/nist-handbooks):
 // 3 tsp = 1 Tbsp, 16 Tbsp = 1 cup (so 4 Tbsp = ¼ cup), 2 cups = 1 pint,
 // 2 pints = 1 quart, and 16 oz = 1 lb (avoirdupois weight).
+//
+// The owner's rules: cups stay cups at any size, so nothing steps up to pints,
+// quarts or gallons; and an amount no single measure holds is said in two.
 
 import { pluralizeName } from './recipe-reading/pluralize.js';
 
@@ -15,9 +18,9 @@ type Amount = { value: number; unit: string; text: string };
 // Every spelling read as a kitchen measure. Any other unit is only counted.
 const SPELLINGS: Record<Measure, string[]> = {
   teaspoon: ['teaspoon', 'teaspoons', 'tsp', 'tsps'],
-  tablespoon: ['tablespoon', 'tablespoons', 'tbsp', 'tbsps', 'tbs', 'tbl'],
+  tablespoon: ['tablespoon', 'tablespoons', 'tbsp', 'tbsps', 'tbs', 'tbl', 'tbls'],
   cup: ['cup', 'cups', 'c'],
-  pint: ['pint', 'pints', 'pt'],
+  pint: ['pint', 'pints', 'pt', 'pts'],
   quart: ['quart', 'quarts', 'qt'],
   ounce: ['ounce', 'ounces', 'oz'],
   pound: ['pound', 'pounds', 'lb', 'lbs'],
@@ -34,7 +37,7 @@ const WRITTEN: Record<Measure, { words: [string, string]; short: [string, string
   ounce: { words: ['ounce', 'ounces'], short: ['oz', 'oz'] },
   pound: { words: ['pound', 'pounds'], short: ['lb', 'lb'] },
 };
-const SHORT = /^(?:tsps?|tbsps?|tbs|tbl|c|pt|qt|oz|lbs?)$/i;
+const SHORT = /^(?:tsps?|tbsps?|tbs|tbls|tbl|c|pts?|qt|oz|lbs?)$/i;
 
 // Words that count pieces of a thing, and so agree with the number.
 const PIECES = new Map(Object.entries({ clove: 'cloves', can: 'cans', tin: 'tins', pinch: 'pinches', dash: 'dashes', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', head: 'heads', bunch: 'bunches', packet: 'packets', package: 'packages', gram: 'grams' }));
@@ -45,8 +48,9 @@ const EIGHTHS = [0, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1];
 const CUP_PARTS = [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1];
 const HALVES = [0, 1 / 2, 1];
 
-/** The nearest measurable amount, never nothing; halfway between two goes up. */
+/** The nearest measurable amount, never nothing unless there was nothing; halfway between two goes up. */
 function nearest(number: number, parts: number[]): number {
+  if (number === 0) return 0;
   const whole = Math.floor(number + EPSILON);
   const rest = number - whole;
   let best = parts[0];
@@ -57,63 +61,93 @@ function nearest(number: number, parts: number[]): number {
 const isHalfStep = (number: number) => Math.abs(number * 2 - Math.round(number * 2)) < 1e-6 && number > EPSILON;
 
 const GLYPHS: [number, string][] = [[1 / 8, '⅛'], [1 / 4, '¼'], [1 / 3, '⅓'], [1 / 2, '½'], [2 / 3, '⅔'], [3 / 4, '¾']];
+const glyphFor = (number: number) => GLYPHS.find(([part]) => Math.abs(number - Math.floor(number + EPSILON) - part) < 1e-6)?.[1] ?? '';
 
 function numberText(number: number): string {
   const whole = Math.floor(number + EPSILON);
-  const glyph = GLYPHS.find(([part]) => Math.abs(number - whole - part) < 1e-6)?.[1] ?? '';
+  const glyph = glyphFor(number);
   return `${whole || !glyph ? whole.toLocaleString('en') : ''}${glyph}`;
 }
 
+/** A number of servings as it is, not rounded to a measure: "¾", "1½". */
+export function servingsText(number: number): string {
+  const exact = number - Math.floor(number + EPSILON) < 1e-6 || glyphFor(number) !== '';
+  return exact ? numberText(number) : number.toLocaleString('en', { maximumFractionDigits: 2 });
+}
+
 function written(value: number, measure: Measure, short: boolean): Amount {
-  const unit = WRITTEN[measure][short ? 'short' : 'words'][value > 1 + EPSILON ? 1 : 0];
+  const unit = WRITTEN[measure][short ? 'short' : 'words'][value > 1 + EPSILON || value === 0 ? 1 : 0];
   return { value, unit, text: `${numberText(value)} ${unit}` };
 }
 
-function teaspoons(value: number, short: boolean): Amount {
-  const rounded = nearest(value, EIGHTHS);
-  const spoons = rounded / 3;
-  return spoons >= 1 - EPSILON && isHalfStep(spoons) ? tablespoons(spoons, short) : written(rounded, 'teaspoon', short);
+const both = (first: Amount, second: Amount): Amount => ({ ...first, text: `${first.text} + ${second.text}` });
+
+/**
+ * A volume, from teaspoons: the one or two measures nearest to it. Among equally
+ * near ones, the largest cup measure comes first, then tablespoons (whole or
+ * half), then teaspoons, and what follows the first is less than the next size up.
+ */
+function volume(total: number, short: boolean): Amount {
+  if (total < 3 - 1 / 16) {
+    const spoons = nearest(total, EIGHTHS);
+    return written(spoons, 'teaspoon', short);
+  }
+  type Said = { teaspoons: number; amount: () => Amount };
+  // Every cup measure within a cup of the amount, the largest first.
+  const near48 = Math.floor(total / 48);
+  const cupValues = [near48 + 1, near48, near48 - 1].flatMap(whole => CUP_PARTS.slice(0, -1).reverse().map(part => whole + part))
+    .filter(value => value >= 1 / 4 - EPSILON);
+  // Teaspoons left over after a tablespoon measure: less than the half tablespoon that would take them.
+  const small = [1 / 8, 1 / 4, 1 / 2, 3 / 4, 1, 5 / 4];
+  const said: Said[] = [];
+  for (const cup of cupValues) said.push({ teaspoons: cup * 48, amount: () => written(cup, 'cup', short) });
+  for (const cup of cupValues) {
+    for (let spoons = 3.5; spoons >= 0.5; spoons -= 0.5)
+      said.push({ teaspoons: cup * 48 + spoons * 3, amount: () => both(written(cup, 'cup', short), written(spoons, 'tablespoon', short)) });
+    for (const spoons of small)
+      said.push({ teaspoons: cup * 48 + spoons, amount: () => both(written(cup, 'cup', short), written(spoons, 'teaspoon', short)) });
+  }
+  const halves = Math.floor((total / 3) * 2 + EPSILON) / 2;
+  for (const spoons of [halves + 0.5, halves, halves - 0.5].filter(value => value >= 1)) {
+    said.push({ teaspoons: spoons * 3, amount: () => written(spoons, 'tablespoon', short) });
+    for (const rest of small) said.push({ teaspoons: spoons * 3 + rest, amount: () => both(written(spoons, 'tablespoon', short), written(rest, 'teaspoon', short)) });
+  }
+  const off = (one: Said) => Math.abs(one.teaspoons - total);
+  // Within half a percent, or a sixteenth of a teaspoon, is the same amount.
+  const near = Math.min(...said.map(off)) + Math.max(1 / 16, total * 0.005);
+  return said.find(one => off(one) <= near)!.amount();
 }
 
-function tablespoons(value: number, short: boolean): Amount {
-  const inCups = value / 16;
-  if (inCups >= 1 / 4 - EPSILON && Math.abs(nearest(inCups, CUP_PARTS) - inCups) < 1e-6) return cups(inCups, short);
-  if (value >= 1 - EPSILON && isHalfStep(value)) return written(value, 'tablespoon', short);
-  return teaspoons(value * 3, short);
+/** Sixteen ounces and more are said in pounds and ounces: "1 lb 4 oz". */
+function weight(ounces: number, short: boolean): Amount {
+  const rounded = nearest(ounces, HALVES);
+  if (rounded < 16) return written(rounded, 'ounce', short);
+  const pounds = Math.floor(rounded / 16 + EPSILON);
+  const rest = rounded - pounds * 16;
+  const whole = written(pounds, 'pound', short);
+  return rest ? { ...whole, text: `${numberText(pounds)} lb ${numberText(rest)} oz` } : whole;
 }
 
-// Pints and quarts only for a whole number of them: "3 cups" reads better than "1½ pints".
-function cups(value: number, short: boolean): Amount {
-  if (value < 1 / 4 - EPSILON) return tablespoons(value * 16, short);
-  const rounded = nearest(value, CUP_PARTS);
-  const whole = (size: number) => Math.abs(rounded / size - Math.round(rounded / size)) < EPSILON && rounded >= size - EPSILON;
-  if (whole(4)) return written(rounded / 4, 'quart', short);
-  if (whole(2)) return written(rounded / 2, 'pint', short);
-  return written(rounded, 'cup', short);
+const SPOONS: Partial<Record<Measure, number>> = { teaspoon: 1, tablespoon: 3, cup: 48, pint: 96, quart: 192 };
+
+function converted(value: number, measure: Measure, short: boolean): Amount {
+  if (value === 0) return written(0, measure, short);
+  if (measure === 'ounce') return weight(value, short);
+  if (measure === 'pound') return weight(value * 16, short);
+  // A recipe written in pints or quarts keeps its measure while it can.
+  if ((measure === 'pint' || measure === 'quart') && isHalfStep(value)) return written(value, measure, short);
+  return volume(value * SPOONS[measure]!, short);
 }
 
-function pounds(value: number, short: boolean): Amount {
-  return value >= 1 / 2 - EPSILON && isHalfStep(value) ? written(value, 'pound', short) : written(nearest(value * 16, HALVES), 'ounce', short);
-}
-
-const CONVERT: Record<Measure, (value: number, short: boolean) => Amount> = {
-  teaspoon: teaspoons,
-  tablespoon: tablespoons,
-  cup: cups,
-  pint: (value, short) => isHalfStep(value) && !(value >= 2 - EPSILON && isHalfStep(value / 2)) ? written(value, 'pint', short) : cups(value * 2, short),
-  quart: (value, short) => isHalfStep(value) ? written(value, 'quart', short) : cups(value * 4, short),
-  ounce: (value, short) => value >= 16 - EPSILON && isHalfStep(value / 16) ? written(value / 16, 'pound', short) : written(nearest(value, HALVES), 'ounce', short),
-  pound: pounds,
-};
-
-const measureOf = (unit: string) => MEASURES.get(unit.toLowerCase().replace(/\.$/, ''));
+// A capital C is Celsius, never a cup.
+const measureOf = (unit: string) => (unit === 'C' ? undefined : MEASURES.get(unit.toLowerCase().replace(/\.$/, '')));
 
 /** `quantity` of `unit` (null or '' for a counted thing), times `factor`, as a kitchen can measure it. */
 export function scaleAmount(quantity: number, unit: string | null, factor: number): Amount {
   const given = unit === 'each' ? '' : unit ?? '';
   const value = quantity * factor;
   const measure = measureOf(given);
-  if (measure) return CONVERT[measure](value, SHORT.test(given.replace(/\.$/, '')));
+  if (measure) return converted(value, measure, SHORT.test(given.replace(/\.$/, '')));
   const rounded = nearest(value, HALVES);
   const one = PIECE.get(given.toLowerCase());
   const label = one ? (rounded > 1 ? PIECES.get(one)! : one) : given;
@@ -122,46 +156,68 @@ export function scaleAmount(quantity: number, unit: string | null, factor: numbe
 
 // ---- amounts inside written words
 
-const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞]|\d+\/\d+|\d{1,3}(?:,\d{3})+|\d*\.\d+|\d+|[½¼¾⅓⅔⅛⅜⅝⅞])`;
+const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘]|\d+\/\d+|\d{1,3}(?:,\d{3})+|\d*\.\d+|\d+|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])`;
 const QUANTITY = String.raw`(${NUMBER})(?:(\s*(?:-|–|to|or)\s*)(${NUMBER}))?`;
 const UNIT = String.raw`(fl\.?\s?oz|${[...MEASURES.keys()].sort((a, b) => b.length - a.length).join('|')}|milliliters?|millilitres?|ml|kilograms?|kg|grams?|g|litres?|liters?|l|cloves?|cans?|sticks?)(?![\p{L}])\.?`;
 // A number that is the size of something, not an amount of it: "9-inch", "9x13".
 const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d|×|(?:inch|in\b|cm\b|°))/u;
 const MEASURED = new RegExp(`(?<![\\p{L}\\d/.,])${QUANTITY}(\\s*)${UNIT}`, 'giu');
 
-const VULGAR: Record<string, number> = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8 };
+const VULGAR: Record<string, number> = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8, '⅙': 1 / 6, '⅚': 5 / 6, '⅕': 1 / 5, '⅖': 2 / 5, '⅗': 3 / 5, '⅘': 4 / 5 };
 
 function numberOf(words: string): number {
-  return words.replaceAll(',', '').replace(/([½¼¾⅓⅔⅛⅜⅝⅞])/, ' $1').trim().split(/\s+/).reduce((total, part) => {
+  return words.replaceAll(',', '').replace(/([½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])/, ' $1').trim().split(/\s+/).reduce((total, part) => {
     if (part in VULGAR) return total + VULGAR[part];
     const [top, bottom] = part.split('/');
     return total + Number(top) / Number(bottom ?? 1);
   }, 0);
 }
 
-// How many of the smallest measure of its kind each one holds.
-const HOLDS: Record<Measure, number> = { teaspoon: 1, tablespoon: 3, cup: 48, pint: 96, quart: 192, ounce: 1, pound: 16 };
-
-/** One "quantity unit", or a range of them, scaled. A range is said in one measure, the smaller end's. */
-function scaled(low: string, join: string | undefined, high: string | undefined, gap: string, unit: string, factor: number): string {
-  const one = (words: string) => {
-    const amount = scaleAmount(numberOf(words), unit, factor);
+/**
+ * One "quantity unit", or a range of them, scaled. A range is said in one unit
+ * that holds both ends; where none does, each end is said in full.
+ */
+function scaled(low: string, join: string | undefined, high: string | undefined, gap: string, unit: string, factor: number): string | null {
+  const numbers = [low, high ?? low].map(numberOf);
+  if (!numbers.every(Number.isFinite)) return null;
+  const [first, last] = numbers.map(number => {
+    const amount = scaleAmount(number, unit, factor);
     // "250g" stays closed up; a converted measure is written with a space.
-    const closed = !gap && !measureOf(unit);
-    return { ...amount, text: closed ? `${numberText(amount.value)}${amount.unit}` : amount.text };
-  };
-  const first = one(low);
+    return !gap && !measureOf(unit) ? { ...amount, text: `${numberText(amount.value)}${amount.unit}` } : amount;
+  });
   if (!high) return first.text;
-  const last = one(high);
-  const measure = measureOf(first.unit);
-  if (!measure || measure === measureOf(last.unit)) return `${numberText(first.value)}${join}${last.text}`;
-  const value = nearest(numberOf(high) * factor * HOLDS[measureOf(unit)!] / HOLDS[measure], measure === 'teaspoon' ? EIGHTHS : HALVES);
-  return `${numberText(first.value)}${join}${written(value, measure, SHORT.test(unit)).text}`;
+  const measure = measureOf(unit);
+  const short = SHORT.test(unit.replace(/\.$/, ''));
+  if (!measure || !SPOONS[measure]) {
+    if (!measure) return `${numberText(first.value)}${join}${last.text}`;
+    // Weights: ounces hold both ends unless both are whole or half pounds.
+    const ounces = numbers.map(number => nearest(number * factor * (measure === 'pound' ? 16 : 1), HALVES));
+    const each = ounces.every(value => value >= 16 && isHalfStep(value / 16)) ? 'pound' : 'ounce';
+    const [a, b] = ounces.map(value => (each === 'pound' ? value / 16 : value));
+    return `${numberText(a)}${join}${written(b, each, short).text}`;
+  }
+  const totals = numbers.map(number => number * factor * SPOONS[measure]!);
+  const holds: [Measure, number[], number][] = [
+    ...(measure === 'pint' || measure === 'quart' ? [[measure, HALVES, 1 / 2] as [Measure, number[], number]] : []),
+    ['cup', CUP_PARTS, 1 / 4], ['tablespoon', HALVES, 1], ['teaspoon', EIGHTHS, 0],
+  ];
+  // The recipe's own measure is tried first, then the others from the largest.
+  holds.sort((a, b) => Number(b[0] === measure) - Number(a[0] === measure));
+  for (const [each, parts, least] of holds) {
+    const [a, b] = totals.map(total => total / SPOONS[each]!);
+    if ([a, b].every(value => value === 0 || value >= least - EPSILON && Math.abs(nearest(value, parts) - value) < 0.01))
+      return `${numberText(nearest(a, parts))}${join}${written(nearest(b, parts), each, short).text}`;
+  }
+  return `${first.text} to ${last.text}`;
 }
 
-const scaleMeasured = (text: string, factor: number, keep: (before: string, after: string) => boolean = () => false) =>
+// A number that is a temperature, not cups: "180 c".
+const isTemperature = (number: string, unit: string) => unit === 'C' || (unit === 'c' && numberOf(number) > 30);
+
+const scaleMeasured = (text: string, factor: number, keep: (before: string, after: string, unit: string, number: string) => boolean = () => false) =>
   text.replace(MEASURED, (whole: string, low: string, join: string | undefined, high: string | undefined, gap: string, unit: string, at: number) =>
-    keep(text.slice(0, at), text.slice(at + whole.length)) ? whole : scaled(low, join, high, gap, unit, factor));
+    isTemperature(high ?? low, unit) || keep(text.slice(0, at), text.slice(at + whole.length), unit, low)
+      ? whole : scaled(low, join, high, gap, unit, factor) ?? whole);
 
 /** `word` as said of `quantity` of the thing: "egg" and "eggs". */
 export function agreeWord(word: string, quantity: number): string {
@@ -187,17 +243,17 @@ function agreeName(rest: string, quantity: number): string {
   return `${size}${words.join('')}${note}`;
 }
 
-const LINE = new RegExp(`^([^\\p{L}\\p{N}½¼¾⅓⅔⅛⅜⅝⅞.]*(?:(?:zest|juice)(?:\\s+and\\s+(?:zest|juice))?\\s+of\\s+)?)${QUANTITY}`, 'iu');
+const LINE = new RegExp(`^([^\\p{L}\\p{N}½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘.]*(?:(?:zest|juice)(?:\\s+and\\s+(?:zest|juice))?\\s+of\\s+)?)${QUANTITY}`, 'iu');
 const LEADING_UNIT = new RegExp(`^\\s*${UNIT}`, 'iu');
 
 /** One ingredient line at `factor` times the recipe. A line with no number stays as written. */
-export function scaleLine(line: string, factor: number, { agree = true } = {}): string {
+export function scaleLine(line: string, factor: number): string {
   if (factor === 1) return line;
   // Each side of "plus" is an amount of its own: "1 egg plus 2 tablespoons milk".
-  return line.split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index % 2 ? part : scalePart(part, factor, agree)).join('');
+  return line.split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index % 2 ? part : scalePart(part, factor)).join('');
 }
 
-function scalePart(line: string, factor: number, agree: boolean): string {
+function scalePart(line: string, factor: number): string {
   const found = LINE.exec(line);
   // A measure can stand after the name: "Salt: 1 teaspoon", "About 2 cups stock".
   if (!found) return scaleMeasured(line, factor);
@@ -205,16 +261,22 @@ function scalePart(line: string, factor: number, agree: boolean): string {
   const rest = line.slice(whole.length);
   if (SIZE.test(rest)) return line;
   // A measured line may give the amount again, or add to it: "1 cup (190g) plus 2 tbsp".
-  if (LEADING_UNIT.test(rest)) return lead + scaleMeasured(line.slice(lead.length), factor);
+  const measured = LEADING_UNIT.exec(rest);
+  if (measured) return isTemperature(high ?? low, measured[1]) ? line : lead + scaleMeasured(line.slice(lead.length), factor);
   // A counted line's other numbers are the size of each one.
+  if (![low, high ?? low].every(words => Number.isFinite(numberOf(words)))) return line;
   const amount = scaleAmount(numberOf(high ?? low), '', factor);
   const count = high ? `${scaleAmount(numberOf(low), '', factor).text}${join}${amount.text}` : amount.text;
-  return `${lead}${count}${agree ? agreeName(rest, amount.value) : rest}`;
+  return `${lead}${count}${agreeName(rest, amount.value)}`;
 }
 
-// A measure that is per item, or names a tool or a vessel, does not grow with the recipe.
-const PER_ITEM = /^\s*(?:(?:of\s+)?[\p{L}-]+\s+){0,3}?(?:per\b|each\b|for each\b|at a time\b|(?:measure|scoop|ladle|ramekin|sauce ?pan|pan|pot|dish|bowl|skillet|casserole|jar|tin|mou?ld)s?\b)/iu;
-const INTO = /\b(?:each|into|among|between)\s+(?:a\s+)?$/i;
+// A measure that is per item, or that is the size of a tool or a vessel, does not
+// grow with the recipe. The vessel must follow the measure itself: "1 cup water to
+// the bowl" is an ingredient.
+const PER_ITEM = /^\s*(?:(?:of\s+)?[\p{L}-]+\s+){0,3}?(?:per|each|for each|at a time)(?![\p{L}])/iu;
+const VESSEL = /^[\s-]*(?:(?:baking|glass|ovenproof|oven-safe|casserole|mixing|heavy|sauce|measuring)[\s-]+){0,2}(?:measure|scoop|ladle|ramekin|sauce ?pan|pan|pot|dish|bowl|skillet|casserole|jar|tin|mou?ld)s?(?![\p{L}])/iu;
+const PORTIONED = /\b(?:among|between|into)\s+(?:the\s+)?$/i;
+const SERVED_IN = /^\s*(?:$|[.,;)])/;
 
 /**
  * The amounts written inside a step's own words. `counted` holds the names of the
@@ -222,14 +284,16 @@ const INTO = /\b(?:each|into|among|between)\s+(?:a\s+)?$/i;
  */
 export function scaleStepText(text: string, factor: number, counted: string[]): string {
   if (factor === 1) return text;
-  const measured = scaleMeasured(text, factor, (before, after) => PER_ITEM.test(after) || INTO.test(before));
+  const measured = scaleMeasured(text, factor, (before, after, unit) =>
+    PER_ITEM.test(after) || VESSEL.test(after) || /^cups$/i.test(unit) && PORTIONED.test(before) && SERVED_IN.test(after));
   if (!counted.length) return measured;
   const names = counted.map(name => [agreeWord(name, 1), agreeWord(name, 2)]).flat()
     .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const counts = new RegExp(`(?<![\\p{L}\\d/.,])(${NUMBER})(\\s+(?:(?:large|medium|small|whole|ripe)\\s+)?)(${names})(?![\\p{L}])`, 'giu');
-  return measured.replace(counts, (_, number: string, gap: string, name: string) => {
-    const amount = scaleAmount(numberOf(number), '', factor);
-    return `${amount.text}${gap}${agreeWord(name, amount.value)}`;
+  const counts = new RegExp(`(?<![\\p{L}\\d/.,-])${QUANTITY}(\\s+(?:(?:large|medium|small|whole|ripe)\\s+)?)(${names})(?![\\p{L}])`, 'giu');
+  return measured.replace(counts, (whole: string, low: string, join: string | undefined, high: string | undefined, gap: string, name: string) => {
+    if (![low, high ?? low].every(words => Number.isFinite(numberOf(words)))) return whole;
+    const [first, last] = [low, high ?? low].map(words => scaleAmount(numberOf(words), '', factor));
+    return `${high ? `${first.text}${join}` : ''}${last.text}${gap}${agreeWord(name, last.value)}`;
   });
 }
 
@@ -246,7 +310,17 @@ export function countedNames(ingredients: string): string[] {
 
 // ---- what a number alone cannot say
 
-const SEASONING = /salt\b|\bpeppercorns?\b|(?<!\b(?:bell|green|red|yellow|orange|sweet|jalape[nñ]o|chill?i|poblano|serrano|banana) )\bpepper\b(?! (?:jack|sauce))|\bpepper flakes\b|baking (?:soda|powder)|bicarbonate|\byeast\b|cream of tartar|\b(?:cinnamon|nutmeg|cumin|paprika|turmeric|cayenne|allspice|cardamom|garam masala|chill?i (?:powder|flakes)|curry powder|ground (?:cloves|ginger|coriander|mustard)|oregano|thyme|rosemary|sage|seasoning|spices?)\b/i;
+// Salts, leavening, spices, chilies and herbs. A pepper or a clove counts only
+// where it is the spice, not the vegetable or the garlic.
+const SEASONING = new RegExp([
+  String.raw`salts?\b`, String.raw`baking (?:soda|powder)`, 'bicarbonate', String.raw`\byeast\b`, 'cream of tartar',
+  String.raw`(?<!\b(?:bell|green|red|yellow|orange|sweet|banana) )\bpepper\b(?! (?:jack|sauce))`, String.raw`\bpeppercorns?\b`, String.raw`\bpepper flakes\b`,
+  String.raw`\b(?:chill?(?:i|ie|y)(?:e?s)?|chipotles?|cayenne|ancho|jalape[nñ]os?|serranos?|habaneros?|gochugaru)\b`,
+  String.raw`\b(?:allspice|anise|caraway|cardamom|celery seeds?|cinnamon|cumin|curry|fennel seeds?|fenugreek|five[- ]spice|garam masala|juniper|mace|nutmeg|paprika|saffron|sumac|turmeric|za'?atar|msg)\b`,
+  String.raw`\b(?:garlic|onion|mustard|ginger) (?:powder|granules|salt|flakes)\b`, String.raw`\b(?:ground|whole) (?:cloves|ginger|coriander|mustard)\b`, String.raw`\bdry mustard\b`, String.raw`\bcoriander seeds?\b`,
+  String.raw`\b(?:basil|bay (?:leaf|leaves)|chives|cilantro|coriander|dill|herbs?|herbes de provence|lavender|marjoram|mint|oregano|parsley|rosemary|sage|tarragon|thyme)\b`,
+  String.raw`\b(?:seasoning|spices?|old bay|bouillon|stock (?:powder|cubes?))\b`,
+].join('|'), 'i');
 
 /** Past twice the recipe, salt, spices and leavening do not simply multiply. */
 export function seasonNote(name: string, factor: number): string | null {
@@ -255,7 +329,7 @@ export function seasonNote(name: string, factor: number): string | null {
 
 const UNSCALED: [string, RegExp][] = [
   ['pan size', /\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+|\d[- ]?(?:inch|cm)\b|\b(?:loaf|baking|cake|muffin|sheet|pie|springform) (?:pan|tin|dish|sheet)\b/i],
-  ['oven temperature', /\d\s*°|\bdegrees\b|\b[1-5]\d\d\s?[FC]\b|\bgas mark\b/i],
+  ['oven temperature', /\d\s*°|\bdegrees\b|\b[1-5]\d\d\s?[FCfc]\b|\bgas mark\b/i],
   ['cooking time', /(?:\d|\ban?\b|half an)\s*(?:-\s*)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b|\bovernight\b/i],
 ];
 
@@ -274,7 +348,11 @@ export function unchangedNote(text: string, factor: number): string | null {
  */
 export function servingsOf(content: { kind: 'linked'; baseServings: number } | { kind: 'written'; yield?: string | null }): number | null {
   if (content.kind === 'linked') return content.baseServings;
-  const found = new RegExp(NUMBER).exec(content.yield ?? '');
-  if (!found || SIZE.test(content.yield!.slice(found.index + found[0].length))) return null;
-  return numberOf(found[0]) || null;
+  const words = content.yield ?? '';
+  const found = new RegExp(NUMBER).exec(words);
+  if (!found || SIZE.test(words.slice(found.index + found[0].length))) return null;
+  // "-4" is no number of servings, and neither is "1/0" or a thousand and more.
+  if (/(?<![\d\s])\s*[-−]\s*$|^\s*[-−]\s*$/.test(words.slice(0, found.index))) return null;
+  const made = numberOf(found[0]);
+  return Number.isFinite(made) && made > 0 && made <= 1000 ? made : null;
 }

@@ -3,8 +3,9 @@ import test from 'node:test';
 
 import { fromStoredRecipe } from './recipe-display.js';
 import { SAMPLE_ANSWER } from './recipe-reading/stand-in.js';
-import { scaleAmount, scaleLine, scaleStepText, seasonNote, servingsOf, unchangedNote } from './scale.ts';
-import { scaledCookStep as cookStep, scaledLinked, scaledReading } from './scaled-recipe.ts';
+import { scaleAmount, scaleLine, scaleStepText, seasonNote, servingsOf, servingsText, unchangedNote } from './scale.ts';
+import { demoRecipes } from './recipe-demo-data.js';
+import { scaledCookStep as cookStep, scaledLinked, scaledReading, type Linked } from './scaled-recipe.ts';
 
 const table = (rows: [number, string, number, string][]) => {
   for (const [quantity, unit, factor, shown] of rows) assert.equal(scaleAmount(quantity, unit, factor).text, shown, `${quantity} ${unit} x ${factor}`);
@@ -17,15 +18,11 @@ test('the factor comes from the number the recipe says it makes', () => {
   assert.equal(servingsOf({ kind: 'linked', baseServings: 4 }), 4);
 });
 
-test('cups use quarters and thirds; an amount between them takes the nearest, a tie rounding up', () => {
+test('a recipe written in pints or quarts keeps its own measure while it can', () => {
   table([
-    [1, 'cup', 1.5, '1½ cups'],
-    [1 / 3, 'cup', 2, '⅔ cup'],
-    [1, 'cup', 0.75, '¾ cup'],
-    [1, 'cup', 0.3, '⅓ cup'],
-    // Halfway between ⅓ and ½ is 5/12, which goes up.
-    [1, 'cup', 5 / 12, '½ cup'],
-    [1, 'cup', 0.875, '1 cup'],
+    [1, 'pint', 2, '2 pints'],
+    [1, 'quart', 4, '4 quarts'],
+    [1, 'quart', 0.25, '1 cup'],
   ]);
 });
 
@@ -45,12 +42,34 @@ test('tablespoons are whole or half, and anything finer is said in teaspoons', (
   table([
     [1, 'tablespoon', 0.5, '1½ teaspoons'],
     [3, 'tablespoon', 0.5, '1½ tablespoons'],
-    [1, 'tablespoon', 1.25, '3¾ teaspoons'],
     [2, 'tbsp', 0.25, '1½ tsp'],
-    // A cup amount too small for cups steps down.
     [0.25, 'cup', 0.5, '2 tablespoons'],
-    [1 / 3, 'cup', 0.5, '8 teaspoons'],
   ]);
+});
+
+// The owner's rule: the largest cup measure first, then tablespoons, then
+// teaspoons, and never more than two of them.
+test('an amount no one measure holds is said in two, never as a heap of small spoons', () => {
+  table([
+    [1, 'teaspoon', 3, '1 tablespoon'],
+    [2, 'tablespoon', 2, '¼ cup'],
+    [4, 'tablespoon', 2, '½ cup'],
+    [6, 'tablespoon', 2, '¾ cup'],
+    [8, 'tablespoon', 2, '1 cup'],
+    [3, 'tablespoon', 2, '¼ cup + 2 tablespoons'],
+    [3, 'tablespoon', 3, '½ cup + 1 tablespoon'],
+    [2.25, 'tablespoon', 3, '6½ tablespoons + ¾ teaspoon'],
+    [2, 'teaspoon', 2, '1 tablespoon + 1 teaspoon'],
+    [1, 'tablespoon', 1.25, '1 tablespoon + ¾ teaspoon'],
+    [1 / 3, 'cup', 0.5, '2½ tablespoons + ½ teaspoon'],
+    [1, 'cup', 0.875, '¾ cup + 2 tablespoons'],
+    [3, 'tbsp', 3, '½ cup + 1 Tbsp'],
+  ]);
+  for (let sixths = 1; sixths <= 60; sixths++) for (const unit of ['teaspoon', 'tablespoon', 'cup']) {
+    const said = scaleAmount(1, unit, sixths / 6).text;
+    assert.ok(said.split(' + ').length <= 2, said);
+    assert.doesNotMatch(said, /(?:[4-9]|\d\d)[⅛¼½¾]? teaspoon/, said);
+  }
 });
 
 test('other units and counted things are whole or halves only', () => {
@@ -66,20 +85,13 @@ test('other units and counted things are whole or halves only', () => {
 });
 
 // US customary kitchen measures, NIST Handbook 44, Appendix C.
-test('amounts step up to the larger measure, and down again when the larger one does not fit', () => {
+test('sixteen ounces and more are said in pounds and ounces', () => {
   table([
-    [1, 'teaspoon', 3, '1 tablespoon'],
-    [2, 'tablespoon', 2, '¼ cup'],
-    [3, 'tablespoon', 2, '6 tablespoons'],
-    [8, 'tablespoon', 2, '1 cup'],
-    [1, 'cup', 2, '1 pint'],
-    [2, 'cup', 2, '1 quart'],
-    [3, 'cup', 2, '3 pints'],
-    [3, 'cup', 1.5, '4½ cups'],
-    [1, 'pint', 2, '1 quart'],
-    [1, 'quart', 0.25, '1 cup'],
     [8, 'oz', 2, '1 lb'],
-    [8, 'ounce', 3, '1½ pounds'],
+    [10, 'oz', 2, '1 lb 4 oz'],
+    [8, 'ounce', 3, '1 lb 8 oz'],
+    [1, 'lb', 1.5, '1 lb 8 oz'],
+    [1, 'pound', 2, '2 pounds'],
     [1, 'pound', 0.25, '4 ounces'],
     [8, 'fl oz', 2, '16 fl oz'],
   ]);
@@ -87,19 +99,27 @@ test('amounts step up to the larger measure, and down again when the larger one 
 
 test('an ingredient line keeps its words and changes every amount in them', () => {
   const lines: [string, number, string][] = [
-    ['1 cup unsalted butter, softened', 2, '1 pint unsalted butter, softened'],
+    ['1 cup unsalted butter, softened', 2, '2 cups unsalted butter, softened'],
     ['1/2 cup sugar', 2, '1 cup sugar'],
     ['1 1/2 cups (190g) flour', 2, '3 cups (380g) flour'],
-    ['1 cup plus 2 tablespoons milk', 2, '1 pint plus ¼ cup milk'],
+    ['1 cup plus 2 tablespoons milk', 2, '2 cups plus ¼ cup milk'],
     ['2 eggs', 1.5, '3 eggs'],
     ['1 large egg', 2, '2 large eggs'],
     ['2 eggs', 0.5, '1 egg'],
     ['2 cloves garlic, minced', 0.5, '1 clove garlic, minced'],
     ['1 (14 oz) can tomatoes', 2, '2 (14 oz) cans tomatoes'],
     ['2-3 tsp vanilla', 2, '4-6 tsp vanilla'],
-    ['1 to 2 cups stock', 2, '1 to 2 pints stock'],
+    ['1 to 2 cups stock', 2, '2 to 4 cups stock'],
+    ['1-1 1/4 cups stock', 2, '2-2½ cups stock'],
+    ['1-2 eggs', 2, '2-4 eggs'],
+    ['0 cups stock', 2, '0 cups stock'],
+    ['1/0 cup stock', 2, '1/0 cup stock'],
+    ['⅙ cup honey', 2, '⅓ cup honey'],
+    ['2 Tbls. butter', 2, '¼ cup butter'],
+    ['2 Tbs. butter', 2, '¼ cup butter'],
+    ['2 pts. stock', 2, '4 pints stock'],
     ['Juice of 1 lemon', 2, 'Juice of 2 lemons'],
-    ['- 3 tbsp oil', 2, '- 6 Tbsp oil'],
+    ['- 3 tbsp oil', 2, '- ¼ cup + 2 Tbsp oil'],
     ['1 9-inch pie crust', 2, '2 9-inch pie crusts'],
     ['1 egg plus 2 tablespoons milk', 2, '2 eggs plus ¼ cup milk'],
     ['Salt: 1 teaspoon', 2, 'Salt: 2 teaspoons'],
@@ -143,10 +163,10 @@ const stored = {
 
 test('a reading shows scaled amounts, and cook mode puts them in front of the ingredient', () => {
   const content = { kind: 'written' as const, ingredients: stored.ingredients, steps: stored.steps, reading: { version: 1 as const, ...SAMPLE_ANSWER } };
-  assert.deepEqual(scaledReading(content.reading, 2).ingredients.map(row => row.amount), ['1 pint', '1 cup', '4 teaspoons', '1 quart', '½ teaspoon']);
+  assert.deepEqual(scaledReading(content.reading, 2).ingredients.map(row => row.amount), ['2 cups', '1 cup', '1 tablespoon + 1 teaspoon', '4 cups', '½ teaspoon']);
   const { pieces, rows } = cookStep(content, { id: 'written-0', instruction: 'Beat the butter with half the sugar until pale.' }, 2);
-  assert.deepEqual(pieces.filter(piece => piece.amount).map(piece => piece.amount), ['1 pint', '½ cup']);
-  assert.deepEqual(rows!.map(row => row.amount), ['1 pint', '½ cup']);
+  assert.deepEqual(pieces.filter(piece => piece.amount).map(piece => piece.amount), ['2 cups', '½ cup']);
+  assert.deepEqual(rows!.map(row => row.amount), ['2 cups', '½ cup']);
 });
 
 test('a counted ingredient still takes its amount when doubling makes it plural', () => {
@@ -160,6 +180,72 @@ test('a counted ingredient still takes its amount when doubling makes it plural'
 test('a range that would land in two measures keeps one, in cook mode too', () => {
   const { pieces } = cookStep({ ingredients: '2-3 tsp vanilla', steps: '' }, { id: 'written-0', instruction: 'Add the vanilla.' }, 2);
   assert.deepEqual(pieces.filter(piece => piece.amount).map(piece => piece.amount), ['4-6 tsp']);
+});
+
+test('temperatures and times are never rewritten, however they are spelled', () => {
+  const kept = [
+    'Heat oven to 180 C', 'Heat oven to 180C.', 'Heat oven to 180 c', 'Bake at 180°C', 'Bake at 180 ° C', 'Bake at 180 degrees C',
+    'Bake at 180 deg C', 'Bake at 350 F', 'Bake at 350°F.', 'Bake at 350 degrees', 'Bake at 350 degrees Fahrenheit', 'Roast at 200C/400F',
+    'Roast at 180-200 C', 'Set to 180 C fan', 'Gas mark 4', 'Bake for 20 minutes', 'Bake 20-25 mins', 'Simmer 1 1/2 hrs', 'Rest 30 seconds', 'Chill 2 h',
+  ];
+  for (const words of kept) for (const factor of [0.5, 2, 3]) {
+    assert.equal(scaleStepText(words, factor, ['eggs']), words);
+    assert.equal(scaleLine(words, factor), words);
+  }
+});
+
+test('a step and the ingredient list say the same amount', () => {
+  const said = (words: string) => scaleStepText(words, 2, ['eggs']);
+  assert.equal(said('Add 1 cup water to the bowl.'), 'Add 2 cups water to the bowl.');
+  assert.equal(said('Whisk into 1 cup milk in a pan.'), 'Whisk into 2 cups milk in a pan.');
+  assert.equal(said('Add 1-2 eggs.'), 'Add 2-4 eggs.');
+  assert.equal(said('Add 1 to 1 1/4 cups stock.'), 'Add 2 to 2½ cups stock.');
+  for (const vessel of ['Use a 2 quart saucepan.', 'Use a 2-quart baking dish.', 'Fill a 1/4 cup measure.', 'Divide among 12 cups.'])
+    assert.equal(said(vessel), vessel);
+});
+
+test('cook mode takes every ordinary quantity without failing', () => {
+  const quantities = ['1,000 g', '2,500 ml', '2 Tbls.', '2 pts.', '⅙ cup', '0 cups', '1-1 1/4 cups', '1/0 cup', '1 1/2 lb', '2 (14 oz) cans', 'a pinch of', '3 to 4 tbsp', '.5 tsp'];
+  for (const quantity of quantities) for (const factor of [1, 0.5, 2, 3]) {
+    const content = { ingredients: `${quantity} flour`, steps: 'Add the flour.' };
+    assert.doesNotThrow(() => cookStep(content, { id: 'written-0', instruction: 'Add the flour.' }, factor), `${quantity} x ${factor}`);
+  }
+  const amounts = (ingredients: string) => cookStep({ ingredients, steps: '' }, { id: 'written-0', instruction: 'Add the flour.' }, 2).pieces.flatMap(piece => piece.amount ?? []);
+  assert.deepEqual(amounts('1,000 g flour'), ['2,000 g']);
+  assert.deepEqual(cookStep({ ingredients: '1,000 g flour', steps: '' }, { id: 'written-0', instruction: 'Add the flour.' }, 1).pieces.flatMap(piece => piece.amount ?? []), ['1,000 g']);
+  assert.deepEqual(amounts('2 Tbls. flour'), ['¼ cup']);
+  assert.deepEqual(amounts('3 tbsp flour'), ['¼ cup + 2 Tbsp']);
+});
+
+test('a yield that is not a sensible number offers half, double and triple, and a half serving is said honestly', () => {
+  for (const words of ['-4 servings', '1/0', '5000 cookies']) assert.equal(servingsOf({ kind: 'written', yield: words }), null, words);
+  assert.equal(servingsOf({ kind: 'written', yield: '1 1/2' }), 1.5);
+  assert.deepEqual([0.75, 1.5, 8, 2.25].map(servingsText), ['¾', '1½', '8', '2¼']);
+});
+
+test('spices, herbs, chilies and salts all say season to taste', () => {
+  const seasonings = [
+    'onion powder', 'garlic powder', 'star anise', 'smoked paprika', 'chipotle in adobo', 'bay leaves', 'dried dill', 'fennel seeds',
+    'flaky sea salt', 'kosher salt', 'chilli flakes', 'green chilies', 'five-spice', "za'atar", 'saffron', 'sumac', 'dry mustard',
+    'celery seed', 'mace', 'dried mint', 'fresh rosemary', 'fresh parsley', 'Italian seasoning',
+  ];
+  for (const name of seasonings) assert.equal(seasonNote(name, 3), 'season to taste', name);
+  for (const name of ['salted butter', 'red bell pepper', '3 cloves garlic', 'garlic', 'onion', 'mustard greens', 'sausage']) assert.equal(seasonNote(name, 3), null, name);
+});
+
+test('every demonstration recipe scales without a broken number or a changed temperature', () => {
+  const temperatures = (words: string) => words.match(/\d+\s*(?:°|degrees)\s*[FC]?/g) ?? [];
+  for (const recipe of demoRecipes) for (const factor of [0.5, 2, 3]) {
+    const { content } = recipe;
+    if (content.kind !== 'linked') continue;
+    const shown = JSON.stringify(scaledLinked(content as Linked, factor));
+    assert.doesNotMatch(shown, /NaN|Infinity|undefined/, `${recipe.title} x ${factor}`);
+    for (const step of content.steps as { instruction: string }[]) {
+      const scaled = scaleStepText(step.instruction, factor, []);
+      assert.doesNotMatch(scaled, /NaN|Infinity/);
+      assert.deepEqual(temperatures(scaled), temperatures(step.instruction), recipe.title);
+    }
+  }
 });
 
 test('scaling never changes the recipe it was given', () => {

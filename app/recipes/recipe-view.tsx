@@ -6,7 +6,7 @@ import { iconSrc } from '../../lib/ingredient-icons';
 import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
 import { cookableSteps, yieldLabel } from '../../lib/recipe-display';
 import { scaledCookStep, scaledLines, scaledLinked, scaledPieces, scaledReading, type Linked } from '../../lib/scaled-recipe';
-import { scaleAmount, seasonNote, servingsOf, unchangedNote } from '../../lib/scale';
+import { seasonNote, servingsOf, servingsText, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
@@ -205,7 +205,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <button type="button" disabled={currentIndex === steps.length - 1} onClick={() => moveTo(steps[currentIndex + 1].id)}>Next</button>
           <button type="button" onClick={exitCooking}>Exit cooking</button>
         </div> : null}
-        {cooking && factor !== 1 ? <p className={styles.scaleNote}>Amounts are scaled: {made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${scaleAmount(made * factor, '', 1).text}`}.{unchanged ? ` ${unchanged}` : ''}</p> : null}
+        {cooking && factor !== 1 ? <p className={styles.scaleNote}>Amounts are scaled: {made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}.{unchanged ? ` ${unchanged}` : ''}</p> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">
           {steps.map((step, index) => <section key={step.id} id={`step-${step.id}`} data-step-id={step.id}
             ref={element => { if (element) elements.current.set(step.id, element); else elements.current.delete(step.id); }}

@@ -38,3 +38,23 @@ test('a recipe with no yield offers half, double and triple, and says what was n
   await expect(step).toContainText('cinnamon: season to taste');
   await expect(browser.locator('p:has-text("Cooking time was not changed.")')).toBeVisible();
 });
+
+test('at 320 px the servings control is reached and pressed with the keyboard alone', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await review(app, screen, PIE);
+  await keep(browser, screen);
+  await browser.setViewport({ width: 320, height: 640 });
+  await browser.reload();
+  await expect(screen.getByRole('group', { name: 'Servings' })).toBeVisible();
+  const focused = () => browser.evaluate(() => document.activeElement?.textContent);
+  for (let presses = 0; presses < 40 && await focused() !== 'Double'; presses++) await browser.keyboard.press('Tab');
+  expect(await focused()).toBe('Double');
+  await browser.keyboard.press('Enter');
+  await expect(screen.getByTestId('recipe-ingredients')).toContainText('4 eggs');
+  // In view where the keyboard left it, clear of the toolbar, and nothing runs off the side.
+  expect(await browser.evaluate(() => {
+    const box = document.activeElement!.getBoundingClientRect();
+    const shown = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return shown === document.activeElement && document.documentElement.scrollWidth <= window.innerWidth;
+  })).toBe(true);
+});
