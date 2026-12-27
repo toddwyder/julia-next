@@ -1,6 +1,9 @@
 // The parts of `pnpm live-check` that need no network: what to send to Vercel, what the
 // temporary branch changes, and what a cleanup has to delete.
 
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+
 export const PROJECT = {
   name: 'julia-next',
   id: 'prj_aLufIsVzqwHdoEbjY4SIY6RGAvsX',
@@ -71,15 +74,16 @@ export function previewEnvs(envs: EnvVar[]): EnvVar[] {
 }
 
 /**
- * What to delete, the secrets first. An entry that also serves production or development is
- * somebody's own setting: it is refused, never deleted.
+ * What to delete, the secrets first. An env var is ours only when it is scoped to the temporary
+ * branch: any other is somebody's own setting and stays. One that also serves production or
+ * development is refused, so that a person takes preview off it.
  */
 export function planCleanup(observed: Observed): { actions: Action[]; refusals: string[] } {
   const actions: Action[] = [];
   const refusals: string[] = [];
   for (const env of previewEnvs(observed.envs)) {
-    if (targets(env).every(target => target === 'preview')) actions.push({ kind: 'delete-env', id: env.id, key: env.key });
-    else refusals.push(`${env.key} is set for ${targets(env).join(' and ')}; take preview off it by hand.`);
+    if (!targets(env).every(target => target === 'preview')) refusals.push(`${env.key} is set for ${targets(env).join(' and ')}; take preview off it by hand.`);
+    else if (env.gitBranch === TEMP_BRANCH) actions.push({ kind: 'delete-env', id: env.id, key: env.key });
   }
   for (const deployment of observed.deployments) {
     if (deployment.meta?.githubCommitRef === TEMP_BRANCH && deployment.target !== 'production') {
@@ -129,6 +133,17 @@ export type RunReport = {
   cleanup: string[];
   production: 'quiet' | 'errors' | 'unchecked';
 };
+
+/** Writes the report, making its folder. Returns what went wrong, or null. */
+export async function writeReport(path: string, report: RunReport): Promise<string | null> {
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify(report));
+    return null;
+  } catch (error) {
+    return `The report could not be written: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
 
 export type Command = { cleanup: true } | { cleanup: false; links: string[]; from: string; report?: string };
 

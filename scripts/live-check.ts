@@ -12,6 +12,9 @@
 // The preview reports to neither Sentry nor Axiom unless its env vars say so, and the run
 // prints which. After the journeys it runs `pnpm observe --fail-on-errors` over the run's
 // window, which reads PRODUCTION: an error logged there during the run fails it.
+//
+// It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
+// could not be written.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -23,7 +26,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import {
   addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER,
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
-  type Action, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
+  writeReport, type Action, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
 import { previewSignals } from './observe-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
@@ -359,4 +362,10 @@ try {
   console.error(outcome.failure);
   process.exitCode = 1;
 }
-if (args && !args.cleanup && args.report) await writeFile(args.report, JSON.stringify(outcome));
+if (args && !args.cleanup && args.report) {
+  const problem = await writeReport(args.report, outcome);
+  if (problem) {
+    console.error(redact(problem, secrets));
+    process.exitCode = 2;
+  }
+}
