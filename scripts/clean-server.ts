@@ -4,7 +4,7 @@
 //   pnpm clean-server --apply    remove the listed items
 //   pnpm clean-server --check    ends 1 if the disk is too full or something is overdue for a person
 //
-// It removes, after 2 days untouched: verify-julia run folders, and worktrees under the T3
+// It removes, after 2 days untouched: verify-julia run folders that no run.json names, and worktrees under the T3
 // worktree folder that hold nothing else and whose commits GitHub shows it has: every commit its
 // HEAD reflog and ORIG_HEAD name, and either a branch whose merged or closed pull request ends at
 // its HEAD, or a detached HEAD on GitHub's main, in a pull request or at a branch tip. Everything

@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, type Stats } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import {
   age, decodeOctal, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUserService, isUtf8,
@@ -36,7 +36,7 @@ export type Config = {
   rename?: (from: string, to: string) => void;
 };
 
-export type Target = { path: string; bytes: number; age: string; why: string; worktree?: Worktree };
+export type Target = { path: string; bytes: number; age: string; why: string; worktree?: Worktree; state?: string };
 /** `fresh` holds the `needsHuman` lines too new for `--check` to count. */
 export type Plan = { targets: Target[]; needsHuman: string[]; fresh: string[]; unreadable: string[] };
 
@@ -112,12 +112,46 @@ function survey(config: Config, path: string, device: number, checkout = false):
 const allPids = (proc: string) => readdirSync(proc).filter(name => /^\d+$/.test(name));
 const owner = (dir: string) => statSync(dir).uid;
 
-/** Whether a process that cannot be looked into could still not be using anything of ours. */
-function harmless(dir: string): boolean {
+const PF_KTHREAD = 0x00200000;
+const CAP_DAC = 0x6n; // CAP_DAC_OVERRIDE and CAP_DAC_READ_SEARCH
+
+const read = (dir: string, name: string) => readFileSync(`${dir}/${name}`, 'latin1').trimEnd();
+
+/** An exited process or a kernel thread holds no folder of ours. */
+function holdsNothing(dir: string): boolean {
+  const fields = read(dir, 'stat').slice(read(dir, 'stat').lastIndexOf(')') + 2).split(' ');
+  return 'ZX'.includes(fields[0]) || (Number(fields[6]) & PF_KTHREAD) !== 0;
+}
+
+/** Whether another user's permissions stop it from entering `path`: some folder on the way is shut to it. */
+function shutOut(dir: string, path: string): boolean {
+  const status = read(dir, 'status');
+  const field = (name: string) => new RegExp(`^${name}:(.*)$`, 'm').exec(status)![1].trim().split(/\s+/);
+  const uid = Number(field('Uid')[3]);
+  if (uid === 0 || (BigInt(`0x${field('CapEff')[0]}`) & CAP_DAC) !== 0n) return false;
+  const gids = new Set([field('Gid')[3], ...field('Groups')].map(Number));
+  for (let folder = path; ; folder = dirname(folder)) {
+    const info = statSync(folder);
+    const bit = info.uid === uid ? 0o100 : gids.has(info.gid) ? 0o010 : 0o001;
+    if (!(info.mode & bit)) return true;
+    if (folder === dirname(folder)) return false;
+  }
+}
+
+const inUnit = (unit: string, other: string) => unit === other || unit.startsWith(`${other}/`);
+
+/** A service the system started, in a unit where none of our processes run, was not started by us. */
+function systemService(dir: string, ours: string[]): boolean {
+  const unit = read(dir, 'cgroup');
+  return /^0::\/(system\.slice\/|init\.scope$)/.test(unit) && !ours.some(own => inUnit(own, unit) || inUnit(unit, own));
+}
+
+/** Whether a process that cannot be looked into could still not be using `path`. Unsure is no. */
+function irrelevant(dir: string, uid: number, path: string, ours: string[]): boolean {
   try {
-    const read = (name: string) => readFileSync(`${dir}/${name}`, 'latin1').trimEnd();
-    // An exited process holds nothing.
-    return /\) [ZX] [^)]*$/.test(read('stat')) || isUserService(read('comm'), read('cgroup'), process.getuid!());
+    if (holdsNothing(dir)) return true;
+    if (uid === process.getuid!()) return isUserService(read(dir, 'comm'), read(dir, 'cgroup'), uid);
+    return shutOut(dir, path) || systemService(dir, ours);
   } catch (error) {
     return missing(error);
   }
@@ -125,23 +159,31 @@ function harmless(dir: string): boolean {
 
 /**
  * Why `path` cannot be called unused, or null. A process counts if its working directory, root,
- * program, an open or mapped file is inside, or its command line names the path. One of ours that
- * cannot be read might be any of those. Another user's cannot be working in our home, and root's is
- * judged by what can be read. Paths are compared byte for byte (`latin1`).
+ * program, an open or mapped file is inside, or its command line names the path. One that cannot
+ * be read might be any of those, unless what can be read shows it is not. Paths are compared byte
+ * for byte (`latin1`).
  */
 function processUse(config: Config, path: string): string | null {
   const target = Buffer.from(path).toString('latin1');
   const proc = config.proc ?? '/proc';
-  let unreadable = 0;
-  for (const pid of (config.pids ?? (() => allPids(proc)))()) {
+  const unreadable: { pid: string; uid: number | string }[] = [];
+  const all = (config.pids ?? (() => allPids(proc)))().flatMap(pid => {
     const dir = `${proc}/${pid}`;
-    let uid: number;
     try {
-      uid = (config.owner ?? owner)(dir);
+      return [{ pid, dir, uid: (config.owner ?? owner)(dir) }];
     } catch (error) {
-      if (!missing(error)) unreadable += 1;
-      continue;
+      if (!missing(error)) unreadable.push({ pid, uid: '?' });
+      return [];
     }
+  });
+  const ours = all.filter(entry => entry.uid === process.getuid!()).flatMap(({ dir }) => {
+    try {
+      return [read(dir, 'cgroup')];
+    } catch {
+      return [];
+    }
+  });
+  for (const { pid, dir, uid } of all) {
     let blind = false;
     const attempt = <T>(read: () => T): T | undefined => {
       try {
@@ -160,9 +202,17 @@ function processUse(config: Config, path: string): string | null {
     }
     const command = attempt(() => readFileSync(`${dir}/cmdline`, 'latin1')) ?? '';
     if (command.includes(target) || held.some(open => open !== undefined && within(open, target))) return 'a process is using it';
-    if (blind && uid === process.getuid!() && !harmless(dir)) unreadable += 1;
+    if (blind && !irrelevant(dir, uid, path, ours)) unreadable.push({ pid, uid });
   }
-  return unreadable ? `cannot prove unused: ${unreadable} process(es) cannot be read` : null;
+  if (!unreadable.length) return null;
+  const named = unreadable.slice(0, 4).map(({ pid, uid }) => {
+    try {
+      return `${pid} ${read(`${proc}/${pid}`, 'comm')} of user ${uid}`;
+    } catch {
+      return pid;
+    }
+  });
+  return `cannot prove unused: ${unreadable.length} process(es) cannot be read (${named.join(', ')}${unreadable.length > 4 ? ', ...' : ''})`;
 }
 
 /** Null if `folder` is a real directory reached through no symlink, or is not there at all. */
@@ -194,17 +244,45 @@ function wayProblem(config: Config, path: string, root: string): string | null {
     if (!info.isDirectory()) return 'it is not a directory';
     if (info.dev !== base.dev) return 'something is mounted there';
   }
-  // A bind mount of the same filesystem keeps its device number, so the mount table is read too.
-  if (mounts(config).some(point => within(point, path) || (within(path, point) && within(point, root)))) return 'something is mounted there';
+  // A bind mount of the same filesystem keeps its device number and its real path, so the mount
+  // table is read too: nothing but `/` itself may be mounted on the way down, or inside.
+  let points: string[] = [];
+  try {
+    points = mounts(config);
+  } catch {
+    // Left empty: a table without `/` was not read.
+  }
+  if (!points.includes('/')) return 'the mount table cannot be read';
+  if (points.some(point => point !== '/' && (within(point, path) || within(path, point)))) return 'something is mounted there';
   return null;
 }
 
 type Verdict = { skip?: 'recent' | 'open'; doubt?: string; bytes: number; newest: number; identity: string };
 
+/** Why verify-julia may still be using a run folder, or null: every checkout's `run.json` is read. */
+function activeRun(config: Config, path: string): string | null {
+  const runs = runsOf(config);
+  for (const checkout of names(runs).map(String)) {
+    if (!isCheckoutName(checkout)) continue;
+    const file = join(runs, checkout, 'run.json');
+    let evidence: unknown;
+    try {
+      const info = lstatSync(file, { throwIfNoEntry: false });
+      if (!info) continue;
+      evidence = info.isFile() ? (JSON.parse(readFileSync(file, 'utf8')) as { evidenceDir?: unknown } | null)?.evidenceDir : undefined;
+    } catch (error) {
+      if (missing(error)) continue;
+    }
+    if (typeof evidence !== 'string') return `${file}: run.json cannot be read`;
+    if (within(resolve(evidence), path) || within(path, resolve(evidence))) return 'run.json names it as an active run';
+  }
+  return null;
+}
+
 /** The whole case for removing `path` under `root`. Listing asks it, and so does removal. */
 function judge(config: Config, path: string, root: string, checkout = false): Verdict {
   const none = { bytes: 0, newest: 0, identity: '' };
-  const way = wayProblem(config, path, root);
+  const way = wayProblem(config, path, root) ?? (checkout ? null : activeRun(config, path));
   if (way) return { ...none, doubt: way };
   const info = lstat(config, path);
   if (info.uid !== process.getuid!()) return { ...none, doubt: 'it belongs to another user' };
@@ -246,7 +324,11 @@ function listTargets(config: Config, result: Plan) {
     const folder = join(runs, checkout);
     for (const name of entries(config, folder, result)) {
       const path = join(folder, name);
-      if (name.startsWith(QUARANTINE)) mention(config, path, 'left over from a removal that did not finish', result);
+      if (name.startsWith(QUARANTINE)) {
+        const left = 'left over from a removal that did not finish';
+        if (lstat(config, path).isDirectory()) mention(config, path, left, result);
+        else result.needsHuman.push(`${path}: ${left}`);
+      }
       if (!isRunName(name)) continue;
       try {
         const verdict = judge(config, path, runs);
@@ -287,6 +369,13 @@ function ownRecord(tree: Worktree): string | { from: string; sha: string }[] {
     if (!/^[0-9a-f]{40}$/.test(sha)) return 'its ORIG_HEAD cannot be read';
     named.push({ from: 'ORIG_HEAD', sha });
   }
+  // What `git fetch` in this worktree last brought in, which may be named nowhere else.
+  const fetched = join(own, 'FETCH_HEAD');
+  for (const line of exists(fetched) ? readFileSync(fetched, 'utf8').split('\n').filter(Boolean) : []) {
+    const sha = /^([0-9a-f]{40})\t/.exec(line)?.[1];
+    if (!sha) return 'its FETCH_HEAD cannot be read';
+    named.push({ from: 'FETCH_HEAD', sha });
+  }
   for (const line of readFileSync(join(own, 'logs', 'HEAD'), 'utf8').split('\n').filter(Boolean)) {
     const shas = /^([0-9a-f]{40}) ([0-9a-f]{40}) /.exec(line);
     if (!shas) return 'its HEAD reflog cannot be read';
@@ -310,12 +399,13 @@ function githubProof(config: Config): (sha: string) => boolean {
     return new Set<unknown>(refs.map(ref => ref?.object?.sha));
   };
   const look = (sha: string) => {
+    // One question answers for every tip.
+    if ((tips ??= branchTips()).has(sha)) return true;
     const compared = ask(`compare/main...${sha}`) as { status?: unknown } | null;
     if (compared?.status === 'identical' || compared?.status === 'behind') return true;
     if (compared?.status !== 'ahead' && compared?.status !== 'diverged') return false;
     const pulls = ask(`commits/${sha}/pulls`);
-    if (Array.isArray(pulls) && pulls.some(pull => typeof pull?.number === 'number')) return true;
-    return (tips ??= branchTips()).has(sha);
+    return Array.isArray(pulls) && pulls.some(pull => typeof pull?.number === 'number');
   };
   return sha => {
     let found = known.get(sha);
@@ -332,34 +422,43 @@ function githubProof(config: Config): (sha: string) => boolean {
   };
 }
 
-/** Why a worktree stays, or null if it may go. Listing asks it, and so does removal, just before. */
-function keepReason(config: Config, tree: Worktree, trees: Worktree[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
+type Local = { why: string } | { why: null; named: { from: string; sha: string }[]; state: string };
+
+/**
+ * Everything about a worktree that this machine decides. `state` is what it holds: two looks that
+ * differ mean it changed between them.
+ */
+function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
   const common = (cwd: string) => realpathSync(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim());
-  if (tree.path === trees[0].path) return 'main checkout';
-  if (within(realpathSync(config.repo), tree.path)) return 'this command runs in it';
-  if (tree.path === config.worktreeHome || !within(tree.path, config.worktreeHome)) return 'it is outside the worktree folder';
-  if (common(tree.path) !== common(config.repo)) return 'it belongs to another repository';
-  if (!config.origin.includes(git(tree.path, 'remote', 'get-url', 'origin').trim())) return 'origin is not this project on GitHub';
-  if (tree.locked) return 'locked';
+  const why = (reason: string) => ({ why: reason });
+  if (tree.path === trees[0].path) return why('main checkout');
+  if (within(realpathSync(config.repo), tree.path)) return why('this command runs in it');
+  if (tree.path === config.worktreeHome || !within(tree.path, config.worktreeHome)) return why('it is outside the worktree folder');
+  if (common(tree.path) !== common(config.repo)) return why('it belongs to another repository');
+  if (!config.origin.includes(git(tree.path, 'remote', 'get-url', 'origin').trim())) return why('origin is not this project on GitHub');
+  if (tree.locked) return why('locked');
+  if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return why('uncommitted changes');
+  const ignored = git(tree.path, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z')
+    .split('\0').filter(entry => entry && !isRebuildable(entry));
+  if (ignored.length) return why(`ignored files would be lost: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`);
+  // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
+  if (git(tree.path, 'ls-files', '-v', '-z').split('\0').some(line => /^([a-z]|S) /.test(line))) return why('files marked for git to ignore edits to');
+  const named = ownRecord(tree);
+  if (typeof named === 'string') return why(named);
+  if (trees.some(other => other.path.startsWith(tree.path + sep))) return why('another worktree is inside it');
+  const verdict = judge(config, tree.path, config.worktreeHome, true);
+  if (verdict.skip) return why(verdict.skip === 'recent' ? 'changed in the last 2 days' : 'a process is using it');
+  if (verdict.doubt) return why(verdict.doubt);
+  return { why: null, named, state: JSON.stringify([tree.head, tree.branch, named, verdict.newest, verdict.identity]) };
+}
+
+/** What GitHub says about a worktree that nothing on this machine keeps, or null if it may go. */
+function githubReason(tree: Worktree, named: { from: string; sha: string }[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
   if (tree.branch) {
     const unfinished = pullRefusal(tree, pulls);
     if (unfinished) return unfinished;
-  }
-  if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return 'uncommitted changes';
-  const ignored = git(tree.path, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z')
-    .split('\0').filter(entry => entry && !isRebuildable(entry));
-  if (ignored.length) return `ignored files would be lost: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`;
-  // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
-  if (git(tree.path, 'ls-files', '-v', '-z').split('\0').some(line => /^([a-z]|S) /.test(line))) return 'files marked for git to ignore edits to';
-  const record = ownRecord(tree);
-  if (typeof record === 'string') return record;
-  if (trees.some(other => other.path.startsWith(tree.path + sep))) return 'another worktree is inside it';
-  const verdict = judge(config, tree.path, config.worktreeHome, true);
-  if (verdict.skip) return verdict.skip === 'recent' ? 'changed in the last 2 days' : 'a process is using it';
-  if (verdict.doubt) return verdict.doubt;
-  // GitHub is asked last, and only about a worktree that nothing else keeps.
-  if (!tree.branch && !onGitHub(tree.head)) return 'GitHub does not show its commit on main, in a pull request or at a branch tip';
-  const lost = record.find(({ sha }) => !onGitHub(sha));
+  } else if (!onGitHub(tree.head)) return 'GitHub does not show its commit on main, in a pull request or at a branch tip';
+  const lost = named.find(({ sha }) => !onGitHub(sha));
   return lost ? `its ${lost.from} names a commit GitHub does not show (${lost.sha.slice(0, 9)})` : null;
 }
 
@@ -396,13 +495,13 @@ function listWorktrees(config: Config, result: Plan): Worktree[] {
     const what = `worktree (${tree.branch ?? 'detached'})`;
     try {
       // A name that is not valid UTF-8 arrives with this mark in place of its bytes.
-      const why = tree.path.includes('\uFFFD') ? 'its path is not valid UTF-8'
-        : pulls ? keepReason(config, tree, trees, pulls, onGitHub) : 'pull requests could not be read';
-      if (why) {
+      const local: Local = tree.path.includes('\uFFFD') ? { why: 'its path is not valid UTF-8' } : localCheck(config, tree, trees);
+      const why = local.why ?? (pulls ? githubReason(tree, local.named, pulls, onGitHub) : 'pull requests could not be read');
+      if (local.why !== null || why) {
         mention(config, tree.path, `${what}, ${why}`, result);
       } else {
         const found = judge(config, tree.path, config.worktreeHome, true);
-        result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree });
+        result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree, state: local.state });
       }
     } catch (error) {
       mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);
@@ -444,21 +543,42 @@ function remove(config: Config, path: string): string | null {
   const rename = config.rename ?? renameSync;
   const aside = join(dirname(path), `${QUARANTINE}${randomBytes(8).toString('hex')}`);
   rename(path, aside);
-  const info = lstat(config, aside);
-  if (!info.isDirectory() || info.uid !== process.getuid!() || `${info.dev}:${info.ino}` !== verdict.identity) {
-    if (!exists(path)) renameSync(aside, path);
-    return 'it was replaced while being checked';
+  try {
+    const info = lstat(config, aside);
+    if (!info.isDirectory() || info.uid !== process.getuid!() || `${info.dev}:${info.ino}` !== verdict.identity) {
+      if (exists(path)) return `it was replaced while being checked; what was moved aside is at ${aside}`;
+      renameSync(aside, path);
+      return 'it was replaced while being checked';
+    }
+    rmSync(aside, { recursive: true });
+  } catch (error) {
+    return `only partly removed, what is left is at ${aside} (${message(error)})`;
   }
-  rmSync(aside, { recursive: true });
   return null;
 }
 
-function removeWorktree(config: Config, planned: Worktree): string | null {
-  const trees = listTrees(config);
-  const tree = trees.find(candidate => candidate.path === planned.path);
-  if (!tree || tree.head !== planned.head || tree.branch !== planned.branch) return 'its commit or branch changed';
-  const why = keepReason(config, tree, trees, config.pulls(), githubProof(config));
+/**
+ * GitHub is asked first, which takes a while. Then the worktree is looked at again, and it goes
+ * only if it is still what was listed, with `git worktree remove` next.
+ */
+function removeWorktree(config: Config, planned: Worktree, state: string): string | null {
+  const find = () => {
+    const trees = listTrees(config);
+    const tree = trees.find(candidate => candidate.path === planned.path);
+    return tree && tree.head === planned.head && tree.branch === planned.branch ? { tree, trees } : null;
+  };
+  const before = find();
+  if (!before) return 'its commit or branch changed';
+  const first = localCheck(config, before.tree, before.trees);
+  if (first.why !== null) return first.why;
+  const why = githubReason(before.tree, first.named, config.pulls(), githubProof(config));
   if (why) return why;
+  const now = find();
+  if (!now) return 'its commit or branch changed';
+  const { tree, trees } = now;
+  const last = localCheck(config, tree, trees);
+  if (last.why !== null) return last.why;
+  if (last.state !== state) return 'it changed since it was listed';
   if (!lstat(config, tree.path).isDirectory() || realpathSync(tree.path) !== tree.path) return 'it was replaced while being checked';
   // Never --force: git's own refusal of a changed worktree is the last guard.
   git(trees[0].path, 'worktree', 'remove', '--', tree.path);
@@ -469,9 +589,9 @@ function removeWorktree(config: Config, planned: Worktree): string | null {
 
 export function apply(config: Config, planned: Plan): Plan {
   const needsHuman = [...planned.needsHuman];
-  for (const { path, worktree } of planned.targets) {
+  for (const { path, worktree, state } of planned.targets) {
     try {
-      const why = worktree ? removeWorktree(config, worktree) : remove(config, path);
+      const why = worktree ? removeWorktree(config, worktree, state!) : remove(config, path);
       if (why) needsHuman.push(`${path}: not removed, ${why}`);
       else if (dirname(dirname(path)) === runsOf(config) && !parentProblem(config, dirname(path))) {
         // A checkout's folder, once its last run is gone. `rmdir` refuses one with anything in it.

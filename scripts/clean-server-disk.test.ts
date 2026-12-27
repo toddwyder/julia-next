@@ -173,6 +173,8 @@ const spoiled: [string, RegExp, (path: string, f: Fixture) => void][] = [
     write(join(adminDir(path), 'logs', 'HEAD'), line);
   }],
   ['a reflog line that cannot be read', /reflog cannot be read/, path => write(join(adminDir(path), 'logs', 'HEAD'), 'moved\n')],
+  ['a fetched commit GitHub does not show', /FETCH_HEAD names a commit GitHub does not show/, path => write(join(adminDir(path), 'FETCH_HEAD'), `${otherCommit(path)}\tnot-for-merge\tbranch 'x' of elsewhere\n`)],
+  ['a FETCH_HEAD that cannot be read', /FETCH_HEAD cannot be read/, path => write(join(adminDir(path), 'FETCH_HEAD'), 'moved\n')],
   ['an ORIG_HEAD that is not a commit', /ORIG_HEAD cannot be read/, path => write(join(adminDir(path), 'ORIG_HEAD'), 'moved\n')],
   ['no reflog to check', /reflog is missing/, path => rmSync(join(adminDir(path), 'logs'), { recursive: true })],
   ['a lock', /locked/, (path, f) => git(f.main, 'worktree', 'lock', path)],
@@ -249,7 +251,7 @@ test('a commit GitHub cannot find keeps the worktree, and any other failure does
   const only = (failure: Error | unknown) => ({
     ...f.config,
     ask: (question: string) => {
-      if (!question.includes(passed) && !question.includes('matching-refs')) return f.config.ask(question);
+      if (!question.includes(passed)) return f.config.ask(question);
       if (failure instanceof Error) throw failure;
       return failure;
     },
@@ -357,26 +359,35 @@ test('a mapped file is found under a path that holds a newline', async t => {
   assert.deepEqual(targets(f.config), []);
 });
 
-type Entry = { pid: string; uid?: number; comm?: string; cgroup?: string; cmdline?: string; state?: string; sealed?: boolean };
+type Entry = {
+  pid: string; uid?: number; comm?: string; cgroup?: string; cmdline?: string; state?: string; sealed?: boolean;
+  gids?: number[]; caps?: string; kernel?: boolean;
+};
 
-/**
- * A process table written on disk. Entries are ours unless `uid` says otherwise, and a sealed one
- * has memory maps that cannot be read.
- */
-function table(f: Fixture, entries: Entry[]): Config {
+/** Adds an entry to a process table on disk. A sealed one has memory maps that cannot be read. */
+function enter(proc: string, entry: Entry) {
+  const { pid, uid = process.getuid!(), comm = 'sh', cgroup = '0::/user.slice/x.scope', cmdline = comm, state = 'S', sealed } = entry;
+  const gids = entry.gids ?? [uid === process.getuid!() ? process.getgid!() : uid];
+  const dir = join(proc, pid);
+  mkdirSync(join(dir, 'fd'), { recursive: true });
+  write(join(dir, 'stat'), `${pid} (${comm}) ${state} 1 1 1 0 -1 ${entry.kernel ? 0x00200040 : 0x400000} 0\n`);
+  write(join(dir, 'status'), `Uid:\t${[uid, uid, uid, uid].join('\t')}\nGid:\t${Array(4).fill(gids[0]).join('\t')}\nGroups:\t${gids.join(' ')} \nCapEff:\t${entry.caps ?? (uid ? '0000000000000000' : '000001ffffffffff')}\n`);
+  write(join(dir, 'comm'), `${comm}\n`);
+  write(join(dir, 'cgroup'), `${cgroup}\n`);
+  write(join(dir, 'cmdline'), `${cmdline}\0`);
+  write(join(dir, 'maps'), '');
+  if (sealed) chmodSync(join(dir, 'maps'), 0);
+}
+
+/** A process table written on disk, and a cleaner that reads it. Entries are ours unless `uid` says otherwise. */
+function table(f: Fixture, entries: Entry[]): Config & { proc: string } {
   const proc = mkdtempSync(join(f.base, 'proc-'));
-  for (const { pid, comm = 'sh', cgroup = '0::/user.slice/x.scope', cmdline = comm, state = 'S', sealed } of entries) {
-    const dir = join(proc, pid);
-    mkdirSync(join(dir, 'fd'), { recursive: true });
-    write(join(dir, 'stat'), `${pid} (${comm}) ${state} 1 1\n`);
-    write(join(dir, 'comm'), `${comm}\n`);
-    write(join(dir, 'cgroup'), `${cgroup}\n`);
-    write(join(dir, 'cmdline'), `${cmdline}\0`);
-    write(join(dir, 'maps'), '');
-    if (sealed) chmodSync(join(dir, 'maps'), 0);
+  const owners = new Map<string, number>();
+  for (const entry of entries) {
+    enter(proc, entry);
+    owners.set(join(proc, entry.pid), entry.uid ?? process.getuid!());
   }
-  const owners = new Map(entries.map(entry => [join(proc, entry.pid), entry.uid ?? process.getuid!()]));
-  return { ...f.config, proc, pids: undefined, owner: dir => owners.get(dir)! };
+  return { ...f.config, proc, pids: undefined, owner: dir => owners.get(dir) ?? process.getuid!() };
 }
 
 const me = process.getuid!();
@@ -385,6 +396,8 @@ const service = (unit: string) => `0::/user.slice/user-${me}.slice/user@${me}.se
 /** Whether an old run folder and a finished worktree may both go, given these processes. */
 function unused(t: TestContext, entries: (tree: string) => Entry[]) {
   const f = fixture(t);
+  // Only this user and group may enter, as in a home folder.
+  chmodSync(f.base, 0o750);
   const tree = f.finished('work');
   write(join(f.run(), 'file'));
   const result = f.clean(table(f, entries(tree)));
@@ -392,10 +405,17 @@ function unused(t: TestContext, entries: (tree: string) => Entry[]) {
   return { left, result, tree };
 }
 
-const sealedCases: [string, Partial<Entry>, boolean][] = [
+const system = (unit: string) => `0::/system.slice/${unit}`;
+const other = me + 1;
+const sealedCases: [string, Partial<Entry> | Partial<Entry>[], boolean][] = [
   ['one of ours', {}, false],
-  ['one of another user', { uid: me + 1 }, true],
-  ['one of root', { uid: 0 }, true],
+  ['another user who cannot enter the folder', { uid: other }, true],
+  ['another user in our group', { uid: other, gids: [process.getgid!()] }, false],
+  ['another user allowed to read anything', { uid: other, caps: '0000000000000004' }, false],
+  ['root in one of our sessions', { uid: 0, cgroup: `0::/user.slice/user-${me}.slice/session-1.scope` }, false],
+  ['a root system service', { uid: 0, cgroup: system('cron.service') }, true],
+  ['root in a service that also runs our processes', [{ uid: 0, cgroup: system('agents.service') }, { pid: '8', sealed: false, cgroup: system('agents.service') }], false],
+  ['a kernel thread', { uid: 0, kernel: true }, true],
   ['one of ours that has exited', { state: 'Z' }, true],
   ['the user service manager', { comm: 'systemd', cgroup: service('init.scope') }, true],
   ['its PAM helper', { comm: '(sd-pam)', cgroup: service('init.scope') }, true],
@@ -406,14 +426,19 @@ const sealedCases: [string, Partial<Entry>, boolean][] = [
 
 for (const [what, entry, goes] of sealedCases) {
   test(`a process that cannot be read, ${what}, ${goes ? 'keeps nothing' : 'keeps everything'}`, { skip: me === 0 }, t => {
-    const { left, result } = unused(t, () => [{ pid: '7', sealed: true, ...entry }]);
+    const { left, result } = unused(t, () => [entry].flat().map(part => ({ pid: '7', sealed: true, ...part })));
     assert.deepEqual(left, [!goes, !goes]);
     assert.equal(about(result.needsHuman, 'cannot prove unused').length, goes ? 0 : 2);
   });
 }
 
+test('the processes that block are named', { skip: me === 0 }, t => {
+  const { result } = unused(t, () => [{ pid: '7', uid: 0, sealed: true, comm: 'dbus-daemon' }]);
+  assert.equal(about(result.needsHuman, '7 dbus-daemon of user 0').length, 2);
+});
+
 test('a root process whose command line names a worktree keeps it', t => {
-  const { left } = unused(t, tree => [{ pid: '7', uid: 0, sealed: true, cmdline: `tar\0${tree}` }]);
+  const { left } = unused(t, tree => [{ pid: '7', uid: 0, sealed: true, cgroup: system('backup.service'), cmdline: `tar\0${tree}` }]);
   assert.deepEqual(left, [true, false]);
 });
 
@@ -596,4 +621,121 @@ test('a change after listing stops a removal', t => {
   const result = apply(f.config, planned);
   for (const path of [f.run(), committed, asked]) assert.equal(existsSync(path), true, path);
   assert.equal(result.needsHuman.filter(line => /not removed|could not remove/.test(line)).length, 3);
+});
+
+test('a fetched commit that GitHub has lets the worktree go', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  write(join(adminDir(path), 'FETCH_HEAD'), `${head(f.main)}\t\tbranch 'main' of origin\n`);
+  f.clean();
+  assert.equal(existsSync(path), false);
+});
+
+/** Plans, then removes while `meanwhile` happens during the first question asked of GitHub. */
+function during(f: Fixture, meanwhile: () => void, config: Config = f.config) {
+  f.idle();
+  const planned = plan(config);
+  let happened = false;
+  return apply({ ...config, ask: question => {
+    if (!happened) {
+      happened = true;
+      meanwhile();
+    }
+    return config.ask(question);
+  } }, planned);
+}
+
+test('a commit made while GitHub is being asked keeps the worktree', t => {
+  const f = fixture(t);
+  const path = f.review();
+  const result = during(f, () => git(path, 'commit', '-q', '--allow-empty', '-m', 'late'));
+  assert.equal(existsSync(path), true);
+  assert.equal(about(result.needsHuman, `${path}: not removed`).length, 1);
+});
+
+test('a change backdated while GitHub is being asked still keeps the worktree', t => {
+  const f = fixture(t);
+  const path = f.review();
+  const result = during(f, () => {
+    write(join(path, 'node_modules', 'late'));
+    age(path);
+  });
+  assert.equal(existsSync(path), true);
+  assert.match(about(result.needsHuman, `${path}: not removed`)[0], /changed since it was listed/);
+});
+
+test('a process that arrives while GitHub is being asked keeps the worktree', t => {
+  const f = fixture(t);
+  const path = f.review();
+  const config = table(f, []);
+  const result = during(f, () => enter(config.proc, { pid: '9', cmdline: `tar\0${path}` }), config);
+  assert.equal(existsSync(path), true);
+  assert.match(about(result.needsHuman, `${path}: not removed`)[0], /process is using it/);
+});
+
+test('a mount anywhere above a folder, or a mount table that cannot be read, keeps it', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'file'));
+  const tree = f.finished('work');
+  const both = [f.run(), tree];
+  const tables: [() => string[], RegExp, string[]][] = [
+    [() => ['/', f.scratch], /something is mounted there/, [f.run()]],
+    [() => ['/', join(f.base, 'home')], /something is mounted there/, [tree]],
+    [() => ['/', f.base], /something is mounted there/, both],
+    [() => ['/', dirname(f.base)], /something is mounted there/, both],
+    [() => [], /mount table cannot be read/, both],
+    [() => { throw new Error('EACCES'); }, /mount table cannot be read/, both],
+  ];
+  for (const [mounts, reason, paths] of tables) {
+    // The one not named may go, so each table gets its own.
+    if (!existsSync(f.run())) write(join(f.run(), 'file'));
+    const result = f.clean({ ...f.config, mounts, pulls: () => (paths.includes(tree) ? f.pulls : []) });
+    for (const path of paths) {
+      assert.equal(existsSync(path), true, path);
+      assert.match(about(result.needsHuman, path)[0] ?? '', reason);
+    }
+  }
+});
+
+test('a run that run.json names as active is kept, however old', t => {
+  const f = fixture(t);
+  const [active, done] = [f.run('abc121'), f.run('abc122')];
+  for (const path of [active, done]) write(join(path, 'launch.json'));
+  write(join(f.runs, 'run.json'), JSON.stringify({ mode: 'remote', evidenceDir: active }));
+  const result = f.clean();
+  assert.deepEqual([active, done].map(path => existsSync(path)), [true, false]);
+  assert.equal(about(result.needsHuman, `${active}: not removed, run.json names it as an active run`).length, 1);
+});
+
+test('a run.json that cannot be read keeps every run', t => {
+  const f = fixture(t);
+  write(join(f.run(), 'launch.json'));
+  write(join(f.runs, 'run.json'), '{');
+  const result = f.clean();
+  assert.equal(existsSync(f.run()), true);
+  assert.equal(about(result.needsHuman, 'run.json cannot be read').length, 1);
+});
+
+test('a run is as old as the newest file inside it', t => {
+  const f = fixture(t);
+  const deep = join(f.run(), 'next', 'a', 'b');
+  write(deep);
+  f.idle();
+  age(deep, 1);
+  assert.deepEqual(targets(f.config), []);
+});
+
+test('a half-deleted folder is reported where it is, then and on the next run', { skip: process.getuid!() === 0 }, t => {
+  const f = fixture(t);
+  write(join(f.run(), 'stuck', 'file'));
+  chmodSync(join(f.run(), 'stuck'), 0o500);
+  const left = () => readdirSync(f.runs).filter(name => name.startsWith('.clean-server-quarantine-'));
+  try {
+    const result = f.clean();
+    const aside = join(f.runs, left()[0]);
+    assert.equal(about(result.needsHuman, `${f.run()}: not removed`).filter(line => line.includes(aside)).length, 1);
+    assert.equal(about(plan(f.config).needsHuman, aside).length, 1);
+  } finally {
+    for (const name of left()) chmodSync(join(f.runs, name, 'stuck'), 0o700);
+  }
 });
