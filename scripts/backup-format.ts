@@ -4,8 +4,8 @@
 // A document's fields are kept exactly as Firestore's REST API writes them, each value tagged
 // with its type ({"integerValue":"5"}, {"doubleValue":5}, {"timestampValue":"…"}). Nothing is
 // turned into a JavaScript value on the way, so a restore writes back the same types.
-import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, linkSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 export const SCHEMA_VERSION = 1;
@@ -20,6 +20,8 @@ export type Backup = {
   capturedAt: string;
   count: number;
   documents: StoredDocument[];
+  /** The file name the tool saved it under. Only a file that still has that name is ever pruned. */
+  savedAs?: string;
   sha256: string;
 };
 
@@ -41,9 +43,9 @@ export function canonical(value: unknown, indent = '', step = ''): string {
 
 const digest = (content: Omit<Backup, 'sha256'>) => createHash('sha256').update(canonical(content)).digest('hex');
 
-export function buildBackup(project: string, capturedAt: string, documents: StoredDocument[]): Backup {
+export function buildBackup(project: string, capturedAt: string, documents: StoredDocument[], savedAs?: string): Backup {
   const sorted = documents.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  const content = { schemaVersion: SCHEMA_VERSION, project, capturedAt, count: sorted.length, documents: sorted };
+  const content = { schemaVersion: SCHEMA_VERSION, project, capturedAt, count: sorted.length, documents: sorted, ...(savedAs && { savedAs }) };
   return { ...content, sha256: digest(content) };
 }
 
@@ -109,6 +111,12 @@ const isMap = (value: unknown): value is Record<string, unknown> => typeof value
 const within = (value: unknown, limit: number) => typeof value === 'number' && Math.abs(value) <= limit;
 const bytes = (text: string) => Buffer.byteLength(text);
 const reserved = (name: string) => /^__.*__$/.test(name);
+
+/** The largest request body this sends: under Firestore's 10 MiB. */
+export const MAX_REQUEST = 9_000_000;
+
+/** One document as a commit carries it. */
+export const writeOf = (project: string, { path, fields }: StoredDocument) => ({ update: { name: `${documentsRoot(project)}/${path}`, fields } });
 
 // Firestore's limits, as firebase.google.com/docs/firestore/quotas gives them.
 const MAX_DOCUMENT = 1_048_576;
@@ -229,6 +237,10 @@ export function checkDocuments(documents: StoredDocument[], project: string): vo
     const size = isMap(document.fields) ? fieldsSize(document.fields, 0, 0, project) : undefined;
     if (size === undefined) throw fail('has a field Firestore cannot store');
     if (nameSize(document.path) + size + 32 > MAX_DOCUMENT) throw fail('is larger than Firestore allows');
+    // Written out as a request it can be many times its size in Firestore.
+    if (Buffer.byteLength(canonical({ writes: [writeOf(project, document as StoredDocument)] })) > MAX_REQUEST) {
+      throw new Error(`Document ${document.path} is too large to send in one request`);
+    }
   });
 }
 
@@ -268,8 +280,51 @@ export function countByCollection(documents: StoredDocument[]): Record<string, n
   return counts;
 }
 
-const DAILY_NAME = /^julia-(\d{4}-\d{2}-\d{2})\.json$/;
-export const backupName = (capturedAt: string) => `julia-${capturedAt.slice(0, 10)}.json`;
+/** `julia-2026-12-27.json`, then `-2`, `-3` for the later runs of that day. */
+const DAILY_NAME = /^julia-(\d{4}-\d{2}-\d{2})(?:-([2-9]|[1-9]\d+))?\.json$/;
+/** A copy not yet given its name. */
+const DRAFT_NAME = /^\.julia-draft-[0-9a-f]{16}\.tmp$/;
+
+const dayOf = (name: string) => DAILY_NAME.exec(name)?.[1];
+const runOf = (name: string) => Number(DAILY_NAME.exec(name)?.[2] ?? 1);
+/** Oldest first. */
+const byAge = (a: string, b: string) => dayOf(a)!.localeCompare(dayOf(b)!) || runOf(a) - runOf(b);
+const dailyNames = (directory: string) => (existsSync(directory) ? readdirSync(directory).filter(name => DAILY_NAME.test(name)) : []);
+
+/** The names a new backup of `date` may take, each later than any there is. */
+export function* freeNames(directory: string, date: string): Generator<string> {
+  const last = Math.max(0, ...dailyNames(directory).filter(name => dayOf(name) === date).map(runOf));
+  for (let run = last + 1; run < last + 100; run += 1) yield run === 1 ? `julia-${date}.json` : `julia-${date}-${run}.json`;
+}
+
+/**
+ * Saves under the first of `names` that is free, whole or not at all and readable by this user
+ * alone, and returns the path. Nothing that exists is ever replaced: linking fails if the name is
+ * taken, even by a file that appeared a moment ago.
+ */
+export function publish(directory: string, names: Iterable<string>, text: (name: string) => string): string | undefined {
+  for (const name of names) {
+    const draft = join(directory, `.julia-draft-${randomBytes(8).toString('hex')}.tmp`);
+    try {
+      writeFileSync(draft, text(name), { mode: 0o600, flag: 'wx' });
+      chmodSync(draft, 0o600);
+      linkSync(draft, join(directory, name));
+      return join(directory, name);
+    } catch (thrown) {
+      if ((thrown as NodeJS.ErrnoException).code !== 'EEXIST') throw thrown;
+    } finally {
+      rmSync(draft, { force: true });
+    }
+  }
+  return undefined;
+}
+
+/** Removes the copies a crashed run left. Only for whoever holds the folder's lock. */
+export function removeDrafts(directory: string): void {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isFile() && DRAFT_NAME.test(entry.name)) rmSync(join(directory, entry.name), { force: true });
+  }
+}
 
 /** The Monday that starts a date's week. */
 function week(date: string): string {
@@ -279,18 +334,17 @@ function week(date: string): string {
 }
 
 /**
- * The backups to delete: not one of the newest `daily`, and not the newest of one of the
- * four most recent weeks before those. A file that is not a daily backup is never listed.
+ * The backups to delete: not of one of the newest `daily` days, and not of the newest day of one
+ * of the four most recent weeks before those. A day that is kept keeps all its runs.
  */
 export function expired(names: string[], daily: number, weekly = 4): string[] {
-  const older = names.filter(name => DAILY_NAME.test(name)).toSorted().reverse().slice(daily);
-  const kept = new Map<string, string>();
-  for (const name of older) {
-    const start = week(DAILY_NAME.exec(name)![1]);
-    if (!kept.has(start) && kept.size < weekly) kept.set(start, name);
+  const days = [...new Set(names.flatMap(name => dayOf(name) ?? []))].toSorted().reverse();
+  const weeks = new Map<string, string>();
+  for (const day of days.slice(daily)) {
+    if (!weeks.has(week(day)) && weeks.size < weekly) weeks.set(week(day), day);
   }
-  const keep = new Set(kept.values());
-  return older.filter(name => !keep.has(name));
+  const keep = new Set([...days.slice(0, daily), ...weeks.values()]);
+  return names.filter(name => DAILY_NAME.test(name) && !keep.has(dayOf(name)!));
 }
 
 /** A file's backup, if it is a whole one. A link is not followed. */
@@ -304,32 +358,19 @@ function readBackup(path: string): Backup | undefined {
 
 /** The newest daily backup of this project in a folder. */
 function newestBackup(directory: string, project: string): Backup | undefined {
-  const names = existsSync(directory) ? readdirSync(directory).filter(name => DAILY_NAME.test(name)) : [];
-  for (const name of names.toSorted().reverse()) {
+  for (const name of dailyNames(directory).toSorted(byAge).reverse()) {
     const backup = readBackup(join(directory, name));
     if (backup?.project === project) return backup;
   }
   return undefined;
 }
 
-/** Why the file at `path` is not this project's to replace, if there is one and it is not. */
-export function replaceRefusal(path: string, project: string): string | undefined {
-  if (!lstatSync(path, { throwIfNoEntry: false }) || readBackup(path)?.project === project) return undefined;
-  return `${path} is there and is not a backup of ${project}, so it is not replaced`;
-}
-
 /**
- * Why a library of `recipes` recipes must not be saved at `path`, if it must not, and the count
- * it was held against. A file is never replaced by one with fewer recipes. Against the last
- * backup, losing all of them or more than a fifth is refused unless `allowShrink`.
+ * Whether a library of `recipes` recipes has shrunk too far to be saved, against the last backup
+ * in the folder: losing all of them or more than a fifth is refused unless `allowShrink`.
  */
-export function shrinkCheck(path: string, project: string, recipes: number, allowShrink: boolean): { previous: number | null; refusal?: string } {
-  const replaced = readBackup(path);
-  if (replaced && recipes < recipeCount(replaced.documents)) {
-    const previous = recipeCount(replaced.documents);
-    return { previous, refusal: `The library has ${recipes} recipes and ${path} has ${previous}. A backup is never replaced by a smaller one; move it, or give --out` };
-  }
-  const last = newestBackup(dirname(path), project) ?? replaced;
+export function shrinkCheck(directory: string, project: string, recipes: number, allowShrink: boolean): { previous: number | null; refusal?: string } {
+  const last = newestBackup(directory, project);
   const previous = last ? recipeCount(last.documents) : null;
   const lost = (previous ?? 0) - recipes;
   if (!allowShrink && previous && lost > 0 && (recipes === 0 || lost * 5 > previous)) {
@@ -362,8 +403,9 @@ export function insideCheckout(path: string, checkout: string): boolean {
 export const BACKUP_FOLDER = ['.local', 'state', 'julia-backups'];
 
 /**
- * Deletes old daily backups of `project` from the default folder under `home`. Only whole,
- * checksummed backups of that project go; nothing is deleted if a link is on the way there.
+ * Deletes old daily backups from the default folder under `home`: only whole, checksummed backups
+ * of `project` that this tool saved under the name they still have. Anything else stays, and
+ * nothing is deleted if a link is on the way there.
  */
 export function prune(home: string, daily: number, project: string): string[] {
   let directory = home;
@@ -372,14 +414,15 @@ export function prune(home: string, daily: number, project: string): string[] {
     if (lstatSync(directory).isSymbolicLink()) throw new Error(`${directory} is a link, so nothing is deleted`);
   }
   if (realpathSync(directory) !== join(realpathSync(home), ...BACKUP_FOLDER)) throw new Error(`${directory} is reached through a link, so nothing is deleted`);
-  const backups = readdirSync(directory, { withFileTypes: true })
-    .filter(entry => entry.isFile() && DAILY_NAME.test(entry.name) && readBackup(join(directory, entry.name))?.project === project)
-    .map(entry => entry.name);
-  return expired(backups, daily).filter(name => {
+  const ours = (name: string) => {
+    const backup = readBackup(join(directory, name));
+    return backup?.project === project && backup.savedAs === name;
+  };
+  const backups = readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isFile() && DAILY_NAME.test(entry.name) && ours(entry.name));
+  return expired(backups.map(entry => entry.name), daily).filter(name => {
     // Read again now: the file may not be the one that was listed.
-    const path = join(directory, name);
-    if (readBackup(path)?.project !== project) return false;
-    unlinkSync(path);
+    if (!ours(name)) return false;
+    unlinkSync(join(directory, name));
     return true;
   });
 }

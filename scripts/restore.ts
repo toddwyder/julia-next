@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 import { checkDocuments, countByCollection, parseBackup, retarget } from './backup-format.ts';
-import { commits, connect, HOUSEHOLD_PROJECT, projectId, writeDocuments } from './backup-firestore.ts';
+import { commits, connect, HOUSEHOLD_PROJECT, localEmulator, projectId, writeDocuments } from './backup-firestore.ts';
 
 const USAGE = 'usage: pnpm -s restore <file> --project <id> [--emulator host:port] [--really-household] [--i-know-it-may-be-partial]';
 
@@ -32,6 +32,7 @@ function prepare(args: string[]) {
   if (project === HOUSEHOLD_PROJECT && !values['really-household']) {
     throw new Error(`${project} is the household's own library. To write into it, add --really-household`);
   }
+  const emulator = localEmulator(values.emulator);
   const [file] = positionals;
   const text = readFileSync(file, 'utf8');
   try {
@@ -44,7 +45,7 @@ function prepare(args: string[]) {
     if (parts > 1 && !values['i-know-it-may-be-partial']) {
       throw new Error(`it takes ${parts} commits, so it could stop part way. To restore it anyway, add --i-know-it-may-be-partial`);
     }
-    return { project, emulator: values.emulator, backup, documents };
+    return { project, emulator, backup, documents };
   } catch (thrown) {
     throw new Error(`${file}: ${(thrown as Error).message}`, { cause: thrown });
   }

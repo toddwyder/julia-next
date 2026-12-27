@@ -40,6 +40,7 @@ next-env.d.ts
 # Household backups (pnpm -s backup) never belong in the repository
 julia-backups/
 julia-????-??-??.json
+julia-????-??-??-*.json
 
 # One run's emulator config (lib/firebase-emulators.ts)
 .emulators-*.json

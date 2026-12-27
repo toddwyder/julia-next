@@ -1,14 +1,13 @@
 // Reading and writing a whole Firestore database over its REST API, for backup and restore.
-import { canonical, documentsRoot, type Fields, type StoredDocument } from './backup-format.ts';
+import { canonical, documentsRoot, MAX_REQUEST, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = 'julia-home-261225';
 /** Counts that start again each day; losing one loses nothing. */
 const NOT_KEPT = new Set(['usage']);
 const PAGE = 300;
-/** A commit is all or nothing. Firestore takes a request of 10 MiB; these stay under it. */
+/** A commit is all or nothing. */
 const BATCH_WRITES = 500;
-const BATCH_BYTES = 9_000_000;
 
 export type Database = { project: string; origin: string; token: string };
 
@@ -18,14 +17,19 @@ export function projectId(value: string | undefined): string {
   return value;
 }
 
+/** The --emulator value, if it is none or a port on this machine. */
+export function localEmulator(value: string | undefined): string | undefined {
+  if (value !== undefined && !(Number(/^(?:127\.0\.0\.1|localhost):(\d{1,5})$/.exec(value)?.[1]) <= 65535)) throw new Error('--emulator takes a local host:port');
+  return value;
+}
+
 /**
  * The emulator, or else the real project, signed in with the Firebase CLI session
  * that provisioning uses (scripts/firebase-session.mjs).
  */
 export async function connect(project: string, emulator?: string): Promise<Database> {
   if (emulator === undefined) return { project, origin: 'https://firestore.googleapis.com', token: await accessToken() };
-  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(emulator)) throw new Error('--emulator takes a local host:port');
-  return { project, origin: `http://${emulator}`, token: 'owner' };
+  return { project, origin: `http://${localEmulator(emulator)}`, token: 'owner' };
 }
 
 async function call<Answer>(database: Database, path: string, body?: unknown): Promise<Answer> {
@@ -99,15 +103,14 @@ export async function readDatabase(database: Database, pageSize = PAGE): Promise
 
 /** The commits that writing these documents takes, each counted as the request body that is sent. */
 export function commits(project: string, documents: StoredDocument[]): unknown[][] {
-  const root = documentsRoot(project);
   const wrapper = Buffer.byteLength(canonical({ writes: [] }));
   const batches: unknown[][] = [];
   let bytes = 0;
-  for (const { path, fields } of documents) {
-    const write = { update: { name: `${root}/${path}`, fields } };
+  for (const document of documents) {
+    const write = writeOf(project, document);
     const size = Buffer.byteLength(canonical(write));
     // The 1 is the comma before it.
-    if (!batches.length || batches.at(-1)!.length === BATCH_WRITES || bytes + 1 + size > BATCH_BYTES) {
+    if (!batches.length || batches.at(-1)!.length === BATCH_WRITES || bytes + 1 + size > MAX_REQUEST) {
       batches.push([write]);
       bytes = wrapper + size;
     } else {

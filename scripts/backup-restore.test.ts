@@ -1,8 +1,9 @@
 // What `pnpm backup` and `pnpm restore` refuse to do to real data, run as the commands are,
 // against this run's own Firestore emulator. Everything stored here is made up.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { connect as connectSocket, createServer } from 'node:net';
 import { join } from 'node:path';
 import test, { after, before, beforeEach, type TestContext } from 'node:test';
 
@@ -65,16 +66,48 @@ test('a library with no member list was not read whole, so nothing is written', 
   assert.equal(existsSync(day(1)), false);
 });
 
-test('a same-day retry after recipes are deleted keeps the good file', async () => {
+test('a second run never replaces the file, even with as many recipes in it', async () => {
   await library(10);
   assert.equal(backup(day(1)).status, 0);
   const good = readFileSync(day(1), 'utf8');
-  for (const [count, more] of [[0, []], [7, []], [9, []], [0, ['--allow-shrink']]] as const) {
-    await library(count);
-    const run = backup(day(1), [...more]);
-    assert.equal(run.status, 4, `${count} ${more}: ${run.stdout}${run.stderr}`);
+  // One recipe deleted and another added: the same count, but only the old file has the first.
+  await library(9);
+  await writeDocuments(database, [{ path: 'recipes/new', fields: {} }]);
+  for (const more of [[], ['--allow-shrink']]) {
+    const run = backup(day(1), more);
+    assert.equal(run.status, 1, run.stdout);
     assert.equal(readFileSync(day(1), 'utf8'), good);
   }
+  assert.deepEqual(readdirSync(folder), ['julia-2026-01-01.json']);
+});
+
+test('a file that appears while the library is being read is left as it is', async t => {
+  await library(3);
+  // Passes every byte to the emulator, and puts the file there as the first request goes by:
+  // after the command has looked at the destination, before it has anything to save.
+  let planted = false;
+  const [address, port] = host.split(':');
+  const relay = createServer(client => {
+    const emulator = connectSocket(Number(port), address);
+    client.once('data', first => {
+      if (!planted) writeFileSync(day(1), 'put here by someone else');
+      planted = true;
+      emulator.write(first);
+      client.pipe(emulator);
+    });
+    emulator.pipe(client);
+    client.on('error', () => emulator.destroy());
+    emulator.on('error', () => client.destroy());
+  });
+  await new Promise<void>(done => relay.listen(0, '127.0.0.1', done));
+  t.after(() => relay.close());
+  const through = `127.0.0.1:${(relay.address() as { port: number }).port}`;
+
+  const child = spawn(process.execPath, [join(import.meta.dirname, 'backup.ts'), '--emulator', through, '--project', project, '--out', day(1)], { stdio: 'ignore' });
+  const exit = await new Promise(done => child.once('exit', done));
+  assert.ok(planted);
+  assert.equal(exit, 1);
+  assert.equal(readFileSync(day(1), 'utf8'), 'put here by someone else');
   assert.deepEqual(readdirSync(folder), ['julia-2026-01-01.json']);
 });
 
@@ -173,4 +206,13 @@ test('bytes that are not Base64 at the end of a large file write nothing, with t
     assert.match(run.stderr, /cannot store/);
     assert.deepEqual(await readDatabase(database), []);
   }
+});
+
+test('a document too large to send is named before anything is written', async () => {
+  // Small in Firestore, one byte each, and many times that as a request.
+  const flags = { arrayValue: { values: Array.from({ length: 500_000 }, () => ({ booleanValue: true })) } };
+  const run = restore([...recipes(201), { path: 'recipes/zz', fields: { flags } }], ['--i-know-it-may-be-partial']);
+  assert.equal(run.status, 1, run.stdout);
+  assert.match(run.stderr, /recipes\/zz/);
+  assert.deepEqual(await readDatabase(database), []);
 });
