@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "America/Los_Angeles",
+  "schedule": ["before 7am on monday"],
+  "minimumReleaseAge": "3 days",
+  "dependencyDashboard": true,
+  "prConcurrentLimit": 3,
+  "platformAutomerge": true,
+  "packageRules": [
+    {
+      "description": "Small updates go together and merge themselves once every required check passes.",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "minor-and-patch",
+      "automerge": true
+    },
+    {
+      "description": "Major updates, 0.x versions and Next.js always wait for a person.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+    {
+      "matchCurrentVersion": "/^0\\./",
+      "automerge": false
+    },
+    {
+      "matchPackageNames": ["next"],
+      "automerge": false
+    }
+  ]
+}
