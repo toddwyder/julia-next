@@ -1,6 +1,6 @@
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from './firebase-project.ts';
 
-const HOST = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
+export const FIRESTORE_HOST = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
 
 /**
  * Whether the caller is in the household, asked the way the browser asks it:
@@ -11,7 +11,7 @@ const HOST = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.
 export async function householdMemberStatus(request: Request): Promise<200 | 401 | 403 | 503> {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
   if (!token || !FIREBASE_WEB_CONFIG) return 401;
-  const response = await fetch(`${HOST}/v1/projects/${FIREBASE_WEB_CONFIG.projectId}/databases/(default)/documents/household/members`, {
+  const response = await fetch(`${FIRESTORE_HOST}/v1/projects/${FIREBASE_WEB_CONFIG.projectId}/databases/(default)/documents/household/members`, {
     headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(5000),
   }).catch(() => null);
   await response?.body?.cancel();

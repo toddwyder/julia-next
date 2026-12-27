@@ -28,6 +28,8 @@ export const HANDLED: Handled[] = [
   { event: READING, outcome: 'timeout', reason: 'The AI took too long; the screen offers another try.' },
   { event: READING, outcome: 'busy', reason: 'The AI said it is busy, after retries.' },
   { event: READING, outcome: 'cancelled', reason: 'The person left before the AI answered.' },
+  { event: READING, outcome: 'daily-limit', reason: 'The day’s reading limit is reached; the screen says so.' },
+  { event: READING, action: 'count', outcome: 'uncounted', reason: 'The day’s count could not be kept, so the recipe was read without it.' },
   { event: REPORTS, action: 'sign-in', outcome: 'turned-away', reason: 'Someone outside the household signed in and was turned away.' },
   { title: /julia-next: controlled application error proof/, reason: 'Thrown on purpose by app/api/observability-proof.' },
 ];

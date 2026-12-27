@@ -1,6 +1,7 @@
 import { sendAxiomEvent } from '../delivery-events.js';
 import { householdMemberStatus } from '../household-member.ts';
 import { recipePreviewEnabled } from '../recipe-preview-mode.js';
+import { countRead, readsPerDay } from './daily-cap.ts';
 import { geminiModel, shownDetail } from './gemini.js';
 import { ModelError, readRecipe } from './read-recipe.js';
 import { linesOf, MAX_LINES } from './shape.js';
@@ -23,8 +24,9 @@ export type Model = (prompt: string, jsonSchema: object, options?: { timeoutMs?:
 type Options = Timing & { env: Env; standIn?: Model; fetchImpl?: typeof fetch };
 /** What a ModelError from the JavaScript reader may carry. */
 type Facts = { status?: number; blocked?: boolean; noReply?: boolean; timedOut?: boolean; broken?: boolean; cancelled?: boolean };
-type Event = { outcome: string; ms?: number; ingredients?: number; steps?: number; flags?: number };
-type Answer = { response: Response; event: Event | null };
+type Event = { outcome: string; action?: string; ms?: number; ingredients?: number; steps?: number; flags?: number };
+/** `uncounted`: the day's count could not be kept, so the recipe was read without it. */
+type Answer = { response: Response; event: Event | null; uncounted?: boolean };
 
 // One reading at a time, so a second tab or a double press does not spend the
 // allowance twice. The lock lives in this server instance's memory: it is a best
@@ -129,12 +131,25 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
   const started = Date.now();
   const counted = () => ({ ms: Date.now() - started, ingredients: linesOf(text.ingredients).length, steps: linesOf(text.steps).length });
   running = true;
+  let uncounted = false;
   try {
+    const limit = readsPerDay(env);
+    // The stand-in asks no AI, so it is not counted. A limit of 0 stops it too, which
+    // is how the message can be looked at on a preview.
+    const taken = limit === 0 ? 'reached' : demo ? null : await countRead(request, limit, timing.now?.() ?? started);
+    if (taken === 'reached') {
+      return {
+        response: Response.json({ message: 'Today’s reading limit is reached. Try again tomorrow.' }, { status: 429 }),
+        event: { outcome: 'daily-limit', ...counted() },
+      };
+    }
+    uncounted = taken === 'uncounted';
     const model: Model = demo ? standIn : geminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, fetchImpl });
     const { reading, flags } = await ask(text, model, { ...timing, signal: request.signal });
     return {
       response: Response.json({ reading, flags, standIn: demo }),
       event: { outcome: 'ok', flags: flags.length, ...counted() },
+      uncounted,
     };
   } catch (error) {
     if (!(error instanceof ModelError)) throw error;
@@ -143,6 +158,7 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
     return {
       response: Response.json({ message: detail ? `${message} Google's answer: ${detail}.` : message }, { status: http }),
       event: { outcome, ...counted() },
+      uncounted,
     };
   } finally {
     running = false;
@@ -157,7 +173,7 @@ function quietly(log: () => void) {
 /** Records one reading's outcome, counts and time. It never throws. */
 export async function logReading(event: Event) {
   try {
-    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'ms', 'ingredients', 'steps', 'flags'], event);
+    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'ms', 'ingredients', 'steps', 'flags'], event);
     console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...event, axiom: axiom.status }));
   } catch {}
 }
