@@ -277,3 +277,49 @@ test('every demonstration recipe: the list and cook mode agree on every amount',
   }
   assert.ok(compared > 200, String(compared));
 });
+
+test('a range with its unit on both ends scales both ends', () => {
+  assert.equal(scaleLine('1 cup to 2 cups stock', 2), '2 cups to 4 cups stock');
+  assert.equal(scaleLine('1 lb - 2 lb beef', 2), '2 lb - 4 lb beef');
+  assert.equal(scaleLine('1 cup (240 ml) to 2 cups (480 ml) stock', 2), '2 cups (480 ml) to 4 cups (960 ml) stock');
+});
+
+const one = (quantity: number, unit: string | null, notes: string, share = 1) => ({ version: 1 as const, ingredients: [{ id: 'a', line: 0, quantity, unit, name: 'stock', notes }], steps: [{ line: 0, uses: [{ ingredientId: 'a', share }] }] });
+const shown = (reading: ReturnType<typeof one>) => [scaledReading(reading, 2).ingredients[0], scaledReading(reading, 2).steps.get('written-0')![0]].map(row => [row.amount, row.notes]);
+
+test('a range saved as "range 1-2 cups" in a note replaces the single amount', () => {
+  assert.deepEqual(shown(one(1, 'cup', 'range 1-2 cups, as needed')), [['2-4 cups', 'as needed'], ['2-4 cups', 'as needed']]);
+  assert.deepEqual(shown(one(1, 'cup', 'range of 1 cup to 2 cups')), [['2 to 4 cups', null], ['2 to 4 cups', null]]);
+});
+
+test('the same amount said another way in a note grows with it, and a package size does not', () => {
+  assert.deepEqual(shown(one(1.5, 'cup', '180 g')), [['3 cups', '360 g'], ['3 cups', '360 g']]);
+  assert.deepEqual(shown(one(1.5, 'cup', '180 g, sifted', 0.5)), [['3 cups', '360 g, sifted'], ['1½ cups', '180 g, sifted']]);
+  assert.equal(scaleLine('1 1/2 cups (180 g) flour', 2), '3 cups (360 g) flour');
+  assert.deepEqual(shown(one(1, 'can', '14 oz'))[0], ['2 cans', '14 oz']);
+  assert.equal(scaleLine('1 can (14 oz) tomatoes', 2), '2 cans (14 oz) tomatoes');
+});
+
+test('"C." before a food is a cup, and a temperature in C is still left alone', () => {
+  assert.equal(scaleLine('1 C. flour', 2), '2 cups flour');
+  assert.equal(scaleLine('1 C flour', 2), '2 cups flour');
+  for (const line of ['180 C', '180C fan', '4 C', '1 cup water (40 C)']) assert.equal(scaleLine(line, 2).includes(line.match(/\(?\d+ ?C.*/)![0]), true, line);
+});
+
+test('only the counted thing is made plural, never the words after it', () => {
+  const lines: [string, string][] = [
+    ['2 large eggs lightly beaten', '4 large eggs lightly beaten'],
+    ['1 egg lightly beaten', '2 eggs lightly beaten'],
+    ['1 egg at room temperature', '2 eggs at room temperature'],
+    ['1 onion finely chopped', '2 onions finely chopped'],
+    ['1 large egg white stiffly beaten', '2 large egg whites stiffly beaten'],
+    ['1 mashed banana', '2 mashed bananas'],
+  ];
+  for (const [line, listed] of lines) assert.equal(scaleLine(line, 2), listed);
+});
+
+test('a yield with a decimal comma is read as one', () => {
+  assert.equal(servingsOf({ kind: 'written', yield: '1,5 servings' }), 1.5);
+  assert.equal(servingsOf({ kind: 'written', yield: '1,000 cookies' }), 1000);
+  assert.equal(scaleLine('1,5 onions', 2), '3 onions');
+});

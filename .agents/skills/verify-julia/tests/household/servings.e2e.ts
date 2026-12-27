@@ -1,6 +1,8 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
+import { SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
+
 import { keep, review } from '../decisions/library';
 import { TODD, resetHousehold, signIn } from './household';
 
@@ -105,4 +107,19 @@ test('a yield in dozens counts the cookies', { tags: ['household'] }, async ({ a
   await servings.getByRole('button', { name: 'Double' }).click();
   await expect(servings).toContainText('Servings: 48');
   await expect(screen.getByTestId('recipe-ingredients')).toContainText('4 eggs');
+});
+
+test('cook mode lists a read recipe\'s scaled ingredients exactly as the recipe screen does', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  await review(app, screen, SAMPLE_RECIPE);
+  await expect(screen.getByTestId('reading')).toBeVisible();
+  await keep(browser, screen);
+  await browser.reload();
+  await screen.getByRole('group', { name: 'Servings' }).getByRole('button', { name: 'Double' }).click();
+  const rows = () => browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients"] li')].map(row => row.textContent));
+  await expect(screen.getByTestId('recipe-ingredients')).toContainText('4 cups');
+  const listed = await rows();
+  await screen.getByRole('button', { name: 'Start cooking' }).click();
+  await screen.getByText('Ingredients, scaled').click();
+  expect(await rows()).toEqual(listed);
 });

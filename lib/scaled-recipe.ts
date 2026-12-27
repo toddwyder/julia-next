@@ -6,7 +6,7 @@ import { cookStep } from './cook-step.ts';
 import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { noteRange, scaleAmount, scaleLine, tooBig } from './scale.ts';
+import { noteEquivalent, noteRange, scaleAmount, scaleLine, tooBig } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 
 export type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
@@ -33,7 +33,8 @@ export function scaledReading(reading: Reading, factor: number): { ingredients: 
     const amount = scaleAmount(quantity * share, unit, factor);
     const named = unit === null ? pluralizeName(name, amount.value) : row.name;
     const range = row.notes ? noteRange(row.notes, quantity, unit, factor * share) : null;
-    return range ? { ...row, name: named, amount: range.amount, notes: range.rest } : { ...row, name: named, amount: amount.text };
+    const notes = range ? range.rest : row.notes && noteEquivalent(row.notes, unit, factor * share);
+    return { ...row, name: named, amount: range?.amount ?? amount.text, notes };
   };
   const steps = new Map(reading.steps.map((step): [string, Row[]] => {
     const id = `written-${step.line}`;

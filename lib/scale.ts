@@ -143,8 +143,10 @@ function converted(value: number, measure: Measure, short: boolean): Amount {
   return volume(value * SPOONS[measure]!, short);
 }
 
-// A capital C is Celsius, never a cup.
-const measureOf = (unit: string) => (unit === 'C' ? undefined : MEASURES.get(unit.toLowerCase().replace(/\.$/, '')));
+const measureOf = (unit: string) => MEASURES.get(unit.toLowerCase().replace(/\.$/, ''));
+
+// "C" and "c" are cups or Celsius.
+const maybeCelsius = (unit: string) => unit === 'c' || unit === 'C';
 
 /** `quantity` of `unit` (null or '' for a counted thing), times `factor`, as a kitchen can measure it. */
 export function scaleAmount(quantity: number, unit: string | null, factor: number): Amount {
@@ -175,8 +177,8 @@ const plain = (text: string) => text
   .replace(/\u2044/g, '/')
   .replace(/(?<=[\d½¼¾⅓⅔⅛⅜⅝⅞]\s*)\u2212(?=\s*[\d½¼¾⅓⅔⅛⅜⅝⅞])/g, '-')
   .replace(/(?<![\d/.])(\d+)-(?=[1-7]\/[2-8](?!\d))/g, '$1 ')
-  // "1,5 tsp" is one and a half; "1,000" is a thousand.
-  .replace(new RegExp(`(?<![\\d.,])(\\d+),(\\d{1,2})(?=\\s*(?:${UNIT_WORDS})(?![\\p{L}]))`, 'giu'), '$1.$2');
+  // "1,5" is one and a half; "1,000" is a thousand.
+  .replace(/(?<![\d.,])(\d+),(\d{1,2})(?![,.]?\d)/g, '$1.$2');
 
 // Past this, a number is nothing anyone cooks with, and it is left as written.
 const LIMIT = 100_000;
@@ -227,9 +229,9 @@ function together(amount: string, factor: number): string | null {
   return converted(total, parts[0].size![0] === 'volume' ? 'teaspoon' : 'ounce', SHORT.test(parts[0].unit)).text;
 }
 
-// A bare lowercase "c" is as often Celsius as cups, so it is cups only before a
-// food, under 100, and with no talk of heat on the line. A capital C is always
-// Celsius. When in doubt, the line is left as written.
+// A bare "c" or "C" is as often Celsius as cups, so it is cups only before a
+// food, under 100, and with no talk of heat on the line. When in doubt, the line
+// is left as written.
 const HEAT = /°|\b(?:degrees?|temperature|oven|proof(?:ing)?|(?:pre)?heat(?:ed|ing)?)\b/i;
 const FOOD_ADJECTIVES = 'all[- ]purpose|plain|self[- ]raising|bread|cake|whole[- ]wheat|whole|brown|white|granulated|powdered|packed|heavy|whipping|sour|skim|chicken|beef|vegetable|olive|hot|warm|cold|shredded|grated|chopped|diced|sliced|cooked|uncooked|rolled|dark|unsalted|salted|melted|softened|fresh|frozen|dried|ground|basmati|jasmine|coconut|almond|maple|tomato|lemon|orange|apple|peanut|semi-?sweet|boiling|lukewarm|firmly|sifted';
 const FOODS = 'flour|sugar|water|milk|buttermilk|stock|broth|rice|oil|butter|cream|yogurt|yoghurt|oats?|juice|cheese|honey|syrup|wine|vinegar|sauce|beans?|lentils?|peas|nuts|walnuts|pecans|almonds|chips|raisins|cranberries|berries|tomatoes|onions?|carrots?|celery|spinach|mushrooms|corn|pasta|quinoa|couscous|breadcrumbs|crumbs|cocoa|mayonnaise|salsa|pumpkin|apples?|bananas?|coconut|mix|shortening|lard|molasses|cider|beer|coffee|tea|chocolate|sprouts|greens|basil|parsley|cilantro|herbs|chicken|vegetables|fruit|zucchini|potatoes|squash|kale|cabbage|cauliflower|broccoli|peppers|olives|granola|cornmeal|semolina|starch|half-and-half';
@@ -248,13 +250,20 @@ function agreeWord(word: string, quantity: number): string {
 // note, without a package size such as "(14 oz)".
 const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+-\p{L}+\s+)*)([^,(;]*)([\s\S]*)$/u;
 
+// How it is prepared follows what is counted: "eggs lightly beaten", "eggs at
+// room temperature". The noun is the last word before any of that.
+const PREPARATION = /^(?:\p{L}+ly|(?!(?:seed|bread)$)[\p{L}-]+ed|beaten|frozen|thawed|shaken|well|fine|thin|boneless|skinless|optional|room|temperature)$/iu;
+const AFTER_NOUN = /^(?:of|or|and|for|to|plus|at|in|with|from|into|on)$/i;
+
 function agreeName(rest: string, quantity: number): string {
   const [, size, name, note] = NAMED.exec(rest)!;
   const words = name.split(/(\s+)/);
   const filled = words.flatMap((word, index) => word.trim() ? [index] : []);
   if (!filled.length) return rest;
-  const stop = filled.findIndex(index => /^(?:of|or|and|for|to|plus|at|in)$/i.test(words[index]));
-  const at = filled.find(index => PIECE.has(words[index].toLowerCase())) ?? filled[(stop > 0 ? stop : filled.length) - 1];
+  const stop = filled.findIndex(index => AFTER_NOUN.test(words[index]));
+  const named = filled.slice(0, stop > 0 ? stop : filled.length);
+  while (named.length > 1 && PREPARATION.test(words[named.at(-1)!])) named.pop();
+  const at = filled.find(index => PIECE.has(words[index].toLowerCase())) ?? named.at(-1)!;
   words[at] = agreeWord(words[at], quantity);
   return `${size}${words.join('')}${note}`;
 }
@@ -263,8 +272,34 @@ function agreeName(rest: string, quantity: number): string {
 // after at most a bullet, and a unit or a word follows.
 const LINE = new RegExp(`^([^\\p{L}\\p{N}½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘.(]*)${QUANTITY}`, 'iu');
 const AT_AMOUNT = new RegExp(`${QUANTITY}(\\s*)${UNIT}(${MORE}*)`, 'iuy');
-// The same amount said another way, "1 cup (240 ml)".
-const EQUIVALENT = new RegExp(`^(\\s*[(/]\\s*)${QUANTITY}(\\s*)${UNIT}`, 'iu');
+// The same amount said again, "1 cup (240 ml)", or the far end of a range that
+// repeats its unit, "1 cup to 2 cups".
+const AGAIN = new RegExp(`^(\\)?\\s*(?:[(/]|-|–|to\\b|or\\b)\\s*)${QUANTITY}(\\s*)${UNIT}`, 'iu');
+// Beside a container a weight is the size of each one, not the amount again.
+const CONTAINER = /^(?:cans?|tins?|packages?|packets?|jars?|bottles?)$/i;
+
+function scaleAgain(text: string, factor: number): string {
+  const found = AGAIN.exec(text);
+  if (!found) return text;
+  const [all, open, low, join, high, gap, unit] = found;
+  const same = maybeCelsius(unit) ? null : scaled(low, join, high, gap, unit, factor);
+  return same === null ? text : `${open}${same}${scaleAgain(text.slice(all.length), factor)}`;
+}
+
+// A part of a note that is nothing but an amount: "180 g", "(about 8 oz)".
+const RESTATED = new RegExp(`^(\\(?\\s*(?:(?:about|approx\\.?|or)\\s+)?)${QUANTITY}(\\s*)${UNIT}(\\s*\\)?)$`, 'iu');
+
+/** A note's restatement of a measured amount, grown with it; everything else as written. */
+export function noteEquivalent(notes: string, unit: string | null, factor: number): string {
+  if (!unit || CONTAINER.test(unit)) return notes;
+  return notes.split(/(;\s*|,\s+)/).map(part => {
+    const found = RESTATED.exec(plain(part));
+    if (!found || maybeCelsius(found[6])) return part;
+    const [, open, low, join, high, gap, of, close] = found;
+    const same = scaled(low, join, high, gap, of, factor);
+    return same === null ? part : `${open}${same}${close}`;
+  }).join('');
+}
 // A number that is a temperature or a time, not a count.
 const HEAT_OR_TIME = /^\s*(?:°|degrees?(?![\p{L}])|[CF](?![\p{L}])|(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?)(?![\p{L}]))/u;
 // A size may come before the word: "1 9-inch pie crust".
@@ -286,15 +321,12 @@ function scaleOpening(line: string, factor: number): string {
     const said = mixed === null ? matched.slice(0, matched.length - (more?.length ?? 0)) : matched;
     after = line.slice(lead.length + said.length);
     const following = line.slice(lead.length + matched.length - (more?.length ?? 0) - (unit.length + 1));
-    if (unit === 'C' || unit === 'c' && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
+    if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
     const converted = mixed ?? scaled(low, join, high, gap, unit, factor);
     if (converted === null) return line;
     // The full stop that ends the line is not part of the unit.
     amount = said.endsWith('.') && !after.trim() ? `${converted}.` : converted;
-    after = after.replace(EQUIVALENT, (all, open: string, first: string, to: string, last: string, space: string, other: string) => {
-      const same = scaled(first, to, last, space, other, factor);
-      return same === null ? all : `${open}${same}`;
-    });
+    if (!CONTAINER.test(unit)) after = scaleAgain(after, factor);
   } else {
     const rest = line.slice(whole.length);
     if (HEAT_OR_TIME.test(rest) || !FOOD_WORD.test(rest)) return line;
@@ -342,7 +374,8 @@ export function stepSeasonings(ingredients: string, instruction: string, factor:
   return [...new Set(named)].filter(word => new RegExp(`(?<![\\p{L}])${word}(?![\\p{L}])`, 'iu').test(instruction));
 }
 
-const NOTE_RANGE = new RegExp(`^\\s*${QUANTITY}(\\s*)(?:(${UNIT_WORDS})(?![\\p{L}])\\.?)?`, 'iu');
+// "1-2 cups", "range 1-2 cups", "range of 1 cup to 2 cups".
+const NOTE_RANGE = new RegExp(`^\\s*(?:range\\b[\\s:]*(?:of\\s+)?)?(${NUMBER})(?:\\s*(?:${UNIT_WORDS})(?![\\p{L}])\\.?(?=\\s*(?:-|–|to\\b|or\\b)))?(\\s*(?:-|–|to|or)\\s*)(${NUMBER})(\\s*)(?:(${UNIT_WORDS})(?![\\p{L}])\\.?)?`, 'iu');
 
 /**
  * A reading keeps the low end of "1–2 cups" as its quantity and the range in its
@@ -354,7 +387,7 @@ export function noteRange(notes: string, quantity: number, unit: string | null, 
   if (!found) return null;
   const [whole, low, join, high, gap, written = ''] = found;
   const same = written ? (measureOf(written) ?? PIECE.get(written.toLowerCase())) === (measureOf(unit ?? '') ?? PIECE.get((unit ?? '').toLowerCase())) : true;
-  if (!high || !same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
+  if (!same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
   const amount = scaled(low, join, high, gap || ' ', written || unit || '', factor);
   const rest = plain(notes).slice(whole.length).replace(/^[\s,;]+/, '');
   return amount === null ? null : { amount: amount.trim(), rest: rest || null };

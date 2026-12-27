@@ -235,7 +235,8 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
         </div> : cooking && currentStep ? <>
           <details className={styles.writtenCookIngredients}>
             <summary>{factor === 1 ? 'Ingredients as written' : 'Ingredients, scaled'}</summary>
-            {writtenList(factor)}
+            {/* At another size a read recipe has one list, the recipe screen's own. */}
+            {reading && factor !== 1 ? <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor).ingredients} factor={factor} /></div> : writtenList(factor)}
           </details>
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
