@@ -64,7 +64,7 @@ async function main(args: string[]): Promise<number> {
     const database = await connect(project, emulator);
     const written = await writeDocuments(database, documents);
     console.log(`Restored ${written} of ${backup.count} documents into ${project}: ${JSON.stringify(countByCollection(documents))}`);
-    console.log(`From the backup of ${backup.project} taken ${backup.capturedAt}`);
+    console.log(`From backup ${backup.sha256.slice(0, 8)}, taken ${backup.capturedAt}`);
     return 0;
   } catch (thrown) {
     console.error(`RESTORE FAILED: ${(thrown as Error).message}`);
