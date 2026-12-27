@@ -14,6 +14,7 @@
     "observe": "bun scripts/observe.ts",
     "clean-server": "bun scripts/clean-server.ts",
     "triage": "bun scripts/triage.ts",
+    "uptime": "node scripts/uptime-check.ts",
     "backup": "bun scripts/backup.ts",
     "restore": "bun scripts/restore.ts",
     "guard:boundaries": "depcruise --config .dependency-cruiser.mjs app lib",
