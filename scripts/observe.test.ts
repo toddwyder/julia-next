@@ -1,0 +1,81 @@
+// What `pnpm observe` asks for, counts as an error and prints. The data is written by hand and
+// nothing here touches a network: the run against the real services is the command itself.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  axiomRequest, classify, formatEvent, formatIssue, formatLatest, issuesUrl, nextPage, parseArgs,
+  previewSignals, redact, rows, seenSince, type Issue,
+} from './observe-plan.ts';
+
+const issue = (id: string, level: string, lastSeen = '2026-01-02T00:00:00Z'): Issue =>
+  ({ id, level, count: '1', firstSeen: '2026-01-01T00:00:00Z', lastSeen, title: 't', culprit: '' });
+
+test('arguments: windows in seconds, and the error check needs a window', () => {
+  assert.deepEqual(parseArgs(['--', '--since', '2h', '--fail-on-errors']), { since: 7200, axiomOnly: false, failOnErrors: true });
+  assert.deepEqual(parseArgs(['--issue', '12']), { issue: '12', axiomOnly: false, failOnErrors: false });
+  assert.throws(() => parseArgs(['--fail-on-errors']), /usage/);
+  assert.throws(() => parseArgs(['--since', '1w']), /time window/);
+  assert.throws(() => parseArgs(['--issue', '../x']), /usage/);
+});
+
+test('the issue list is for julia-next, and an empty query is sent as empty', () => {
+  assert.equal(issuesUrl(''), 'https://sentry.io/api/0/projects/tntworx/julia-next/issues/?statsPeriod=14d&query=');
+  assert.match(issuesUrl('is:unresolved'), /query=is%3Aunresolved$/);
+});
+
+test('only a next page that has results is followed', () => {
+  const link = (more: boolean) => `<https://a/?cursor=0>; rel="previous"; results="false", <https://a/?cursor=1>; rel="next"; results="${more}"; cursor="x"`;
+  assert.equal(nextPage(link(true)), 'https://a/?cursor=1');
+  assert.equal(nextPage(link(false)), null);
+});
+
+test('only error and fatal count as errors, and only inside the window', () => {
+  const all = [issue('1', 'error'), issue('2', 'fatal'), issue('3', 'info'), issue('4', 'warning'), issue('5', 'error', '2025-01-01T00:00:00Z')];
+  const { errors, info, other } = classify(seenSince(all, Date.parse('2026-01-01T00:00:00Z')));
+  assert.deepEqual([errors.map(i => i.id), info.map(i => i.id), other.map(i => i.id)], [['1', '2'], ['3'], ['4']]);
+});
+
+test('addresses, tokens and query strings are taken out; releases and package paths stay', () => {
+  const out = redact('a.b+c@example.co.uk Bearer abc.def token=zzz sntrys_abcdefghijk https://x.test/p?q=1 known-value', ['known-value']);
+  assert.equal(out, '[email] Bearer [secret] token=[secret] [secret] https://x.test/p?[query] [secret]');
+  const path = 'node_modules/.pnpm/jose@6.2.13/dist/index.js 438c21f05a310d2efbdec074d1a5584ec9130eb0';
+  assert.equal(redact(path), path);
+});
+
+test('an event shows its exception, in-app frames and four tags, and nothing else of it', () => {
+  const shown = formatEvent({
+    tags: [{ key: 'route', value: '/x' }, { key: 'server_name', value: 'host' }],
+    entries: [
+      { type: 'request', data: { data: 'BODY' } },
+      {
+        type: 'exception',
+        data: { values: [{ type: 'Error', value: 'no user a@b.com', stacktrace: { frames: [
+          { filename: 'outer.js', function: 'o', lineNo: 1, inApp: true },
+          { filename: 'node:internal', function: 'n', lineNo: 2, inApp: false },
+          { filename: 'inner.js', function: null, lineNo: 3, inApp: true, vars: { password: 'VARS' } } as object,
+        ] } }] },
+      },
+    ],
+  });
+  assert.equal(shown, 'latest event \ntags: route=/x\nexception: Error: no user [email]\n  inner.js:3 ?\n  outer.js:1 o');
+});
+
+test('a title is redacted before it is cut', () => {
+  const shown = formatIssue({ ...issue('1', 'error'), title: `${'x'.repeat(190)} someone@example.com` });
+  assert.ok(!shown.includes('someone'));
+});
+
+test('an Axiom answer becomes rows, and the latest keep to the named fields', () => {
+  assert.equal(axiomRequest('q', 60).body.startTime, 'now-60s');
+  const events = rows({ tables: [{ fields: [{ name: '_time' }, { name: 'event' }, { name: 'outcome' }, { name: 'email' }], columns: [['t2', 't1'], ['e', 'e'], ['ok', 'failed'], ['a@b.com', null]] }] });
+  assert.equal(formatLatest(events, 1), 't2 e outcome=ok');
+  assert.throws(() => rows({}), /without a table/);
+});
+
+test('a preview with no settings of its own reports to neither service', () => {
+  const production = [{ key: 'NEXT_PUBLIC_SENTRY_DSN', target: ['production'] }, { key: 'AXIOM_TOKEN', target: ['production'] }];
+  assert.match(previewSignals(production, 'b').join(' '), /do NOT go to Sentry.*do NOT go to Axiom/);
+  const preview = ['NEXT_PUBLIC_SENTRY_DSN', 'AXIOM_TOKEN', 'AXIOM_DATASET'].map(key => ({ key, target: 'preview' }));
+  assert.doesNotMatch(previewSignals(preview, 'b').join(' '), /NOT/);
+});
