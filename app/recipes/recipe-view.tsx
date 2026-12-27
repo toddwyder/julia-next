@@ -3,12 +3,14 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { iconSrc } from '../../lib/ingredient-icons';
-import { cookStep } from '../../lib/cook-step';
 import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
-import { cookableSteps, projectAmounts, readingAmounts, yieldLabel } from '../../lib/recipe-display';
+import { cookableSteps, yieldLabel } from '../../lib/recipe-display';
+import { scaledCookStep, scaledLines, scaledLinked, scaledPieces, scaledReading, type Linked } from '../../lib/scaled-recipe';
+import { scaleAmount, seasonNote, servingsOf, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
+import ServingsControl from './servings-control';
 import styles from './recipes.module.css';
 
 type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
@@ -18,16 +20,22 @@ type Recipe = {
   id: string; title: string; origin: string; totalMinutes: number | null; notes: string | null;
   source: { label: string; url?: string } | null;
   nutrition: { score: number; glycemicLoad: number; calories: number; protein: number; carbs: number; fat: number } | null;
-  content: { kind: 'linked'; baseServings: number } | { kind: 'written'; ingredients: string; steps: string; yield: string | null; reading?: Reading };
+  content: ({ kind: 'linked' } & Linked) | { kind: 'written'; ingredients: string; steps: string; yield: string | null; reading?: Reading };
 };
 
+// Said beside a salt, spice or leavening line that has been more than doubled.
+function SeasonNote({ name, factor }: { name: string; factor: number }) {
+  const note = seasonNote(name, factor);
+  return note ? <span className={styles.scaleNote}>{note}</span> : null;
+}
+
 // `pictures` gives a line its own picture in place of the basket, or none at all.
-function WrittenLines({ text, rowClass, pictures }: { text: string; rowClass: string; pictures?: Map<number, string> }) {
+function WrittenLines({ text, rowClass, pictures, factor = 1 }: { text: string; rowClass: string; pictures?: Map<number, string>; factor?: number }) {
   return text.split('\n').map((line, index) => {
     const picture = pictures?.get(index);
     return <Fragment key={index}>
       {index > 0 ? '\n' : null}<span className={line === '' ? styles.blankLine : `${rowClass}${picture?.startsWith('url("/icons/') ? ` ${styles.writtenPicture}` : ''}`}
-        style={picture ? { '--picture': picture } as CSSProperties : undefined}>{line}</span>
+        style={picture ? { '--picture': picture } as CSSProperties : undefined}>{line}<SeasonNote name={line} factor={factor} /></span>
     </Fragment>;
   });
 }
@@ -44,22 +52,28 @@ function StepText({ pieces }: { pieces: Piece[] }) {
 }
 
 // What one step uses, each as a recipe would write it: "⅓ cup sour cream or yogurt".
-function StepUses({ rows }: { rows: Row[] }) {
+function StepUses({ rows, factor }: { rows: Row[]; factor: number }) {
   return <ul className={styles.stepUses} data-testid="step-ingredients">
     {rows.map((row, index) => <li key={index}>
       {row.amount ? <><strong>{row.amount}</strong> </> : null}{row.name}
       {row.notes ? <span className={styles.ingredientNotes}>{/^or\b/i.test(row.notes) ? ' ' : ', '}{row.notes}</span> : null}
+      <SeasonNote name={row.name} factor={factor} />
     </li>)}
   </ul>;
 }
 
-function IngredientRows({ rows, baskets = false }: { rows: Row[]; baskets?: boolean }) {
+function IngredientRows({ rows, factor, baskets = false }: { rows: Row[]; factor: number; baskets?: boolean }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
     {rows.map(row => row.heading ? <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li> : <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
       {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
-      <span>{row.name}{row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}</span><strong className={styles.amount}>{row.amount}</strong>
+      <span>{row.name}{row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}<SeasonNote name={row.name} factor={factor} /></span><strong className={styles.amount}>{row.amount}</strong>
     </li>)}
   </ul>;
+}
+
+// The same note in cook mode, where a step has no ingredient line of its own to carry it.
+function SeasonedNames({ names, factor }: { names: string[]; factor: number }) {
+  return names.filter(name => seasonNote(name, factor)).map(name => <p key={name} className={styles.scaleNote}>{name}: {seasonNote(name, factor)}</p>);
 }
 
 function SectionHeading({ children, id }: { children: ReactNode; id?: string }) {
@@ -78,10 +92,13 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   const elements = useRef(new Map<string, HTMLElement>());
   const startButton = useRef<HTMLButtonElement>(null);
   const activeId = useRef<string>(null);
-  const amounts = recipe.content.kind === 'linked' ? projectAmounts(recipe.content, { servings: recipe.content.baseServings, units: 'us' }) : null;
+  // How many times the recipe is being made. It lives on this screen only and is never stored.
+  const [factor, setFactor] = useState(1);
+  const made = servingsOf(recipe.content);
+  const amounts = recipe.content.kind === 'linked' ? scaledLinked(recipe.content, factor) : null;
   const written = recipe.content.kind === 'written' ? recipe.content : null;
   const reading = written?.reading;
-  const writtenList = written ? <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={written.ingredients} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div> : null;
+  const writtenList = (times: number) => written ? <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={scaledLines(written.ingredients, times)} factor={times} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div> : null;
 
   useEffect(() => {
     const storage = browserRecipeStorage();
@@ -147,6 +164,8 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   }
   const currentIndex = Math.max(0, steps.findIndex(s => s.id === lastStep));
   const currentStep = steps[currentIndex];
+  // The pan, the oven and the clock stay as they are, and the screen says so where the recipe names them.
+  const unchanged = unchangedNote(cooking ? currentStep?.instruction ?? '' : [...steps.map(step => step.instruction), written?.ingredients ?? ''].join('\n'), factor);
 
   return <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
     <article>
@@ -162,6 +181,8 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
         </p> : null}
         {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p> : null}
       </div>
+      {!cooking ? <ServingsControl made={made} factor={factor} onChange={setFactor} /> : null}
+      {!cooking && unchanged ? <p className={styles.scaleNote}>{unchanged}</p> : null}
       {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
       {recipe.origin === 'household' && !cooking ? <p><Link className={styles.editLink} href={`/recipes/${recipe.id}/edit`}>Edit</Link></p> : null}
       {steps.length > 0 && !cooking && currentIndex > 0 && steps.some(s => s.id === lastStep) ? <p className={styles.shoppingUnavailable}>Julia remembers your place: step {currentIndex + 1} of {steps.length}.</p> : null}
@@ -169,11 +190,11 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
 
       {!cooking ? <section aria-labelledby="ingredients-heading">
         <SectionHeading id="ingredients-heading">{linked ? 'Ingredients' : 'The Ingredients'}</SectionHeading>
-        {linked ? <div data-testid="recipe-ingredients"><IngredientRows rows={amounts!.ingredients} baskets /></div>
+        {linked ? <div data-testid="recipe-ingredients"><IngredientRows rows={amounts!.ingredients} factor={factor} baskets /></div>
           : reading ? <>
-            <div data-testid="recipe-ingredients"><IngredientRows rows={readingAmounts(reading).ingredients} baskets /></div>
-            <details className={styles.writtenCookIngredients}><summary>Ingredients as written</summary>{writtenList}</details>
-          </> : writtenList}
+            <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor).ingredients} factor={factor} baskets /></div>
+            <details className={styles.writtenCookIngredients}><summary>Ingredients as written{factor === 1 ? '' : ' (not scaled)'}</summary>{writtenList(1)}</details>
+          </> : writtenList(factor)}
       </section> : null}
 
       <section aria-labelledby="preparation-heading">
@@ -184,6 +205,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <button type="button" disabled={currentIndex === steps.length - 1} onClick={() => moveTo(steps[currentIndex + 1].id)}>Next</button>
           <button type="button" onClick={exitCooking}>Exit cooking</button>
         </div> : null}
+        {cooking && factor !== 1 ? <p className={styles.scaleNote}>Amounts are scaled: {made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${scaleAmount(made * factor, '', 1).text}`}.{unchanged ? ` ${unchanged}` : ''}</p> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">
           {steps.map((step, index) => <section key={step.id} id={`step-${step.id}`} data-step-id={step.id}
             ref={element => { if (element) elements.current.set(step.id, element); else elements.current.delete(step.id); }}
@@ -194,31 +216,34 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
             {lastStep === step.id ? <span className={styles.stoppedMarker}>You stopped here</span> : null}
             <div className={`${styles.cartouche} ${styles.stepLabel}`}>
               <span className={styles.stepNumber} aria-hidden="true">{index + 1}</span>
-              {cooking ? null : amounts!.steps[index].ingredients.length ? <IngredientRows rows={amounts!.steps[index].ingredients} /> : <p className={styles.noIngredients}>No ingredients</p>}
+              {cooking ? null : amounts!.steps[index].ingredients.length ? <IngredientRows rows={amounts!.steps[index].ingredients} factor={factor} /> : <p className={styles.noIngredients}>No ingredients</p>}
             </div>
             {cooking ? (() => {
               const rows = amounts!.steps[index].ingredients;
               const named = namedIngredients(rows);
-              const pieces = stepWithAmounts(step.instruction, named);
+              const matched = stepWithAmounts(step.instruction, named);
+              const pieces = scaledPieces(matched, factor, rows.filter((row: Row) => /^[\d½]+$/.test(row.amount ?? '')).map((row: Row) => row.name.split(/\s+/).at(-1)!));
               const rest = unnamedRows(rows, named, pieces);
               return <>
                 <p className={styles.instruction}><StepText pieces={pieces} /></p>
                 {rest.length ? <p className={styles.alsoUsed}>Also: {rest.map((row: Row) => `${row.name} (${row.amount})`).join(', ')}</p> : null}
+                <SeasonedNames names={rows.map((row: Row) => row.name)} factor={factor} />
               </>;
             })() : <p className={styles.instruction}>{step.instruction}</p>}
           </section>)}
         </div> : cooking && currentStep ? <>
           <details className={styles.writtenCookIngredients}>
-            <summary>Ingredients as written</summary>
-            {writtenList}
+            <summary>{factor === 1 ? 'Ingredients as written' : 'Ingredients, scaled'}</summary>
+            {writtenList(factor)}
           </details>
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
             {(() => {
-              const { pieces, rows } = cookStep(written!, currentStep);
+              const { pieces, rows } = scaledCookStep(written!, currentStep, factor);
               return <>
                 <p className={styles.writtenCookInstruction}><StepText pieces={pieces} /></p>
-                {rows?.length ? <StepUses rows={rows} /> : null}
+                {rows?.length ? <StepUses rows={rows} factor={factor} /> : null}
+                {rows ? null : <SeasonedNames names={pieces.filter(piece => piece.amount).map(piece => piece.key!)} factor={factor} />}
               </>;
             })()}
           </section>

@@ -617,3 +617,10 @@
 .ingredientHeading h3 { margin: 6px 0 0; color: var(--ap-umber); font: italic 22px var(--ap-display); }
 .stepUses { margin: 16px 0 0; padding: 12px 0 0; border-top: 1px solid var(--ap-umber); list-style: none; font-size: 20px; line-height: 1.6; }
 .ingredientNotes { font-size: .85em; font-style: italic; color: var(--ap-umber); }
+
+.servings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
+.servings p { margin: 0; min-width: 7em; text-align: center; font-size: 18px; }
+.servings button { min-width: 44px; min-height: 44px; border: 1.5px solid var(--ap-umber); border-radius: 4px; padding: 4px 12px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-display); font-variant: small-caps; cursor: pointer; }
+.servings button[aria-pressed="true"] { background: var(--ap-umber); color: var(--ap-clean); }
+.servings button:disabled { opacity: .5; cursor: default; }
+.scaleNote { display: block; font-size: .85em; font-style: italic; color: var(--ap-umber); }
