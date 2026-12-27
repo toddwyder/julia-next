@@ -8,11 +8,11 @@ export const FIRESTORE_HOST = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'h
  * own sign-in token either opens it or does not.
  * Answers with the status this caller deserves.
  */
-export async function householdMemberStatus(request: Request): Promise<200 | 401 | 403 | 503> {
+export async function householdMemberStatus(request: Request, timeLimitMs = 5000): Promise<200 | 401 | 403 | 503> {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
   if (!token || !FIREBASE_WEB_CONFIG) return 401;
   const response = await fetch(`${FIRESTORE_HOST}/v1/projects/${FIREBASE_WEB_CONFIG.projectId}/databases/(default)/documents/household/members`, {
-    headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(5000),
+    headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(timeLimitMs),
   }).catch(() => null);
   await response?.body?.cancel();
   if (response?.ok) return 200;

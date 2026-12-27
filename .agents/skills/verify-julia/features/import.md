@@ -8,6 +8,7 @@ Import brings a recipe in from its web link, or from the text of its page when t
 
 - `import-link`: a link to a page that publishes its recipe opens the review with title, serves, total time, ingredients, preparation and source filled in.
 - `import-refused`: a site that refuses, or a page with no recipe Julia can pick out, says so, keeps and shows the link, clears the box and puts the cursor in it. Text pasted next keeps that link as its source.
+- `import-saved-copy`: a recipe that came from another source than the site says so on the review's `From` line, with the day a saved copy was captured.
 - `import-text`: a whole copied page, menus and comments included, opens the review. Lines that fit nowhere are under `Left out (N lines)`, folded when there are many, and opened with a warning when they look like more of the recipe. Lines left out between the steps, or after them when nothing was served yet, are listed at the top of the review.
 - `import-nothing-found`: text with no recipe in it still opens the review, with every line under Left out and a sentence saying so.
 - `import-keep`: Keep needs a title, and ingredients or preparation. It asks once before keeping a recipe without one of the two. Enter in a one-line box does not keep. It opens the kept recipe; Back does not offer it again. Pressing it twice, or again after a failure, stores one recipe.
@@ -34,5 +35,6 @@ Press `Import` in the masthead, or beside `Add recipe` under the search box on a
 - A preview keeps imports in this browser under `julia.practice-library.v1`. It is never `julia.recipes.v1`, because signing in moves that key into the household library.
 - Next keeps a page's state while another page is on screen. Leaving Import forgets the half-finished import, so it is not there on return.
 - `/api/recipe-import` reads 127.0.0.1 only when the app runs against the emulators. A local server started with `JULIA_PREVIEW_DEMO=1` alone refuses it, like every other private address.
+- A refused page is also asked of other sources (`lib/other-sources.ts`), but only when its link is a plain public one: https, no sign-in, no query beyond the listed tracking keys, and a path of plain words and numbers. A local run against the emulators asks none of them, and no test stands in for them: `pnpm live-check` with a refused link is what drives that path.
 - On a preview anyone may ask for a page to be read. Elsewhere only a household member may.
 - Whether a real site lets Julia read it depends on where the server is, so check that on a preview, not on a local server.
