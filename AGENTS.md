@@ -7,6 +7,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Which tool runs what is written in `package.json`.
 - `pnpm live-check` drives import, review and cook mode with the real AI. No check enforces running it; `scripts/live-check.ts` says when and how.
 - `pnpm observe` shows what production logged. Run it before fixing a bug in production behaviour and after a merge (`pnpm observe --since 1h --fail-on-errors`). No check enforces running it; `scripts/observe.ts` says how.
+- `pnpm triage` lists the production errors that need a builder; `scripts/triage-handled.ts` holds the failures that do not count.
 
 ## Enforced rules
 
