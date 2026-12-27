@@ -24,7 +24,6 @@
   "dependencies": {
     "@sentry/node": "^11.20.0",
     "firebase": "13.4.0",
-    "firebase-admin": "14.5.1",
     "html-entities": "2.6.0",
     "next": "^16.4.6",
     "react": "^19.3.1",
@@ -39,6 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "dependency-cruiser": "18.9.0",
     "e2e": "^0.26.1",
+    "firebase-admin": "14.5.1",
     "firebase-tools": "15.37.0",
     "oxlint": "^1.99.0",
     "playwright": "1.65.1",

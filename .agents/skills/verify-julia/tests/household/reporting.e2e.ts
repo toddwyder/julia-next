@@ -8,7 +8,7 @@ test('the server takes a signed-in browser\'s report and refuses a garbage token
   await browser.route(/\/api\/recipe-events$/, async route => {
     const response = await route.fetch();
     answered.push(response.status);
-    await route.fulfill({ response });
+    await route.fulfill({ status: response.status, headers: response.headers, body: await response.body() });
   });
   await signIn(browser, TODD);
   await expect.poll(() => answered, { timeout: 60_000 }).toEqual([204]);
