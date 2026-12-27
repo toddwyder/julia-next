@@ -6,7 +6,7 @@ import { cookStep } from './cook-step.ts';
 import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { agreeWord, countedNames, measureOf, noteRange, scaleAmount, scaleLine, scaleStepText } from './scale.ts';
+import { agreeWord, countedNames, measureOf, noteRange, scaleAmount, scaleLine, scaleStepText, tooBig } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 
 export type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
@@ -29,7 +29,7 @@ export function scaledReading(reading: Reading, factor: number): { ingredients: 
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
   const scaled = (row: Row, share: number | null): Row => {
     const { quantity, unit, name } = byId.get(row.ingredientId)!;
-    if (row.heading || quantity === null || share === null) return row;
+    if (row.heading || quantity === null || share === null || tooBig(quantity * share * factor)) return row;
     const amount = scaleAmount(quantity * share, unit, factor);
     const named = unit === null ? pluralizeName(name, amount.value) : row.name;
     const range = row.notes ? noteRange(row.notes, quantity, unit, factor * share) : null;
@@ -52,7 +52,7 @@ export function scaledLinked(content: Linked, factor: number) {
   const byId = new Map(content.ingredients.map(ingredient => [ingredient.id, ingredient]));
   const scaled = (row: Row, share: number): Row => {
     const { amount } = byId.get(row.ingredientId)!;
-    return 'text' in amount ? row : { ...row, amount: scaleAmount(amount.us.value * share, amount.us.unit, factor).text };
+    return 'text' in amount || tooBig(amount.us.value * share * factor) ? row : { ...row, amount: scaleAmount(amount.us.value * share, amount.us.unit, factor).text };
   };
   return {
     ingredients: shown.ingredients.map(row => scaled(row, 1)),
@@ -75,6 +75,8 @@ export function scaledPieces(pieces: Piece[], factor: number, counted: string[])
     let text = scaleStepText(piece.text!, factor, counted);
     if (before?.amount && !before.after && BARE.test(before.amount)) {
       const word = before.key!.split(/\s+/).at(-1)!;
+      // "2-inch piece ginger" counts nothing, so its noun stays.
+      if (!counted.some(name => agreeWord(name, 1) === agreeWord(word, 1))) return { ...piece, text };
       const many = before.amount !== '1' && before.amount !== '½';
       text = text.replace(new RegExp(`^((?:[\\p{L}-]+\\s+){0,3}?)(${agreeWord(word, 1)}|${agreeWord(word, 2)})(?![\\p{L}])`, 'iu'),
         (_, lead: string, name: string) => `${lead}${agreeWord(name, many ? 2 : 1)}`);
@@ -83,24 +85,27 @@ export function scaledPieces(pieces: Piece[], factor: number, counted: string[])
   });
 }
 
-// A measured amount comes through with its thousands separator, as the list shows it.
-const grouped = (amount: string) => amount.replace(/\b\d{4,}\b/g, number => Number(number).toLocaleString('en'));
-
 /**
- * `cookStep` at `factor` times the recipe. An amount that cannot be scaled stays
- * as written: a cook is never left without the step.
+ * `cookStep` at `factor` times the recipe. Where it cannot be scaled it stays as
+ * written: a cook is never left without the step.
  */
 export function scaledCookStep(content: Written, step: Step, factor: number): { pieces: Piece[]; rows?: Row[] } {
-  const { pieces, rows } = cookStep(content, step);
-  if (factor === 1) return { pieces: pieces.map(piece => (piece.amount ? { ...piece, amount: grouped(piece.amount) } : piece)), rows };
-  const scaledRows = rows && scaledReading(content.reading!, factor).steps.get(step.id);
-  // Which row each placed amount was matched from.
-  const matched: Match[] = rows ? namedIngredients(rows) : [];
-  const amountFor = ({ key, amount }: Piece) => {
-    if (!rows) return grouped(scaleLine(amount!, factor));
-    const id = matched.find(item => item.key === key && item.amount === amount)?.id;
-    return scaledRows?.find(row => row.ingredientId === id)?.amount ?? amount;
-  };
-  const swapped = pieces.map(piece => (piece.amount ? { ...piece, amount: amountFor(piece) } : piece));
-  return { pieces: scaledPieces(swapped, factor, countedNames(content.ingredients)), rows: scaledRows };
+  if (factor === 1) return cookStep(content, step);
+  try {
+    const { pieces, rows } = cookStep(content, step, factor);
+    const counted = countedNames(content.ingredients);
+    // With no reading the amounts are already the ingredient list's own.
+    if (!rows) return { pieces: scaledPieces(pieces, factor, counted) };
+    // With one, each placed amount is swapped for the same row's in the scaled list.
+    const scaledRows = scaledReading(content.reading!, factor).steps.get(step.id)!;
+    const matched: Match[] = namedIngredients(rows);
+    const swapped = pieces.map(piece => {
+      if (!piece.amount) return piece;
+      const id = matched.find(item => item.key === piece.key && item.amount === piece.amount)?.id;
+      return { ...piece, amount: scaledRows.find(row => row.ingredientId === id)?.amount ?? piece.amount };
+    });
+    return { pieces: scaledPieces(swapped, factor, counted), rows: scaledRows };
+  } catch {
+    return cookStep(content, step);
+  }
 }

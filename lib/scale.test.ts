@@ -347,12 +347,101 @@ test('a seasoning the step already measures still says season to taste', () => {
   assert.deepEqual([said(3), said(2)], [['salt'], []]);
 });
 
-test('an enormous amount is shown as the exact whole number', () => {
-  assert.equal(scaleLine('400,000 cups water', 2), '800,000 cups water');
-  assert.equal(cooked('400,000 cups water', 'Add the water.', 2), 'Add 800,000 cups water.');
-});
 
 test('a sentence keeps its full stop after a scaled amount', () => {
   assert.equal(scaleStepText('Add 1 cup. Then add 1 tbsp.', 2, []), 'Add 2 cups. Then add 2 Tbsp.');
   assert.equal(scaleStepText('Add 2 tbsp. of oil.', 2, []), 'Add ¼ cup of oil.');
+});
+
+// ---- final round: cook mode prints what the ingredient list says.
+
+test('cook mode says exactly the amount the ingredient list says', () => {
+  const rows: [string, string, string][] = [
+    ['.5 tsp salt', 'salt', '1 tsp'],
+    ['0.5 tsp salt', 'salt', '1 tsp'],
+    ['1.5 tsp salt', 'salt', '1 Tbsp'],
+    ['1,5 tsp salt', 'salt', '1 Tbsp'],
+    ['2 pt. water', 'water', '4 pints'],
+    ['2 qt. stock', 'stock', '4 quarts'],
+    ['1 tbsp. oil', 'oil', '2 Tbsp'],
+    ['1 tsp. vanilla', 'vanilla', '2 tsp'],
+    ['8 oz. chocolate', 'chocolate', '1 lb'],
+    ['1 lb. beef', 'beef', '2 lb'],
+    ['1-2 eggs', 'eggs', '2-4'],
+    ['100 cups broth', 'broth', '200 cups'],
+    ['10-12 oz pasta', 'pasta', '1 lb 4 oz–1 lb 8 oz'],
+    ['2 (14 oz) cans tomatoes', 'tomatoes', '4 cans'],
+    ['(optional) 2 tbsp butter', 'butter', '¼ cup'],
+    ['2 cloves garlic', 'garlic', '4 cloves'],
+    ['4 c. flour', 'flour', '8 cups'],
+  ];
+  for (const [line, name, amount] of rows) {
+    assert.ok(scaleLine(line, 2).replace(/\s*\(14 oz\)/, '').includes(amount), `list: ${scaleLine(line, 2)} lacks ${amount}`);
+    assert.equal(cooked(line, `Add the ${name}.`, 2), `Add ${amount} ${name}.`, line);
+  }
+});
+
+test('an adjective between a number and its noun does not stop it changing; a number in words is left as written', () => {
+  assert.equal(cooked('1-2 eggs', 'Add 1-2 beaten eggs.', 2), 'Add 2-4 beaten eggs.');
+  assert.equal(cooked('2 eggs', 'Add 2 lightly beaten eggs.', 2), 'Add 4 lightly beaten eggs.');
+  assert.equal(cooked('1 cup water', 'Add two tablespoons of warm water.', 2), 'Add two tablespoons of warm water.');
+});
+
+test('a lowercase c is cups only before a food, and never anywhere near heat or cold', () => {
+  const kept = ['4 c', '27 c', 'Cool to 4 c.', 'Chill at 4 c', 'Proof at 27 c until doubled', 'Keep in the fridge at 4 c', 'Freezer: 4 c water', 'Water at 40 c, to proof', '120 c sugar syrup', 'Hold at 60 c for 1 hour', 'Set the oven to 90 c'];
+  for (const words of kept) {
+    assert.equal(scaleLine(words, 2), words);
+    assert.equal(scaleStepText(words, 2, []), words);
+  }
+  assert.equal(scaleLine('2 c flour', 2), '4 cups flour');
+  assert.equal(scaleStepText('Stir in 1 c. milk.', 2, []), 'Stir in 2 cups milk.');
+});
+
+test('a number too large to cook with is shown as written, never a crash', () => {
+  const huge = `1${'0'.repeat(307)}`;
+  for (const line of [`${huge} cups water`, `${huge} eggs`, '400,000 cups water', `${'9'.repeat(400)} g salt`]) {
+    assert.equal(scaleLine(line, 2), line);
+    assert.equal(scaleStepText(`Add ${line}.`, 2, []), `Add ${line}.`);
+    assert.doesNotThrow(() => cooked(line, 'Add the water.', 2));
+  }
+  const reading = { version: 1 as const, ingredients: [{ id: 'w', line: 0, quantity: 1e307, unit: 'cup', name: 'water', notes: null }], steps: [{ line: 0, uses: [{ ingredientId: 'w', share: 1 }] }] };
+  assert.doesNotThrow(() => cooked('water', 'Add the water.', 2, reading));
+});
+
+test('more spices and salty sauces say season to taste', () => {
+  const names = ['ras el hanout', 'dried ginger', 'allspice', 'mace', 'saffron', 'cardamom', 'sumac', "za'atar", 'curry paste', 'harissa', 'chile', 'chilli', 'cayenne', 'paprika',
+    'turmeric', 'cumin', 'coriander seed', 'fennel seed', 'fenugreek', 'asafoetida', 'MSG', 'kosher salt', 'sea salt', 'fish sauce', 'soy sauce'];
+  for (const name of names) assert.equal(seasonNote(name, 3), 'season to taste', name);
+});
+
+test('a yield under half or over a thousand offers the presets', () => {
+  for (const words of ['0.1 servings', '1/4', '1001']) assert.equal(servingsOf({ kind: 'written', yield: words }), null, words);
+});
+
+test('every demonstration recipe, written out, cooks with the amounts its list shows', () => {
+  let compared = 0;
+  for (const recipe of demoRecipes) {
+    if (recipe.content.kind !== 'linked') continue;
+    for (const { name, amount } of (recipe.content as Linked).ingredients) {
+      if (!('us' in amount)) continue;
+      const line = `${amount.us.value} ${amount.us.unit === 'each' ? '' : `${amount.us.unit} `}${name.toLowerCase()}`;
+      for (const factor of [0.5, 2, 3, 9 / 4]) {
+        const listed = scaleLine(line, factor);
+        const [said] = cookStep({ ingredients: line, steps: '' }, { id: 'written-0', instruction: `Add the ${name.toLowerCase()}.` }, factor).pieces.filter(piece => piece.amount);
+        assert.ok(said && listed.startsWith(said.amount!), `${recipe.title} x ${factor}: list "${listed}", cook "${said?.amount}"`);
+        assert.doesNotMatch(listed, /NaN|Infinity|undefined/);
+        compared++;
+      }
+    }
+  }
+  assert.ok(compared > 200, String(compared));
+});
+
+test('a dozen, a multiplied package and a size read the same in the list and in cook mode', () => {
+  assert.equal(scaleLine('1 dozen eggs', 2), '2 dozen eggs');
+  assert.equal(cooked('1 dozen eggs', 'Add the eggs.', 2), 'Add 2 dozen eggs.');
+  assert.equal(scaleLine('2 x 400g tins tomatoes', 2), '4 x 400g tins tomatoes');
+  assert.equal(cooked('2 x 400g tins tomatoes', 'Add the tomatoes.', 2), 'Add 4 tomatoes.');
+  assert.equal(scaleLine('8 x 8 inch foil', 2), '8 x 8 inch foil');
+  assert.doesNotMatch(cooked('2-inch piece ginger', 'Add the ginger.', 2), /gingers/);
 });
