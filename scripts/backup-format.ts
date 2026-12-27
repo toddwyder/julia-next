@@ -5,10 +5,11 @@
 // with its type ({"integerValue":"5"}, {"doubleValue":5}, {"timestampValue":"…"}). Nothing is
 // turned into a JavaScript value on the way, so a restore writes back the same types.
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, linkSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 export const SCHEMA_VERSION = 1;
+export const PROJECT_ID = /^[a-z][a-z0-9-]{4,29}$/;
 
 export type Value = Record<string, unknown>;
 export type Fields = Record<string, Value>;
@@ -20,8 +21,6 @@ export type Backup = {
   capturedAt: string;
   count: number;
   documents: StoredDocument[];
-  /** The file name the tool saved it under. Only a file that still has that name is ever pruned. */
-  savedAs?: string;
   sha256: string;
 };
 
@@ -43,9 +42,9 @@ export function canonical(value: unknown, indent = '', step = ''): string {
 
 const digest = (content: Omit<Backup, 'sha256'>) => createHash('sha256').update(canonical(content)).digest('hex');
 
-export function buildBackup(project: string, capturedAt: string, documents: StoredDocument[], savedAs?: string): Backup {
+export function buildBackup(project: string, capturedAt: string, documents: StoredDocument[]): Backup {
   const sorted = documents.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  const content = { schemaVersion: SCHEMA_VERSION, project, capturedAt, count: sorted.length, documents: sorted, ...(savedAs && { savedAs }) };
+  const content = { schemaVersion: SCHEMA_VERSION, project, capturedAt, count: sorted.length, documents: sorted };
   return { ...content, sha256: digest(content) };
 }
 
@@ -86,7 +85,22 @@ function brokenAt(text: string): number {
   return Buffer.byteLength(text.slice(0, at));
 }
 
-/** Refuses a file that is not a backup of this schema, or that changed since it was written. */
+/** A short name for something that must not be printed, such as a document id made from a title. */
+const shortHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 8);
+
+const onlyKeys = (value: unknown, allowed: string[]) => typeof value === 'object' && value !== null && !Array.isArray(value)
+  && Object.keys(value).every(key => allowed.includes(key));
+
+/** The moment as `Date.toISOString` writes it, and a real one. */
+function isCaptureTime(value: unknown): boolean {
+  const time = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) ? new Date(value) : undefined;
+  return time !== undefined && !Number.isNaN(time.getTime()) && time.toISOString() === value;
+}
+
+/**
+ * Refuses a file that is not a backup of this schema, that changed since it was written, or that
+ * holds anything but what a backup holds. No message quotes the file.
+ */
 export function parseBackup(text: string): Backup {
   let read: unknown;
   try {
@@ -95,12 +109,17 @@ export function parseBackup(text: string): Backup {
     throw new Error(`The file is not valid JSON at byte ${brokenAt(text)}`);
   }
   const { sha256, ...content } = (read ?? {}) as Backup;
-  if (content.schemaVersion !== SCHEMA_VERSION) {
-    const found = typeof content.schemaVersion === 'number' ? content.schemaVersion : 'none';
-    throw new Error(`This backup has schema version ${found}; this restore reads version ${SCHEMA_VERSION}`);
-  }
+  if (content.schemaVersion !== SCHEMA_VERSION) throw new Error(`This is not a backup of schema version ${SCHEMA_VERSION}, the one read here`);
   if (digest(content) !== sha256) throw new Error('The SHA-256 does not match: the file is damaged or was edited');
-  if (!Array.isArray(content.documents) || content.documents.length !== content.count) throw new Error('The document count does not match the file');
+  // `savedAs` is in files an earlier version wrote; nothing reads it now.
+  const { savedAs, ...known } = content as Omit<Backup, 'sha256'> & { savedAs?: unknown };
+  if (!onlyKeys(known, ['schemaVersion', 'project', 'capturedAt', 'count', 'documents']) || (savedAs !== undefined && typeof savedAs !== 'string')) {
+    throw new Error('The file holds something a backup does not');
+  }
+  if (typeof known.project !== 'string' || !PROJECT_ID.test(known.project)) throw new Error('The file names no valid project');
+  if (!isCaptureTime(known.capturedAt)) throw new Error('The file has no valid capture time');
+  if (!Array.isArray(known.documents) || known.documents.length !== known.count) throw new Error('The document count does not match the file');
+  if (!known.documents.every(document => onlyKeys(document, ['path', 'fields']))) throw new Error('A document in the file holds something a backup does not');
   return { ...content, sha256 };
 }
 
@@ -239,7 +258,7 @@ export function checkDocuments(documents: StoredDocument[], project: string): vo
     if (nameSize(document.path) + size + 32 > MAX_DOCUMENT) throw fail('is larger than Firestore allows');
     // Written out as a request it can be many times its size in Firestore.
     if (Buffer.byteLength(canonical({ writes: [writeOf(project, document as StoredDocument)] })) > MAX_REQUEST) {
-      throw new Error(`Document ${document.path} is too large to send in one request`);
+      throw fail(`is too large to send in one request (id hash ${shortHash(document.path)})`);
     }
   });
 }
@@ -287,8 +306,6 @@ const DRAFT_NAME = /^\.julia-draft-[0-9a-f]{16}\.tmp$/;
 
 const dayOf = (name: string) => DAILY_NAME.exec(name)?.[1];
 const runOf = (name: string) => Number(DAILY_NAME.exec(name)?.[2] ?? 1);
-/** Oldest first. */
-const byAge = (a: string, b: string) => dayOf(a)!.localeCompare(dayOf(b)!) || runOf(a) - runOf(b);
 const dailyNames = (directory: string) => (existsSync(directory) ? readdirSync(directory).filter(name => DAILY_NAME.test(name)) : []);
 
 /** The names a new backup of `date` may take, each later than any there is. */
@@ -356,27 +373,79 @@ function readBackup(path: string): Backup | undefined {
   }
 }
 
-/** The newest daily backup of this project in a folder. */
+/** The newest whole backup of this project in a folder, whatever the file is called. */
 function newestBackup(directory: string, project: string): Backup | undefined {
-  for (const name of dailyNames(directory).toSorted(byAge).reverse()) {
-    const backup = readBackup(join(directory, name));
-    if (backup?.project === project) return backup;
+  let newest: Backup | undefined;
+  for (const entry of existsSync(directory) ? readdirSync(directory, { withFileTypes: true }) : []) {
+    const backup = entry.isFile() ? readBackup(join(directory, entry.name)) : undefined;
+    if (backup?.project === project && (!newest || backup.capturedAt > newest.capturedAt)) newest = backup;
   }
-  return undefined;
+  return newest;
 }
 
 /**
- * Whether a library of `recipes` recipes has shrunk too far to be saved, against the last backup
- * in the folder: losing all of them or more than a fifth is refused unless `allowShrink`.
+ * Whether a library of `recipes` recipes has shrunk too far to be saved. Unless `allowShrink`,
+ * one with no recipes is refused, and so is one with over a fifth fewer than the newest backup
+ * in the folder.
  */
 export function shrinkCheck(directory: string, project: string, recipes: number, allowShrink: boolean): { previous: number | null; refusal?: string } {
   const last = newestBackup(directory, project);
   const previous = last ? recipeCount(last.documents) : null;
-  const lost = (previous ?? 0) - recipes;
-  if (!allowShrink && previous && lost > 0 && (recipes === 0 || lost * 5 > previous)) {
-    return { previous, refusal: `The library has ${recipes} recipes and the last backup has ${previous}. If they were deleted on purpose, add --allow-shrink` };
+  const shrunk = recipes === 0 || (previous !== null && (previous - recipes) * 5 > previous);
+  if (!allowShrink && shrunk) {
+    return { previous, refusal: `The library has ${recipes} recipes and the last backup has ${previous ?? 'none to compare'}. If they were deleted on purpose, add --allow-shrink` };
   }
   return { previous };
+}
+
+/**
+ * A folder held open. `at` reaches that very folder even if its path is later given to another,
+ * so nothing is ever written or deleted in a replacement; `replaced` says whether that happened.
+ */
+export type Folder = { path: string; at: string; replaced: () => boolean; close: () => void };
+
+export function openFolder(path: string): Folder {
+  const held = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
+  return {
+    path,
+    at: `/proc/self/fd/${held}`,
+    replaced: () => {
+      const now = statSync(path, { throwIfNoEntry: false });
+      const then = fstatSync(held);
+      return !now || now.dev !== then.dev || now.ino !== then.ino;
+    },
+    close: () => closeSync(held),
+  };
+}
+
+/** Which files this tool wrote into a folder, each with the checksum it wrote. */
+const RECORD = '.julia-written.json';
+
+function writtenHere(directory: string): Record<string, string> {
+  const path = join(directory, RECORD);
+  if (!lstatSync(path, { throwIfNoEntry: false })) return {};
+  try {
+    const { julia, files } = JSON.parse(readFileSync(path, 'utf8'));
+    if (julia === 'written' && typeof files === 'object' && files !== null) return files as Record<string, string>;
+  } catch {
+    // Not JSON: not this tool's record either.
+  }
+  throw new Error(`${join(directory, RECORD)} is not this tool's record of what it wrote; it is left alone`);
+}
+
+/** Replaces the record, which is this tool's own file, whole or not at all. */
+function saveRecord(directory: string, files: Record<string, string>): void {
+  const draft = join(directory, `.julia-draft-${randomBytes(8).toString('hex')}.tmp`);
+  try {
+    writeFileSync(draft, canonical({ julia: 'written', files }), { mode: 0o600, flag: 'wx' });
+    renameSync(draft, join(directory, RECORD));
+  } finally {
+    rmSync(draft, { force: true });
+  }
+}
+
+export function record(directory: string, name: string, sha256: string): void {
+  saveRecord(directory, { ...writtenHere(directory), [name]: sha256 });
 }
 
 /** Whether a path would land in this checkout, or another of this app, by whatever links. */
@@ -403,26 +472,40 @@ export function insideCheckout(path: string, checkout: string): boolean {
 export const BACKUP_FOLDER = ['.local', 'state', 'julia-backups'];
 
 /**
- * Deletes old daily backups from the default folder under `home`: only whole, checksummed backups
- * of `project` that this tool saved under the name they still have. Anything else stays, and
- * nothing is deleted if a link is on the way there.
+ * Deletes old daily backups from the default folder under `home`: only those recorded as written
+ * there, still holding what was written. Anything else stays, a copy brought in from elsewhere
+ * included, and nothing is deleted if a link is on the way or the folder is no longer `held`.
  */
-export function prune(home: string, daily: number, project: string): string[] {
+export function prune(home: string, daily: number, project: string, held?: Folder): string[] {
   let directory = home;
   for (const part of BACKUP_FOLDER) {
     directory = join(directory, part);
     if (lstatSync(directory).isSymbolicLink()) throw new Error(`${directory} is a link, so nothing is deleted`);
   }
   if (realpathSync(directory) !== join(realpathSync(home), ...BACKUP_FOLDER)) throw new Error(`${directory} is reached through a link, so nothing is deleted`);
-  const ours = (name: string) => {
-    const backup = readBackup(join(directory, name));
-    return backup?.project === project && backup.savedAs === name;
-  };
-  const backups = readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isFile() && DAILY_NAME.test(entry.name) && ours(entry.name));
-  return expired(backups.map(entry => entry.name), daily).filter(name => {
-    // Read again now: the file may not be the one that was listed.
-    if (!ours(name)) return false;
-    unlinkSync(join(directory, name));
-    return true;
-  });
+  const folder = held ?? openFolder(directory);
+  try {
+    const unchanged = () => {
+      if (folder.replaced()) throw new Error(`${directory} was replaced during the run, so nothing more is deleted`);
+    };
+    unchanged();
+    const written = writtenHere(folder.at);
+    const ours = (name: string) => {
+      const backup = readBackup(join(folder.at, name));
+      return backup?.project === project && backup.sha256 === written[name];
+    };
+    const backups = Object.keys(written).filter(name => DAILY_NAME.test(name) && ours(name));
+    const deleted = expired(backups, daily).filter(name => {
+      // Looked at again now: neither the folder nor the file may be the one that was listed.
+      unchanged();
+      if (!ours(name)) return false;
+      unlinkSync(join(folder.at, name));
+      return true;
+    });
+    for (const name of deleted) delete written[name];
+    if (deleted.length) saveRecord(folder.at, written);
+    return deleted;
+  } finally {
+    if (!held) folder.close();
+  }
 }
