@@ -5,7 +5,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 
-import { askSite, fetchRecipePage, isPublicAddress } from './fetch-recipe-page.ts';
+import { askingElsewhere, askSite, fetchRecipePage, isPublicAddress, type Ask, type PageResult, type Reply } from './fetch-recipe-page.ts';
+import { requestsFor } from './other-sources.ts';
 
 // A small recipe site on this machine. The guard refuses it unless a test asks
 // for local pages, and even then lets through 127.0.0.1 alone.
@@ -154,4 +155,51 @@ test('the site itself gets no longer than the whole import has', async () => {
   const started = Date.now();
   assert.equal(await status('/slow', { totalLimitMs: 200 }), 'timeout');
   assert.ok(Date.now() - started < 3000);
+});
+
+// What is made of each reply when a site has refused. Nothing here asks anyone: the replies are data.
+const PAGE = 'https://kitchen.example/recipes/lantern-bean-stew';
+const REFUSED: PageResult = { status: 'blocked' };
+const COPY = `https://web.archive.org/web/20260312090000id_/${PAGE}`;
+const LISTING = JSON.stringify({ archived_snapshots: { closest: { timestamp: '20260312090000', url: `http://web.archive.org/web/20260312090000/${PAGE}` } } });
+const recipeAt = (canonical: string, name: string) => `<link rel="canonical" href="${canonical}"><script type="application/ld+json">${JSON.stringify({
+  '@type': 'Recipe', name, recipeIngredient: ['1 cup lantern beans'], recipeInstructions: ['Simmer the beans.'],
+})}</script>`;
+
+function followed(...replies: ([string, string] | null)[]) {
+  const steps = askingElsewhere(requestsFor(PAGE)!, new URL(PAGE), REFUSED);
+  const asked: Ask[] = [];
+  let step = steps.next();
+  while (!step.done) {
+    asked.push(step.value);
+    const sent = replies[asked.length - 1];
+    step = steps.next(sent ? { url: new URL(sent[0]), text: sent[1] } satisfies Reply : null);
+  }
+  return { sources: asked.map(ask => ask.source), addresses: asked.map(ask => ask.address), result: step.value };
+}
+
+test('a reader page that names the page asked for is used, and nothing else is asked', () => {
+  const { sources, result } = followed(['https://r.jina.ai/', recipeAt(PAGE, 'Lantern Bean Stew')]);
+  assert.deepEqual(sources, ['reader']);
+  assert.equal(result.draft?.title, 'Lantern Bean Stew');
+});
+
+test('a reader page that names a different page is turned down, and the archive is asked', () => {
+  const substitute = recipeAt('https://kitchen.example/recipes/plum-tart', 'Plum Tart');
+  const { sources, result } = followed(['https://r.jina.ai/', substitute], null);
+  assert.deepEqual(sources, ['reader', 'archive']);
+  assert.equal(result, REFUSED);
+});
+
+test('when the reader gives nothing, the archive\'s copy is asked for and used', () => {
+  const { sources, addresses, result } = followed(null, ['https://archive.org/', LISTING], [COPY, recipeAt(PAGE, 'Lantern Bean Stew')]);
+  assert.deepEqual(sources, ['reader', 'archive', 'archive']);
+  assert.equal(addresses[2], COPY);
+  assert.equal(result.status === 'recipe' && result.via, 'archive');
+});
+
+test('when neither has it, the site\'s refusal is the answer', () => {
+  for (const replies of [[null, null], [null, ['https://archive.org/', '{}']], [null, ['https://archive.org/', LISTING], null]] as const) {
+    assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result, REFUSED);
+  }
 });

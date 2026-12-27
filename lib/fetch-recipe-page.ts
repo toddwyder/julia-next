@@ -219,57 +219,68 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
   }
 }
 
-type Answer = { url: URL; status: number; text: string | null };
-type Ask = (source: Source, address: string, headers?: Record<string, string>) => Promise<Answer | null>;
+/** One request to another source. */
+export type Ask = { source: Source; address: string; headers?: Record<string, string> };
+/** What came back: where from, and the text of a successful answer. `null` when nothing did. */
+export type Reply = { url: URL; text: string | null } | null;
+
+/**
+ * What to ask the other sources about a refused page, one request at a time, and
+ * what to make of each reply. No network here: the caller asks. It ends with the
+ * recipe, or with `refused` when nobody has it.
+ */
+export function* askingElsewhere(requests: NonNullable<ReturnType<typeof requestsFor>>, page: URL, refused: PageResult): Generator<Ask, PageResult, Reply> {
+  // Quickest first. The page's own HTML, fetched without running it, so the recipe data is still there.
+  const read = yield { source: 'reader', address: requests.reader, headers: { 'X-Return-Format': 'html', 'X-Engine': 'direct' } };
+  // The reader follows redirects out of sight, so its page must say which page it is.
+  const fromReader = read?.text && namesPage(read.text, requests.address) ? recipeFrom(read.text, page, 'reader', { from: 'reader' }) : null;
+  if (fromReader) return fromReader;
+
+  const listing: Ask = { source: 'archive', address: requests.listing, headers: { Accept: 'application/json' } };
+  let listed = (yield listing)?.text ?? '';
+  // The index often gives up on its own search and says so; asking again usually works.
+  if (/"error"\s*:/.test(listed)) listed = (yield listing)?.text ?? '';
+  const copy = listedCopy(listed, requests.address);
+  const saved: Reply = copy ? yield { source: 'archive', address: copy } : null;
+  // A copy can redirect to whatever the site redirected to on the day it was captured.
+  const captured = saved?.text ? capturedAt(saved.url, requests.address) : null;
+  return (saved?.text && captured ? recipeFrom(saved.text, page, 'archive', { from: 'archive', captured }) : null) ?? refused;
+}
 
 const pacing = createPacing();
+const SOURCE_LIMIT_MS: Record<Source, number> = { reader: READER_LIMIT_MS, archive: TOTAL_LIMIT_MS };
 
-async function askElsewhere(page: URL, pasted: string, deadline: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult | null> {
-  const requests = requestsFor(pasted, page);
-  if (!requests) return null;
-  const asker = (signal: AbortSignal): Ask => async (source, address, headers) => {
-    if (!pacing.take(source)) return null;
+async function send({ source, address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
+  if (signal.aborted || !pacing.take(source)) return null;
+  try {
     const opened = await open(new URL(address), { signal, allowLocalPages, headers });
     if (!opened) return null;
     const { url, response } = opened;
     const status = response.statusCode!;
     pacing.answered(source, status, response.headers['retry-after']);
-    if (status >= 200 && status < 300) return { url, status, text: await pageText(response, maxBytes) };
+    if (status >= 200 && status < 300) return { url, text: await pageText(response, maxBytes) };
     response.destroy();
-    return { url, status, text: null };
-  };
-
-  const fromReader = async (ask: Ask) => {
-    // The page's own HTML, fetched without running it, so the recipe data is still there.
-    const answer = await ask('reader', requests.reader, { 'X-Return-Format': 'html', 'X-Engine': 'direct' });
-    // The reader follows redirects out of sight, so its page must say which page it is.
-    return answer?.text && namesPage(answer.text, requests.address) ? recipeFrom(answer.text, page, 'reader', { from: 'reader' }) : null;
-  };
-  const fromArchive = async (ask: Ask) => {
-    const list = async () => (await ask('archive', requests.listing, { Accept: 'application/json' }))?.text ?? '';
-    let listed = await list();
-    // The index often gives up on its own search and says so; asking again usually works.
-    if (/"error"\s*:/.test(listed)) listed = await list();
-    const copy = listedCopy(listed, requests.address);
-    const answer = copy ? await ask('archive', copy) : null;
-    // A copy can redirect to whatever the site redirected to on the day it was captured.
-    const captured = answer?.text ? capturedAt(answer.url, requests.address) : null;
-    return answer?.text && captured ? recipeFrom(answer.text, page, 'archive', { from: 'archive', captured }) : null;
-  };
-
-  // Quickest first.
-  for (const [source, limitMs] of [[fromReader, READER_LIMIT_MS], [fromArchive, TOTAL_LIMIT_MS]] as const) {
-    if (deadline.aborted) break;
-    const signal = AbortSignal.any([deadline, AbortSignal.timeout(limitMs)]);
-    try {
-      const found = await source(asker(signal));
-      if (found) return found;
-    } catch (error) {
-      // This source failed to answer; the next one may not.
-      if (!signal.aborted && typeof (error as NodeJS.ErrnoException).code !== 'string') throw error;
-    }
+    return { url, text: null };
+  } catch (error) {
+    // This source failed to answer; the next one may not.
+    if (!signal.aborted && typeof (error as NodeJS.ErrnoException).code !== 'string') throw error;
+    return null;
   }
-  return null;
+}
+
+async function askElsewhere(site: SiteAnswer & { askElsewhere: URL }, deadline: AbortSignal, limits: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult> {
+  const requests = requestsFor(site.pasted!, site.askElsewhere);
+  if (!requests) return site.result;
+  const steps = askingElsewhere(requests, site.askElsewhere, site.result);
+  // Each source's time starts when it is first asked.
+  const signals: Partial<Record<Source, AbortSignal>> = {};
+  let step = steps.next();
+  while (!step.done) {
+    const { source } = step.value;
+    const signal = signals[source] ??= AbortSignal.any([deadline, AbortSignal.timeout(SOURCE_LIMIT_MS[source])]);
+    step = steps.next(await send(step.value, signal, limits));
+  }
+  return step.value;
 }
 
 type Options = {
@@ -288,6 +299,5 @@ export async function fetchRecipePage(address: unknown, {
   const deadline = AbortSignal.timeout(totalLimitMs);
   const site = await askSite(address, { signal: AbortSignal.any([deadline, AbortSignal.timeout(timeLimitMs)]), allowLocalPages, maxBytes });
   if (!site.askElsewhere || allowLocalPages) return site.result;
-  // When nobody else has it either, what the site said is the answer.
-  return await askElsewhere(site.askElsewhere, site.pasted!, deadline, { allowLocalPages, maxBytes }) ?? site.result;
+  return askElsewhere({ ...site, askElsewhere: site.askElsewhere }, deadline, { allowLocalPages, maxBytes });
 }

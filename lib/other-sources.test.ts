@@ -55,9 +55,28 @@ test('a path that may hold someone\'s way in is asked about nowhere', () => {
 test('an ordinary readable address is still asked about', () => {
   for (const path of [
     'recipes/some-recipe-name/', 'the-food-lab-best-chocolate-chip-cookie-recipe/', 'recipe/10813/best-chocolate-chip-cookies/',
-    'recipes/13722-marcella-hazan-s-tomato-sauce-with-onion-and-butter', 'rezepte/745721177147257/Lasagne.html', 'recipes/easy_chocolate_cake_31070',
-    '2014/03/29/30-minute-chicken-parmesan', 'recipes/perfect_guacamole', 'ricette/Spaghetti-alla-Carbonara.html', 'recipes/keys-lime-pie', 'recipes/~ada/stew',
+    'recipes/13722-marcella-hazan-s-tomato-sauce-with-onion-and-butter', 'recipes/easy_chocolate_cake_31070',
+    '2014/03/29/30-minute-chicken-parmesan', 'recipes/banana-bread-recipe-8649165', 'recipes/perfect_guacamole', 'ricette/Spaghetti-alla-Carbonara.html', 'recipes/keys-lime-pie', 'recipes/~ada/stew',
   ]) assert.ok(requestsFor(`https://www.kitchen.example/${path}`), path);
+});
+
+test('a long number is taken for an access code, wherever it sits in the path', () => {
+  refused(['recipes/8427365105', 'recipes/8427365', '8427365105/lantern-bean-stew', 'recipes/8427365105.html', 'recipes/8427-365-105', 'recipes/id8427365105', 'rezepte/745721177147257/Lasagne.html']
+    .map(path => `https://kitchen.example/${path}`));
+  for (const path of ['recipe/236000/lantern-bean-stew', '2026/lantern-bean-stew']) assert.ok(requestsFor(`https://kitchen.example/${path}`), path);
+});
+
+test('the one site known to number its recipes at length is still asked about, for those pages only', () => {
+  assert.ok(requestsFor('https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html'));
+  refused(['https://www.chefkoch.de/konto/745721177147257/Lasagne.html', 'https://www.chefkoch.de/rezepte/745721177147257/8427365105', 'https://chefkoch.example/rezepte/745721177147257/Lasagne.html']);
+});
+
+test('a subdomain that could be a code means nobody is asked', () => {
+  refused(['8427365105', 'x8427365105', '84273651.www', 'ada-lovelace', 'qzkvjxwpltr', 'www2'].map(label => `https://${label}.kitchen.example/lantern-bean-stew`));
+  refused(['https://8427365105.kitchen.co.uk/lantern-bean-stew', 'https://93.184.216.34/lantern-bean-stew']);
+  for (const host of ['kitchen.example', 'www.kitchen.example', 'cooking.kitchen.example', 'www.de.kitchen.example', 'lantern-kitchen.co.uk', 'www.bestrecipes.com.au']) {
+    assert.ok(requestsFor(`https://${host}/lantern-bean-stew`), host);
+  }
 });
 
 test('a host on the skip list is not asked about anywhere else, subdomains included', () => {
@@ -83,6 +102,22 @@ test('a page from the reader is believed only when it declares, in full, that it
     og('https://kitchen.example/recipes/plum-tart'), canonical('https://kitchen.example/recipes/plum-tart') + og(PAGE), canonical('/recipes/lantern-bean-stew') + og(PAGE),
     '<head><title>Lantern Bean Stew</title></head>', '', `<a rel="canonical" href="${PAGE}">link</a>`,
   ]) assert.equal(namesPage(html, PAGE), false, html);
+});
+
+test('only the tags a browser would act on say which page it is', () => {
+  const link = (href: string) => `<link rel="canonical" href="${href}">`;
+  const asked = link(PAGE), other = link('https://kitchen.example/recipes/plum-tart');
+  for (const hidden of [
+    `<!-- ${asked} -->`, `<template>${asked}</template>`, `<template><template></template>${asked}</template>`, `<script>const tag = '${asked}';</script>`,
+    `<style>/* ${asked} */</style>`, `<noscript>${asked}</noscript>`, `<textarea>${asked}</textarea>`, `<div title='${asked}'></div>`, `<!x ${asked}`,
+  ]) {
+    assert.equal(namesPage(`<head>${hidden}${other}</head>`, PAGE), false, hidden);
+    assert.equal(namesPage(`<head>${hidden}</head>`, PAGE), false, `${hidden} alone`);
+    assert.equal(namesPage(`<head>${hidden}${asked}</head>`, PAGE), true, `${hidden} before the real one`);
+  }
+  assert.equal(namesPage(`<script>const open = '<!--';</script>${asked}`, PAGE), true);
+  assert.equal(namesPage(`<!-- <script> -->${asked}`, PAGE), true);
+  assert.equal(namesPage(`${asked}${other}`, PAGE), false, 'two that disagree');
 });
 
 test('a saved copy is taken only when the archive says it is of the same page', () => {
