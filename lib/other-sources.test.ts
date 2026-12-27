@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { capturedAt, createPacing, listedCopy, requestsFor } from './other-sources.ts';
+import { capturedAt, createPacing, listedCopy, namesPage, requestsFor } from './other-sources.ts';
 
 // Every address, listing and time here is made up.
 const PAGE = 'https://kitchen.example/recipes/lantern-bean-stew';
@@ -10,19 +10,34 @@ const sent = (address: string) => {
   return requests && decodeURIComponent(`${requests.address} ${requests.reader} ${requests.listing}`);
 };
 
-test('nobody else is told a link\'s sign-in, share token or fragment', () => {
-  const said = sent('https://ada:hunter2@kitchen.example/recipes/lantern-bean-stew?share=SECRET-TOKEN&utm_source=x#SECRET-PART');
+test('nobody else is told a link\'s sign-in, tracking marks or fragment', () => {
+  const said = sent('https://ada:hunter2@kitchen.example/recipes/lantern-bean-stew?utm_source=x&fbclid=SECRET1&gclid=SECRET2&ref=SECRET3#SECRET-PART');
   assert.ok(said?.includes(PAGE));
-  assert.doesNotMatch(said!, /ada|hunter2|SECRET|share=|utm_|\?share/);
+  assert.doesNotMatch(said!, /ada|hunter2|SECRET|utm_|clid|ref=/);
 });
 
-test('a page that only its query names is not asked about anywhere else', () => {
+test('a link with any other query is asked about nowhere, since the query may choose the recipe', () => {
   for (const address of [
-    'https://kitchen.example/?p=123', 'https://kitchen.example/recipe.php?id=123', 'https://kitchen.example/view-recipe?recipe=123',
-    'https://kitchen.example/recipes/show?token=SECRET', 'https://kitchen.example/12345?k=SECRET',
+    `${PAGE}?share=SECRET`, `${PAGE}?variant=2`, `${PAGE}?print`, 'https://kitchen.example/?p=123', 'https://kitchen.example/recipes/lantern-bean-stew?id=9&utm_source=x',
   ]) assert.equal(requestsFor(new URL(address)), null, address);
-  assert.equal(requestsFor(new URL('https://kitchen.example/12345?utm_medium=x'))?.address, 'https://kitchen.example/12345');
-  assert.equal(requestsFor(new URL('https://kitchen.example/recipes/10813/bean-stew/?id=9'))?.address, 'https://kitchen.example/recipes/10813/bean-stew/');
+  // The pasted link counts too, when the site sent it on to an address without its query.
+  assert.equal(requestsFor(new URL(PAGE), [], new URL(`${PAGE}?id=9`)), null);
+});
+
+test('a path that may hold someone\'s share token is asked about nowhere', () => {
+  for (const path of [
+    'r/AbC123dEf456GhI789', 'recipes/qzkvjxwpltrmnbvc', 'recipes/a1b2c3d4e5f6a7b8', 'view/Xk9_fQ2-mZ7pLw4T',
+    'recipes/1401d418-ac0b-4b50-ad09-c6f1243fb992', 'recipes/bean-stew-9f8a7b6c5d4e3f2a',
+    'share/abc', 's/abc', 'invite/abc', 'private/bean-stew', 'shared/bean-stew', 't/abc', 'u/ada/lantern-bean-stew', 'Share/abc',
+  ]) assert.equal(requestsFor(new URL(`https://kitchen.example/${path}`)), null, path);
+});
+
+test('an ordinary readable address is still asked about', () => {
+  for (const path of [
+    'recipes/lantern-bean-stew', 'the-food-lab-best-chocolate-chip-cookie-recipe/', 'recipe/10813/best-chocolate-chip-cookies/',
+    'recipes/13722-marcella-hazan-s-tomato-sauce-with-onion-and-butter', 'rezepte/745721177147257/Lasagne.html', 'recipes/easy_chocolate_cake_31070',
+    '2014/03/29/30-minute-chicken-parmesan', 'recipes/perfect_guacamole', 'ricette/Spaghetti-alla-Carbonara.html', 'recipes/cr%C3%A8me-br%C3%BBl%C3%A9e-classique',
+  ]) assert.ok(requestsFor(new URL(`https://kitchen.example/${path}`)), path);
 });
 
 test('a host on the skip list is not asked about anywhere else, subdomains included', () => {
@@ -32,6 +47,19 @@ test('a host on the skip list is not asked about anywhere else, subdomains inclu
 });
 
 const listing = (original: string) => JSON.stringify({ archived_snapshots: { closest: { timestamp: '20260312090000', url: `http://web.archive.org/web/20260312090000/${original}` } } });
+
+test('a page from the reader is believed only when it names itself as the page asked for', () => {
+  const canonical = (href: string) => `<head><link href="${href}" rel="canonical"></head>`;
+  const og = (url: string) => `<head><meta property="og:url" content="${url}" /></head>`;
+  for (const html of [canonical(PAGE), canonical('http://www.kitchen.example/recipes/lantern-bean-stew/'), canonical('/recipes/lantern-bean-stew'), og(PAGE), canonical(`${PAGE}?amp;utm_source=x`)]) {
+    assert.equal(namesPage(html, PAGE), true, html);
+  }
+  for (const html of [
+    canonical('https://kitchen.example/recipes/plum-tart'), canonical('https://elsewhere.example/recipes/lantern-bean-stew'), canonical('https://kitchen.example/'),
+    og('https://kitchen.example/recipes/plum-tart'), canonical('https://kitchen.example/recipes/plum-tart') + og(PAGE),
+    '<head><title>Lantern Bean Stew</title></head>', '', `<a rel="canonical" href="${PAGE}">link</a>`,
+  ]) assert.equal(namesPage(html, PAGE), false, html);
+});
 
 test('a saved copy is taken only when the archive says it is of the same page', () => {
   const copy = `https://web.archive.org/web/20260312090000id_/${PAGE}`;
@@ -73,6 +101,18 @@ test('a source that says to slow down is left alone for as long as it says', () 
   pass(299);
   assert.equal(pacing.take('archive'), false);
   pass(2);
+  assert.equal(pacing.take('archive'), true);
+});
+
+test('a later, shorter wait does not cut an earlier one short', () => {
+  const { pacing, pass } = clock();
+  pacing.answered('archive', 429, '600');
+  pass(10);
+  pacing.answered('archive', 429, '5');
+  pacing.answered('archive', 429);
+  pass(580);
+  assert.equal(pacing.take('archive'), false);
+  pass(11);
   assert.equal(pacing.take('archive'), true);
 });
 

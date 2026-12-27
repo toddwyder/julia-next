@@ -1,10 +1,10 @@
 import { after } from 'next/server';
 
 import { captureApplicationError, sendAxiomEvent } from '../../../lib/delivery-events.js';
-import { fetchRecipePage } from '../../../lib/fetch-recipe-page.ts';
 import { EMULATED } from '../../../lib/firebase-project.ts';
 import { householdMemberStatus } from '../../../lib/household-member.ts';
 import { importDeadline } from '../../../lib/import-deadline.ts';
+import { importFromRequest } from '../../../lib/import-request.ts';
 import { recipePreviewEnabled } from '../../../lib/recipe-preview-mode.js';
 
 // Far above `IMPORT_MS`, so the platform never cuts an import off before Julia has answered it.
@@ -22,10 +22,9 @@ export async function POST(request: Request) {
     const status = await householdMemberStatus(request, deadline.within(5000));
     if (status !== 200) return new Response(null, { status });
   }
-  const body = await request.json().catch(() => null);
-  let result: Awaited<ReturnType<typeof fetchRecipePage>> | { status: 'failed'; draft?: undefined; via?: undefined };
+  let result: Awaited<ReturnType<typeof importFromRequest>> | { status: 'failed'; draft?: undefined; via?: undefined };
   try {
-    result = await fetchRecipePage(body?.url, { allowLocalPages: EMULATED, totalLimitMs: deadline.within(16_000) });
+    result = await importFromRequest(request, deadline, { allowLocalPages: EMULATED });
   } catch (error) {
     after(() => captureApplicationError(error, { routePath: '/api/recipe-import', routeType: 'route' }));
     result = { status: 'failed' };

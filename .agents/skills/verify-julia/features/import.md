@@ -35,6 +35,6 @@ Press `Import` in the masthead, or beside `Add recipe` under the search box on a
 - A preview keeps imports in this browser under `julia.practice-library.v1`. It is never `julia.recipes.v1`, because signing in moves that key into the household library.
 - Next keeps a page's state while another page is on screen. Leaving Import forgets the half-finished import, so it is not there on return.
 - `/api/recipe-import` reads 127.0.0.1 only when the app runs against the emulators. A local server started with `JULIA_PREVIEW_DEMO=1` alone refuses it, like every other private address.
-- A refused page is also asked of other sources (`lib/other-sources.ts`). A local run against the emulators asks none of them, and no test stands in for them: `pnpm live-check` with a refused link is what drives that path.
+- A refused page is also asked of other sources (`lib/other-sources.ts`), unless its link has a query or its path may hold a share token. A local run against the emulators asks none of them, and no test stands in for them: `pnpm live-check` with a refused link is what drives that path.
 - On a preview anyone may ask for a page to be read. Elsewhere only a household member may.
 - Whether a real site lets Julia read it depends on where the server is, so check that on a preview, not on a local server.

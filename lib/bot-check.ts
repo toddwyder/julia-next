@@ -1,7 +1,7 @@
 // A bot check sometimes arrives as an ordinary successful page. It is only ever
 // asked of a page that held no recipe.
 
-const TITLE = /^\s*(?:just a moment\b(?=\W*$)|attention required|are you (?:a )?(?:human|robot)|(?:please )?verify (?:that )?you(?: are|'re) (?:a )?human|.*security (?:check|checkpoint)\s*$|access denied|captcha\b)/i;
+const TITLE = /^\s*(?:checking (?:if |that )?(?:your browser|the site connection)|just a moment\b(?=\W*$)|attention required|are you (?:a )?(?:human|robot)|(?:please )?verify (?:that )?you(?: are|'re) (?:a )?human|.*security (?:check|checkpoint)\s*$|access denied|captcha\b)/i;
 const WORDS = /verify(?:ing)? (?:that )?you(?: are|'re) (?:a )?human|checking your browser|complete the captcha|are you a robot|press (?:and|&) hold|unusual traffic from your/i;
 // A check says a few lines. A page about something says far more.
 const ALL_BUT_EMPTY = 1000;

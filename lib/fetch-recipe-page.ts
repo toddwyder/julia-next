@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw } from 'node:zlib';
 
 import { looksLikeBotCheck } from './bot-check.ts';
-import { capturedAt, createPacing, listedCopy, requestsFor, type Source } from './other-sources.ts';
+import { capturedAt, createPacing, listedCopy, namesPage, requestsFor, type Source } from './other-sources.ts';
 import { readRecipePage, type Draft } from './recipe-import.js';
 import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 
@@ -177,13 +177,17 @@ type SiteAnswer = {
   result: PageResult;
   /** The page's address, when the site would not give the page and another source may. */
   askElsewhere?: URL;
+  /** The link as given, before any redirect. */
+  pasted?: URL;
 };
 
 export async function askSite(address: unknown, { signal, allowLocalPages, maxBytes }: Asking & { maxBytes: number }): Promise<SiteAnswer> {
   let url: URL | undefined;
+  let pasted: URL | undefined;
+  const elsewhere = (result: PageResult): SiteAnswer => ({ result, askElsewhere: url, pasted });
   try {
     if (typeof address !== 'string') throw new RefusedAddress();
-    url = pageAddress(address, undefined, allowLocalPages);
+    url = pasted = pageAddress(address, undefined, allowLocalPages);
     const opened = await open(url, { signal, allowLocalPages });
     if (!opened) return { result: { status: 'unreachable' } };
     const { response } = opened;
@@ -193,7 +197,7 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
       const html = await pageText(response, maxBytes);
       const found = recipeFrom(html, url, 'site');
       if (found) return { result: found };
-      return looksLikeBotCheck(html) ? { result: { status: 'blocked' }, askElsewhere: url } : { result: { status: 'no-recipe' } };
+      return looksLikeBotCheck(html) ? elsewhere({ status: 'blocked' }) : { result: { status: 'no-recipe' } };
     }
     const final = refused === 'not-found' || refused === 'not-a-page' || FINAL_REFUSALS.has(response.statusCode!);
     // Some refusals still send the page, with the recipe in its code.
@@ -201,15 +205,15 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
       ? await pageText(response, maxBytes).then(html => recipeFrom(html, url!, 'refused-page'), () => null)
       : null;
     response.destroy();
-    return sent ? { result: sent } : { result: { status: refused }, askElsewhere: final ? undefined : url };
+    return sent ? { result: sent } : final ? { result: { status: refused } } : elsewhere({ status: refused });
   } catch (error) {
-    if (signal.aborted) return { result: { status: 'timeout' }, askElsewhere: url };
+    if (signal.aborted) return elsewhere({ status: 'timeout' });
     const { code } = error as NodeJS.ErrnoException;
     if (code === 'REFUSED_ADDRESS') return { result: { status: 'bad-address' } };
     if (code === 'ENOTFOUND') return { result: { status: 'not-found' } };
     // Every failure of the connection, its certificate or its compression
     // carries a code. Anything without one is a fault in Julia.
-    if (typeof code === 'string') return { result: { status: 'unreachable' }, askElsewhere: url };
+    if (typeof code === 'string') return elsewhere({ status: 'unreachable' });
     throw error;
   }
 }
@@ -219,8 +223,8 @@ type Ask = (source: Source, address: string, headers?: Record<string, string>) =
 
 const pacing = createPacing();
 
-async function askElsewhere(page: URL, deadline: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult | null> {
-  const requests = requestsFor(page);
+async function askElsewhere(page: URL, pasted: URL | undefined, deadline: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult | null> {
+  const requests = requestsFor(page, undefined, pasted);
   if (!requests) return null;
   const asker = (signal: AbortSignal): Ask => async (source, address, headers) => {
     if (!pacing.take(source)) return null;
@@ -237,7 +241,8 @@ async function askElsewhere(page: URL, deadline: AbortSignal, { allowLocalPages,
   const fromReader = async (ask: Ask) => {
     // The page's own HTML, fetched without running it, so the recipe data is still there.
     const answer = await ask('reader', requests.reader, { 'X-Return-Format': 'html', 'X-Engine': 'direct' });
-    return answer?.text ? recipeFrom(answer.text, page, 'reader', { from: 'reader' }) : null;
+    // The reader follows redirects out of sight, so its page must say which page it is.
+    return answer?.text && namesPage(answer.text, requests.address) ? recipeFrom(answer.text, page, 'reader', { from: 'reader' }) : null;
   };
   const fromArchive = async (ask: Ask) => {
     const list = async () => (await ask('archive', requests.listing, { Accept: 'application/json' }))?.text ?? '';
@@ -283,5 +288,5 @@ export async function fetchRecipePage(address: unknown, {
   const site = await askSite(address, { signal: AbortSignal.any([deadline, AbortSignal.timeout(timeLimitMs)]), allowLocalPages, maxBytes });
   if (!site.askElsewhere || allowLocalPages) return site.result;
   // When nobody else has it either, what the site said is the answer.
-  return await askElsewhere(site.askElsewhere, deadline, { allowLocalPages, maxBytes }) ?? site.result;
+  return await askElsewhere(site.askElsewhere, site.pasted, deadline, { allowLocalPages, maxBytes }) ?? site.result;
 }

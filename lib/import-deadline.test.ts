@@ -13,7 +13,7 @@ test('every part of an import gets only what is left of it, so the answer goes o
   now += 17_000;
   assert.equal(deadline.within(16_000), IMPORT_MS - 21_800);
   now += IMPORT_MS;
-  assert.equal(deadline.within(16_000), 1, 'nothing left still has to be a limit that fires');
+  assert.equal(deadline.within(16_000), 0, 'nothing is left, so nothing more is started');
 });
 
 test('the function is given far longer than an import may take', () => {

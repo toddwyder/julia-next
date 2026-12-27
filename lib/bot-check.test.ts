@@ -14,6 +14,14 @@ test('a bot check is known by its title, or by its words on an all but empty pag
   ]) assert.equal(looksLikeBotCheck(html), true, html.slice(0, 60));
 });
 
+test('the common challenge titles are enough on their own', () => {
+  const boilerplate = '<noscript>Enable JavaScript and cookies to continue.</noscript>'.repeat(40);
+  for (const title of ['Checking your browser', 'Checking your browser before accessing kitchen.example', 'Just a moment...', 'Attention Required!', 'Access denied', 'Verify you are human', 'Are you a robot?']) {
+    assert.equal(looksLikeBotCheck(`<title>${title}</title>`), true, title);
+    assert.equal(looksLikeBotCheck(`<title>${title}</title><body>${boilerplate}</body>`), true, `${title}, with boilerplate`);
+  }
+});
+
 test('an ordinary page is not taken for one', () => {
   for (const html of [
     page('Kitchen', '<p>No recipe here</p>'), page('Just a Moment Cake | Kitchen', article),

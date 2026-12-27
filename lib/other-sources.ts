@@ -12,26 +12,53 @@ const READER = 'https://r.jina.ai/';
 const ARCHIVE_INDEX = 'https://archive.org/wayback/available';
 const ARCHIVE_COPIES = 'https://web.archive.org';
 
-const TRACKING = /^(?:utm_.*|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
+const TRACKING = /^(?:utm_.*|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|igsh|igshid|mc_cid|mc_eid|mkt_tok|srsltid|vero_id|_ga|_gl|_hsenc|_hsmi|__s|ref|smid)$/i;
 const meaningful = (url: URL) => [...url.searchParams].filter(([name]) => !TRACKING.test(name));
 const bare = (hostname: string) => hostname.replace(/^www\./, '');
 
-// "best-guacamole-recipe" names a page; "recipe.php", "view-recipe" and "10813" do not.
-const GENERIC = /^(?:recipes?|view|show|detail|details|print|page|display|index)$/i;
-const hasSlug = (url: URL) => url.pathname.split('/').some(segment => {
-  const words = segment.replace(/\.\w{2,5}$/, '').split(/[-_+]/).filter(word => /\p{L}{2}/u.test(word));
-  return words.filter(word => !GENERIC.test(word)).length >= 2;
-});
+// What follows one of these in a path is usually one person's way in.
+const PRIVATE_PREFIX = /^(?:share|shared|s|invite|private|t|u)$/i;
+const LONG = 16;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+// A part of a readable address: a word written the way words are, or a number, "30min", "2nd".
+const WORD = /^(?:\p{Lu}?[\p{Ll}\p{M}]+|\p{Lu}+|[\p{Lo}\p{M}]+)$/u;
+const NUMBER = /^\d+(?:st|nd|rd|th|x|g|ml|min|mins|minute|hour|day|inch|ingredient|cup|step)?$/i;
+const VOWEL = /[aeiouy]/i;
+// A word of any length in Latin letters has a vowel; a run of random letters often has none.
+const readable = (part: string) => NUMBER.test(part)
+  || (WORD.test(part) && (part.length < 4 || !/^[a-z]+$/i.test(part) || VOWEL.test(part)));
+
+function decoded(segment: string): string {
+  try { return decodeURIComponent(segment); } catch { return segment; }
+}
+
+/** Whether a segment could be a secret: long, and not words and numbers a person could read out. */
+function opaque(segment: string): boolean {
+  const name = decoded(segment).replace(/\.[a-z]{2,5}$/i, '');
+  if (UUID.test(name)) return true;
+  if (name.length < LONG || /^\d+$/.test(name)) return false;
+  const parts = name.split(/[-_+]+/).filter(Boolean);
+  // One unbroken run of letters this long is not taken for a word.
+  return parts.length < 2 || !parts.every(readable);
+}
+
+function mayHoldToken(path: string): boolean {
+  const segments = path.split('/').filter(Boolean);
+  return segments.some(opaque) || segments.slice(0, -1).some(segment => PRIVATE_PREFIX.test(segment));
+}
 
 /**
  * What another source is told about a page: its host and path, never a sign-in,
- * query or fragment, any of which can carry someone's share token. `null` when
- * the page may not be asked about, or cannot be told apart without its query.
+ * tracking mark or fragment. `null` when the page may not be asked about: its
+ * host is skipped, its path may hold a share token, or it has any other query,
+ * which may both carry a token and choose the recipe.
+ *
+ * `pasted` is the link as it was given, where the site sent it on somewhere else.
  */
-export function requestsFor(page: URL, skip = HOSTS_NEVER_ASKED_ELSEWHERE): { address: string; reader: string; listing: string } | null {
+export function requestsFor(page: URL, skip = HOSTS_NEVER_ASKED_ELSEWHERE, pasted: URL = page): { address: string; reader: string; listing: string } | null {
   const host = bare(page.hostname);
   if (skip.some(skipped => host === skipped || host.endsWith(`.${skipped}`))) return null;
-  if (meaningful(page).length && !hasSlug(page)) return null;
+  if ([page, pasted].some(url => meaningful(url).length || mayHoldToken(url.pathname))) return null;
   const address = `${page.protocol}//${page.host}${page.pathname}`;
   return { address, reader: `${READER}${address}`, listing: `${ARCHIVE_INDEX}?url=${encodeURIComponent(address)}` };
 }
@@ -42,6 +69,30 @@ function pageKey(address: string): string | null {
   try { url = new URL(address); } catch { return null; }
   const port = ['', '80', '443'].includes(url.port) ? '' : url.port;
   return `${bare(url.hostname)}:${port}${url.pathname.replace(/\/+$/, '')}?${meaningful(url).map(String).sort().join('&')}`;
+}
+
+const attribute = (tag: string, name: string) => {
+  const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(tag);
+  return found ? (found[1] ?? found[2] ?? found[3]).replaceAll('&amp;', '&') : null;
+};
+
+/**
+ * Whether a fetched page says it is the page that was asked for: the host and
+ * path of its canonical link, or failing that of its `og:url`. A page that names
+ * neither cannot be checked, and is not believed.
+ */
+export function namesPage(html: string, address: string): boolean {
+  const tags = html.match(/<(?:link|meta)\b[^<>]{0,2000}>/gi) ?? [];
+  const canonical = tags.find(tag => attribute(tag, 'rel')?.toLowerCase() === 'canonical');
+  const openGraph = tags.find(tag => attribute(tag, 'property')?.toLowerCase() === 'og:url');
+  const named = canonical ? attribute(canonical, 'href') : openGraph ? attribute(openGraph, 'content') : null;
+  if (!named) return false;
+  const hostAndPath = (value: string) => {
+    const url = new URL(value, address);
+    url.search = '';
+    return pageKey(url.href);
+  };
+  try { return hostAndPath(named) === hostAndPath(address); } catch { return false; }
 }
 
 /** When the archive captured what it served, and `null` unless that is a copy of this very page. */
@@ -86,7 +137,8 @@ export function createPacing(now: () => number = Date.now) {
     answered(source: Source, status: number, retryAfter?: string): void {
       if (status !== 429 && !(status === 503 && retryAfter)) return;
       const told = /^\d+$/.test(retryAfter ?? '') ? Number(retryAfter) * 1000 : Date.parse(retryAfter ?? '') - now();
-      restingUntil[source] = now() + Math.min(LONGEST_COOLING_MS, told > 0 ? told : DEFAULT_COOLING_MS);
+      // A new wait may lengthen the one already running, never shorten it.
+      restingUntil[source] = Math.max(restingUntil[source], now() + Math.min(LONGEST_COOLING_MS, told > 0 ? told : DEFAULT_COOLING_MS));
     },
   };
 }
