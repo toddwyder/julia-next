@@ -117,13 +117,27 @@ export function worktreeOfTempBranch(porcelain: string): string | null {
   return block?.match(/^worktree (.+)$/m)?.[1] ?? null;
 }
 
-export type Command = { cleanup: true } | { cleanup: false; links: string[]; from: string };
+/** One link's run: why it failed, the review's "From" line, and where its screenshots are. */
+export type Journey = { link: string; failure: string | null; from: string | null; shots: string };
+
+/** What `--report` writes, for a caller that must not read the console. Secrets are already out. */
+export type RunReport = {
+  journeys: Journey[];
+  /** Why the run could not go on, which says nothing about the links not yet tried. */
+  failure: string | null;
+  /** What cleanup could not delete or verify. */
+  cleanup: string[];
+  production: 'quiet' | 'errors' | 'unchecked';
+};
+
+export type Command = { cleanup: true } | { cleanup: false; links: string[]; from: string; report?: string };
 
 export function parseArgs(args: string[]): Command {
-  const usage = 'usage: pnpm live-check [--from <ref>] <recipe-link>...  |  pnpm live-check --cleanup';
+  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] <recipe-link>...  |  pnpm live-check --cleanup';
   const rest = args.filter(arg => arg !== '--');
   if (rest.length === 1 && rest[0] === '--cleanup') return { cleanup: true };
   let from = 'origin/main';
+  let report: string | undefined;
   const links: string[] = [];
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
@@ -131,11 +145,14 @@ export function parseArgs(args: string[]): Command {
       const ref = rest[index += 1];
       if (!ref || ref.startsWith('-')) throw new Error(usage);
       from = ref;
+    } else if (arg === '--report') {
+      report = rest[index += 1];
+      if (!report || report.startsWith('-')) throw new Error(usage);
     } else if (/^https?:\/\/\S+$/.test(arg)) links.push(arg);
     else throw new Error(`Not a recipe link: ${arg}\n${usage}`);
   }
   if (!links.length) throw new Error(usage);
-  return { cleanup: false, links, from };
+  return { cleanup: false, links, from, ...(report ? { report } : {}) };
 }
 
 export function redact(text: string, secrets: string[]): string {

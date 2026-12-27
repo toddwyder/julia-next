@@ -6,6 +6,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Run `pnpm decisions` first: it prints the owner's product decisions, which are tests in `.agents/skills/verify-julia/tests/decisions/`. Ask the owner before changing a decision test.
 - Which tool runs what is written in `package.json`.
 - `pnpm live-check` drives import, review and cook mode with the real AI. No check enforces running it; `scripts/live-check.ts` says when and how.
+- `pnpm daily-check` runs the live check once a day on a fixed list of links and says which passed. Exit 1 needs a builder, and `scripts/daily-check.ts` lists the other codes.
 - `pnpm observe` shows what production logged. Run it before fixing a bug in production behaviour and after a merge (`pnpm observe --since 1h --fail-on-errors`). No check enforces running it; `scripts/observe.ts` says how.
 - `pnpm clean-server` lists what agents left on the server, `--apply` removes finished worktrees and old test folders and `--check` says when the disk is too full or something needs a person; `scripts/clean-server.ts` says what it touches.
 - Vercel's free plan stops deployments for a day after 100, so `vercel.json` deploys only `main`, `temp-live-check` and branches whose name starts with the word preview and a slash. For a preview of a builder's work, push `HEAD` to a new branch named that way and delete the branch afterwards. `scripts/vercel-config.test.ts` guards this.
