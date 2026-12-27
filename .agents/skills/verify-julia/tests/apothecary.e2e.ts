@@ -101,14 +101,14 @@ test('a recipe opened from the library appears under Recently opened', async ({ 
   await expect(recent.getByRole('link', 'Homemade Artisan Crackers')).toBeVisible();
 });
 
-test('until a size is chosen every ingredient amount is shown as written, and there is no metric control', async ({ app, browser, screen }) => {
+test('until a size or a unit is chosen every ingredient amount is shown as written', async ({ app, browser, screen }) => {
   await app.open('/recipes/demo-crackers');
   await expect(ingredient(browser, 'flour')).toContainText('2 cups');
   await expect(ingredient(browser, 'water')).toContainText('⅔ cup');
   await expect(screen.getByText('Serves 4')).toBeVisible();
   await expect(screen.getByRole('button', 'More servings')).toBeVisible();
   await expect(screen.getByRole('button', 'Original')).toHaveCount(1);
-  await expect(screen.getByRole('button', 'Metric')).toHaveCount(0);
+  await expect(screen.getByRole('button', 'As written')).toHaveAttribute('aria-pressed', 'true');
   const baskets = browser.locator('[data-testid="recipe-ingredients"] img');
   const count = await baskets.count();
   const everyBasket = await browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients"] img')]
