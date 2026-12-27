@@ -8,8 +8,8 @@ import test from 'node:test';
 
 import { rows, type Issue, type Row } from './observe-plan.ts';
 import {
-  axiomWork, newOrReturned, parseArgs, plan, regressedAt, sentryErrors, sentryWork, weeklyNote,
-  windowSeconds, type State,
+  axiomWork, handledCounts, sinceFixes, newOrReturned, parseArgs, plan, regressedAt, sentryErrors, sentryWork, settle,
+  weeklyNote, windowSeconds, type Pull, type State,
 } from './triage-plan.ts';
 import { handOut, readState } from './triage-state.ts';
 
@@ -60,7 +60,7 @@ test('only errors are taken from Sentry, and not the proof error thrown on purpo
 const empty: State = { handed: [] };
 const at = (day: number) => `2026-02-0${day}T00:00:00.000Z`;
 /** A run that started and finished its reading on that day. */
-const on = (day: number) => ({ started: at(day), read: at(day) });
+const on = (day: number) => ({ started: at(day), read: at(day), from: at(day) });
 
 test('an issue is handed out once, and again only when it has come back since', () => {
   const broken = issue('1', 'TypeError');
@@ -74,7 +74,7 @@ test('an issue is handed out once, and again only when it has come back since', 
 test('a failing group is handed out once, and again after it has stopped and started', () => {
   const failing = axiomWork([row('julia-next.recipe-reading', 'broken')]);
   const first = plan(empty, [], failing, on(1), 3);
-  const still = plan(first.state, [], failing, on(2), 3);
+  const still = plan(first.state, [], failing, on(1), 3);
   const stopped = plan(still.state, [], [], on(3), 3);
   const back = plan(stopped.state, [], failing, on(4), 3);
   assert.deepEqual([first, still, stopped, back].map(step => step.work.length), [1, 0, 0, 1]);
@@ -94,17 +94,169 @@ test('arguments, and a window that reaches back to the last run', () => {
   assert.deepEqual([windowSeconds(empty, now), windowSeconds({ lastRun: at(2), handed: [] }, now)], [86400, 3 * 86400]);
 });
 
-test('the weekly note says what came up and what was fixed in the last seven days', () => {
+/** Hours after the start of 1 February. */
+const hour = (hours: number) => new Date(Date.parse(at(1)) + hours * 3600_000).toISOString();
+const run = (hours: number) => ({ started: hour(hours), read: hour(hours), from: hour(hours - 24) });
+const seen = (lastSeen: string) => sentryWork({ ...issue('1', 'TypeError'), lastSeen });
+const pull = (number: number, createdAt: string, state: string, mergedAt: string | null = null, body = 'Triage: sentry:1'): Pull =>
+  ({ number, createdAt, state, mergedAt, body, isCrossRepository: false });
+const first = () => plan(empty, [seen(hour(-1))], [], run(0), 3).state;
+
+test('a fixed error is handed out again when new events arrive after the fix went live', () => {
+  const fixed = settle(first(), [pull(5, hour(1), 'MERGED', hour(2))]);
+  assert.equal(fixed.handed[0].fixedAt, hour(2));
+  // Events while the fix was still deploying are not a return.
+  assert.equal(newOrReturned(fixed, { ...issue('1', 'TypeError'), lastSeen: hour(2.2) }, undefined), false);
+  const back = { ...issue('1', 'TypeError'), lastSeen: hour(5) };
+  assert.equal(newOrReturned(fixed, back, undefined), true);
+  const again = plan(fixed, [sentryWork(back)], [], run(24), 3);
+  assert.equal(again.work[0].note, 'came back after it was fixed (#5)');
+  const out = again.state.handed.at(-1)!;
+  assert.deepEqual([out.kind, out.tries], ['regressed', 1]);
+});
+
+test('a hand-out from before fixes were recorded counts as handled a day later', () => {
+  const old: State = { handed: [{ key: 'sentry:1', title: 'TypeError', at: hour(0) }] };
+  const later = (hours: number) => newOrReturned(old, { ...issue('1', 'TypeError'), lastSeen: hour(hours) }, undefined);
+  assert.deepEqual([later(5), later(30)], [false, true]);
+  // And it is not retried: nobody knows whether it got a fix.
+  assert.deepEqual(plan(old, [], [], run(100), 3, [seen(hour(-1))]).work, []);
+});
+
+test('a hand-out with no pull request is retried twice, then needs a human', () => {
+  const open = [seen(hour(-1))];
+  let state = first();
+  assert.deepEqual(plan(state, [], [], run(10), 3, open).work, []);
+  const notes: (string | undefined)[] = [];
+  for (const hours of [24, 48]) {
+    const step = plan(state, [], [], run(hours), 3, open);
+    notes.push(...step.work.map(item => item.note));
+    state = step.state;
+  }
+  assert.deepEqual(notes, ['needs a builder (retry 1)', 'needs a builder (retry 2)']);
+  for (const hours of [72, 96]) {
+    const step = plan(state, [], [], run(hours), 3, open);
+    assert.deepEqual([step.work, keys(step.human), step.human[0].note], [[], ['sentry:1'], 'needs a human']);
+    state = step.state;
+  }
+  assert.equal(state.handed.at(-1)!.humanAt, hour(72));
+  // Closed or ignored in Sentry, or given a pull request, it is nobody's to chase.
+  assert.deepEqual(plan(state, [], [], run(120), 3, []).human, []);
+  assert.deepEqual(plan(settle(state, [pull(6, hour(100), 'OPEN')]), [], [], run(120), 3, open).human, []);
+});
+
+test('an open or merged pull request stops the retries; a closed one does not', () => {
+  const retries = (pulls: Pull[]) => plan(settle(first(), pulls), [], [], run(30), 3, [seen(hour(-1))]).work.length;
+  assert.equal(retries([pull(1, hour(1), 'OPEN')]), 0);
+  assert.equal(retries([pull(1, hour(1), 'MERGED', hour(2))]), 0);
+  assert.equal(retries([pull(1, hour(1), 'CLOSED')]), 1);
+  // Not this hand-out's: older than it, from a fork, or for another error.
+  assert.equal(retries([pull(1, hour(-5), 'OPEN')]), 1);
+  assert.equal(retries([{ ...pull(1, hour(1), 'OPEN'), isCrossRepository: true }]), 1);
+  assert.equal(retries([pull(1, hour(1), 'OPEN', null, 'Triage: sentry:11')]), 1);
+  assert.equal(retries([pull(1, hour(1), 'OPEN', null, 'Why\r\nTriage: `sentry:1`\r\n')]), 0);
+});
+
+test('a retry that finds no free builder stays due and is not counted', () => {
+  const open = [seen(hour(-1))];
+  const full = plan(first(), [], [], run(24), 0, open);
+  assert.deepEqual([keys(full.waiting), full.state.handed.length], [['sentry:1'], 1]);
+  assert.equal(plan(full.state, [], [], run(48), 3, open).work[0].note, 'needs a builder (retry 1)');
+});
+
+test('a failing group is retried, and handed out again if it outlasts its fix', () => {
+  const failing = axiomWork([row('julia-next.recipe-reading', 'broken')]);
+  const out = plan(empty, [], failing, run(0), 3).state;
+  assert.equal(plan(out, [], failing, run(24), 3).work[0].note, 'needs a builder (retry 1)');
+  const fixed = settle(out, [pull(7, hour(1), 'MERGED', hour(2), 'Triage: axiom:julia-next.recipe-reading')]);
+  // The failures read at hour 24 may be from before the fix; those read from hour 6 on are not.
+  assert.deepEqual(plan(fixed, [], failing, run(24), 3).work, []);
+  assert.equal(plan(fixed, [], failing, run(30), 3).work[0].note, 'came back after it was fixed (#7)');
+});
+
+const GROUP = 'axiom:julia-next.recipe-reading';
+const broke = () => axiomWork([row('julia-next.recipe-reading', 'broken')]);
+const groupPull = (state: string, mergedAt: string | null = null) => pull(7, hour(1), state, mergedAt, `Triage: ${GROUP}`);
+
+test('failures after a merge are handed out though the daily window began before it', async () => {
+  // Merged at hour 10, failing at noon; the run at hour 33 reads from hour 9.
+  const fixed = settle(plan(empty, [], broke(), run(0), 3).state, [groupPull('MERGED', hour(10))]);
+  const asked: string[] = [];
+  const after = await sinceFixes(fixed, broke(), hour(9), hour(33), async from => { asked.push(from); return broke(); });
+  assert.deepEqual(asked, [hour(10.5)]);
+  const step = plan(fixed, [], after, { started: hour(33), read: hour(33), from: hour(9) }, 3);
+  assert.equal(step.work[0].note, 'came back after it was fixed (#7)');
+  // Nothing since the fix: the failures in the whole window were from before it.
+  const quiet = await sinceFixes(fixed, broke(), hour(9), hour(33), async () => []);
+  assert.deepEqual(plan(fixed, [], quiet, { started: hour(33), read: hour(33), from: hour(9) }, 3).work, []);
+  // Still deploying: there is nothing to read yet.
+  assert.deepEqual(await sinceFixes(fixed, broke(), hour(9), hour(10.2), async () => assert.fail('read')), []);
+});
+
+test('a group with an open pull request is not handed out again after a quiet day', () => {
+  const open = [groupPull('OPEN')];
+  const out = settle(plan(empty, [], broke(), run(0), 3).state, open);
+  const quiet = plan(out, [], [], run(24), 3).state;
+  const back = plan(settle(quiet, open), [], broke(), run(48), 3);
+  assert.deepEqual([back.work, back.state.handed.length, back.state.handed[0].pr], [[], 1, 7]);
+  // The same when the group was already quiet before the pull request was opened.
+  const early = plan(plan(empty, [], broke(), run(0), 3).state, [], [], run(2), 3).state;
+  assert.deepEqual(plan(settle(early, open), [], broke(), run(48), 3).work, []);
+});
+
+test('Sentry calling an error back does not beat the deploy time or an open pull request', () => {
+  const back = (state: State, hours: number) =>
+    newOrReturned(state, { ...issue('1', 'TypeError'), lastSeen: hour(hours) }, hour(hours));
+  const fixed = settle(first(), [pull(5, hour(1), 'MERGED', hour(10))]);
+  assert.deepEqual([back(fixed, 10.25), back(fixed, 11)], [false, true]);
+  assert.equal(back(settle(first(), [pull(5, hour(1), 'OPEN')]), 30), false);
+});
+
+test('failures that do not count are counted by their reason', () => {
+  assert.deepEqual(handledCounts([
+    row('julia-next.recipe-import', 'timeout', 2), row('julia-next.recipe-reading', 'busy', 7),
+    row('julia-next.recipe-reading', 'broken', 9), row('julia-next.recipe-reading', 'ok', 90),
+  ]), [
+    { reason: 'The AI said it is busy, after retries.', count: 7 },
+    { reason: 'The recipe site took too long.', count: 2 },
+  ]);
+});
+
+test('the weekly note says what was new, fixed, came back, is stuck and was handled', () => {
   const state: State = { handed: [
     { key: 'sentry:0', title: 'Old', at: '2026-01-01T00:00:00Z' },
-    { key: 'sentry:1', title: 'Saving broke', at: at(3) },
+    { key: 'sentry:1', title: 'Saving broke', at: at(2), kind: 'new', tries: 1, fixedAt: at(3), pr: 9 },
+    { key: 'sentry:1', title: 'Saving broke', at: at(4), kind: 'regressed', tries: 1 },
+    { key: 'sentry:2', title: 'Icons broke', at: at(3), kind: 'new', tries: 1 },
+    { key: 'sentry:2', title: 'Icons broke', at: at(4), kind: 'retry', tries: 2 },
+    { key: 'sentry:3', title: 'Cooking broke', at: at(4), kind: 'retry', tries: 3, humanAt: at(5) },
+    { key: 'axiom:x', title: 'x keeps failing', at: at(2), kind: 'new', tries: 1, closedAt: at(3) },
   ] };
-  const note = weeklyNote(state, [
-    { number: 9, title: 'fix(recipes): save again', mergedAt: at(4) },
-    { number: 10, title: 'feat: a button', mergedAt: at(4) },
-    { number: 762, title: 'Cooking amounts: read tick-box lines and "juice of 1 lemon"', mergedAt: at(4) },
-  ], Date.parse(at(5)));
-  assert.equal(note, 'Julia, week to 2026-02-05\n\nErrors that came up:\n- Saving broke (2026-02-03)\n\nMerged this week:\n- save again (#9)\n- a button (#10)\n- Cooking amounts: read tick-box lines and "juice of 1 lemon" (#762)');
+  const merged = [{ number: 9, mergedAt: at(3) }, { number: 2, mergedAt: '2026-01-01T00:00:00Z' }];
+  const note = weeklyNote(state, merged, [{ reason: 'The recipe site took too long.', count: 2 }], Date.parse(at(5)));
+  assert.equal(note, `Julia, week to 2026-02-05
+
+New errors:
+- Saving broke (2026-02-02)
+- Icons broke (2026-02-03)
+- x keeps failing (2026-02-02)
+
+Fixed or stopped:
+- Saving broke (#9)
+- x keeps failing
+
+Came back after a fix:
+- Saving broke (2026-02-04)
+
+Stuck:
+- Icons broke: try 2 of 3
+- Cooking broke: needs a human
+
+Failures that are expected and need nothing:
+- 2 x The recipe site took too long.
+
+Changes merged this week: 1.`);
+  assert.match(weeklyNote({ handed: [] }, [], undefined, Date.parse(at(5))), /need nothing:\n- Could not be counted/);
 });
 
 test('a secret that straddles the cut in a long title is not printed in part', () => {
@@ -142,7 +294,7 @@ test('a lock left by a run that died does not stop the next one', async t => {
 test('a regression that lands while the run is reading is not handed out again', () => {
   const landed = '2026-02-02T00:00:30.000Z';
   const broken = { ...issue('1', 'TypeError'), lastSeen: landed };
-  const { state } = plan(empty, [sentryWork(broken)], [], { started: at(2), read: at(2) }, 3);
+  const { state } = plan(empty, [sentryWork(broken)], [], on(2), 3);
   assert.equal(state.handed[0].at, landed);
   assert.equal(newOrReturned(state, broken, landed), false);
 });
