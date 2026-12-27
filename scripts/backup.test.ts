@@ -2,11 +2,12 @@
 // owner's decision test, .agents/skills/verify-julia/tests/decisions/backup.test.ts.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
+import * as format from './backup-format.ts';
 import { commits } from './backup-firestore.ts';
 import { backupText, buildBackup, canonical, checkDocuments, expired, freeNames, parseBackup, prune, publish, retarget, type Fields, type Value } from './backup-format.ts';
 import { scratchDir } from './scratch-dir.mjs';
@@ -18,6 +19,7 @@ function folder(t: TestContext): string {
   return made;
 }
 
+const AT = '2026-12-27T00:00:00.000Z';
 const reference = (project: string): Value => ({ referenceValue: `projects/${project}/databases/(default)/documents/recipes/a` });
 const VALUES: Record<string, Value> = {
   null: { nullValue: null },
@@ -38,7 +40,7 @@ const VALUES: Record<string, Value> = {
 };
 
 test('every Firestore value type comes out of a backup file as it went in', () => {
-  const backup = buildBackup('source-project', '2026-12-27T00:00:00.000Z', [{ path: 'recipes/a', fields: VALUES }]);
+  const backup = buildBackup('source-project', AT, [{ path: 'recipes/a', fields: VALUES }]);
   const read = parseBackup(backupText(backup)).documents[0].fields;
   // strict: -0 and 0 are told apart.
   assert.deepEqual(read, VALUES);
@@ -48,13 +50,13 @@ test('the same documents in any order make the same file', () => {
   const a = { path: 'recipes/a', fields: { x: { integerValue: '1' }, y: { integerValue: '2' } } };
   const b = { path: 'recipes/b', fields: {} };
   const swapped = { path: 'recipes/a', fields: { y: { integerValue: '2' }, x: { integerValue: '1' } } };
-  assert.equal(backupText(buildBackup('p', 'now', [a, b])), backupText(buildBackup('p', 'now', [b, swapped])));
+  assert.equal(backupText(buildBackup('demo-julia', AT, [a, b])), backupText(buildBackup('demo-julia', AT, [b, swapped])));
 });
 
 test('a changed file and another schema version are refused', () => {
-  const written = backupText(buildBackup('p', 'now', [{ path: 'recipes/a', fields: { title: { stringValue: 'Soup' } } }]));
+  const written = backupText(buildBackup('demo-julia', AT, [{ path: 'recipes/a', fields: { title: { stringValue: 'Soup' } } }]));
   assert.throws(() => parseBackup(written.replace('Soup', 'Stew')), /SHA-256/);
-  assert.throws(() => parseBackup(written.replace('"schemaVersion": 1', '"schemaVersion": 2')), /schema version 2/);
+  assert.throws(() => parseBackup(written.replace('"schemaVersion": 1', '"schemaVersion": 2')), /schema version/);
 });
 
 test('a reference follows its document into the restored project', () => {
@@ -78,24 +80,29 @@ function home(t: TestContext) {
   return { root, backups };
 }
 
-/** A backup as the tool writes it under `name`. */
-const saved = (name: string, project = 'p') => backupText(buildBackup(project, 'now', [], name));
+/** Writes a backup into `directory` and records it, as a household run does. */
+function keep(directory: string, name: string, project = 'demo-julia') {
+  const backup = buildBackup(project, AT, []);
+  writeFileSync(join(directory, name), backupText(backup));
+  format.record(directory, name, backup.sha256);
+}
 
 test('old backups go, the newest seven and four weekly ones stay', t => {
   const kept = days.filter(name => !expired(days, 7).includes(name));
   assert.deepEqual(kept, [...days.slice(0, 7), 'julia-2026-12-20.json', 'julia-2026-12-13.json', 'julia-2026-12-06.json', 'julia-2026-11-29.json']);
   const { root, backups } = home(t);
-  for (const name of [...days, 'julia-2026-01-01.json.bak']) writeFileSync(join(backups, name), saved(name));
+  for (const name of days) keep(backups, name);
+  writeFileSync(join(backups, 'julia-2026-01-01.json.bak'), '');
   writeFileSync(join(backups, 'notes.txt'), '');
-  assert.equal(prune(root, 7, 'p').length, 49);
-  assert.deepEqual(readdirSync(backups).toSorted(), [...kept, 'julia-2026-01-01.json.bak', 'notes.txt'].toSorted());
+  assert.equal(prune(root, 7, 'demo-julia').length, 49);
+  assert.deepEqual(readdirSync(backups).toSorted(), [...kept, '.julia-written.json', 'julia-2026-01-01.json.bak', 'notes.txt'].toSorted());
 });
 
 const command = (script: string, ...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, script), ...args], { encoding: 'utf8' });
 
 test('restore will not write into the household library without being told to', t => {
   const file = join(folder(t), 'b.json');
-  writeFileSync(file, backupText(buildBackup('julia-home-261225', 'now', [])));
+  writeFileSync(file, backupText(buildBackup('julia-home-261225', AT, [])));
   const run = command('restore.ts', file, '--project', 'julia-home-261225');
   assert.equal(run.status, 1);
   assert.match(run.stderr, /--really-household/);
@@ -120,35 +127,68 @@ test('a practice run cannot replace a household backup file', () => {
   assert.equal(command('backup.ts', '--emulator', '127.0.0.1:1', '--project', 'demo-julia').status, 1);
 });
 
-test('pruning deletes only what this tool saved under that name, never through a link', t => {
+test('pruning deletes only what it recorded writing there, unchanged, never through a link', t => {
   const { root, backups } = home(t);
   const elsewhere = join(folder(t), 'target.json');
-  writeFileSync(elsewhere, saved('julia-2020-01-01.json'));
+  writeFileSync(elsewhere, backupText(buildBackup('demo-julia', AT, [])));
   // Each is old enough to go, if its name were all that was looked at.
+  for (const day of [1, 2, 3, 4]) keep(backups, `julia-2020-01-0${day}.json`);
+  rmSync(join(backups, 'julia-2020-01-01.json'));
   symlinkSync(elsewhere, join(backups, 'julia-2020-01-01.json'));
   writeFileSync(join(backups, 'julia-2020-01-02.json'), 'not a backup');
-  writeFileSync(join(backups, 'julia-2020-01-03.json'), '{"schemaVersion":1,"documents":[]}');
-  writeFileSync(join(backups, 'julia-2020-01-04.json'), saved('julia-2020-01-04.json').replace('"now"', '"then"'));
-  writeFileSync(join(backups, 'julia-2020-01-05.json'), saved('julia-2020-01-05.json', 'another'));
-  mkdirSync(join(backups, 'julia-2020-01-06.json'));
-  // Brought in by hand: whole backups, but not ones this tool saved here.
-  writeFileSync(join(backups, 'julia-2020-01-07.json'), backupText(buildBackup('p', 'now', [])));
-  writeFileSync(join(backups, 'julia-2020-01-08.json'), saved('julia-2019-05-05.json'));
-  for (const name of days) writeFileSync(join(backups, name), saved(name));
-  const removed = prune(root, 7, 'p');
+  // Another backup put under a recorded name.
+  writeFileSync(join(backups, 'julia-2020-01-03.json'), backupText(buildBackup('demo-julia', '2019-05-05T00:00:00.000Z', [])));
+  keep(backups, 'julia-2020-01-04.json', 'demo-other');
+  writeFileSync(join(backups, 'julia-2020-01-05.json'), backupText(buildBackup('demo-julia', AT, [])));
+  for (const name of days) keep(backups, name);
+  const removed = prune(root, 7, 'demo-julia');
   assert.ok(removed.length && removed.every(name => name.startsWith('julia-2026-')), removed.join());
-  for (const day of [1, 2, 3, 4, 5, 6, 7, 8]) assert.ok(readdirSync(backups).includes(`julia-2020-01-0${day}.json`), `${day}`);
+  for (const day of [1, 2, 3, 4, 5]) assert.ok(readdirSync(backups).includes(`julia-2020-01-0${day}.json`), `${day}`);
+
+  // A record that is not this tool's is left as it is, and nothing is deleted.
+  writeFileSync(join(backups, '.julia-written.json'), 'someone else');
+  assert.throws(() => prune(root, 1, 'demo-julia'), /record/);
+  assert.equal(readFileSync(join(backups, '.julia-written.json'), 'utf8'), 'someone else');
 
   // A link anywhere between the home directory and the folder.
   for (const part of ['.local', join('.local', 'state'), join('.local', 'state', 'julia-backups')]) {
     const real = home(t);
-    for (const name of days) writeFileSync(join(real.backups, name), saved(name));
+    for (const name of days) keep(real.backups, name);
     const linked = folder(t);
     mkdirSync(join(linked, part, '..'), { recursive: true });
     symlinkSync(join(real.root, part), join(linked, part));
-    assert.throws(() => prune(linked, 1, 'p'), /link/, part);
-    assert.equal(readdirSync(real.backups).length, days.length, part);
+    const before = readdirSync(real.backups);
+    assert.throws(() => prune(linked, 1, 'demo-julia'), /link/, part);
+    assert.deepEqual(readdirSync(real.backups), before, part);
   }
+});
+
+test('a folder swapped for another after the backup is not pruned', t => {
+  const { root, backups } = home(t);
+  const held = format.openFolder(backups);
+  t.after(() => held.close());
+  for (const name of days) keep(backups, name);
+  renameSync(backups, `${backups}.moved`);
+  mkdirSync(backups);
+  for (const name of days) keep(backups, name);
+  const before = readdirSync(backups);
+  assert.throws(() => prune(root, 1, 'demo-julia', held), /replaced/);
+  assert.deepEqual(readdirSync(backups), before);
+  assert.equal(readdirSync(`${backups}.moved`).length, days.length + 1);
+});
+
+test('a port of 0 is a wrong command, and a folder that cannot be read is a failed run', async t => {
+  const directory = folder(t);
+  const file = join(directory, 'b.json');
+  writeFileSync(file, backupText(buildBackup('demo-julia', AT, [])));
+  assert.equal(command('backup.ts', '--emulator', '127.0.0.1:0', '--project', 'demo-julia', '--out', join(directory, 'new.json')).status, 1);
+  assert.equal(command('restore.ts', file, '--emulator', '127.0.0.1:0', '--project', 'demo-julia').status, 1);
+  const sealed = folder(t);
+  chmodSync(sealed, 0o300);
+  // Opened again at once: the folder's own cleanup runs before any added here.
+  const run = await practice(join(sealed, 'b.json')).finally(() => chmodSync(sealed, 0o700));
+  assert.equal(run.status, 2, run.stderr);
+  assert.equal(lastLine(run.stdout).exit, 2);
 });
 
 test('a damaged file is reported by its place, never by what it says', t => {
@@ -191,7 +231,7 @@ const practice = async (out: string, ...more: string[]) =>
 
 test('a practice run cannot write over anything that is not its own backup', async t => {
   const directory = folder(t);
-  const household = backupText(buildBackup('julia-home-261225', 'now', []));
+  const household = backupText(buildBackup('julia-home-261225', AT, []));
   for (const [name, content] of [['household.json', household], ['notes.txt', 'keep me'], ['damaged.json', household.slice(0, 20)]]) {
     const out = join(directory, name);
     writeFileSync(out, content);
@@ -253,7 +293,7 @@ test('a run removes the unfinished copies a crashed one left, and nothing else',
 test('a wrong --emulator is a wrong command', t => {
   const directory = folder(t);
   const file = join(directory, 'b.json');
-  writeFileSync(file, backupText(buildBackup('demo-julia', 'now', [])));
+  writeFileSync(file, backupText(buildBackup('demo-julia', AT, [])));
   for (const emulator of ['nonsense', 'firestore.googleapis.com:443', '']) {
     const backup = command('backup.ts', '--emulator', emulator, '--project', 'demo-julia', '--out', join(directory, 'new.json'));
     assert.equal(backup.status, 1, `${emulator}: ${backup.stderr}`);
@@ -318,7 +358,12 @@ test('every way a backup ends says so in its last line, with the recipe count or
 
 test('a later run of a day gets its own file, and replaces nothing', t => {
   const { root, backups } = home(t);
-  const save = (date: string) => publish(backups, freeNames(backups, date), name => saved(name));
+  const save = (date: string) => {
+    const backup = buildBackup('demo-julia', AT, []);
+    const path = publish(backups, freeNames(backups, date), () => backupText(backup))!;
+    format.record(backups, basename(path), backup.sha256);
+    return path;
+  };
   const first = save('2026-01-05')!;
   const before = readFileSync(first, 'utf8');
   assert.deepEqual([first, save('2026-01-05'), save('2026-01-05')], ['', '-2', '-3'].map(run => join(backups, `julia-2026-01-05${run}.json`)));
@@ -330,6 +375,6 @@ test('a later run of a day gets its own file, and replaces nothing', t => {
   assert.equal(readFileSync(join(backups, 'julia-2026-01-06.json'), 'utf8'), 'put here by someone else');
   // All of a day's runs are kept or go together.
   save('2026-01-07');
-  assert.deepEqual(prune(root, 1, 'p').length, 0, 'both older days are the newest of their week');
+  assert.deepEqual(prune(root, 1, 'demo-julia').length, 0, 'both older days are the newest of their week');
   assert.deepEqual(expired(readdirSync(backups), 1, 0).toSorted(), ['julia-2026-01-05-2.json', 'julia-2026-01-05-3.json', 'julia-2026-01-05.json', 'julia-2026-01-06.json']);
 });

@@ -2,14 +2,15 @@
 // against this run's own Firestore emulator. Everything stored here is made up.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect as connectSocket, createServer } from 'node:net';
 import { join } from 'node:path';
 import test, { after, before, beforeEach, type TestContext } from 'node:test';
 
 import { startEmulators } from '../lib/firebase-emulators.ts';
 import { connect, readDatabase, writeDocuments, type Database } from './backup-firestore.ts';
-import { backupText, buildBackup, documentsRoot, type Fields, type StoredDocument, type Value } from './backup-format.ts';
+import { backupText, buildBackup, canonical, documentsRoot, prune, type Fields, type StoredDocument, type Value } from './backup-format.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 let emulators: Awaited<ReturnType<typeof startEmulators>>;
@@ -33,6 +34,7 @@ beforeEach(async t => {
   assert.equal((await fetch(`http://${host}/emulator/v1/${documentsRoot(project)}`, { method: 'DELETE' })).status, 200);
 });
 
+const AT = '2026-12-27T00:00:00.000Z';
 const members: StoredDocument = { path: 'household/members', fields: { emails: { arrayValue: { values: [{ stringValue: 'cook@household.test' }] } } } };
 const recipes = (count: number): StoredDocument[] => Array.from({ length: count }, (_, index) => ({ path: `recipes/r${index}`, fields: { id: { stringValue: `r${index}` } } }));
 /** Makes the library hold exactly these many recipes, and the member list. */
@@ -81,17 +83,18 @@ test('a second run never replaces the file, even with as many recipes in it', as
   assert.deepEqual(readdirSync(folder), ['julia-2026-01-01.json']);
 });
 
-test('a file that appears while the library is being read is left as it is', async t => {
-  await library(3);
-  // Passes every byte to the emulator, and puts the file there as the first request goes by:
-  // after the command has looked at the destination, before it has anything to save.
-  let planted = false;
+/**
+ * Runs a backup to `out` through a relay that passes every byte to the emulator, and does `act` as
+ * the first request goes by: after the command has looked at the destination, before it can save.
+ */
+async function duringRead(t: TestContext, out: string, act: () => void) {
+  let acted = false;
   const [address, port] = host.split(':');
   const relay = createServer(client => {
     const emulator = connectSocket(Number(port), address);
     client.once('data', first => {
-      if (!planted) writeFileSync(day(1), 'put here by someone else');
-      planted = true;
+      if (!acted) act();
+      acted = true;
       emulator.write(first);
       client.pipe(emulator);
     });
@@ -102,13 +105,88 @@ test('a file that appears while the library is being read is left as it is', asy
   await new Promise<void>(done => relay.listen(0, '127.0.0.1', done));
   t.after(() => relay.close());
   const through = `127.0.0.1:${(relay.address() as { port: number }).port}`;
-
-  const child = spawn(process.execPath, [join(import.meta.dirname, 'backup.ts'), '--emulator', through, '--project', project, '--out', day(1)], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [join(import.meta.dirname, 'backup.ts'), '--emulator', through, '--project', project, '--out', out], { stdio: 'ignore' });
   const exit = await new Promise(done => child.once('exit', done));
-  assert.ok(planted);
-  assert.equal(exit, 1);
+  assert.ok(acted);
+  return exit;
+}
+
+test('a file that appears while the library is being read is left as it is', async t => {
+  await library(3);
+  assert.equal(await duringRead(t, day(1), () => writeFileSync(day(1), 'put here by someone else')), 1);
   assert.equal(readFileSync(day(1), 'utf8'), 'put here by someone else');
   assert.deepEqual(readdirSync(folder), ['julia-2026-01-01.json']);
+});
+
+test('a destination that turns into a checkout while the library is being read gets nothing', async t => {
+  await library(3);
+  // Looks like a checkout of the app, without being this one.
+  const checkout = join(folder, 'checkout');
+  mkdirSync(join(checkout, '.git'), { recursive: true, mode: 0o700 });
+  writeFileSync(join(checkout, 'package.json'), '{"name":"julia-next"}');
+  const out = join(folder, 'out');
+  mkdirSync(out, { mode: 0o700 });
+  const exit = await duringRead(t, join(out, 'b.json'), () => {
+    renameSync(out, join(folder, 'moved'));
+    symlinkSync(checkout, out);
+  });
+  assert.equal(exit, 2);
+  assert.deepEqual(readdirSync(checkout).toSorted(), ['.git', 'package.json']);
+  assert.deepEqual(readdirSync(join(folder, 'moved')), []);
+});
+
+test('the last backup counts whatever its name, and none with no recipes is saved unasked', async () => {
+  const named = (name: string) => join(folder, name);
+  await library(0);
+  const first = backup(named('first.json'));
+  assert.equal(first.status, 4, first.stdout);
+  await library(10);
+  assert.equal(backup(named('yesterday.json')).status, 0);
+  for (const count of [0, 5]) {
+    await library(count);
+    const run = backup(named('today.json'));
+    assert.equal(run.status, 4, run.stdout);
+    assert.equal(lastLine(run.stdout).previousRecipes, 10);
+    assert.equal(existsSync(named('today.json')), false);
+  }
+  await library(0);
+  assert.equal(backup(named('today.json'), ['--allow-shrink']).status, 0);
+});
+
+test('a backup brought in from elsewhere is never pruned, whatever it is called', async () => {
+  await library(1);
+  const home = join(folder, 'home');
+  const backups = join(home, '.local', 'state', 'julia-backups');
+  mkdirSync(backups, { recursive: true, mode: 0o700 });
+  // Saved with --out somewhere else under dated names, then copied in: six weeks of them.
+  const names = ['01-05', '01-12', '01-19', '01-26', '02-02', '02-09'].map(date => `julia-2026-${date}.json`);
+  for (const name of names) {
+    assert.equal(backup(join(folder, name)).status, 0);
+    copyFileSync(join(folder, name), join(backups, name));
+  }
+  assert.deepEqual(prune(home, 1, project), []);
+  assert.deepEqual(readdirSync(backups).toSorted(), names);
+});
+
+test('a file with anything odd about it besides its documents is refused, and never quoted', async () => {
+  const marker = 'synthetic secret stew';
+  const whole = buildBackup(project, AT, recipes(2));
+  const { sha256: _, ...content } = whole;
+  const signed = (changed: object) => {
+    const all = { ...content, ...changed };
+    return canonical({ ...all, sha256: createHash('sha256').update(canonical(all)).digest('hex') });
+  };
+  const file = join(folder, 'odd.json');
+  for (const changed of [
+    { capturedAt: marker }, { project: marker }, { capturedAt: '2026-13-45T00:00:00.000Z' }, { note: marker },
+    { schemaVersion: marker }, { count: marker }, { documents: [{ path: 'recipes/a', fields: {}, note: marker }], count: 1 },
+  ]) {
+    writeFileSync(file, signed(changed));
+    const run = command('restore.ts', [file, '--emulator', host, '--project', project]);
+    assert.equal(run.status, 1, `${Object.keys(changed)}: ${run.stdout}`);
+    assert.ok(!`${run.stdout}${run.stderr}`.includes(marker), run.stderr);
+    assert.deepEqual(await readDatabase(database), []);
+  }
 });
 
 test('a much smaller library than the last backup is refused unless allowed', async () => {
@@ -131,7 +209,7 @@ test('a much smaller library than the last backup is refused unless allowed', as
 test('a run with --out never prunes the household folder', async () => {
   const household = join(folder, '.local', 'state', 'julia-backups');
   mkdirSync(household, { recursive: true });
-  const old = backupText(buildBackup('julia-home-261225', 'now', []));
+  const old = backupText(buildBackup('julia-home-261225', AT, []));
   const names = Array.from({ length: 20 }, (_, index) => `julia-2025-01-${String(index + 1).padStart(2, '0')}.json`);
   for (const name of names) writeFileSync(join(household, name), old);
   await library(1);
@@ -151,7 +229,7 @@ test('one bad value anywhere in a file means nothing is restored', async () => {
   ];
   for (const [what, document] of bad) {
     // Sorted last, or beside its twin: 200 good documents fill the first batch.
-    writeFileSync(file, backupText(buildBackup(project, 'now', [...recipes(200), document])));
+    writeFileSync(file, backupText(buildBackup(project, AT, [...recipes(200), document])));
     const run = command('restore.ts', [file, '--emulator', host, '--project', project]);
     assert.equal(run.status, 1, `${what}: ${run.stdout}${run.stderr}`);
     assert.deepEqual(await readDatabase(database), [], what);
@@ -162,7 +240,7 @@ const text = (stringValue: string) => ({ stringValue });
 const nested = (levels: number): Value => (levels === 0 ? text('bottom') : { mapValue: { fields: { d: nested(levels - 1) } } });
 const restore = (documents: StoredDocument[], more: string[] = []) => {
   const file = join(folder, 'limits.json');
-  writeFileSync(file, backupText(buildBackup(project, 'now', documents)));
+  writeFileSync(file, backupText(buildBackup(project, AT, documents)));
   return command('restore.ts', [file, '--emulator', host, '--project', project, ...more]);
 };
 
@@ -211,8 +289,9 @@ test('bytes that are not Base64 at the end of a large file write nothing, with t
 test('a document too large to send is named before anything is written', async () => {
   // Small in Firestore, one byte each, and many times that as a request.
   const flags = { arrayValue: { values: Array.from({ length: 500_000 }, () => ({ booleanValue: true })) } };
-  const run = restore([...recipes(201), { path: 'recipes/zz', fields: { flags } }], ['--i-know-it-may-be-partial']);
+  const run = restore([...recipes(201), { path: 'recipes/synthetic-secret-stew', fields: { flags } }], ['--i-know-it-may-be-partial']);
   assert.equal(run.status, 1, run.stdout);
-  assert.match(run.stderr, /recipes\/zz/);
+  assert.match(run.stderr, /too large to send.*[0-9a-f]{8}/);
+  assert.ok(!`${run.stdout}${run.stderr}`.includes('secret-stew'), run.stderr);
   assert.deepEqual(await readDatabase(database), []);
 });
