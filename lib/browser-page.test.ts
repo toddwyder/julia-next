@@ -50,10 +50,25 @@ test('the address is never fetched, even one that would answer', async t => {
 
 test('the recipe data may come beside the page instead of in it', async t => {
   const [, block] = /<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/s.exec(fixture('recipe'))!;
-  for (const jsonLd of [[JSON.parse(block)], [block]]) {
+  for (const jsonLd of [[JSON.parse(block)], [block], JSON.parse(block)]) {
     const result = await send(t, { url: URL_, html: '<h1>Soup</h1>', jsonLd });
     assert.equal(result.draft?.title, 'Weeknight Tomato Soup');
   }
+});
+
+test('recipe data nested too deeply to send back is passed over', async t => {
+  let deep: unknown = 'x';
+  for (let depth = 0; depth < 3000; depth += 1) deep = [deep];
+  const body = `{"url":"${URL_}","html":"<h1>Soup</h1>","jsonLd":${'['.repeat(100_000)}${']'.repeat(100_000)}}`;
+  const request = new Request('http://julia.example/api/recipe-import', { method: 'POST', body });
+  assert.equal((await importFromRequest(request, importDeadline(Date.now()))).status, 'no-recipe');
+  assert.equal((await send(t, { url: URL_, html: '<h1>Soup</h1>', jsonLd: [deep] })).status, 'no-recipe');
+});
+
+test('a heading the reader never saw is not the title', async t => {
+  const unseen = '<!-- <h1>Old Draft</h1> --><template><h1>Related Recipes</h1></template>';
+  const result = await send(t, { url: URL_, html: fixture('no-data').replace('<body>', `<body>${unseen}`) });
+  assert.equal(result.draft?.title, 'Gran’s Pancakes');
 });
 
 test('with no recipe data the page text is read, without scripts, frames or handlers', async t => {

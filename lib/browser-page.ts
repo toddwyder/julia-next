@@ -28,9 +28,14 @@ function tagEnd(html: string, from: number): number {
   return -1;
 }
 
-/** The text a reader would copy off the page: no tags, so no attributes or handlers either. */
-function visibleText(html: string): string {
+/**
+ * The text a reader would copy off the page: no tags, so no attributes or
+ * handlers either. `heading` is the first main heading among it.
+ */
+function visibleText(html: string): { text: string; heading: string } {
   const parts: string[] = [];
+  let headingFrom = -1;
+  let heading: string | undefined;
   const words = (from: number, to?: number) => parts.push(html.slice(from, to).replace(/\s+/g, ' '));
   let at = 0;
   while (at < html.length) {
@@ -50,6 +55,10 @@ function visibleText(html: string): string {
     at = end + 1;
     const [, closing, name = ''] = tag;
     const element = name.toLowerCase();
+    if (element === 'h1' && heading === undefined) {
+      if (!closing) headingFrom = parts.length;
+      else if (headingFrom >= 0) heading = decode(parts.slice(headingFrom).join('')).replace(/\s+/g, ' ').trim() || undefined;
+    }
     if (BLOCKS.has(element)) parts.push('\n');
     else if (element === 'td' || element === 'th') parts.push(' ');
     if (closing || !UNSEEN.has(element) || html[end - 1] === '/') continue;
@@ -59,7 +68,7 @@ function visibleText(html: string): string {
     const closed = found ? html.indexOf('>', found.index) : -1;
     at = closed < 0 ? html.length : closed + 1;
   }
-  return decode(parts.join(''));
+  return { text: decode(parts.join('')), heading: heading ?? '' };
 }
 
 /** The address as it will be kept, or `null` when it is not a web address. */
@@ -73,20 +82,25 @@ function webAddress(address: unknown): string | null {
 }
 
 /** Recipe data sent beside the page, put back where `readRecipePage` looks for it. */
-const asScripts = (jsonLd: unknown) => (Array.isArray(jsonLd) ? jsonLd : [])
-  .map(block => `<script type="application/ld+json">${(typeof block === 'string' ? block : JSON.stringify(block)).replaceAll('<', '\\u003c')}</script>`)
+const asScripts = (jsonLd: unknown) => (jsonLd === undefined || jsonLd === null ? [] : [jsonLd].flat())
+  .map(block => {
+    let data: string;
+    // Writing out a block nested thousands deep overflows the stack; no recipe is shaped like that.
+    try { data = typeof block === 'string' ? block : JSON.stringify(block); } catch { return ''; }
+    return `<script type="application/ld+json">${data.replaceAll('<', '\\u003c')}</script>`;
+  })
   .join('');
 
 /** The recipe data the site publishes is read first, as for a link; then the words on the page. */
 function draftFrom(html: string, source: string): Draft | null {
   const published = readRecipePage(html, source);
   if (published.kind === 'recipe') return published.draft;
-  const copied = readRecipeText(visibleText(html));
+  const { text, heading } = visibleText(html);
+  const copied = readRecipeText(text);
   // Ordinary pages have numbered lines too, so words alone must give both halves of a recipe.
   if (!copied.ingredients || !copied.steps) return null;
   // Among the words alone a neighbouring recipe's heading can pass for the title; the page says which heading is its own.
-  const heading = /<h1(?=[\s>])[^>]*>([\s\S]{0,500}?)<\/h1>/i.exec(html)?.[1];
-  return { ...copied, title: visibleText(heading ?? '').replace(/\s+/g, ' ').trim() || copied.title };
+  return { ...copied, title: heading || copied.title };
 }
 
 export function readBrowserPage({ url, html, jsonLd }: { url?: unknown; html?: unknown; jsonLd?: unknown }): PageResult {
