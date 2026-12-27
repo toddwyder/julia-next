@@ -68,10 +68,10 @@ test('only a finished pull request ending at the checked out commit lets a workt
 });
 
 test('only these ignored entries, at the root of a worktree, may be lost', () => {
-  for (const entry of ['node_modules/', '.next/', 'next-env.d.ts', 'tsconfig.tsbuildinfo', 'firebase-debug.log', 'firestore-debug.log', 'ui-debug.log', '.emulators-1.json']) {
+  for (const entry of ['node_modules/', '.next/', 'next-env.d.ts', 'tsconfig.tsbuildinfo', 'firebase-debug.log', 'firestore-debug.log', 'ui-debug.log', '.emulators-1.json', '.agents/skills/verify-julia/.e2e/']) {
     assert.equal(isRebuildable(entry), true, entry);
   }
-  for (const entry of ['build/', 'dist/', 'node_modules', 'a/node_modules/', '.agents/skills/verify-julia/.e2e/', 'sub/next-env.d.ts', 'notes-debug.log', '.env.local', '.emulators.json']) {
+  for (const entry of ['build/', 'dist/', 'node_modules', 'a/node_modules/', '.agents/skills/verify-julia/.e2e', '.agents/skills/verify-julia/.e2e-keep/', 'x/.agents/skills/verify-julia/.e2e/', '.agents/', 'other/.e2e/', 'sub/next-env.d.ts', 'notes-debug.log', '.env.local', '.emulators.json']) {
     assert.equal(isRebuildable(entry), false, entry);
   }
 });

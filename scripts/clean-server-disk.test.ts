@@ -47,7 +47,9 @@ function fixture(t: TestContext) {
   const origin = join(base, 'origin.git');
   git(base, 'init', '-q', '--bare', origin);
   git(main, 'remote', 'add', 'origin', origin);
-  write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n');
+  write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n.e2e*\n');
+  // Tracked, so git lists what is ignored beneath each folder and not the folder itself.
+  for (const folder of ['.agents/skills/verify-julia', 'other']) write(join(main, folder, 'tracked'));
   git(main, 'add', '-A');
   git(main, 'commit', '-q', '-m', 'ignore');
   git(main, 'push', '-q', 'origin', 'main');
@@ -256,6 +258,16 @@ test('a finished worktree is removed, with its installed packages and generated 
   assert.match(git(f.main, 'branch', '--list', 'merged'), /merged/, 'the branch stays');
 });
 
+const E2E = '.agents/skills/verify-julia/.e2e';
+
+test('browser-test output in the one folder it is written to does not keep a worktree', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  write(join(path, E2E, 'results', 'report.json'));
+  assert.deepEqual(f.clean().needsHuman, []);
+  assert.equal(existsSync(path), false);
+});
+
 /** Each breaks exactly one condition of an otherwise finished worktree. */
 const spoiled: [string, RegExp, (path: string, f: ReturnType<typeof fixture>) => void][] = [
   ['a later unpushed commit', /not the PR's head/, path => git(path, 'commit', '-q', '--allow-empty', '-m', 'later')],
@@ -264,6 +276,11 @@ const spoiled: [string, RegExp, (path: string, f: ReturnType<typeof fixture>) =>
   ['a detached HEAD', /detached/, path => git(path, 'checkout', '-q', '--detach')],
   ['an untracked file', /uncommitted/, path => write(join(path, 'draft'))],
   ['an ignored file in build/', /ignored files would be lost: build/, path => write(join(path, 'build', 'draft'))],
+  ['an .e2e folder elsewhere', /ignored files would be lost: other\/\.e2e\//, path => write(join(path, 'other', '.e2e', 'x'))],
+  ['an .e2e folder at the root', /ignored files would be lost: \.e2e\//, path => write(join(path, '.e2e', 'x'))],
+  ['a folder named like the test output', /ignored files would be lost/, path => write(join(path, `${E2E}-keep`, 'x'))],
+  ['a symlink where the test output goes', /ignored files would be lost/, (path, f) => symlinkSync(f.scratch, join(path, E2E))],
+  ['a file where the test output goes', /ignored files would be lost/, path => write(join(path, E2E))],
   ['installed packages below the root', /ignored files would be lost/, path => write(join(path, 'sub', 'node_modules', 'x'))],
   ['an assume-unchanged file', /ignore edits/, path => git(path, 'update-index', '--assume-unchanged', '.gitignore')],
   ['a skip-worktree file', /ignore edits/, path => git(path, 'update-index', '--skip-worktree', '.gitignore')],

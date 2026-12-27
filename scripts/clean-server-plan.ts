@@ -66,11 +66,14 @@ export function pullRefusal(tree: Worktree, pulls: Pull[]): string | null {
   return finished.some(pull => pull.headRefOid === tree.head) ? null : "its HEAD is not the PR's head commit";
 }
 
+/** Where the browser tests write their reports. */
+const BROWSER_TEST_OUTPUT = '.agents/skills/verify-julia/.e2e/';
+
 /**
- * Ignored entries (`git ls-files --directory`) that may be lost with a worktree: exact names, at
- * its root only.
+ * Ignored entries (`git ls-files --directory`) that may be lost with a worktree: exact paths from
+ * its root. A folder's entry ends in a slash; a file's or a symlink's does not.
  */
-export const isRebuildable = (entry: string) =>
+export const isRebuildable = (entry: string) => entry === BROWSER_TEST_OUTPUT ||
   /^(node_modules\/|\.next\/|next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/.test(entry);
 
 const REPOSITORY = 'toddwyder/julia-next';
