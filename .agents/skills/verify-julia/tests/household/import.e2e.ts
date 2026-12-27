@@ -91,6 +91,24 @@ test('a site that refuses the link leads to pasting, and the pasted recipe keeps
   await app.screenshot('household-import-recipe');
 });
 
+test('a recipe that came from a saved copy says so on the review screen', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  // The answer the import route gives for such a recipe, written out here.
+  await browser.route(/\/api\/recipe-import$/, route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ status: 'recipe', draft: {
+      title: 'Moonbean Stew', ingredients: '2 cups moonbeans', steps: 'Simmer the moonbeans.', yield: '', totalMinutes: null,
+      source: 'https://www.kitchen.example/recipes/moonbean-stew', leftOut: [], unsure: false, doubts: [],
+      copy: { from: 'archive', captured: '20260312090000' },
+    } }),
+  }));
+  await read(app, screen, 'https://www.kitchen.example/recipes/moonbean-stew');
+  const line = browser.locator('form p:has(a[href*="kitchen.example"])');
+  await expect(line).toContainText('From a saved copy of kitchen.example');
+  await expect(line).toContainText('(captured 12 Mar 2026)');
+  await expect(line.getByRole('link')).toHaveAttribute('href', 'https://www.kitchen.example/recipes/moonbean-stew');
+});
+
 test('two Keep submissions in one task store one recipe', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await read(app, screen, TEXT);

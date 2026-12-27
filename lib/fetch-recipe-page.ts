@@ -6,6 +6,8 @@ import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw } from 'node:zlib';
 
+import { looksLikeBotCheck } from './bot-check.ts';
+import { capturedAt, createPacing, listedCopy, requestsFor, type Source } from './other-sources.ts';
 import { readRecipePage, type Draft } from './recipe-import.js';
 import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 
@@ -15,15 +17,13 @@ import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 // redirect, and nothing from the page leaves here except the recipe draft.
 //
 // A site that will not answer Julia is not the end of it. The refused page is
-// read anyway in case the recipe is still in its code, and then the address is
-// put to the services in `OTHER_SOURCES`, which are told that address and
-// nothing about who is asking.
+// read anyway in case the recipe is still in its code, and then other sources are
+// asked for it. `other-sources.ts` says what they are told and what is believed.
 
 const USER_AGENT = 'Mozilla/5.0 (compatible; JuliaRecipeImport/1.0)';
 const MAX_REDIRECTS = 5;
 const MAX_PAGE_BYTES = 5 * 1024 * 1024;
 const TIME_LIMIT_MS = 9000;
-// The route may run for 20 seconds, so asking elsewhere has to be over well before that.
 const TOTAL_LIMIT_MS = 16_000;
 const READER_LIMIT_MS = 6000;
 // Sent to the site these would answer a sign-in or a legal order, which is not to be gone around.
@@ -162,13 +162,15 @@ function refusal(response: IncomingMessage): Refusal | null {
 
 /** How a recipe was come by, for the log. */
 export type Method = 'site' | 'refused-page' | 'reader' | 'archive';
+/** Said on the review screen when the recipe did not come from the site itself. */
+export type Copy = { from: 'archive'; captured: string } | { from: 'reader' };
 export type PageResult =
-  | { status: 'recipe'; draft: Draft; via: Method }
+  | { status: 'recipe'; draft: Draft & { copy?: Copy }; via: Method }
   | { status: Failure; draft?: undefined; via?: undefined };
 
-function recipeFrom(html: string, page: URL, via: Method): PageResult | null {
+function recipeFrom(html: string, page: URL, via: Method, copy?: Copy): PageResult | null {
   const read = readRecipePage(html, page.href);
-  return read.kind === 'recipe' ? { status: 'recipe', draft: { ...read.draft, source: page.href }, via } : null;
+  return read.kind === 'recipe' ? { status: 'recipe', draft: { ...read.draft, source: page.href, ...(copy ? { copy } : {}) }, via } : null;
 }
 
 type SiteAnswer = {
@@ -177,7 +179,7 @@ type SiteAnswer = {
   askElsewhere?: URL;
 };
 
-async function askSite(address: unknown, { signal, allowLocalPages, maxBytes }: Asking & { maxBytes: number }): Promise<SiteAnswer> {
+export async function askSite(address: unknown, { signal, allowLocalPages, maxBytes }: Asking & { maxBytes: number }): Promise<SiteAnswer> {
   let url: URL | undefined;
   try {
     if (typeof address !== 'string') throw new RefusedAddress();
@@ -187,7 +189,12 @@ async function askSite(address: unknown, { signal, allowLocalPages, maxBytes }: 
     const { response } = opened;
     url = opened.url;
     const refused = refusal(response);
-    if (!refused) return { result: recipeFrom(await pageText(response, maxBytes), url, 'site') ?? { status: 'no-recipe' } };
+    if (!refused) {
+      const html = await pageText(response, maxBytes);
+      const found = recipeFrom(html, url, 'site');
+      if (found) return { result: found };
+      return looksLikeBotCheck(html) ? { result: { status: 'blocked' }, askElsewhere: url } : { result: { status: 'no-recipe' } };
+    }
     const final = refused === 'not-found' || refused === 'not-a-page' || FINAL_REFUSALS.has(response.statusCode!);
     // Some refusals still send the page, with the recipe in its code.
     const sent = !final && refused === 'blocked' && isHtml(response)
@@ -207,61 +214,49 @@ async function askSite(address: unknown, { signal, allowLocalPages, maxBytes }: 
   }
 }
 
-/** Free services, used without an account or a key, that may have a page its site refuses. */
-export const OTHER_SOURCES = {
-  /** Jina Reader: fetches a page from its own servers. Some sites have told it not to. */
-  reader: 'https://r.jina.ai/',
-  /** The Internet Archive: says which copy of a page it keeps, then serves that copy as it was. */
-  archiveIndex: 'https://archive.org/wayback/available',
-  archiveCopies: 'https://web.archive.org/web/',
-};
-export type OtherSources = typeof OTHER_SOURCES;
+type Answer = { url: URL; status: number; text: string | null };
+type Ask = (source: Source, address: string, headers?: Record<string, string>) => Promise<Answer | null>;
 
-type Ask = (address: string, headers?: Record<string, string>) => Promise<string | null>;
-type Source = { via: Method; limitMs: number; page: (url: URL, ask: Ask, sources: OtherSources) => Promise<string | null> };
+const pacing = createPacing();
 
-// Asked in this order, quickest first.
-const SOURCES: Source[] = [
-  {
-    via: 'reader', limitMs: READER_LIMIT_MS,
+async function askElsewhere(page: URL, deadline: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult | null> {
+  const requests = requestsFor(page);
+  if (!requests) return null;
+  const asker = (signal: AbortSignal): Ask => async (source, address, headers) => {
+    if (!pacing.take(source)) return null;
+    const opened = await open(new URL(address), { signal, allowLocalPages, headers });
+    if (!opened) return null;
+    const { url, response } = opened;
+    const status = response.statusCode!;
+    pacing.answered(source, status, response.headers['retry-after']);
+    if (status >= 200 && status < 300) return { url, status, text: await pageText(response, maxBytes) };
+    response.destroy();
+    return { url, status, text: null };
+  };
+
+  const fromReader = async (ask: Ask) => {
     // The page's own HTML, fetched without running it, so the recipe data is still there.
-    page: (url, ask, { reader }) => ask(`${reader}${url.href}`, { 'X-Return-Format': 'html', 'X-Engine': 'direct' }),
-  },
-  {
-    via: 'archive', limitMs: TOTAL_LIMIT_MS,
-    async page(url, ask, { archiveIndex, archiveCopies }) {
-      const address = `${archiveIndex}?url=${encodeURIComponent(url.href)}`;
-      const list = async () => {
-        try { return JSON.parse(await ask(address, { Accept: 'application/json' }) ?? ''); } catch (error) {
-          if (error instanceof SyntaxError) return null;
-          throw error;
-        }
-      };
-      let listed = await list();
-      // The index often gives up on its own search and says so; asking again usually works.
-      if (listed?.error) listed = await list();
-      const timestamp: unknown = listed?.archived_snapshots?.closest?.timestamp;
-      // `id_` asks for the page as the archive received it, without its own toolbar and rewriting.
-      return typeof timestamp === 'string' && /^\d{14}$/.test(timestamp) ? ask(`${archiveCopies}${timestamp}id_/${url.href}`) : null;
-    },
-  },
-];
+    const answer = await ask('reader', requests.reader, { 'X-Return-Format': 'html', 'X-Engine': 'direct' });
+    return answer?.text ? recipeFrom(answer.text, page, 'reader', { from: 'reader' }) : null;
+  };
+  const fromArchive = async (ask: Ask) => {
+    const list = async () => (await ask('archive', requests.listing, { Accept: 'application/json' }))?.text ?? '';
+    let listed = await list();
+    // The index often gives up on its own search and says so; asking again usually works.
+    if (/"error"\s*:/.test(listed)) listed = await list();
+    const copy = listedCopy(listed, requests.address);
+    const answer = copy ? await ask('archive', copy) : null;
+    // A copy can redirect to whatever the site redirected to on the day it was captured.
+    const captured = answer?.text ? capturedAt(answer.url, requests.address) : null;
+    return answer?.text && captured ? recipeFrom(answer.text, page, 'archive', { from: 'archive', captured }) : null;
+  };
 
-async function askElsewhere(url: URL, sources: OtherSources, deadline: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<PageResult | null> {
-  for (const { via, limitMs, page } of SOURCES) {
+  // Quickest first.
+  for (const [source, limitMs] of [[fromReader, READER_LIMIT_MS], [fromArchive, TOTAL_LIMIT_MS]] as const) {
     if (deadline.aborted) break;
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(limitMs)]);
-    const ask: Ask = async (address, headers) => {
-      const opened = await open(new URL(address), { signal, allowLocalPages, headers });
-      if (!opened) return null;
-      const { statusCode } = opened.response;
-      if (statusCode! >= 200 && statusCode! < 300) return pageText(opened.response, maxBytes);
-      opened.response.destroy();
-      return null;
-    };
     try {
-      const html = await page(url, ask, sources);
-      const found = html === null ? null : recipeFrom(html, url, via);
+      const found = await source(asker(signal));
       if (found) return found;
     } catch (error) {
       // This source failed to answer; the next one may not.
@@ -272,24 +267,21 @@ async function askElsewhere(url: URL, sources: OtherSources, deadline: AbortSign
 }
 
 type Options = {
-  /** Lets the e2e suite serve its own page from 127.0.0.1. On only when the app runs against the Firebase emulators. */
+  /** Lets the e2e suite serve its own page from 127.0.0.1. On only when the app runs against the Firebase emulators, and then nobody but the site is asked. */
   allowLocalPages?: boolean;
   /** For the site itself. */
   timeLimitMs?: number;
-  /** For everything, the other sources included. */
+  /** For everything, the site and the other sources. */
   totalLimitMs?: number;
   maxBytes?: number;
-  /** `null` asks nobody but the site, which is what a local run does unless it names its own. */
-  otherSources?: OtherSources | null;
 };
 
 export async function fetchRecipePage(address: unknown, {
   allowLocalPages = false, timeLimitMs = TIME_LIMIT_MS, totalLimitMs = TOTAL_LIMIT_MS, maxBytes = MAX_PAGE_BYTES,
-  otherSources = allowLocalPages ? null : OTHER_SOURCES,
 }: Options = {}): Promise<PageResult> {
   const deadline = AbortSignal.timeout(totalLimitMs);
-  const site = await askSite(address, { signal: AbortSignal.timeout(timeLimitMs), allowLocalPages, maxBytes });
-  if (!site.askElsewhere || !otherSources) return site.result;
+  const site = await askSite(address, { signal: AbortSignal.any([deadline, AbortSignal.timeout(timeLimitMs)]), allowLocalPages, maxBytes });
+  if (!site.askElsewhere || allowLocalPages) return site.result;
   // When nobody else has it either, what the site said is the answer.
-  return await askElsewhere(site.askElsewhere, otherSources, deadline, { allowLocalPages, maxBytes }) ?? site.result;
+  return await askElsewhere(site.askElsewhere, deadline, { allowLocalPages, maxBytes }) ?? site.result;
 }

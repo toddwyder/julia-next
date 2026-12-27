@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 
-import { fetchRecipePage, isPublicAddress } from './fetch-recipe-page.ts';
+import { askSite, fetchRecipePage, isPublicAddress } from './fetch-recipe-page.ts';
 
 // A small recipe site on this machine. The guard refuses it unless a test asks
 // for local pages, and even then lets through 127.0.0.1 alone.
@@ -45,29 +45,13 @@ const pages: Record<string, RequestListener> = {
   '/to-localhost': redirect('http://localhost/recipe'),
   '/to-file': redirect('file:///etc/passwd'),
   '/sign-in': send('', html, 401),
+  '/human-check': send('<title>Verify you are human</title><body>Press and hold.</body>'),
 };
 
-// Stand-ins for the reader and the web archive. Each test says what they hold.
-const holds: { reader?: string; archive?: string; timestamp?: unknown; indexGivesUp?: number } = {};
-const asked: string[] = [];
-const elsewhere: RequestListener = (request, response) => {
-  asked.push(request.url!);
-  const answer = (body: string | undefined, type = 'text/html') => { response.writeHead(body === undefined ? 403 : 200, { 'Content-Type': type }); response.end(body); };
-  if (request.url!.startsWith('/reader/')) return answer(holds.reader);
-  if (request.url!.startsWith('/index?')) {
-    if (holds.indexGivesUp) {
-      holds.indexGivesUp -= 1;
-      return answer(JSON.stringify({ archived_snapshots: {}, error: { code: 'timeout' } }), 'application/json');
-    }
-    const closest = holds.timestamp === undefined ? undefined : { timestamp: holds.timestamp };
-    return answer(JSON.stringify({ archived_snapshots: { closest } }), 'application/json');
-  }
-  return answer(holds.archive);
-};
 let server: Server;
 let site: string;
 before(async () => {
-  server = createServer((request, response) => (pages[new URL(request.url!, 'http://x').pathname] ?? elsewhere)(request, response)).listen(0, '127.0.0.1');
+  server = createServer((request, response) => pages[new URL(request.url!, 'http://x').pathname](request, response)).listen(0, '127.0.0.1');
   await once(server, 'listening');
   site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -135,71 +119,39 @@ test('ordinary public addresses pass the guard', () => {
   for (const address of ['::ffff:8.8.8.8', '2001:db8::1', 'ff02::1', 'kitchen.example', '']) assert.equal(isPublicAddress(address), false, address);
 });
 
-const otherSources = () => ({ reader: `${site}/reader/`, archiveIndex: `${site}/index`, archiveCopies: `${site}/web/` });
-const blocked = async (path: string, has: typeof holds, options?: Options) => {
-  Object.assign(holds, { reader: undefined, archive: undefined, timestamp: undefined, indexGivesUp: 0 }, has);
-  asked.length = 0;
-  return read(path, { otherSources: otherSources(), ...options });
-};
+const asking = (path: string, timeLimitMs = 9000) =>
+  askSite(`${site}${path}`, { signal: AbortSignal.timeout(timeLimitMs), allowLocalPages: true, maxBytes: 100_000 });
 
-test('a refused page that still has the recipe in its code is read from it, and nobody else is asked', async () => {
-  const result = await blocked('/refused-with-recipe', {});
+test('a refused page that still has the recipe in its code is read from it', async () => {
+  const { result, askElsewhere } = await asking('/refused-with-recipe');
   assert.equal(result.via, 'refused-page');
   assert.equal(result.draft?.source, `${site}/refused-with-recipe`);
-  assert.deepEqual(asked, []);
+  assert.equal(askElsewhere, undefined);
 });
 
-test('a refused page is asked of the reader, then of the web archive, and keeps its own address', async () => {
-  const byReader = await blocked('/challenge', { reader: page('From the reader') });
-  assert.equal(byReader.via, 'reader');
-  assert.equal(byReader.draft?.title, 'From the reader');
-  assert.equal(byReader.draft?.source, `${site}/challenge`);
-  assert.deepEqual(asked, [`/reader/${site}/challenge`]);
-
-  // The reader answers with a bot check of its own, so the archive is next.
-  const byArchive = await blocked('/refused', { reader: '<title>Just a moment...</title>', timestamp: '20260101000000', archive: page('From the archive') });
-  assert.equal(byArchive.via, 'archive');
-  assert.equal(byArchive.draft?.title, 'From the archive');
-  assert.equal(byArchive.draft?.source, `${site}/refused`);
-  assert.deepEqual(asked.slice(1), [`/index?url=${encodeURIComponent(`${site}/refused`)}`, `/web/20260101000000id_/${site}/refused`]);
-});
-
-test('an archive index that gives up is asked once more', async () => {
-  const held = { timestamp: '20260101000000', archive: page() };
-  assert.equal((await blocked('/refused', { ...held, indexGivesUp: 1 })).via, 'archive');
-  assert.equal((await blocked('/refused', { ...held, indexGivesUp: 2 })).status, 'blocked');
-});
-
-test('a site that fails or says nothing is asked of the others too', async () => {
-  for (const [path, options] of [['/broken', {}], ['/slow', { timeLimitMs: 200 }]] as const) {
-    assert.equal((await blocked(path, { reader: page() }, options)).via, 'reader', path);
+test('other sources are asked after a refusal, a bot check, a failure or silence', async () => {
+  for (const [path, answer] of [['/refused', 'blocked'], ['/challenge', 'blocked'], ['/human-check', 'blocked'], ['/broken', 'unreachable'], ['/slow', 'timeout']] as const) {
+    const { result, askElsewhere } = await asking(path, path === '/slow' ? 200 : 9000);
+    assert.equal(result.status, answer, path);
+    assert.equal(askElsewhere?.pathname, path, path);
   }
 });
 
-test('when nobody has the recipe, the answer is what the site said', async () => {
-  for (const has of [{}, { timestamp: 'not-a-time' }, { timestamp: '20260101000000' }]) {
-    assert.deepEqual(await blocked('/refused', has), { status: 'blocked' });
-  }
-  assert.deepEqual(await blocked('/broken', {}), { status: 'unreachable' });
-});
-
-test('the others are not asked about a sign-in, a missing page, or a page that answered', async () => {
+test('other sources are not asked about a sign-in, a missing page, or a page that answered', async () => {
   const expected: Record<string, string> = { '/sign-in': 'blocked', '/sign-in-with-recipe': 'blocked', '/gone': 'not-found', '/plain': 'no-recipe', '/pdf': 'not-a-page', '/to-private': 'bad-address' };
   for (const [path, answer] of Object.entries(expected)) {
-    assert.equal((await blocked(path, { reader: page() })).status, answer, path);
-    assert.deepEqual(asked, [], path);
+    const { result, askElsewhere } = await asking(path);
+    assert.equal(result.status, answer, path);
+    assert.equal(askElsewhere, undefined, path);
   }
 });
 
-test('a local run asks nobody else unless it names them', async () => {
-  asked.length = 0;
-  assert.equal(await status('/refused'), 'blocked');
-  assert.deepEqual(asked, []);
+test('a bot check served as a success is a refusal', async () => {
+  assert.equal(await status('/human-check'), 'blocked');
 });
 
-test('asking elsewhere ends at the overall time limit', async () => {
-  const hanging = { reader: `${site}/slow?`, archiveIndex: `${site}/slow`, archiveCopies: `${site}/web/` };
+test('the site itself gets no longer than the whole import has', async () => {
   const started = Date.now();
-  assert.equal((await read('/refused', { otherSources: hanging, totalLimitMs: 300 })).status, 'blocked');
+  assert.equal(await status('/slow', { totalLimitMs: 200 }), 'timeout');
   assert.ok(Date.now() - started < 3000);
 });
