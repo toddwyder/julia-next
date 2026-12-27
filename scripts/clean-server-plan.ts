@@ -3,7 +3,9 @@ import { sep } from 'node:path';
 
 const HOUR = 3_600_000;
 export const IDLE_BEFORE_REMOVAL = 48 * HOUR;
-export const DISK_LIMIT_PERCENT = 85;
+/** A "Needs a human" line younger than this does not make `--check` fail. */
+export const OVERDUE_AFTER = 72 * HOUR;
+export const DISK_LIMIT = { percent: 85, freeGb: 10 };
 const GB = 1024 ** 3;
 
 export const USAGE = 'usage: pnpm clean-server [--apply] | pnpm clean-server --check';
@@ -48,12 +50,52 @@ export const sessionPrefixes = (home: string, scratch: string) =>
 export const isJuliaSession = (name: string, prefixes: string[]) =>
   prefixes.some(prefix => name.startsWith(prefix)) && !/moneypenny/i.test(name);
 
-/** The paths of `git worktree list --porcelain -z`, the main checkout first. */
-export function parseWorktrees(porcelain: string): { path: string; branch?: string }[] {
+export type Worktree = { path: string; head: string; branch?: string; locked: boolean };
+export type Pull = { number: number; headRefName: string; headRefOid: string; state: string; isCrossRepository: boolean };
+
+/**
+ * Why the pull requests do not let this worktree go, or null. Only a merged or closed one of this
+ * repository, on the same branch and ending at the very commit checked out, does.
+ */
+export function pullRefusal(tree: Worktree, pulls: Pull[]): string | null {
+  if (!tree.branch) return 'detached HEAD';
+  const open = pulls.find(pull => pull.state === 'OPEN' && (pull.headRefName === tree.branch || pull.headRefOid === tree.head));
+  if (open) return `PR #${open.number} is open`;
+  const finished = pulls.filter(pull => (pull.state === 'MERGED' || pull.state === 'CLOSED') && !pull.isCrossRepository && pull.headRefName === tree.branch);
+  if (!finished.length) return 'its branch has no merged or closed PR';
+  return finished.some(pull => pull.headRefOid === tree.head) ? null : "its HEAD is not the PR's head commit";
+}
+
+/**
+ * Ignored entries (`git ls-files --directory`) that may be lost with a worktree: exact names, at
+ * its root only.
+ */
+export const isRebuildable = (entry: string) =>
+  /^(node_modules\/|\.next\/|next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/.test(entry);
+
+const REPOSITORY = 'toddwyder/julia-next';
+const PULL_LIMIT = 10_000;
+
+/** The repository is named, so that neither the folder nor the environment can pick another. */
+export function ghCommand(environment: Record<string, string | undefined>): { args: string[]; env: Record<string, string | undefined> } {
+  const { GH_REPO: _repo, GH_HOST: _host, ...env } = environment;
+  return { args: ['pr', 'list', '--repo', REPOSITORY, '--state', 'all', '--limit', String(PULL_LIMIT), '--json', 'number,headRefName,headRefOid,state,isCrossRepository'], env };
+}
+
+/** A list cut off at the limit could be missing the open pull request that protects a worktree. */
+export function parsePulls(json: string): Pull[] {
+  const pulls: unknown = JSON.parse(json);
+  if (!Array.isArray(pulls) || pulls.length >= PULL_LIMIT) throw new Error('the pull request list is not complete');
+  return pulls as Pull[];
+}
+
+/** Reads `git worktree list --porcelain -z`. The main checkout is first. */
+export function parseWorktrees(porcelain: string): Worktree[] {
   return porcelain.split('\0\0').filter(Boolean).map(block => {
     const lines = block.split('\0');
     const value = (key: string) => lines.find(line => line.startsWith(`${key} `))?.slice(key.length + 1);
-    return { path: value('worktree')!, branch: value('branch')?.replace('refs/heads/', '') };
+    const locked = lines.some(line => line === 'locked' || line.startsWith('locked '));
+    return { path: value('worktree')!, head: value('HEAD') ?? '', branch: value('branch')?.replace('refs/heads/', ''), locked };
   });
 }
 
@@ -77,6 +119,6 @@ export function age(ms: number): string {
 export function disk({ used, free }: { used: number; free: number }): { summary: string; warning?: string } {
   const percent = Math.ceil((used / (used + free)) * 100);
   const summary = `Disk: ${percent}% full, ${(free / GB).toFixed(1)} GB free`;
-  if (percent <= DISK_LIMIT_PERCENT) return { summary };
-  return { summary, warning: `WARNING: the server disk is ${percent}% full, over the ${DISK_LIMIT_PERCENT}% limit, with ${(free / GB).toFixed(1)} GB free.` };
+  if (percent <= DISK_LIMIT.percent && free >= DISK_LIMIT.freeGb * GB) return { summary };
+  return { summary, warning: `WARNING: the server disk is ${percent}% full with ${(free / GB).toFixed(1)} GB free (limit: over ${DISK_LIMIT.percent}% full or under ${DISK_LIMIT.freeGb} GB free).` };
 }

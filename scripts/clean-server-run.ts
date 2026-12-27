@@ -1,19 +1,23 @@
 // The disk side of `pnpm clean-server`. The folders are passed in.
 //
-// It removes two kinds of folder, both made afresh by the next test run: old verify-julia runs and
-// old temp folders with a name Julia's tooling gives. Everything else it only reports. Listing
-// writes nothing: no fetch, no git command that could touch the repository.
+// It removes old verify-julia runs and old temp folders with a name Julia's tooling gives, both
+// made afresh by the next test run, and worktrees whose pull request is finished and which hold
+// nothing GitHub does not. Everything else it only reports. Listing writes nothing: no fetch, no
+// git command that changes the repository.
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, type Stats } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 import {
-  age, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRunName, isTempName, isUtf8, parseMounts,
-  parseWorktrees, size, within,
+  age, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isTempName, isUtf8,
+  OVERDUE_AFTER, parseMounts, parseWorktrees, pullRefusal, size, within, type Pull, type Worktree,
 } from './clean-server-plan.ts';
 
 export type Config = {
   repo: string;
+  /** The addresses `origin` may have. Any other and no worktree is removed. */
+  origin: string[];
+  pulls: () => Pull[];
   /** Where T3 makes this repo's worktrees. */
   worktreeHome: string;
   tmp: string;
@@ -25,13 +29,20 @@ export type Config = {
   mounts?: () => string[];
 };
 
-export type Target = { path: string; bytes: number; age: string };
-export type Plan = { targets: Target[]; needsHuman: string[]; unreadable: string[] };
+export type Target = { path: string; bytes: number; age: string; why: string; worktree?: Worktree };
+/** `fresh` holds the `needsHuman` lines too new for `--check` to count. */
+export type Plan = { targets: Target[]; needsHuman: string[]; fresh: string[]; unreadable: string[] };
 
 const message = (error: unknown) => (error instanceof Error ? error.message.split('\n')[0] : String(error));
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const lstat = (config: Config, path: string | Buffer) => (config.lstat ?? lstatSync)(path);
 const mounts = (config: Config) => (config.mounts ?? (() => parseMounts(readFileSync('/proc/self/mountinfo', 'utf8'))))();
+
+/** `GIT_*` variables are dropped, since they can point git at another repository. */
+function git(cwd: string, ...args: string[]): string {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))) as NodeJS.ProcessEnv;
+  return execFileSync('git', ['--no-optional-locks', ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+}
 
 /** Names as bytes, since a name need not be valid UTF-8. A missing folder has none. */
 function names(folder: string | Buffer): Buffer[] {
@@ -49,7 +60,7 @@ type Survey = { bytes: number; newest: number; reasons: string[] };
  * Walks everything under `path` without following links: its size, its newest change, and every
  * reason it could be more than disposable output. Throws on anything it cannot read.
  */
-function survey(config: Config, path: string, device: number): Survey {
+function survey(config: Config, path: string, device: number, checkout = false): Survey {
   const reasons = new Set<string>();
   let bytes = 0;
   let newest = 0;
@@ -70,7 +81,8 @@ function survey(config: Config, path: string, device: number): Survey {
     if (!info.isDirectory()) return;
     const children = names(entry);
     const has = new Set(children.map(child => child.toString('latin1')));
-    if (has.has('.git')) reasons.add('it holds a git checkout');
+    // A worktree's own `.git` is what makes it one.
+    if (has.has('.git') && !(checkout && entry.toString() === path)) reasons.add('it holds a git checkout');
     if (has.has('HEAD') && has.has('objects') && has.has('refs')) reasons.add('it holds a bare git repository');
     for (const child of children) {
       if (!isUtf8(child)) reasons.add('it holds a file name that is not valid UTF-8');
@@ -123,7 +135,7 @@ function parentProblem(config: Config, folder: string): string | null {
 type Verdict = { skip?: 'recent' | 'open'; doubt?: string; bytes: number; newest: number; identity: string };
 
 /** The whole case for removing `path`. Listing asks it, and so does removal, just before. */
-function judge(config: Config, path: string): Verdict {
+function judge(config: Config, path: string, checkout = false): Verdict {
   const none = { bytes: 0, newest: 0, identity: '' };
   const parent = dirname(path);
   const unsafe = parentProblem(config, parent);
@@ -135,7 +147,9 @@ function judge(config: Config, path: string): Verdict {
   const device = lstat(config, parent).dev;
   // A bind mount of the same filesystem keeps its device number, so the mount table is read too.
   if (info.dev !== device || mounts(config).some(point => within(point, path))) return { ...none, doubt: 'something is mounted there' };
-  const found = survey(config, path, device);
+  const found = survey(config, path, device, checkout);
+  // Git's own record of a worktree changes on a commit or checkout that touches no file in it.
+  if (checkout) found.newest = Math.max(found.newest, survey(config, git(path, 'rev-parse', '--absolute-git-dir').trim(), device).newest);
   const verdict = { bytes: found.bytes, newest: found.newest, identity: `${info.dev}:${info.ino}` };
   if (Date.now() - found.newest < IDLE_BEFORE_REMOVAL) return { ...verdict, skip: 'recent' };
   if (inUse(path)) return { ...verdict, skip: 'open' };
@@ -171,7 +185,7 @@ function listTargets(config: Config, result: Plan) {
       const verdict = judge(config, path);
       if (verdict.skip) return;
       if (verdict.doubt) result.needsHuman.push(`${path}: not removed, ${verdict.doubt}`);
-      else result.targets.push({ path, bytes: verdict.bytes, age: age(Date.now() - verdict.newest) });
+      else result.targets.push({ path, bytes: verdict.bytes, age: age(Date.now() - verdict.newest), why: 'made again by the next test run' });
     } catch (error) {
       result.unreadable.push(`${path}: ${message(error)}`);
     }
@@ -184,28 +198,91 @@ function listTargets(config: Config, result: Plan) {
   for (const name of entries(config, config.tmp, result).filter(isTempName)) consider(join(config.tmp, name));
 }
 
-/** One line for something only a person removes. */
+const listTrees = (config: Config) => parseWorktrees(git(config.repo, 'worktree', 'list', '--porcelain', '-z'));
+
+/**
+ * Removing a worktree deletes its own HEAD reflog and private refs. Whether those lead to any
+ * commit that no branch, its branch's reflog, or the pull request would still hold.
+ */
+function holdsPrivateHistory(tree: Worktree): boolean {
+  if (git(tree.path, 'for-each-ref', 'refs/worktree/', 'refs/bisect/').trim()) return true;
+  const logged = (ref: string) => git(tree.path, 'log', '-g', '--format=%H', ref, '--').split('\n').filter(Boolean);
+  const kept = [tree.head, ...logged(`refs/heads/${tree.branch}`)];
+  return git(tree.path, 'rev-list', '--max-count=1', ...logged('HEAD'), '--not', ...kept, '--branches', '--remotes', '--tags').trim() !== '';
+}
+
+/** Why a worktree stays, or null if it may go. Listing asks it, and so does removal, just before. */
+function keepReason(config: Config, tree: Worktree, trees: Worktree[], pulls: Pull[]): string | null {
+  const common = (cwd: string) => realpathSync(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim());
+  if (tree.path === trees[0].path) return 'main checkout';
+  if (within(realpathSync(config.repo), tree.path)) return 'this command runs in it';
+  if (common(tree.path) !== common(config.repo)) return 'it belongs to another repository';
+  if (!config.origin.includes(git(tree.path, 'remote', 'get-url', 'origin').trim())) return 'origin is not this project on GitHub';
+  if (tree.locked) return 'locked';
+  const unfinished = pullRefusal(tree, pulls);
+  if (unfinished) return unfinished;
+  if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return 'uncommitted changes';
+  const ignored = git(tree.path, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z')
+    .split('\0').filter(entry => entry && !isRebuildable(entry));
+  if (ignored.length) return `ignored files would be lost: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`;
+  // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
+  if (git(tree.path, 'ls-files', '-v', '-z').split('\0').some(line => /^([a-z]|S) /.test(line))) return 'files marked for git to ignore edits to';
+  if (holdsPrivateHistory(tree)) return 'its own history holds commits found nowhere else';
+  if (trees.some(other => other.path.startsWith(tree.path + sep))) return 'another worktree is inside it';
+  const verdict = judge(config, tree.path, true);
+  if (verdict.skip) return verdict.skip === 'recent' ? 'changed in the last 2 days' : 'a process is using it';
+  return verdict.doubt ?? null;
+}
+
+/** One line for something only a person removes, with its size and age. */
 function mention(config: Config, path: string, what: string, result: Plan) {
   try {
     const info = lstat(config, path);
     if (!info.isDirectory()) return;
     const found = survey(config, path, info.dev);
-    result.needsHuman.push(`${path}: ${what}, ${size(found.bytes)}, ${age(Date.now() - found.newest)}`);
+    const idle = Date.now() - found.newest;
+    const line = `${path}: ${what}, ${size(found.bytes)}, ${age(idle)}`;
+    result.needsHuman.push(line);
+    if (idle < OVERDUE_AFTER) result.fresh.push(line);
   } catch (error) {
     result.needsHuman.push(`${path}: ${what}, size and age unknown (${message(error)})`);
   }
 }
 
-function listReports(config: Config, result: Plan) {
-  let trees: { path: string; branch?: string }[] = [];
+function listWorktrees(config: Config, result: Plan): Worktree[] {
+  let trees: Worktree[] = [];
   try {
-    // Listing worktrees only reads. `GIT_*` variables could point it at another repository.
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))) as NodeJS.ProcessEnv;
-    trees = parseWorktrees(execFileSync('git', ['--no-optional-locks', 'worktree', 'list', '--porcelain', '-z'], { cwd: config.repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+    trees = listTrees(config);
   } catch (error) {
     result.unreadable.push(`worktrees: ${message(error)}`);
   }
-  for (const tree of trees.slice(1)) mention(config, tree.path, `worktree (${tree.branch ?? 'detached'})`, result);
+  let pulls: Pull[] | null = null;
+  try {
+    pulls = config.pulls();
+  } catch (error) {
+    result.unreadable.push(`pull requests, so no worktree is removed: ${message(error)}`);
+  }
+  for (const tree of trees.slice(1)) {
+    const what = `worktree (${tree.branch ?? 'detached'})`;
+    try {
+      // A name that is not valid UTF-8 arrives with this mark in place of its bytes.
+      const why = tree.path.includes('\uFFFD') ? 'its path is not valid UTF-8'
+        : pulls ? keepReason(config, tree, trees, pulls) : 'pull requests could not be read';
+      if (why) {
+        mention(config, tree.path, `${what}, ${why}`, result);
+      } else {
+        const found = judge(config, tree.path, true);
+        result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `its PR is finished and it holds nothing else`, worktree: tree });
+      }
+    } catch (error) {
+      mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);
+    }
+  }
+  return trees;
+}
+
+function listReports(config: Config, result: Plan) {
+  const trees = listWorktrees(config, result);
   const loose = (folder: string, what: string, wanted: (name: string) => boolean) => {
     for (const name of entries(config, folder, result).filter(wanted)) {
       const path = join(folder, name);
@@ -220,7 +297,7 @@ function listReports(config: Config, result: Plan) {
 }
 
 export function plan(config: Config): Plan {
-  const result: Plan = { targets: [], needsHuman: [], unreadable: [] };
+  const result: Plan = { targets: [], needsHuman: [], fresh: [], unreadable: [] };
   listTargets(config, result);
   listReports(config, result);
   return result;
@@ -237,11 +314,25 @@ function remove(config: Config, path: string): string | null {
   return null;
 }
 
+function removeWorktree(config: Config, planned: Worktree): string | null {
+  const trees = listTrees(config);
+  const tree = trees.find(candidate => candidate.path === planned.path);
+  if (!tree || tree.head !== planned.head || tree.branch !== planned.branch) return 'its commit or branch changed';
+  const why = keepReason(config, tree, trees, config.pulls());
+  if (why) return why;
+  if (!lstat(config, tree.path).isDirectory() || realpathSync(tree.path) !== tree.path) return 'it was replaced while being checked';
+  // Never --force: git's own refusal of a changed worktree is the last guard.
+  git(trees[0].path, 'worktree', 'remove', '--', tree.path);
+  // `rmdir` refuses a folder with anything in it.
+  if (names(dirname(tree.path)).some(name => name.toString() === basename(tree.path))) rmdirSync(tree.path);
+  return null;
+}
+
 export function apply(config: Config, planned: Plan): Plan {
   const needsHuman = [...planned.needsHuman];
-  for (const { path } of planned.targets) {
+  for (const { path, worktree } of planned.targets) {
     try {
-      const why = remove(config, path);
+      const why = worktree ? removeWorktree(config, worktree) : remove(config, path);
       if (why) needsHuman.push(`${path}: not removed, ${why}`);
       else if (dirname(dirname(path)) === runsOf(config) && !parentProblem(config, dirname(path))) {
         // A checkout's folder, once its last run is gone. `rmdir` refuses one with anything in it.

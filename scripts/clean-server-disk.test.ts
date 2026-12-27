@@ -9,7 +9,7 @@ import {
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { encodePath, sessionPrefixes } from './clean-server-plan.ts';
+import { encodePath, sessionPrefixes, type Pull } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -44,7 +44,23 @@ function fixture(t: TestContext) {
   const scratch = join(base, 'scratch');
   const runs = join(scratch, 'verify-julia', '0123456789abcdef');
   for (const folder of [worktreeHome, sessions, runs]) mkdirSync(folder, { recursive: true });
-  const config: Config = { repo: main, worktreeHome, tmp, sessions, sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch };
+  const origin = join(base, 'origin.git');
+  git(base, 'init', '-q', '--bare', origin);
+  git(main, 'remote', 'add', 'origin', origin);
+  write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n');
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '-m', 'ignore');
+  git(main, 'push', '-q', 'origin', 'main');
+  const pulls: Pull[] = [];
+  /** A worktree on its own branch with one commit, and a merged pull request ending there. */
+  const finished = (name: string, state = 'MERGED') => {
+    const path = join(worktreeHome, name);
+    git(main, 'worktree', 'add', '-q', '-b', name, path);
+    git(path, 'commit', '-q', '--allow-empty', '-m', name);
+    pulls.push({ number: pulls.length + 1, headRefName: name, headRefOid: git(path, 'rev-parse', 'HEAD').trim(), state, isCrossRepository: false });
+    return path;
+  };
+  const config: Config = { origin: [origin], pulls: () => pulls, repo: main, worktreeHome, tmp, sessions, sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch };
   const temp = (suffix = 'Aa1111') => join(tmp, `firebase-session-${suffix}`);
   const run = (suffix = 'abc123') => join(runs, `2026-12-01T00-00-00-000Z-${suffix}`);
   const idle = () => age(base);
@@ -52,7 +68,7 @@ function fixture(t: TestContext) {
     idle();
     return apply(next, plan(next));
   };
-  return { base, main, worktreeHome, tmp, sessions, scratch, runs, config, temp, run, idle, clean };
+  return { pulls, finished, origin, base, main, worktreeHome, tmp, sessions, scratch, runs, config, temp, run, idle, clean };
 }
 
 const about = (lines: string[], text: string) => lines.filter(line => line.includes(text));
@@ -74,11 +90,12 @@ test('anything younger than 2 days, or named otherwise, is not removed', t => {
   for (const path of [young, ...others]) write(join(path, 'file'));
   f.idle();
   age(young, 47);
+  assert.deepEqual(targets(f.config), []);
   apply(f.config, plan(f.config));
   for (const path of [young, ...others]) assert.equal(existsSync(path), true, path);
 });
 
-test('worktrees, sessions and scratch folders are only reported, with size and age', t => {
+test('unfinished worktrees, sessions and scratch folders are only reported, with size and age', t => {
   const f = fixture(t);
   const tree = join(f.worktreeHome, 't3-done');
   git(f.main, 'worktree', 'add', '-q', '--detach', tree);
@@ -196,14 +213,9 @@ async function running(t: TestContext, command: string, args: string[], options:
   return child;
 }
 
-test('a folder a process is in, has open, or has only mapped is not removed', async t => {
-  const f = fixture(t);
-  const [inside, opened, mapped] = [f.temp('Cwd111'), f.temp('Open11'), f.temp('Maps11')];
-  for (const path of [inside, opened, mapped]) write(join(path, 'data'), 'x'.repeat(8192));
-  f.idle();
-  await running(t, 'sh', ['-c', 'echo ready; exec sleep 60'], { cwd: inside });
-  await running(t, 'sh', ['-c', 'exec 3<"$1"; echo ready; exec sleep 60', 'sh', join(opened, 'data')]);
-  // Maps the file, then closes every descriptor on it, so only /proc/<pid>/maps shows it.
+/** A process that maps `file` and then holds no descriptor on it, so only its maps show it. */
+async function mapping(t: TestContext, file: string) {
+  // Python's own mmap keeps a descriptor, so the call is made directly.
   const child = await running(t, 'python3', ['-I', '-c', [
     'import ctypes, os, sys, time',
     'libc = ctypes.CDLL(None)',
@@ -214,11 +226,132 @@ test('a folder a process is in, has open, or has only mapped is not removed', as
     'os.close(fd)',
     'print("ready", flush=True)',
     'time.sleep(60)',
-  ].join('\n'), join(mapped, 'data')]);
+  ].join('\n'), file]);
   const held = readdirSync(`/proc/${child.pid}/fd`).map(fd => readlinkSync(`/proc/${child.pid}/fd/${fd}`));
-  assert.deepEqual(held.filter(path => path.startsWith(mapped)), [], 'no descriptor, only the mapping');
+  assert.ok(!held.includes(file), 'no descriptor, only the mapping');
+}
+
+test('a folder a process is in, has open, or has only mapped is not removed', async t => {
+  const f = fixture(t);
+  const [inside, opened, mapped] = [f.temp('Cwd111'), f.temp('Open11'), f.temp('Maps11')];
+  for (const path of [inside, opened, mapped]) write(join(path, 'data'), 'x'.repeat(8192));
+  f.idle();
+  await running(t, 'sh', ['-c', 'echo ready; exec sleep 60'], { cwd: inside });
+  await running(t, 'sh', ['-c', 'exec 3<"$1"; echo ready; exec sleep 60', 'sh', join(opened, 'data')]);
+  await mapping(t, join(mapped, 'data'));
   apply(f.config, plan(f.config));
   assert.deepEqual([inside, opened, mapped].map(path => existsSync(path)), [true, true, true]);
+});
+
+test('a finished worktree is removed, with its installed packages and generated files', t => {
+  const f = fixture(t);
+  const merged = f.finished('merged');
+  const closed = f.finished('closed', 'CLOSED');
+  for (const name of ['node_modules/a/i.js', '.next/x', 'next-env.d.ts', 'tsconfig.tsbuildinfo', 'firebase-debug.log', '.emulators-1.json']) write(join(merged, name));
+  f.idle();
+  const planned = plan(f.config);
+  assert.deepEqual(planned.targets.map(target => target.path).sort(), [closed, merged]);
+  assert.deepEqual(apply(f.config, planned).needsHuman, []);
+  assert.deepEqual([merged, closed].map(path => existsSync(path)), [false, false]);
+  assert.match(git(f.main, 'branch', '--list', 'merged'), /merged/, 'the branch stays');
+});
+
+/** Each breaks exactly one condition of an otherwise finished worktree. */
+const spoiled: [string, RegExp, (path: string, f: ReturnType<typeof fixture>) => void][] = [
+  ['a later unpushed commit', /not the PR's head/, path => git(path, 'commit', '-q', '--allow-empty', '-m', 'later')],
+  ['an open pull request', /PR #9 is open/, (_, f) => f.pulls.push({ ...f.pulls[0], number: 9, state: 'OPEN' })],
+  ['no pull request', /no merged or closed PR/, (_, f) => f.pulls.splice(0)],
+  ['a detached HEAD', /detached/, path => git(path, 'checkout', '-q', '--detach')],
+  ['an untracked file', /uncommitted/, path => write(join(path, 'draft'))],
+  ['an ignored file in build/', /ignored files would be lost: build/, path => write(join(path, 'build', 'draft'))],
+  ['installed packages below the root', /ignored files would be lost/, path => write(join(path, 'sub', 'node_modules', 'x'))],
+  ['an assume-unchanged file', /ignore edits/, path => git(path, 'update-index', '--assume-unchanged', '.gitignore')],
+  ['a skip-worktree file', /ignore edits/, path => git(path, 'update-index', '--skip-worktree', '.gitignore')],
+  ['a nested repository', /git checkout/, path => git(path, 'init', '-q', join(path, 'node_modules', 'inner'))],
+  ['a bare repository', /bare git repository/, path => git(path, 'init', '-q', '--bare', join(path, 'node_modules', 'inner.git'))],
+  ['a nested worktree', /another worktree/, (path, f) => git(f.main, 'worktree', 'add', '-q', '--detach', join(path, 'node_modules', 'wt'))],
+  ['a commit only its own history holds', /found nowhere else/, path => {
+    git(path, 'checkout', '-q', '--detach');
+    git(path, 'commit', '-q', '--allow-empty', '-m', 'aside');
+    git(path, 'checkout', '-q', 'work');
+  }],
+  ['a ref of its own', /found nowhere else/, path => git(path, 'update-ref', 'refs/worktree/keep', 'HEAD')],
+  ['a lock', /locked/, (path, f) => git(f.main, 'worktree', 'lock', path)],
+  ['another repository behind it', /another repository/, (path, f) => {
+    const other = join(f.base, 'other');
+    git(f.base, 'clone', '-q', f.origin, other);
+    writeFileSync(join(path, '.git'), `gitdir: ${join(other, '.git')}\n`);
+  }],
+];
+
+for (const [what, reason, spoil] of spoiled) {
+  test(`a worktree with ${what} is kept, with the reason`, t => {
+    const f = fixture(t);
+    const path = f.finished('work');
+    spoil(path, f);
+    const result = f.clean();
+    assert.equal(existsSync(path), true);
+    const lines = about(result.needsHuman, `${path}: worktree`);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], reason);
+  });
+}
+
+test('a worktree changed in the last 2 days, deep in installed packages, is kept', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  write(join(path, 'node_modules', 'a', 'b', 'c'));
+  f.idle();
+  age(join(path, 'node_modules', 'a', 'b', 'c'), 47);
+  assert.deepEqual(targets(f.config), []);
+  assert.equal(about(plan(f.config).needsHuman, 'changed in the last 2 days').length, 1);
+});
+
+test('no worktree goes when GitHub cannot be read, origin is wrong, or the command runs in it', t => {
+  const f = fixture(t);
+  const path = f.finished('work');
+  f.idle();
+  const failing = { ...f.config, pulls: () => { throw new Error('API rate limit exceeded'); } };
+  assert.deepEqual(plan(failing).targets, []);
+  assert.equal(apply(failing, plan(failing)).unreadable.length, 1);
+  for (const config of [{ ...f.config, origin: ['https://example.invalid/x.git'] }, { ...f.config, repo: path }]) apply(config, plan(config));
+  assert.equal(existsSync(path), true);
+});
+
+test('what changes after listing stops a worktree removal', async t => {
+  const f = fixture(t);
+  const [committed, reopened, mapped, swapped, written, unreadable] = ['committed', 'reopened', 'mapped', 'swapped', 'written', 'unreadable'].map(name => f.finished(name));
+  write(join(mapped, 'node_modules', 'data'), 'x'.repeat(8192));
+  f.idle();
+  const planned = plan(f.config);
+  assert.equal(planned.targets.length, 6);
+  git(committed, 'commit', '-q', '--allow-empty', '-m', 'later');
+  f.pulls.push({ ...f.pulls[1], number: 9, state: 'OPEN' });
+  await mapping(t, join(mapped, 'node_modules', 'data'));
+  const elsewhere = join(f.base, 'elsewhere');
+  renameSync(swapped, elsewhere);
+  symlinkSync(elsewhere, swapped);
+  write(join(written, 'node_modules', 'new'));
+  const only = (name: string) => ({ ...planned, targets: planned.targets.filter(target => target.path.endsWith(name)) });
+  const down = { ...f.config, pulls: () => { throw new Error('API rate limit exceeded'); } };
+  assert.equal(about(apply(down, only('unreadable')).needsHuman, 'rate limit').length, 1);
+  const result = apply(f.config, { ...planned, targets: planned.targets.filter(target => target.path !== unreadable) });
+  for (const path of [committed, reopened, mapped, swapped, written, unreadable]) assert.equal(existsSync(path), true, path);
+  assert.equal(result.needsHuman.filter(line => line.includes('not removed') || line.includes('could not remove')).length, 5);
+  assert.equal(existsSync(join(elsewhere, '.git')), true);
+});
+
+test('only lines older than 3 days count for the check', t => {
+  const f = fixture(t);
+  const [old, young] = [join(f.scratch, 'old'), join(f.scratch, 'young')];
+  for (const path of [old, young]) write(join(path, 'file'));
+  f.idle();
+  age(old, 73);
+  age(young, 71);
+  const result = plan(f.config);
+  assert.equal(about(result.fresh, `${young}: `).length, 1);
+  assert.equal(about(result.fresh, `${old}: `).length, 0);
+  assert.equal(about(result.needsHuman, `${old}: `).length, 1);
 });
 
 /** Every path under `folder` with its time of last change. */
@@ -229,11 +362,8 @@ function snapshot(folder: string): string[] {
 
 test('listing writes nothing: refs, worktrees and files are as they were', t => {
   const f = fixture(t);
-  const origin = join(f.base, 'origin.git');
-  git(f.base, 'init', '-q', '--bare', origin);
-  git(f.main, 'remote', 'add', 'origin', origin);
   git(f.main, 'push', '-q', 'origin', 'main', 'main:gone');
-  git(origin, 'update-ref', '-d', 'refs/heads/gone');
+  git(f.origin, 'update-ref', '-d', 'refs/heads/gone');
   git(f.main, 'worktree', 'add', '-q', '--detach', join(f.worktreeHome, 't3-a'));
   write(join(f.temp(), 'file'));
   f.idle();

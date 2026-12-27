@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  disk, isCheckoutName, isJuliaSession, isRunName, isTempName, isUtf8, parseArgs, parseMounts,
-  parseWorktrees, sessionPrefixes,
+  disk, ghCommand, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isTempName, isUtf8, parseArgs, parseMounts,
+  parsePulls, parseWorktrees, pullRefusal, sessionPrefixes, type Pull,
 } from './clean-server-plan.ts';
 
 const GB = 1024 ** 3;
@@ -42,13 +42,44 @@ test('reported sessions are Julia ones only', () => {
 
 test('worktree paths and mount points are read whole', () => {
   assert.deepEqual(parseWorktrees('worktree /a\nb\0HEAD x\0branch refs/heads/t3/x\0\0worktree /c\0HEAD y\0detached\0\0'),
-    [{ path: '/a\nb', branch: 't3/x' }, { path: '/c', branch: undefined }]);
+    [{ path: '/a\nb', head: 'x', branch: 't3/x', locked: false }, { path: '/c', head: 'y', branch: undefined, locked: false }]);
   assert.deepEqual(parseMounts('36 35 98:0 / /mnt/a\\040b rw - ext4 /dev/root rw\n'), ['/mnt/a b']);
   assert.equal(isUtf8(Buffer.from('é')), true);
   assert.equal(isUtf8(Buffer.from([0x61, 0x80])), false);
 });
 
-test('the disk warns above 85% full', () => {
+test('the disk warns above 85% full or under 10 GB free', () => {
   assert.equal(disk({ used: 85 * GB, free: 15 * GB }).warning, undefined);
   assert.match(disk({ used: 86 * GB, free: 14 * GB }).warning!, /86% full/);
+  assert.match(disk({ used: 40 * GB, free: 9 * GB }).warning!, /9\.0 GB free/);
+});
+
+test('only a finished pull request ending at the checked out commit lets a worktree go', () => {
+  const tree = { path: '/t', head: 'aaa', branch: 'x', locked: false };
+  const pull = (state: string, more: Partial<Pull> = {}): Pull => ({ number: 1, headRefName: 'x', headRefOid: 'aaa', state, isCrossRepository: false, ...more });
+  for (const state of ['MERGED', 'CLOSED']) assert.equal(pullRefusal(tree, [pull(state)]), null);
+  assert.match(pullRefusal(tree, [])!, /no merged or closed/);
+  assert.match(pullRefusal(tree, [pull('OPEN')])!, /open/);
+  assert.match(pullRefusal(tree, [pull('MERGED'), pull('OPEN', { headRefOid: 'b' })])!, /open/);
+  assert.match(pullRefusal(tree, [pull('MERGED', { headRefOid: 'b' })])!, /not the PR/);
+  assert.match(pullRefusal(tree, [pull('MERGED', { headRefName: 'y' })])!, /no merged or closed/);
+  assert.match(pullRefusal(tree, [pull('MERGED', { isCrossRepository: true })])!, /no merged or closed/);
+  assert.match(pullRefusal({ ...tree, branch: undefined }, [pull('MERGED')])!, /detached/);
+});
+
+test('only these ignored entries, at the root of a worktree, may be lost', () => {
+  for (const entry of ['node_modules/', '.next/', 'next-env.d.ts', 'tsconfig.tsbuildinfo', 'firebase-debug.log', 'firestore-debug.log', 'ui-debug.log', '.emulators-1.json']) {
+    assert.equal(isRebuildable(entry), true, entry);
+  }
+  for (const entry of ['build/', 'dist/', 'node_modules', 'a/node_modules/', '.agents/skills/verify-julia/.e2e/', 'sub/next-env.d.ts', 'notes-debug.log', '.env.local', '.emulators.json']) {
+    assert.equal(isRebuildable(entry), false, entry);
+  }
+});
+
+test('GitHub is asked about this repository by name, and a cut-off answer is refused', () => {
+  const { args, env } = ghCommand({ GH_REPO: 'someone/else', GH_HOST: 'x', PATH: '/bin' });
+  assert.equal(args[args.indexOf('--repo') + 1], 'toddwyder/julia-next');
+  assert.deepEqual(env, { PATH: '/bin' });
+  assert.throws(() => parsePulls(JSON.stringify(Array(10_000).fill({}))), /not complete/);
+  assert.throws(() => parsePulls('{"message":"API rate limit exceeded"}'), /not complete/);
 });
