@@ -2,7 +2,7 @@
 
 The Library lists the household's recipes, alphabetical by title. Add recipe adds one, and each recipe opens at its own address with the typed text unchanged. The recipe pages open only for a Google account on the household list.
 
-**Driven by** `tests/household/sign-in.e2e.ts`, `tests/household/library.e2e.ts`, `tests/household/saving.e2e.ts` and `tests/household/recipe-form-look.e2e.ts`, in a local run only: they sign in and write, so they need the Firebase emulators, which the config starts and a preview has none of.
+**Driven by** `tests/household/edit.e2e.ts`, `tests/decisions/edit.e2e.ts`, `tests/household/sign-in.e2e.ts`, `tests/household/library.e2e.ts`, `tests/household/saving.e2e.ts` and `tests/household/recipe-form-look.e2e.ts`, in a local run only: they sign in and write, so they need the Firebase emulators, which the config starts and a preview has none of.
 
 ## Sub-features
 
@@ -11,6 +11,7 @@ The Library lists the household's recipes, alphabetical by title. Add recipe add
 - `recipe-library-list`: `/recipes` shows a `ul` with `aria-label="Recipes"`, one link per recipe whose text is the recipe title, alphabetical by title.
 - `recipe-search`: the input labelled `Search your collection` matches any part of a title in any case. An empty or whitespace-only search shows every recipe.
 - `recipe-add`: `/recipes/new` has the fields `Recipe Title`, `Ingredients` and `Instructions`, the button `Save Recipe` and the link `Cancel`. A save opens the new recipe at `/recipes/<id>`.
+- `recipe-edit`: a kept recipe has the link `Edit`, which opens `/recipes/<id>/edit` with the title, each ingredient (icon, amount, unit and name when Julia has read the recipe, otherwise the line as text) and each step. `Save` replaces the stored recipe and returns to it. `Cancel`, or leaving the page, changes nothing. An empty title is refused with `A recipe needs a title.` When two members save the same recipe, the last save wins.
 - `recipe-cancel`: `Cancel` goes back to `/recipes` and writes nothing.
 - `recipe-double-save`: saving the same form twice, by a double click or two submits in one task, still gives one recipe.
 - `recipe-detail-verbatim`: `/recipes/<id>` shows the title, the ingredients and the steps exactly as they were typed, including leading and trailing spaces, blank lines and a trailing newline. The three elements carry `data-testid` `recipe-title`, `recipe-ingredients` and `recipe-steps`; the last two use `white-space: pre-wrap`.

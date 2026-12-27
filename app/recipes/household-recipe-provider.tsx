@@ -1,15 +1,18 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
+import type { User } from 'firebase/auth';
+import type { Firestore } from 'firebase/firestore';
 import { getRecipe, listRecipes, saveRecipe } from '../../lib/recipes';
 import { fromStoredRecipe } from '../../lib/recipe-display';
+import { updateRecipe } from '../../lib/recipe-update';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
 import { useHousehold } from './household-gate';
-import { RecipeSource } from './recipe-provider';
+import { RecipeSource, type RecipeLibrary } from './recipe-provider';
 
-export default function HouseholdRecipeProvider({ children }) {
-  const { db, user } = useHousehold();
-  const source = useMemo(() => ({
+export default function HouseholdRecipeProvider({ children }: { children: ReactNode }) {
+  const { db, user } = useHousehold() as unknown as { db: Firestore; user: User };
+  const source = useMemo((): RecipeLibrary => ({
     scope: `household:${db.app.options.projectId}:${user.uid}`,
     loadLibrary: async () => (await listRecipes(db)).map(fromStoredRecipe),
     loadRecipe: async id => {
@@ -23,6 +26,15 @@ export default function HouseholdRecipeProvider({ children }) {
         return kept;
       } catch (thrown) {
         reportRecipeEvent(user, { action: 'import', outcome: 'failed', code: errorCode(thrown) });
+        throw thrown;
+      }
+    },
+    updateRecipe: async (id, opened, edited) => {
+      try {
+        await updateRecipe(db, id, opened, edited);
+        reportRecipeEvent(user, { action: 'save', outcome: 'ok' });
+      } catch (thrown) {
+        reportRecipeEvent(user, { action: 'save', outcome: 'failed', code: errorCode(thrown) });
         throw thrown;
       }
     },

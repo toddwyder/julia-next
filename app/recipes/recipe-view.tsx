@@ -1,30 +1,41 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { iconSrc } from '../../lib/ingredient-icons';
-import { isHeading } from '../../lib/recipe-reading/shape';
-import { cookableSteps, projectAmounts, readingAmounts, writtenCookStep, yieldLabel } from '../../lib/recipe-display';
+import { cookStep } from '../../lib/cook-step';
+import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
+import { cookableSteps, projectAmounts, readingAmounts, yieldLabel } from '../../lib/recipe-display';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
 import styles from './recipes.module.css';
 
+type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
+type Step = { id: string; instruction: string };
+type Piece = { text?: string; amount?: string; after?: boolean; key?: string };
+type Recipe = {
+  id: string; title: string; origin: string; totalMinutes: number | null; notes: string | null;
+  source: { label: string; url?: string } | null;
+  nutrition: { score: number; glycemicLoad: number; calories: number; protein: number; carbs: number; fat: number } | null;
+  content: { kind: 'linked'; baseServings: number } | { kind: 'written'; ingredients: string; steps: string; yield: string | null; reading?: Reading };
+};
+
 // `pictures` gives a line its own picture in place of the basket, or none at all.
-function WrittenLines({ text, rowClass, pictures }) {
+function WrittenLines({ text, rowClass, pictures }: { text: string; rowClass: string; pictures?: Map<number, string> }) {
   return text.split('\n').map((line, index) => {
     const picture = pictures?.get(index);
     return <Fragment key={index}>
       {index > 0 ? '\n' : null}<span className={line === '' ? styles.blankLine : `${rowClass}${picture?.startsWith('url("/icons/') ? ` ${styles.writtenPicture}` : ''}`}
-        style={picture ? { '--picture': picture } : undefined}>{line}</span>
+        style={picture ? { '--picture': picture } as CSSProperties : undefined}>{line}</span>
     </Fragment>;
   });
 }
 
-const writtenPictures = reading => new Map(reading?.ingredients.map(ingredient =>
+const writtenPictures = (reading: Reading | null | undefined): Map<number, string> => new Map(reading?.ingredients.map((ingredient): [number, string] =>
   [ingredient.line, isHeading(ingredient) ? 'none' : `url("${iconSrc(ingredient.icon)}")`]));
 
-function StepText({ pieces }) {
+function StepText({ pieces }: { pieces: Piece[] }) {
   return pieces.map((piece, index) => piece.amount
     ? piece.after
       ? <Fragment key={index}> <strong className={styles.stepAmount}>({piece.amount})</strong></Fragment>
@@ -33,7 +44,7 @@ function StepText({ pieces }) {
 }
 
 // What one step uses, each as a recipe would write it: "⅓ cup sour cream or yogurt".
-function StepUses({ rows }) {
+function StepUses({ rows }: { rows: Row[] }) {
   return <ul className={styles.stepUses} data-testid="step-ingredients">
     {rows.map((row, index) => <li key={index}>
       {row.amount ? <><strong>{row.amount}</strong> </> : null}{row.name}
@@ -42,7 +53,7 @@ function StepUses({ rows }) {
   </ul>;
 }
 
-function IngredientRows({ rows, baskets = false }) {
+function IngredientRows({ rows, baskets = false }: { rows: Row[]; baskets?: boolean }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
     {rows.map(row => row.heading ? <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li> : <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
       {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
@@ -51,25 +62,26 @@ function IngredientRows({ rows, baskets = false }) {
   </ul>;
 }
 
-function SectionHeading({ children, id }) {
+function SectionHeading({ children, id }: { children: ReactNode; id?: string }) {
   return <h2 className={styles.apSectionHeading} id={id}><span aria-hidden="true" className={styles.headingRule} />{children}<span aria-hidden="true" className={styles.headingRule} /></h2>;
 }
 
-export default function RecipeView({ recipe }) {
+export default function RecipeView({ recipe }: { recipe: Recipe }) {
   const { scope } = useRecipeSource();
   const linked = recipe.content.kind === 'linked';
   // A sample recipe already states its time in the line under its title.
   const facts = [yieldLabel(recipe.content), !linked && recipe.totalMinutes !== null && `${recipe.totalMinutes} min`].filter(Boolean);
-  const steps = cookableSteps(recipe.content);
-  const [lastStep, setLastStep] = useState(null);
+  const steps: Step[] = cookableSteps(recipe.content);
+  const [lastStep, setLastStep] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
   const [cooking, setCooking] = useState(false);
-  const elements = useRef(new Map());
-  const startButton = useRef(null);
-  const activeId = useRef(null);
-  const amounts = linked ? projectAmounts(recipe.content, { servings: recipe.content.baseServings, units: 'us' }) : null;
-  const reading = linked ? null : recipe.content.reading;
-  const writtenList = linked ? null : <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={recipe.content.ingredients} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div>;
+  const elements = useRef(new Map<string, HTMLElement>());
+  const startButton = useRef<HTMLButtonElement>(null);
+  const activeId = useRef<string>(null);
+  const amounts = recipe.content.kind === 'linked' ? projectAmounts(recipe.content, { servings: recipe.content.baseServings, units: 'us' }) : null;
+  const written = recipe.content.kind === 'written' ? recipe.content : null;
+  const reading = written?.reading;
+  const writtenList = written ? <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={written.ingredients} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div> : null;
 
   useEffect(() => {
     const storage = browserRecipeStorage();
@@ -87,7 +99,7 @@ export default function RecipeView({ recipe }) {
     return () => window.removeEventListener('storage', sync);
   }, [scope, recipe]);
 
-  const selectStep = useCallback(id => {
+  const selectStep = useCallback((id: string) => {
     activeId.current = id;
     setLastStep(id);
     markLastStep(browserRecipeStorage(), scope, recipe.id, id);
@@ -96,9 +108,9 @@ export default function RecipeView({ recipe }) {
   useEffect(() => {
     if (!restored || !linked || cooking) return;
     let reading = false;
-    let frame;
-    const engage = event => {
-      if (event.type !== 'keydown' || ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'Home', 'End'].includes(event.key)) reading = true;
+    let frame = 0;
+    const engage = (event: Event) => {
+      if (event.type !== 'keydown' || ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', ' ', 'Home', 'End'].includes((event as KeyboardEvent).key)) reading = true;
     };
     const onScroll = () => {
       if (!reading) return;
@@ -106,7 +118,7 @@ export default function RecipeView({ recipe }) {
       frame = requestAnimationFrame(() => {
         const targetY = Math.min(200, window.innerHeight * 0.3);
         const visible = steps.map(step => ({ id: step.id, box: elements.current.get(step.id)?.getBoundingClientRect() }))
-          .filter(({ box }) => box && box.bottom > targetY && box.top < window.innerHeight * 0.75);
+          .filter((step): step is { id: string; box: DOMRect } => Boolean(step.box && step.box.bottom > targetY && step.box.top < window.innerHeight * 0.75));
         const next = visible.sort((a, b) => Math.abs(a.box.top - targetY) - Math.abs(b.box.top - targetY))[0];
         if (next && next.id !== activeId.current) selectStep(next.id);
       });
@@ -120,14 +132,14 @@ export default function RecipeView({ recipe }) {
     };
   }, [restored, linked, cooking, steps, selectStep]);
 
-  function moveTo(id) {
+  function moveTo(id: string) {
     selectStep(id);
     requestAnimationFrame(() => elements.current.get(id)?.focus({ preventScroll: false }));
   }
   function startCooking() {
     if (!steps.length) return;
     setCooking(true);
-    moveTo(steps.some(step => step.id === lastStep) ? lastStep : steps[0].id);
+    moveTo(steps.find(step => step.id === lastStep)?.id ?? steps[0].id);
   }
   function exitCooking() {
     setCooking(false);
@@ -143,7 +155,7 @@ export default function RecipeView({ recipe }) {
         <h1 className={styles.displayHeading} data-testid="recipe-title">{recipe.title}</h1>
         {recipe.origin === 'synthetic' ? <p className={styles.recipeProvenance}>Synthetic recipe{recipe.totalMinutes !== null ? ` · ${recipe.totalMinutes} minutes` : ''} · Demonstration only</p> : null}
         {facts.length ? <div className={styles.readControls}>
-          {facts.map(fact => <p key={fact} className={styles.servesLabel}>{fact}</p>)}
+          {facts.map(fact => <p key={String(fact)} className={styles.servesLabel}>{fact}</p>)}
         </div> : null}
         {!linked && recipe.source ? <p className={styles.recipeProvenance}>
           From <a href={recipe.source.url} target="_blank" rel="noopener noreferrer">{recipe.source.label}<span className={styles.srOnly}> (opens in a new tab)</span></a>
@@ -151,12 +163,13 @@ export default function RecipeView({ recipe }) {
         {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings, timing and conversions are unavailable for this written recipe.</p> : null}
       </div>
       {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
+      {recipe.origin === 'household' && !cooking ? <p><Link className={styles.editLink} href={`/recipes/${recipe.id}/edit`}>Edit</Link></p> : null}
       {steps.length > 0 && !cooking && currentIndex > 0 && steps.some(s => s.id === lastStep) ? <p className={styles.shoppingUnavailable}>Julia remembers your place: step {currentIndex + 1} of {steps.length}.</p> : null}
       <p className={styles.shoppingUnavailable}>Add to shopping list <span>is not available yet.</span></p>
 
       {!cooking ? <section aria-labelledby="ingredients-heading">
         <SectionHeading id="ingredients-heading">{linked ? 'Ingredients' : 'The Ingredients'}</SectionHeading>
-        {linked ? <div data-testid="recipe-ingredients"><IngredientRows rows={amounts.ingredients} baskets /></div>
+        {linked ? <div data-testid="recipe-ingredients"><IngredientRows rows={amounts!.ingredients} baskets /></div>
           : reading ? <>
             <div data-testid="recipe-ingredients"><IngredientRows rows={readingAmounts(reading).ingredients} baskets /></div>
             <details className={styles.writtenCookIngredients}><summary>Ingredients as written</summary>{writtenList}</details>
@@ -181,16 +194,16 @@ export default function RecipeView({ recipe }) {
             {lastStep === step.id ? <span className={styles.stoppedMarker}>You stopped here</span> : null}
             <div className={`${styles.cartouche} ${styles.stepLabel}`}>
               <span className={styles.stepNumber} aria-hidden="true">{index + 1}</span>
-              {cooking ? null : amounts.steps[index].ingredients.length ? <IngredientRows rows={amounts.steps[index].ingredients} /> : <p className={styles.noIngredients}>No ingredients</p>}
+              {cooking ? null : amounts!.steps[index].ingredients.length ? <IngredientRows rows={amounts!.steps[index].ingredients} /> : <p className={styles.noIngredients}>No ingredients</p>}
             </div>
             {cooking ? (() => {
-              const rows = amounts.steps[index].ingredients;
+              const rows = amounts!.steps[index].ingredients;
               const named = namedIngredients(rows);
               const pieces = stepWithAmounts(step.instruction, named);
               const rest = unnamedRows(rows, named, pieces);
               return <>
                 <p className={styles.instruction}><StepText pieces={pieces} /></p>
-                {rest.length ? <p className={styles.alsoUsed}>Also: {rest.map(row => `${row.name} (${row.amount})`).join(', ')}</p> : null}
+                {rest.length ? <p className={styles.alsoUsed}>Also: {rest.map((row: Row) => `${row.name} (${row.amount})`).join(', ')}</p> : null}
               </>;
             })() : <p className={styles.instruction}>{step.instruction}</p>}
           </section>)}
@@ -202,7 +215,7 @@ export default function RecipeView({ recipe }) {
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
             {(() => {
-              const { pieces, rows } = writtenCookStep(recipe.content, currentStep);
+              const { pieces, rows } = cookStep(written!, currentStep);
               return <>
                 <p className={styles.writtenCookInstruction}><StepText pieces={pieces} /></p>
                 {rows?.length ? <StepUses rows={rows} /> : null}
@@ -211,10 +224,10 @@ export default function RecipeView({ recipe }) {
           </section>
         </> : <>
           {reading ? null : <p className={styles.unavailable}>Step ingredients have not been linked. The instructions below are preserved as written.</p>}
-          <div className={styles.writtenSteps} data-testid="recipe-steps"><WrittenLines text={recipe.content.steps} rowClass={styles.writtenStep} /></div>
+          <div className={styles.writtenSteps} data-testid="recipe-steps"><WrittenLines text={written!.steps} rowClass={styles.writtenStep} /></div>
         </>}
       </section>
-      {recipe.notes ? <section className={styles.recipeNotes}><SectionHeading>Notes</SectionHeading><p>{recipe.notes}</p><p className={styles.sourceLine}>Source · {recipe.source.label}</p></section> : null}
+      {recipe.notes ? <section className={styles.recipeNotes}><SectionHeading>Notes</SectionHeading><p>{recipe.notes}</p><p className={styles.sourceLine}>Source · {recipe.source!.label}</p></section> : null}
       <section className={styles.nutrition} aria-labelledby="nutrition-heading">
         <SectionHeading id="nutrition-heading">Nutrition</SectionHeading>
         {recipe.nutrition ? <>
@@ -227,7 +240,7 @@ export default function RecipeView({ recipe }) {
         </> : <p>Score, glycemic load and per-serving nutrition estimates are unavailable for this written recipe.</p>}
       </section>
       <footer className={styles.recipeFooter}>
-        <p>Sharing, editing and Riff are not available yet.</p>
+        <p>Sharing and Riff are not available yet.</p>
         <Link href="/recipes">Back to the Library</Link>
       </footer>
     </article>

@@ -2,16 +2,19 @@
 
 import { useEffect, useRef } from 'react';
 
-import { amountText, shareWords } from '../../../lib/import-review';
+import { shareWords } from '../../../lib/import-review';
 import { readingAmounts } from '../../../lib/recipe-display';
-import { isHeading, linesOf } from '../../../lib/recipe-reading/shape';
+import type { IngredientEdit } from '../../../lib/recipe-edit';
+import { isHeading, linesOf, type Reading } from '../../../lib/recipe-reading/shape';
 import { flagsFor } from '../../../lib/recipe-reading/validate';
 import styles from '../recipes.module.css';
-import IconPicker from './icon-picker';
+import IngredientFields from './ingredient-fields';
 
-const words = text => new Map(linesOf(text).map(line => [line.line, line.text]));
+const words = (text: string): Map<number, string> => new Map(linesOf(text).map((line: { line: number; text: string }) => [line.line, line.text] as const));
 
-function Flags({ flags }) {
+type Flag = { list: string; line: number; text: string };
+
+function Flags({ flags }: { flags: Flag[] }) {
   return flags.map((flag, index) => <p key={index} className={styles.readingFlag}>{flag.text}</p>);
 }
 
@@ -20,8 +23,14 @@ function Flags({ flags }) {
  * and put right before Keep. `edited` is the reading with the changes laid over
  * it, which is what is flagged, shown under the steps and saved.
  */
-export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdit, locked, text, standIn, stale }) {
-  const heading = useRef(null);
+type Props = {
+  reading: Reading; edited: Reading; edits: Record<string, IngredientEdit>; badAmounts: string[];
+  onEdit: (id: string, changes: IngredientEdit) => void; locked: boolean;
+  text: { ingredients: string; steps: string }; standIn: boolean; stale: boolean;
+};
+
+export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdit, locked, text, standIn, stale }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     // The answer arrives on its own, so it must not pull someone out of a box.
     if (document.activeElement?.matches('input, textarea')) return;
@@ -31,10 +40,10 @@ export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdi
 
   const ingredientWords = words(text.ingredients);
   const stepWords = words(text.steps);
-  const flags = flagsFor(edited, text);
-  const flagsOn = (list, line) => flags.filter(flag => flag.list === list && flag.line === line);
+  const flags = flagsFor(edited, text) as Flag[];
+  const flagsOn = (list: string, line: number) => flags.filter(flag => flag.list === list && flag.line === line);
   const amounts = readingAmounts(edited);
-  const names = new Map(edited.ingredients.map(({ id, name }) => [id, name]));
+  const names = new Map(edited.ingredients.map(({ id, name }) => [id, name] as const));
 
   return <section className={styles.reading} aria-labelledby="reading-heading" data-testid="reading">
     <h2 id="reading-heading" ref={heading} tabIndex={-1}>How Julia read it</h2>
@@ -53,18 +62,9 @@ export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdi
         </li>;
         const edit = edits[ingredient.id] ?? {};
         const bad = badAmounts.includes(ingredient.id);
-        const change = changes => onEdit(ingredient.id, changes);
-        const box = (name, label, value, props) => <label className={styles[`reading${label}`]}>{label}
-          <input type="text" autoComplete="off" value={value} onChange={event => change({ [name]: event.target.value })} {...props} />
-        </label>;
         return <li key={ingredient.id} data-flagged={flagged.length || bad ? '' : undefined}>
           <p className={styles.readingWritten}>{written}</p>
-          <fieldset className={styles.readingFields} disabled={locked} aria-label={written}>
-            <IconPicker icon={ingredient.icon} onPick={icon => change({ icon })} />
-            {box('quantity', 'Amount', edit.quantity ?? amountText(ingredient.quantity), { id: `reading-amount-${ingredient.id}`, 'aria-invalid': bad || undefined })}
-            {box('unit', 'Unit', edit.unit ?? ingredient.unit ?? '', { maxLength: 40, autoCapitalize: 'off' })}
-            {box('name', 'Name', edit.name ?? ingredient.name, { maxLength: 200 })}
-          </fieldset>
+          <IngredientFields label={written!} ingredient={ingredient} edit={edit} icon={ingredient.icon} bad={bad} disabled={locked} onChange={changes => onEdit(ingredient.id, changes)} />
           {ingredient.notes ? <p className={styles.readingNotes}>Note: {ingredient.notes}</p> : null}
           {bad ? <p className={styles.readingFlag}>Write the amount as a number, such as 2 or 1/2, or leave it empty.</p> : null}
           <Flags flags={flagged} />
@@ -75,7 +75,7 @@ export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdi
     <h3>Preparation</h3>
     <ol className={styles.readingSteps}>
       {edited.steps.map(step => {
-        const rows = amounts.steps.get(`written-${step.line}`);
+        const rows = amounts.steps.get(`written-${step.line}`)!;
         return <li key={step.line}>
           <p>{stepWords.get(step.line)}</p>
           {step.uses.length ? <ul>

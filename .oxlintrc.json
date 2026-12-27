@@ -26,7 +26,7 @@
     },
     {
       // Dead names: `nothingFound`, a loop's `project`, an unused import.
-      "files": ["app/recipes/import/review.jsx", "scripts/provision-firebase.mjs", "scripts/no-personal-paths.test.mjs"],
+      "files": ["scripts/provision-firebase.mjs", "scripts/no-personal-paths.test.mjs"],
       "rules": { "no-unused-vars": "off" }
     },
     {

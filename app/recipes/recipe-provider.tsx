@@ -1,43 +1,51 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { keepPracticeRecipe, readPracticeRecipes } from '../../lib/practice-library';
 import { fromStoredRecipe } from '../../lib/recipe-display';
+import type { Draft } from '../../lib/recipe-edit';
+import { updatePracticeRecipe } from '../../lib/recipe-update';
+import type { LibraryRead, LibraryRecipe } from './library-read';
 import styles from './recipes.module.css';
 
-/**
- * The one library the recipe screens use, whichever library is behind it.
- * @typedef {object} RecipeLibrary
- * @property {string} scope names the library for what this browser remembers about it
- * @property {() => Promise<object[]>} loadLibrary every recipe, ready to display
- * @property {(id: string) => Promise<object | null>} loadRecipe
- * @property {(id: string, fields: object) => Promise<unknown>} keepRecipe stores an import once under `id`
- * @property {() => Promise<Record<string, string>>} importHeaders what /api/recipe-import and /api/recipe-reading need to know who is asking
- */
+/** The one library the recipe screens use, whichever library is behind it. */
+export type RecipeLibrary = {
+  /** Names the library for what this browser remembers about it. */
+  scope: string;
+  /** Every recipe, ready to display. */
+  loadLibrary: () => Promise<LibraryRecipe[]>;
+  loadRecipe: (id: string) => Promise<LibraryRecipe | null>;
+  /** Stores an import once under `id`. */
+  keepRecipe: (id: string, fields: Record<string, unknown>) => Promise<unknown>;
+  /** Saves an edited recipe over the one kept under `id`. */
+  updateRecipe: (id: string, opened: Draft, edited: Draft) => Promise<void>;
+  /** What /api/recipe-import and /api/recipe-reading need to know who is asking. */
+  importHeaders: () => Promise<Record<string, string>>;
+};
 
-/** @type {import('react').Context<RecipeLibrary>} */
-export const RecipeSource = createContext(null);
-export const useRecipeSource = () => useContext(RecipeSource);
+export const RecipeSource = createContext<RecipeLibrary | null>(null);
+export const useRecipeSource = () => useContext(RecipeSource)!;
 
 // A browser that denies storage, or holds something unreadable, still gets the
 // samples. Keeping a recipe there fails out loud instead.
-function practiceRecipes() {
+function practiceRecipes(): LibraryRecipe[] {
   try { return readPracticeRecipes(window.localStorage).map(fromStoredRecipe); } catch { return []; }
 }
 
 // A preview's library: the samples, plus what this browser imported. It never
 // mounts the household gate and never calls Firebase.
-export function PracticeRecipeProvider({ dataset, children }) {
+export function PracticeRecipeProvider({ dataset, children }: { dataset: { id: string; recipes: LibraryRecipe[] }; children: ReactNode }) {
   const pathname = usePathname();
-  const source = useMemo(() => {
+  const source = useMemo((): RecipeLibrary => {
     const loadLibrary = async () => [...dataset.recipes, ...practiceRecipes()];
     return {
       scope: `demo:${dataset.id}`,
       loadLibrary,
       loadRecipe: async id => (await loadLibrary()).find(recipe => recipe.id === id) ?? null,
       keepRecipe: async (id, fields) => keepPracticeRecipe(window.localStorage, id, fields),
+      updateRecipe: async (id, opened, edited) => updatePracticeRecipe(window.localStorage, id, opened, edited),
       importHeaders: async () => ({}),
     };
   }, [dataset]);
@@ -57,7 +65,7 @@ export function PracticeRecipeProvider({ dataset, children }) {
 
 export function useRecipeLibrary() {
   const source = useRecipeSource();
-  const [read, setRead] = useState({ status: 'loading' });
+  const [read, setRead] = useState<LibraryRead>({ status: 'loading' });
   useEffect(() => {
     let current = true;
     source.loadLibrary().then(
@@ -69,13 +77,15 @@ export function useRecipeLibrary() {
   return read;
 }
 
-export function useRecipeDetail(id) {
+export type RecipeRead = { id?: string; status: 'loading' | 'missing' | 'error' } | { id?: string; status: 'ready'; recipe: LibraryRecipe };
+
+export function useRecipeDetail(id: string): RecipeRead {
   const source = useRecipeSource();
-  const [read, setRead] = useState({ status: 'loading' });
+  const [read, setRead] = useState<RecipeRead>({ status: 'loading' });
   useEffect(() => {
     let current = true;
     source.loadRecipe(id).then(
-      recipe => { if (current) setRead({ id, status: recipe ? 'ready' : 'missing', recipe }); },
+      recipe => { if (current) setRead(recipe ? { id, status: 'ready', recipe } : { id, status: 'missing' }); },
       () => { if (current) setRead({ id, status: 'error' }); },
     );
     return () => { current = false; };

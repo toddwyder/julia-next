@@ -45,12 +45,21 @@ test('no browser can change the household list, even a member\'s', async () => {
   await assertFails(deleteDoc(doc(db, 'household', 'members')));
 });
 
-test('a stored recipe cannot be overwritten, changed or deleted', async () => {
+test('either member can change a kept recipe, and nobody can delete it', async () => {
+  await stored('r1');
+  await assertSucceeds(setDoc(doc(household.as(KATINA), 'recipes', 'r1'), recipe('r1', { title: 'Something else' })));
+  await assertSucceeds(getDoc(doc(household.as(TODD), 'recipes', 'r1')));
+  await assertFails(deleteDoc(doc(household.as(TODD), 'recipes', 'r1')));
+});
+
+test('a change must leave a whole recipe with the day it was kept, and only a member may make it', async () => {
   await stored('r1');
   const db = household.as(TODD);
-  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { title: 'Something else' })));
-  await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { title: 'Something else' }));
-  await assertFails(deleteDoc(doc(db, 'recipes', 'r1')));
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { title: '  ' })));
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { createdAt: '2027-01-01T00:00:00.000Z' })));
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { id: 'other-id' })));
+  await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { createdBy: TODD.email }));
+  await assertFails(setDoc(doc(household.as(STRANGER), 'recipes', 'r1'), recipe('r1', { title: 'Intruder' })));
 });
 
 test('only a whole recipe stored under its own id is accepted', async () => {
@@ -91,4 +100,15 @@ test('an AI reading is optional, and refused unless it is a version 1 map of two
     { ...reading, ingredients: Array(201).fill(reading.ingredients[0]) }, { ...reading, steps: Array(201).fill(reading.steps[0]) },
   ]) await assertFails(setDoc(doc(db, 'recipes', 'wrong'), recipe('wrong', { reading: wrong })));
   await assertFails(setDoc(doc(db, 'recipes', 'wrong'), recipe('wrong', { reading, readBy: 'someone' })));
+});
+
+test('a change cannot touch the source, yield or total time of a kept recipe', async () => {
+  const facts = { yield: '4 servings', totalMinutes: 45, source: 'https://kitchen.example/stew' };
+  await household.admin(db => setDoc(doc(db, 'recipes', 'r1'), recipe('r1', facts)));
+  const db = household.as(TODD);
+  for (const wrong of [{ yield: '8' }, { totalMinutes: 5 }, { source: 'https://elsewhere.example/x' }]) {
+    await assertFails(updateDoc(doc(db, 'recipes', 'r1'), wrong));
+  }
+  await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { yield: facts.yield, totalMinutes: facts.totalMinutes })));
+  await assertSucceeds(updateDoc(doc(db, 'recipes', 'r1'), { title: 'Stew' }));
 });

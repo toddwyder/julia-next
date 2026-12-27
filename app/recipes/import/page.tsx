@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { cameBack, loadProgress, saveProgress, type ImportDraft, type ImportReview } from '../../../lib/import-progress';
@@ -163,7 +163,7 @@ export default function ImportPage() {
     requestAnimationFrame(() => box.current?.focus());
   }
 
-  if (review) return <Review key={review.id} {...review} copyAllowed={review.copyAllowed ?? false} onKept={handleKept} onDiscard={handleDiscard}
+  if (review) return <Review key={review.id} {...review} draft={review.draft as ComponentProps<typeof Review>['draft']} copyAllowed={review.copyAllowed ?? false} onKept={handleKept} onDiscard={handleDiscard}
     onEdit={(fields: Record<string, unknown>) => saveProgress(library.scope, { input, failedLink, review: { ...review, draft: { ...review.draft, ...fields } } })} />;
 
   return (

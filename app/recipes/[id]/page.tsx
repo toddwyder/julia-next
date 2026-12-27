@@ -1,15 +1,15 @@
 'use client';
 
-import { use } from 'react';
+import { use, type ComponentProps } from 'react';
 import Link from 'next/link';
 import { useRecipeDetail } from '../recipe-provider';
 import RecipeView from '../recipe-view';
 import styles from '../recipes.module.css';
 
-export default function RecipePage({ params }) {
+export default function RecipePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const read = useRecipeDetail(id);
-  if (read.status === 'ready') return <RecipeView key={id} recipe={read.recipe} />;
+  if (read.status === 'ready') return <RecipeView key={id} recipe={read.recipe as ComponentProps<typeof RecipeView>['recipe']} />;
   return <main className={styles.apothecaryPage}>
     {read.status === 'loading' ? <p role="status">Loading recipe archive...</p> : <>
       <p role={read.status === 'error' ? 'alert' : undefined}>{read.status === 'error'

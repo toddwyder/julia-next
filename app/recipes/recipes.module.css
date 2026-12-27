@@ -520,7 +520,8 @@
 .importAlert p + p { margin-top: 8px; }
 .importLink { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; font-size: 17px; overflow-wrap: anywhere; }
 .importActions { display: flex; flex-wrap: wrap; gap: 12px; }
-.solidButton, .quietButton { min-height: 46px; padding: 8px 18px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
+.editLink { display: inline-flex; align-items: center; text-decoration: none; }
+.solidButton, .quietButton, .editLink { min-height: 46px; padding: 8px 18px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
 .solidButton { min-width: 160px; border-color: var(--ap-madder); background: var(--ap-madder); color: #fffdf8; }
 .solidButton:hover { background: #893e31; }
 .solidButton:disabled, .solidButton[aria-disabled='true'], .quietButton:disabled { opacity: .5; cursor: default; }
@@ -607,6 +608,9 @@
 .iconDialog img { width: 44px; height: 44px; object-fit: contain; mix-blend-mode: multiply; }
 .readingSteps { display: flex; flex-direction: column; gap: 14px; margin: 0; padding-left: 24px; font-size: 17px; }
 .readingSteps ul { margin: 4px 0 0; padding-left: 18px; }
+.editHeading { margin: 0; color: var(--ap-umber); font: 400 28px var(--ap-display); }
+.editLines > li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.editLines > li > fieldset, .editLines > li > div { align-self: stretch; }
 .reading .readingFlag { color: #a0261b; font-weight: 600; }
 .readingBlank { color: var(--ap-umber); font-style: italic; }
 .fullIngredients li.ingredientHeading { display: block; }
