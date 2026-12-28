@@ -147,7 +147,7 @@ test('the tracked, staged and history scans each look in their own place', t => 
   }
 });
 
-test('a one-commit clone, as CI makes, still finds a secret removed by a later commit', t => {
+test('a one-commit clone, as CI makes, still finds a secret removed by a later commit, and is left as it was', t => {
   const { directory, git, write } = repository(t);
   write('config.ts', `const key = "${key}";\n`);
   git('commit', '--quiet', '-m', 'add key');
@@ -156,10 +156,19 @@ test('a one-commit clone, as CI makes, still finds a secret removed by a later c
   const parent = mkdtempSync(join(tmpdir(), 'secret-scan-clone-'));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   git('clone', '--quiet', '--depth', '1', `file://${directory}`, join(parent, 'clone'));
+  const clone = join(parent, 'clone');
+  // Other tests run in the same checkout: the type check there fetches the base branch only
+  // while the clone is still shallow, so a scan that deepens it leaves them without a base.
+  const state = () => ['rev-parse --is-shallow-repository', 'for-each-ref', 'count-objects -v']
+    .map(command => execFileSync('git', command.split(' '), { cwd: clone, encoding: 'utf8' }));
+  const before = state();
 
-  const { status, output } = run(join(parent, 'clone'));
-  assert.equal(status, 1);
-  assert.match(output, /config\.ts:1: google-api-key/);
+  for (const args of [[], ['--history']]) {
+    const { status, output } = run(clone, ...args);
+    assert.equal(status, 1);
+    assert.match(output, /config\.ts:1: google-api-key/);
+  }
+  assert.deepEqual(state(), before);
 });
 
 test('history includes other branches, merge results and commit messages', t => {

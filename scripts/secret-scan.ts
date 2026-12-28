@@ -16,7 +16,8 @@
 // opinion.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -147,12 +148,29 @@ export function scanStaged(root: string): Finding[] {
     .flatMap(file => findSecrets(git(root, 'cat-file', 'blob', `:${file}`), file));
 }
 
-/** Scans commit messages and added lines. A finding names the oldest commit that added it. */
-export async function scanHistory(root: string, revisions = '--all'): Promise<{ findings: Finding[]; commits: number }> {
-  // CI clones one commit deep, which would leave out the other commits of a push.
-  if (git(root, 'rev-parse', '--is-shallow-repository').trim() === 'true') {
-    git(root, 'fetch', '--quiet', '--no-tags', '--unshallow', 'origin', git(root, 'rev-parse', 'HEAD').trim());
+type History = { findings: Finding[]; commits: number };
+
+/**
+ * Scans commit messages and added lines. A finding names the oldest commit that added it.
+ *
+ * CI clones one commit deep, which would leave out the other commits of a push. The history is
+ * then fetched into a throwaway repository: other tests read the clone's refs and depth, so
+ * it is left as it was. The fetch carries no credentials, which a public origin does not need.
+ */
+export async function scanHistory(root: string, revisions = '--all'): Promise<History> {
+  if (git(root, 'rev-parse', '--is-shallow-repository').trim() !== 'true') return readHistory(root, revisions);
+  const head = git(root, 'rev-parse', 'HEAD').trim();
+  const copy = mkdtempSync(join(tmpdir(), 'secret-scan-history-'));
+  try {
+    git(copy, 'init', '--quiet', '--bare');
+    git(copy, 'fetch', '--quiet', '--no-tags', git(root, 'remote', 'get-url', 'origin').trim(), head);
+    return await readHistory(copy, head);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
   }
+}
+
+async function readHistory(root: string, revisions: string): Promise<History> {
   const child = spawn('git', [
     '-c', 'core.quotePath=false', 'log', '--ignore-missing', revisions, '--reverse', '--date-order', '-p', '-m', '--unified=0',
     '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/',
