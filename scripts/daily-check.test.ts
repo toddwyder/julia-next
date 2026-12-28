@@ -54,6 +54,6 @@ test('an incomplete cleanup, or no report at all, ends 3 whatever the links did'
 });
 
 test('live-check takes a report file, and not another option in its place', () => {
-  assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], from: 'origin/main', report: '/r.json' });
+  assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], button: [], from: 'origin/main', report: '/r.json' });
   assert.throws(() => parseArgs(['--report', '--from', 'https://a.test/1']), /usage/);
 });
