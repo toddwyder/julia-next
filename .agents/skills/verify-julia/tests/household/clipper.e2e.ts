@@ -2,6 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { BOX, emptyLibrary, enter, keep, keptCount } from '../decisions/library';
+import { recordRecipeEvents } from './household';
 
 // A site on another origin than Julia. The browser answers for it, so nothing is
 // there for Julia's server to fetch: a recipe on screen came from the page sent.
@@ -10,16 +11,31 @@ const PAGE = `<!doctype html><title>Kitchen</title><style>.consent { display: no
 <div class="consent"><h1>We value your privacy</h1></div><h1>Button Broth</h1>
 <h2>Ingredients</h2><ul><li>3 cups water</li><li>1 teaspoon salt</li></ul>
 <h2>Method</h2><ol><li>Boil the water.</li><li>Add the salt.</li></ol>`;
+const NEWS = '<!doctype html><title>Kitchen</title><h1>News</h1>';
 
 test.beforeEach(emptyLibrary);
 
-test('The browser button sends the open page to Julia to check and keep, and says when it is already kept.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+/** The reports about the button and the Import screen, as they were sent. */
+const about = (events: { action: string }[]) => () => events.filter(event => ['clip', 'import'].includes(event.action));
+
+/** Signs in, makes this browser's button and serves the site it is pressed on. */
+async function withButton(app, browser) {
   await enter(browser);
-  await browser.route(/^https:\/\/kitchen\.example\//, route => route.fulfill({ status: 200, contentType: 'text/html', body: PAGE }));
+  await browser.route(/^https:\/\/kitchen\.example\//, route => route.fulfill({
+    status: 200, contentType: 'text/html', body: route.request.url.endsWith('/news') ? NEWS : PAGE,
+  }));
   await app.open('/settings/browser-button');
   const bookmark = await browser.locator('main a[href^="javascript:"]').getAttribute('href');
+  const code = decodeURIComponent(bookmark!.slice('javascript:'.length));
   const julia = await browser.evaluate(() => location.origin);
-  const press = () => browser.waitForPopup(() => browser.evaluate(code => { setTimeout(code); }, decodeURIComponent(bookmark!.slice('javascript:'.length))));
+  /** Presses the button on the page that is open. */
+  const press = () => browser.waitForPopup(() => browser.evaluate(run => { setTimeout(run); }, code));
+  return { julia, press };
+}
+
+test('The browser button sends the open page to Julia to check and keep, and says when it is already kept.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const { julia, press } = await withButton(app, browser);
 
   await browser.goto(`${SITE}/broth`);
   await press();
@@ -37,14 +53,17 @@ test('The browser button sends the open page to Julia to check and keep, and say
   // Asked again, Julia reads the page she was sent, not the address.
   await screen.getByRole('button', { name: 'Read the link again anyway' }).click();
   await expect(screen.getByLabel('Title')).toHaveValue('Button Broth');
+  await expect.poll(about(events)).toEqual([
+    { action: 'clip', outcome: 'ok', code: 'page-received' },
+    { action: 'import', outcome: 'ok' },
+    { action: 'clip', outcome: 'ok', code: 'already-kept' },
+    { action: 'clip', outcome: 'ok', code: 'page-received' },
+  ]);
 });
 
 test('A site that opens Julia without the button from this browser is not heard, and is not told she is there.', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await enter(browser);
-  await browser.route(/^https:\/\/kitchen\.example\//, route => route.fulfill({ status: 200, contentType: 'text/html', body: PAGE }));
-  await app.open('/settings/browser-button');
-  await expect(browser.locator('main a[href^="javascript:"]')).toBeVisible();
-  const julia = await browser.evaluate(() => location.origin);
+  const events = await recordRecipeEvents(browser);
+  const { julia } = await withButton(app, browser);
 
   await browser.goto(`${SITE}/broth`);
   await browser.waitForPopup(() => browser.evaluate(origin => {
@@ -59,4 +78,36 @@ test('A site that opens Julia without the button from this browser is not heard,
   await expect(screen.getByRole('heading', { name: 'Check the recipe' })).toBeHidden();
   await browser.tabs()[0]!.activate();
   expect(await browser.evaluate(() => document.title)).toBe('Kitchen');
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'turned-away', code: 'other-button' }]);
+});
+
+test('A press that brings no recipe, a fault in the server and a crash of the screen are each reported.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const { press } = await withButton(app, browser);
+  const pressOn = async (path: string) => {
+    await browser.tabs()[0]!.activate();
+    await browser.goto(`${SITE}${path}`);
+    await press();
+  };
+
+  // No recipe on the page, so the link is read, and there is none to find at this one.
+  await pressOn('/news');
+  await expect(screen.getByText('Julia found no page at that link', { exact: false })).toBeVisible();
+
+  await browser.route(/\/api\/recipe-import$/, route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"status":"failed"}' }));
+  await pressOn('/broth');
+  await expect(screen.getByText('Julia could not read that link just now', { exact: false })).toBeVisible();
+
+  // An answer the review screen cannot draw.
+  await browser.unroute(/\/api\/recipe-import$/);
+  await browser.route(/\/api\/recipe-import$/, route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":"recipe","draft":{}}' }));
+  await pressOn('/broth');
+  await expect(screen.getByText('This screen stopped working', { exact: false })).toBeVisible();
+
+  await expect.poll(about(events)).toEqual([
+    { action: 'clip', outcome: 'turned-away', code: 'not-found' },
+    { action: 'clip', outcome: 'failed', code: 'failed' },
+    { action: 'clip', outcome: 'ok', code: 'page-received' },
+    { action: 'import', outcome: 'failed', code: 'screen-crashed' },
+  ]);
 });

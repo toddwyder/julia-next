@@ -39,6 +39,7 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
       }
     },
     importHeaders: async () => ({ Authorization: `Bearer ${await user.getIdToken()}` }),
+    report: event => reportRecipeEvent(user, event),
   }), [db, user]);
   return <RecipeSource.Provider value={source}>{children}</RecipeSource.Provider>;
 }

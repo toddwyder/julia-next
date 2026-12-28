@@ -1,4 +1,4 @@
-import { parseRecipeEvent, recordRecipeEvent } from '../../../lib/recipe-events.js';
+import { parseRecipeEvent, recordRecipeEvent } from '../../../lib/recipe-events.ts';
 import { isSignedInToken } from '../../../lib/signed-in-token.ts';
 
 // Only a browser signed in to Julia's Firebase project can report, and only

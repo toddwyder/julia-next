@@ -32,6 +32,7 @@ const HANDLED_KINDS: [string, Row][] = [
   ['daily reading limit reached', row('julia-next.recipe-reading', 'daily-limit')],
   ['reading that could not be counted', row('julia-next.recipe-reading', 'uncounted', 5, 'count')],
   ['sign-in turned away', row('julia-next.recipes', 'turned-away', 5, 'sign-in')],
+  ['browser button turned away', row('julia-next.recipes', 'turned-away', 5, 'clip')],
 ];
 
 for (const [kind, handled] of HANDLED_KINDS) {

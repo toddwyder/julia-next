@@ -5,6 +5,8 @@
 // and Julia hears nobody who does not know it. A site that cuts the two tabs apart
 // leaves Julia with the link alone, which she reads as if it had been pasted.
 
+import type { RecipeEvent } from './recipe-events.ts';
+
 /** Room for a long recipe page with its comments, and under what the platform takes. */
 export const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 
@@ -82,6 +84,18 @@ export function askForPage({ link, key }: Clip, done: (page?: ClippedPage) => vo
     source.postMessage(READY, site);
   }
   return stop;
+}
+
+/**
+ * How a press of the button ended, to report. `ended` is `review`, `already-kept`,
+ * `other-button` or the status Julia showed. Only `failed` is Julia's own fault;
+ * the rest she refused or could not get, and said so.
+ */
+export function clipEvent(ended: string, received = false): RecipeEvent {
+  if (ended === 'review' || ended === 'already-kept') {
+    return { action: 'clip', outcome: 'ok', code: ended === 'already-kept' ? ended : received ? 'page-received' : 'page-not-received' };
+  }
+  return { action: 'clip', outcome: ended === 'failed' ? 'failed' : 'turned-away', code: ended };
 }
 
 /** What `/api/recipe-import` is sent: the page, or only its link if there is none or it is too big. */

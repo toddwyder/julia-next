@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { askForPage, clippedFrom, importBody, MAX_REQUEST_BYTES } from './web-clipper.ts';
+import { parseRecipeEvent } from './recipe-events.ts';
+import { askForPage, clipEvent, clippedFrom, importBody, MAX_REQUEST_BYTES } from './web-clipper.ts';
 
 test('only a web page address is taken as sent by the button', () => {
   const sent = `#clip=${encodeURIComponent('https://food.example/stew?a=1+2#top')}&key=abc`;
@@ -33,4 +34,12 @@ test('a page too big to send leaves the link to be read instead', () => {
   assert.deepEqual(JSON.parse(importBody(url, { url, html: '<h1>Stew</h1>' })), { url, html: '<h1>Stew</h1>' });
   assert.deepEqual(JSON.parse(importBody(url, { url, html: 'x'.repeat(MAX_REQUEST_BYTES) })), { url });
   assert.deepEqual(JSON.parse(importBody(url)), { url });
+});
+
+test('every way a press can end is an event the server takes, and only Julia’s own fault is a failure', () => {
+  const ends = ['review', 'already-kept', 'other-button', 'no-recipe', 'blocked', 'unreachable', 'timeout', 'not-found', 'not-a-page', 'bad-address', 'too-big', 'failed'];
+  for (const end of ends) assert.deepEqual(parseRecipeEvent(clipEvent(end)), clipEvent(end), end);
+  assert.deepEqual(ends.filter(end => clipEvent(end).outcome === 'failed'), ['failed']);
+  assert.equal(clipEvent('review', true).code, 'page-received');
+  assert.equal(clipEvent('review').code, 'page-not-received');
 });

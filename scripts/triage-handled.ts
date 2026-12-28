@@ -34,5 +34,6 @@ export const HANDLED: Handled[] = [
   { event: READING, outcome: 'daily-limit', reason: 'The day’s reading limit is reached; the screen says so.' },
   { event: READING, action: 'count', outcome: 'uncounted', reason: 'The day’s count could not be kept, so the recipe was read without it.' },
   { event: REPORTS, action: 'sign-in', outcome: 'turned-away', reason: 'Someone outside the household signed in and was turned away.' },
+  { event: REPORTS, action: 'clip', outcome: 'turned-away', reason: 'The browser button’s page or link gave no recipe, or the button was not this browser’s; the screen says so.' },
   { title: /julia-next: controlled application error proof/, reason: 'Thrown on purpose by app/api/observability-proof.' },
 ];
