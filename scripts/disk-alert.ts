@@ -12,7 +12,8 @@
 // To try it without touching the real state: JULIA_DISK_STATE=<folder> JULIA_DISK_LEVELS=20
 // JULIA_DISK_TEST=1 node scripts/disk-alert.ts. JULIA_DISK_TEST marks the message as a test.
 import { statfsSync } from 'node:fs';
-import { request } from 'node:https';
+import { request as plain } from 'node:http';
+import { request as secure } from 'node:https';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -69,6 +70,39 @@ export async function tick({ folder, disk, now, send, levels = LEVELS, test }: D
   return status;
 }
 
+/** The timer runs every 15 minutes, so this long without a status means it has stopped. */
+export const STOPPED_AFTER = 45 * 60_000;
+
+/**
+ * Run by cron, which does not depend on the systemd timer: tells the phone when the alert has not
+ * written its status for 45 minutes, two looks in a row so that a restart of the server is not one.
+ */
+export async function watchdog({ folder, now, send }: Pick<Deps, 'folder' | 'now' | 'send'>): Promise<'fine' | 'stale' | 'told' | 'send-failed'> {
+  const at = now();
+  const file = join(folder, 'watchdog.json');
+  const status = readJson<Status>(join(folder, 'status.json'));
+  if (status && at - status.checkedAtMs <= STOPPED_AFTER) {
+    writeJson(file, {});
+    return 'fine';
+  }
+  const memory = readJson<{ stale?: boolean; told?: boolean }>(file);
+  if (memory?.told) return 'told';
+  if (!memory?.stale) {
+    writeJson(file, { stale: true });
+    return 'stale';
+  }
+  const title = 'Julia server disk alert has stopped';
+  try {
+    const id = await send(title, `It has not checked the disk since ${status?.checkedAt ?? 'it was installed'}. \`pnpm install-disk-alert\` starts it again.`);
+    writeJson(file, { stale: true, told: true });
+    logEvent(folder, `alert-sent "${title}" ${id}`, at);
+    return 'told';
+  } catch (error) {
+    logEvent(folder, `alert-send-failed "${title}": ${(error as Error).message}`, at);
+    return 'send-failed';
+  }
+}
+
 /** Over IPv4: ntfy rate-limits this server's shared IPv6 range. */
 export function ntfy(config: string): Deps['send'] {
   return async (title, message) => {
@@ -76,13 +110,16 @@ export function ntfy(config: string): Deps['send'] {
     if (!server || !topic) throw new Error(`no ntfy server and topic in ${config}`);
     const url = new URL(encodeURIComponent(topic), server.endsWith('/') ? server : `${server}/`);
     return new Promise((resolve, reject) => {
+      const request = url.protocol === 'http:' ? plain : secure;
       const sending = request(url, { method: 'POST', family: 4, timeout: 30_000, headers: { Title: title, Priority: 'high', Tags: 'floppy_disk' } }, response => {
         let body = '';
         response.on('data', chunk => { body += chunk; });
         response.on('end', () => {
           if (response.statusCode !== 200) return reject(new Error(`ntfy answered ${response.statusCode}`));
           try {
-            const { id } = JSON.parse(body) as { id: string };
+            const { id } = JSON.parse(body) as { id?: unknown };
+            // Only a message id shows that ntfy took it.
+            if (typeof id !== 'string' || !id) return reject(new Error('ntfy answered with no message id'));
             resolve(`ntfy id ${id}`);
           } catch {
             reject(new Error('ntfy answered with no JSON'));
@@ -96,7 +133,11 @@ export function ntfy(config: string): Deps['send'] {
   };
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv.includes('--watchdog')) {
+  const found = await watchdog({ folder: stateDir(), now: Date.now, send: ntfy(process.env.NTFY_CONFIG || join(homedir(), '.config', 'julia-runner', 'ntfy.json')) });
+  console.log(`disk alert: ${found}`);
+  process.exitCode = found === 'send-failed' ? 1 : 0;
+} else if (import.meta.main) {
   const levels = process.env.JULIA_DISK_LEVELS?.split(',').map(Number);
   const status = await tick({
     folder: stateDir(),

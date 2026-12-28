@@ -45,5 +45,13 @@ export function logEvent(folder: string, line: string, at = Date.now()) {
   appendFileSync(file, `${pacific(at)} ${line.replace(/\s*\n\s*/g, ' ')}\n`);
 }
 
+/** A clean that failed before it could write that it had started, so the alert still hears of it. */
+export function startupFailed(folder: string, mode: string, error: unknown) {
+  const message = (error instanceof Error ? error.message : String(error)).split('\n')[0];
+  const at = Date.now();
+  writeJson(join(folder, 'cleaner.json'), { startedAt: at, finishedAt: at, mode, exit: 2, error: `it did not start: ${message}`, at: pacific(at) } satisfies CleanerRun);
+  logEvent(folder, `clean-failed: did not start: ${message}`, at);
+}
+
 /** The last `--apply`, as `cleaner.json` keeps it. `finishedAt` is missing while it runs. */
 export type CleanerRun = { startedAt: number; finishedAt?: number; mode: string; head?: string; exit?: number; freedBytes?: number; removed?: number; kept?: number; error?: string; at?: string };

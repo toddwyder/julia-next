@@ -7,7 +7,7 @@ import { logEvent, pacific, readJson, writeJson, type CleanerRun } from './disk-
 /** The alert's timer runs every 15 minutes, so three missed runs mean it has stopped. */
 export const ALERT_STALE_AFTER = 45 * 60_000;
 
-export type Recorded = Plan & { removed: Target[]; exit: number };
+export type Recorded = Plan & { removed: Target[]; failed: string[]; exit: number };
 
 type Run = { folder: string; mode: string; head: string; now: () => number; free: () => number };
 
@@ -36,9 +36,11 @@ export function record({ folder, mode, head, now, free }: Run, clean: () => Reco
   const kept = [...result.refused, ...result.needsHuman];
   for (const line of kept) logEvent(folder, `kept ${line}`, now());
   for (const line of result.unreadable) logEvent(folder, `could-not-read ${line}`, now());
+  for (const line of result.failed) logEvent(folder, `clean-error ${line}`, now());
+  const wrong = result.failed[0] ?? (result.unreadable.length ? `could not read ${result.unreadable[0]}` : undefined);
   writeJson(file, {
     ...run, finishedAt: now(), exit: result.exit, freedBytes: freed, removed: result.removed.length, kept: kept.length,
-    ...(result.unreadable.length && { error: `could not read ${result.unreadable[0]}` }),
+    ...(wrong && { error: wrong }),
   });
   logEvent(folder, `clean-finished exit=${result.exit} removed=${result.removed.length} kept=${kept.length} freed-bytes=${freed}`, now());
   return { exit: result.exit, freed };

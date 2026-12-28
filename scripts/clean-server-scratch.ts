@@ -3,21 +3,23 @@
 // checkout inside, and no process using it.
 //
 //   installed packages and .next   of a worktree whose pull request is merged or closed, at once
-//   temp files and browser profiles   /tmp and the shared temp folder, after 1 day
+//   `julia-*` temp   /tmp and the shared temp folder, after 1 day; Julia's test runs keep browser
+//                    profiles in one (`julia-tmp.ts`), and a name anyone could use is never Julia's
 //   Claude session folders of Julia's checkouts, after 1 day
 //   scratch folders   after 3 days
-//   T3 provider logs  after 7 days
+//   T3 provider logs of julia-next threads   after 7 days (`t3-threads.ts` says whose a log is)
 //   git's record of a worktree whose folder is gone
 //   `pnpm store prune`, once a week
 import { readFileSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { age, encodePath, isJuliaSession, isRebuildable, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
+import { age, encodePath, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
 import {
   entries, git, githubProof, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
   QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
 import { openFolders } from './open-folders.ts';
+import { logOwners } from './t3-threads.ts';
 
 const HOUR = 3_600_000;
 export const TEMP_IDLE = 24 * HOUR;
@@ -28,8 +30,9 @@ export const PRUNE_EVERY = 7 * 24 * HOUR;
 export type Extras = {
   /** Temp folders besides `tmp`. */
   sharedTmp: string[];
-  /** T3's provider logs. */
+  /** T3's provider logs, and the database that says which project each one's thread is in. */
   logs: string;
+  t3State: string;
   /** The session this runs in, whose folder stays. */
   session?: string;
   store: {
@@ -41,9 +44,11 @@ export type Extras = {
   };
 };
 
-/** Temp names that are known to be disposable: ours, and what test browsers and tools leave. */
-export const isTempName = (name: string) =>
-  /^(julia-|firebase-session-|playwright-artifacts-|playwright-transform-cache-|playwright_[a-z]+dev_profile-|\.?org\.chromium\.Chromium\.|\.?com\.google\.Chrome\.)/.test(name);
+/**
+ * Temp names that are Julia's. Browsers and tools name their folders the same for every project, so
+ * those are not: Julia's own runs put them inside a `julia-` folder.
+ */
+export const isTempName = (name: string) => name.startsWith('julia-');
 
 /** Scratch folders that another project made. */
 export const isOthersScratch = (name: string) => /moneypenny|^mon-?\d/i.test(name);
@@ -160,7 +165,8 @@ function sessionRunning(processes: Holdings, project: string, session: string): 
 
 function listSessions(config: Config, extras: Extras, trees: Worktree[], result: Plan, processes: Holdings) {
   const main = trees[0] && encodePath(trees[0].path);
-  const julia = (name: string) => name === main || isJuliaSession(name, [...config.sessionPrefixes, ...(main ? [`${main}-`] : [])]);
+  // The main checkout by its whole name only: a longer one may be a folder beside it.
+  const julia = (name: string) => name === main || (isJuliaSession(name, config.sessionPrefixes) && !/julia-scratch-mon-?\d/i.test(name));
   const here = encodePath(config.repo);
   for (const project of candidates(config, config.sessions, result, julia)) {
     const folder = join(config.sessions, project);
@@ -221,9 +227,20 @@ function offerSealed(config: Config, result: Plan, processes: Holdings, path: st
   });
 }
 
-function listLogs(config: Config, extras: Extras, result: Plan, processes: Holdings) {
-  for (const name of candidates(config, extras.logs, result, isProviderLog)) {
-    offer(config, result, processes, { path: join(extras.logs, name), root: extras.logs, idle: LOG_IDLE, what: 'provider log', why: 'provider log, over 7 days old' });
+/** Only the logs of threads in this project. One whose thread cannot be told is not Julia's. */
+function listLogs(config: Config, extras: Extras, trees: Worktree[], result: Plan, processes: Holdings) {
+  const logs = candidates(config, extras.logs, result, isProviderLog);
+  if (!logs.length) return;
+  let owner: (name: string) => string | undefined;
+  try {
+    owner = logOwners(extras.t3State);
+  } catch (error) {
+    result.unreadable.push(`T3's threads, so no provider log is removed: ${message(error)}`);
+    return;
+  }
+  const julia = (root: string | undefined) => root !== undefined && (root === trees[0]?.path || within(root, config.worktreeHome));
+  for (const name of logs.filter(name => julia(owner(name)))) {
+    offer(config, result, processes, { path: join(extras.logs, name), root: extras.logs, idle: LOG_IDLE, what: 'provider log', why: 'julia-next provider log, over 7 days old' });
   }
 }
 
@@ -265,6 +282,12 @@ function listBuilds(config: Config, trees: Worktree[], pulls: Pull[], result: Pl
   }
 }
 
+/** The worktree as git has it now, or null if its commit or branch is not what was listed. */
+function stillAt(config: Config, listed: Worktree): Worktree | null {
+  const now = parseWorktrees(git(config.repo, 'worktree', 'list', '--porcelain', '-z')).find(tree => tree.path === listed.path);
+  return now && now.head === listed.head && now.branch === listed.branch ? now : null;
+}
+
 /** A real folder that git ignores, holding no checkout: anything else is not a build. */
 function judgeBuild(config: Config, tree: Worktree, name: string) {
   const path = join(tree.path, name);
@@ -288,7 +311,9 @@ function offerBuild(config: Config, result: Plan, tree: Worktree, name: string) 
   result.targets.push({
     path, bytes: listed.bytes!, age: age(Date.now() - listed.newest!), why: 'rebuilt by pnpm install; its PR is finished',
     remove: () => {
-      const kept = buildsKept(config, tree, config.pulls(), holdings(config));
+      const now = stillAt(config, tree);
+      if (!now) return 'its commit or branch changed';
+      const kept = buildsKept(config, now, config.pulls(), holdings(config));
       if (kept) return kept;
       const last = judgeBuild(config, tree, name);
       if (last.doubt !== undefined) return last.doubt;
@@ -326,6 +351,8 @@ function entryKept(config: Config, tree: Worktree, pulls: Pull[] | null): string
   if (!record) return "git's record of it was not found";
   const named = ownRecord(record);
   if (typeof named === 'string') return named;
+  // The folder is gone, but what was staged in it is still in git's index there, and nowhere else.
+  if (git(config.repo, '--git-dir', record, 'diff-index', '--cached', '--name-only', tree.head).trim()) return 'it has staged changes';
   const onGitHub = githubProof(config);
   const lost = [{ from: 'HEAD', sha: tree.head }, ...named].find(({ sha }) => !onGitHub(sha));
   return lost ? `its ${lost.from} names a commit GitHub does not show (${lost.sha.slice(0, 9)})` : null;
@@ -342,8 +369,10 @@ function listEntries(config: Config, trees: Worktree[], pulls: Pull[] | null, re
       result.targets.push({
         path: tree.path, bytes: 0, age: 'folder gone', why: "git's record of a worktree that is gone",
         remove: () => {
-          const now = entryKept(config, tree, config.pulls());
-          if (now) return now;
+          const fresh = stillAt(config, tree);
+          if (!fresh) return 'its commit or branch changed';
+          const kept = entryKept(config, fresh, config.pulls());
+          if (kept) return kept;
           git(trees[0].path, 'worktree', 'remove', '--', tree.path);
           return null;
         },
@@ -376,6 +405,6 @@ export function listExtras(config: Config, extras: Extras, trees: Worktree[], pu
   listTemp(config, extras, result, processes);
   listSessions(config, extras, trees, result, processes);
   listScratch(config, result, processes);
-  listLogs(config, extras, result, processes);
+  listLogs(config, extras, trees, result, processes);
   listPrune(config, extras, result);
 }

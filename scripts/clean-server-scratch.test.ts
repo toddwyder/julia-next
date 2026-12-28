@@ -2,14 +2,19 @@
 // removing it, on real folders and git repositories. What GitHub answers is passed in as plain data.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, statSync, symlinkSync, type Stats } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, type Stats } from 'node:fs';
+import { basename, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 
-import { age, fixture, git, head, write } from './clean-server-fixture.ts';
+import { adminDir, age, fixture, git, head, write } from './clean-server-fixture.ts';
+import { applyAndRecord } from './clean-server-clean.ts';
 import { encodePath } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { isInstalling, isTempName, type Extras } from './clean-server-scratch.ts';
+import { tick } from './disk-alert.ts';
+import { useJuliaTmp } from './julia-tmp.ts';
 
 const DAY = 24;
 
@@ -27,7 +32,18 @@ function extras(t: TestContext) {
     pruned: () => { pruned.push('recorded'); },
     prune: (folder: string) => { pruned.push(folder); },
   };
-  const more: Extras = { sharedTmp: [shared], logs, session: 'this-session', store };
+  const t3State = join(f.base, 't3.sqlite');
+  const db = new DatabaseSync(t3State);
+  db.exec('CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT)');
+  db.exec('CREATE TABLE projection_threads (thread_id TEXT, project_id TEXT)');
+  db.exec('CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT)');
+  db.prepare('INSERT INTO projection_projects VALUES (?, ?), (?, ?)').run('julia', f.main, 'other', '/home/u/Moneypenny');
+  /** A thread T3 knows of, in Julia's project or another. */
+  const thread = (id: string, project = 'julia', table = 'projection_threads') => {
+    db.prepare(`INSERT INTO ${table} VALUES (?, ?)`).run(id, project);
+  };
+  t.after(() => db.close());
+  const more: Extras = { sharedTmp: [shared], logs, t3State, session: 'this-session', store };
   const config: Config = { ...f.config, oldScratch: old, extras: more };
   /** Lists and removes, with everything already as old as the test made it. */
   const run = (next: Config = config) => apply(next, plan(next));
@@ -37,7 +53,7 @@ function extras(t: TestContext) {
     age(top, hours);
     return top;
   };
-  return { ...f, shared, logs, old, config, run, stale, store, pruned };
+  return { ...f, shared, logs, old, config, run, stale, store, pruned, thread, t3State };
 }
 
 /** A process working in `folder`, or naming `argument` on its command line, until the test ends. */
@@ -170,6 +186,18 @@ test('builds are looked at again before they go', async t => {
   assert.deepEqual(there(...builds), [true, true]);
 });
 
+test('a commit made after the listing keeps the builds', t => {
+  const f = extras(t);
+  const { tree, builds } = built(f);
+  const planned = plan(f.config);
+  assert.ok(planned.targets.some(target => target.path === builds[0]));
+  git(tree, 'commit', '-q', '--allow-empty', '-m', 'local, not pushed');
+  write(join(tree, 'node_modules', 'draft'), 'a draft');
+  const result = apply(f.config, planned);
+  assert.deepEqual(there(...builds, join(tree, 'node_modules', 'draft')), [true, true, true]);
+  says(result.needsHuman, builds[0], /commit or branch changed/);
+});
+
 test('nothing of a worktree outside the worktree folder, and no builds without the pull requests', t => {
   const f = extras(t);
   const inside = built(f);
@@ -182,9 +210,9 @@ test('nothing of a worktree outside the worktree folder, and no builds without t
   assert.deepEqual(there(...inside.builds, join(outside, 'node_modules')), [false, false, true]);
 });
 
-test('temp files, test folders and browser profiles a day old go, from both temp folders', t => {
+test("Julia's temp files and folders a day old go, from both temp folders", t => {
   const f = extras(t);
-  const names = ['julia-review-1', 'firebase-session-a', 'playwright-artifacts-a', 'playwright_chromiumdev_profile-a', 'playwright-transform-cache-1000', 'org.chromium.Chromium.a', '.com.google.Chrome.a'];
+  const names = ['julia-review-1', 'julia-firebase-session-a', 'julia-run-a'];
   const paths = [f.tmp, f.shared].flatMap(root => names.map(name => f.stale(join(root, name), DAY + 1)));
   const log = join(f.tmp, 'julia-815.log');
   write(log);
@@ -196,6 +224,28 @@ test('temp files, test folders and browser profiles a day old go, from both temp
   assert.deepEqual(there(young, other), [true, true]);
   assert.equal(result.removed.length, paths.length + 1);
   assert.equal(isTempName('notes.txt'), false);
+});
+
+test("another project's test folders and browser profiles stay, and Julia's of the same name go", t => {
+  const f = extras(t);
+  // What browsers and tools name their folders, whichever project runs them.
+  const names = ['firebase-session-a', 'playwright-artifacts-a', 'playwright_chromiumdev_profile-a', 'playwright-transform-cache-1000', 'org.chromium.Chromium.a', '.com.google.Chrome.a'];
+  const run = useJuliaTmp({ TMPDIR: f.tmp });
+  const ours = names.map(name => f.stale(join(run, name), DAY + 1));
+  age(run, DAY + 1);
+  const theirs = [f.tmp, f.shared].flatMap(root => names.map(name => f.stale(join(root, name), 100)));
+  f.run();
+  assert.deepEqual(there(...ours, run), ours.concat(run).map(() => false));
+  assert.deepEqual(there(...theirs), theirs.map(() => true));
+});
+
+test("a run's temp folder is Julia's by name, and made once", t => {
+  const f = extras(t);
+  const environment = { TMPDIR: f.tmp };
+  const made = useJuliaTmp(environment);
+  assert.ok(isTempName(basename(made)) && existsSync(made));
+  assert.equal(environment.TMPDIR, made);
+  assert.equal(useJuliaTmp(environment), made);
 });
 
 test('temp is kept when a process works in it or names it, holds a checkout, or is a symlink', async t => {
@@ -248,8 +298,12 @@ test("day-old session folders of Julia's checkouts go, and no other project's", 
   const elsewhere = f.review('run-from-here');
   const theirs = f.stale(join(f.sessions, '-home-u--t3-worktrees-Moneypenny-a', 's3'), 100);
   const young = sessionOf(f, join(f.worktreeHome, 'x'), 's4', DAY - 1);
-  f.run({ ...f.config, repo: elsewhere });
-  assert.deepEqual(there(...gone, theirs, young), [false, false, true, true]);
+  // A folder beside the main checkout, and another project's card in a folder of Julia's scratch.
+  const beside = sessionOf(f, `${f.main}-other`, 's5');
+  const card = sessionOf(f, join(f.base, 'julia-scratch-mon-73'), 's6');
+  const config = { ...f.config, repo: elsewhere, sessionPrefixes: [...f.config.sessionPrefixes, encodePath(join(f.base, 'julia-scratch'))] };
+  f.run(config);
+  assert.deepEqual(there(...gone, theirs, young, beside, card), [false, false, true, true, true, true]);
 });
 
 test('the current session, and one whose checkout or name a live process has, stays', async t => {
@@ -352,9 +406,10 @@ test('a sealed folder stays when young, when held, or when it is not that test\'
   says(result.needsHuman, unknown, /could not be checked/);
 });
 
-test('provider logs over 7 days old go, unless a process has one open', async t => {
+test("julia-next's provider logs over 7 days old go, unless a process has one open", async t => {
   const f = extras(t);
-  const [old, rotated, young, open, other] = ['events.a.log', 'events._global.log.1', 'events.b.log', 'events.c.log', 'server.trace.ndjson'].map(name => join(f.logs, name));
+  for (const id of ['a', 'b', 'c']) f.thread(id);
+  const [old, rotated, young, open, other] = ['events.a.log', 'events.a.log.1', 'events.b.log', 'events.c.log', 'server.trace.ndjson'].map(name => join(f.logs, name));
   for (const [path, days] of [[old, 8], [rotated, 8], [young, 6], [open, 8], [other, 30]] as const) {
     write(path);
     age(path, days * DAY);
@@ -362,6 +417,51 @@ test('provider logs over 7 days old go, unless a process has one open', async t 
   const result = f.run(holding(f.config, await running(t, f.base, open)));
   assert.deepEqual(there(old, rotated, young, open, other), [false, false, true, true, true]);
   says(result.needsHuman, open, /command line names it/);
+});
+
+test("another project's provider logs stay, and so do logs no thread can be told for", t => {
+  const f = extras(t);
+  const hash = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 16);
+  // T3 cuts a long id short in the file's name and ends it in a hash of the whole id.
+  const [ours, theirs] = ['ours', 'theirs'].map(who => `thread:delegated-task:command%3Amcp%3A${who}-0000-1111:delegated-task-that-goes-on`);
+  f.thread('thread:mcp:Aa-1');
+  f.thread(ours, 'julia', 'orchestration_v2_projection_threads');
+  f.thread('thread:mcp:Bb-2', 'other');
+  f.thread(theirs, 'other', 'orchestration_v2_projection_threads');
+  const log = (name: string) => { const path = join(f.logs, name); write(path); age(path, 8 * DAY); return path; };
+  const julia = [log('events.thread-mcp-aa-1.log'), log(`events.thread-delegated-task-command-3amcp-3aours-${hash(ours)}.log.2`)];
+  const kept = [
+    log('events.thread-mcp-bb-2.log'), log(`events.thread-delegated-task-command-3amcp-3atheirs-${hash(theirs)}.log`),
+    log('events.thread-mcp-unknown.log'), log('events._global.log'), log('events.mcp-launch-0123456789abcdef.log'),
+  ];
+  f.run();
+  assert.deepEqual(there(...julia), [false, false]);
+  assert.deepEqual(there(...kept), kept.map(() => true));
+});
+
+test('no provider log goes when T3 cannot say whose they are, and that is a failure', t => {
+  const f = extras(t);
+  const path = join(f.logs, 'events.a.log');
+  write(path);
+  age(path, 8 * DAY);
+  write(f.t3State + '.broken', 'not a database');
+  const result = f.run({ ...f.config, extras: { ...f.config.extras!, t3State: f.t3State + '.broken' } });
+  assert.equal(existsSync(path), true);
+  assert.ok(result.unreadable.some(line => /no provider log is removed/.test(line)), JSON.stringify(result.unreadable));
+});
+
+test('a prune that fails ends the after-merge clean badly, and the alert tells the phone on its next tick', async t => {
+  const f = extras(t);
+  const state = join(f.base, 'state');
+  f.store.lastPruned = () => undefined;
+  f.store.prune = () => { throw new Error('no space left'); };
+  const done = applyAndRecord(f.config, 'after-merge', { folder: state, head: 'abc', now: Date.now, free: () => 0 });
+  assert.equal(done.exit, 2);
+  assert.match(readFileSync(join(state, 'events.log'), 'utf8'), /clean-error pnpm store: could not remove, no space left/);
+  const sent: string[] = [];
+  await tick({ folder: state, now: Date.now, disk: () => ({ used: 1, free: 99 }), send: async (title, text) => { sent.push(`${title} | ${text}`); return 'id'; } });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /cleaner failed \| .*no space left/);
 });
 
 /** A review worktree in temp whose folder is gone, as git still records it. */
@@ -379,6 +479,20 @@ test("git's record of a vanished worktree goes when GitHub has its commit", t =>
   const result = f.run();
   assert.equal(recorded(f, path), false);
   assert.equal(result.removed.length, 1);
+});
+
+test("git's record of a vanished worktree is kept for staged work, which can still be read", t => {
+  const f = extras(t);
+  const path = join(f.tmp, 'julia-pr-review');
+  git(f.main, 'worktree', 'add', '-q', '--detach', path, 'main');
+  write(join(path, 'staged'), 'only here');
+  git(path, 'add', 'staged');
+  const record = adminDir(path);
+  rmSync(path, { recursive: true });
+  const result = f.run();
+  assert.equal(recorded(f, path), true);
+  says(result.needsHuman, path, /staged changes/);
+  assert.equal(git(f.main, '--git-dir', record, 'show', ':staged'), 'only here');
 });
 
 const keptEntries: [string, RegExp, (f: ReturnType<typeof extras>, path: string) => void, string?][] = [
@@ -430,7 +544,10 @@ test('the store is not pruned while pnpm is installing, and a failed prune is sa
   assert.deepEqual(f.pruned, []);
   says(busy.needsHuman, 'pnpm store', /pnpm is installing/);
   f.store.prune = () => { throw new Error('no space'); };
-  says(f.run().needsHuman, 'pnpm store', /could not remove, no space/);
+  const full = f.run();
+  says(full.needsHuman, 'pnpm store', /could not remove, no space/);
+  assert.deepEqual(full.failed, ['pnpm store: could not remove, no space']);
+  assert.deepEqual(busy.failed, [], 'waiting for pnpm is not a failure');
   assert.equal(isInstalling(['node', '/x/pnpm.cjs', 'i', ''].join('\0')), true);
   assert.equal(isInstalling(['pnpm', 'clean-server', ''].join('\0')), false);
 });

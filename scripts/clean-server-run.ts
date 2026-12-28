@@ -652,8 +652,12 @@ function removeWorktree(config: Config, planned: Worktree, state: string): strin
   return null;
 }
 
-/** `removed` is what went; a target that stayed is in `needsHuman`, with why. */
-export function apply(config: Config, planned: Plan): Plan & { removed: Target[] } {
+/**
+ * `removed` is what went; a target that stayed is in `needsHuman`, with why. `failed` holds those
+ * that stayed because removing them went wrong, not because they were refused.
+ */
+export function apply(config: Config, planned: Plan): Plan & { removed: Target[]; failed: string[] } {
+  const failed: string[] = [];
   const needsHuman = [...planned.needsHuman];
   const removed: Target[] = [];
   for (const target of planned.targets) {
@@ -662,13 +666,15 @@ export function apply(config: Config, planned: Plan): Plan & { removed: Target[]
       const why = target.remove ? target.remove() : worktree ? removeWorktree(config, worktree, state!) : remove(config, path);
       if (!why) removed.push(target);
       if (why) needsHuman.push(`${path}: not removed, ${why}`);
+      if (why?.startsWith('only partly removed')) failed.push(`${path}: ${why}`);
       else if (runsOf(config).includes(dirname(dirname(path))) && !parentProblem(config, dirname(path))) {
         // A checkout's folder, once its last run is gone. `rmdir` refuses one with anything in it.
         if (!names(dirname(path)).length) rmdirSync(dirname(path));
       }
     } catch (error) {
       needsHuman.push(`${path}: could not remove, ${message(error)}`);
+      failed.push(`${path}: could not remove, ${message(error)}`);
     }
   }
-  return { ...planned, needsHuman, removed };
+  return { ...planned, needsHuman, removed, failed };
 }

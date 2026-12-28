@@ -1,16 +1,19 @@
 // The disk alert's decisions, its run on disk readings and a send passed in, how it is installed, and what
 // the cleaner writes down for it.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import { parseArgs } from './clean-server-plan.ts';
 import { alertProblem, record, type Recorded } from './clean-server-record.ts';
 import { cleanerProblem, decide, hoursToFull, percentFull, type Sample } from './disk-alert-plan.ts';
-import { ntfy, tick, type Deps } from './disk-alert.ts';
+import { ntfy, tick, watchdog, type Deps } from './disk-alert.ts';
 import { pacific, readJson, writeJson } from './disk-state.ts';
-import { appDir, COPIED, install, outOfDate, UNIT } from './install-disk-alert.ts';
+import { appDir, COPIED, cronLine, crontab, install, outOfDate, UNIT, withWatchdog, type Crontab } from './install-disk-alert.ts';
 import { homeScratchDir, scratchDir, scratchIn } from './scratch-dir.mjs';
 
 const GB = 1024 ** 3;
@@ -153,12 +156,102 @@ test('without a topic to send to, the send fails out loud', async t => {
   await assert.rejects(ntfy(join(folder(t), 'none.json'))('a', 'b'), /no ntfy server and topic/);
 });
 
+test('a message ntfy gives no id for is not sent, and is tried again', async t => {
+  const answers = ['{}', '{"id":""}', 'gone', '{"id":"abc"}'];
+  let asked = 0;
+  const server = createServer((request, response) => {
+    request.resume();
+    response.end(answers[asked++]);
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const config = join(folder(t), 'ntfy.json');
+  writeJson(config, { server: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, topic: 'x' });
+  const a = alert(t);
+  const deps = { ...a.deps, disk: () => ({ used: 75, free: 25 }), send: ntfy(config) };
+  for (const problem of [/no message id/, /no message id/, /no JSON/]) {
+    const failed = await tick(deps);
+    assert.match(failed.sendProblem!, problem);
+    assert.deepEqual(failed.told, []);
+  }
+  const sent = await tick(deps);
+  assert.deepEqual(sent.told, ['level-70']);
+  assert.match(a.events(), /alert-sent .* ntfy id abc/);
+});
+
+test('the watchdog tells the phone once when the alert has stopped, at the second look', async t => {
+  const state = folder(t);
+  const sent: string[] = [];
+  let fail = false;
+  let now = NOW;
+  const look = () => watchdog({ folder: state, now: () => now, send: async title => { if (fail) throw new Error('down'); sent.push(title); return 'id'; } });
+  const status = (minutesAgo: number) => writeJson(join(state, 'status.json'), { checkedAtMs: now - minutesAgo * 60_000, checkedAt: 'then' });
+  status(44);
+  assert.equal(await look(), 'fine');
+  status(46);
+  assert.equal(await look(), 'stale');
+  fail = true;
+  assert.equal(await look(), 'send-failed');
+  fail = false;
+  assert.equal(await look(), 'told');
+  assert.equal(await look(), 'told');
+  assert.deepEqual(sent, ['Julia server disk alert has stopped']);
+  status(0);
+  assert.equal(await look(), 'fine');
+  now += HOUR;
+  assert.equal(await look(), 'stale');
+  assert.match(readFileSync(join(state, 'events.log'), 'utf8'), /alert-send-failed .*down[\s\S]*alert-sent "Julia server disk alert has stopped"/);
+});
+
+test('a clean that could not start is written down, and the alert tells it', async t => {
+  const state = folder(t);
+  // No PATH, so nothing this starts can run git: it fails before anything is listed.
+  const env = { PATH: '/nonexistent', HOME: folder(t), JULIA_DISK_STATE: state } as unknown as NodeJS.ProcessEnv;
+  const ran = spawnSync(process.execPath, [join(import.meta.dirname, 'clean-server.ts'), '--apply', '--after-merge'], { env, encoding: 'utf8' });
+  assert.equal(ran.status, 2, ran.stderr);
+  assert.match(readFileSync(join(state, 'events.log'), 'utf8'), /clean-failed: did not start: .*git/);
+  assert.match(cleanerProblem(readJson(join(state, 'cleaner.json')), Date.now())!, /did not start/);
+});
+
+/** A crontab kept in a variable. */
+function table(start = '') {
+  let text = start;
+  const crontab: Crontab = { read: () => text, write: next => { text = next; } };
+  return { crontab, text: () => text };
+}
+
+test('the watchdog is one crontab line, and the other lines stay as they are', t => {
+  const home = folder(t);
+  const theirs = '# mine\n*/5 * * * * cd /x && uptime\n';
+  const line = cronLine(home, '/n');
+  assert.match(line, /disk-alert\.ts --watchdog/);
+  assert.equal(withWatchdog(theirs, line), `${theirs}${line}\n`);
+  assert.equal(withWatchdog(withWatchdog(theirs, line), line), `${theirs}${line}\n`);
+  assert.equal(withWatchdog('', line), `${line}\n`);
+  const unreadable: Crontab = { read: () => { throw new Error('crontab: permission denied'); }, write: () => assert.fail('wrote over a crontab it could not read') };
+  assert.throws(() => install({ home, source: import.meta.dirname, node: '/n', systemctl: () => {}, crontab: unreadable }), /permission denied/);
+});
+
+test('a crontab that cannot be read is an error, and only none at all is empty', t => {
+  const bin = folder(t);
+  const says = (message: string) => writeFileSync(join(bin, 'crontab'), `#!/bin/sh\necho '${message}' >&2\nexit 1\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = bin;
+  says('no crontab for ubuntu');
+  assert.equal(crontab.read(), '');
+  says('permission denied');
+  assert.throws(() => crontab.read(), /permission denied/);
+});
+
 test('installing writes a timer every 15 minutes and the script it runs, and again only what changed', t => {
   const home = folder(t);
   const calls: string[] = [];
-  const options = { home, source: import.meta.dirname, node: '/usr/local/bin/node', systemctl: (...args: string[]) => { calls.push(args.join(' ')); } };
+  const cron = table('@daily theirs\n');
+  const options = { home, source: import.meta.dirname, node: '/usr/local/bin/node', systemctl: (...args: string[]) => { calls.push(args.join(' ')); }, crontab: cron.crontab };
   const written = install(options);
-  assert.equal(written.length, COPIED.length + 3);
+  assert.equal(written.length, COPIED.length + 4);
+  assert.equal(cron.text(), `@daily theirs\n${cronLine(home, options.node)}\n`);
   assert.deepEqual(calls, ['daemon-reload', `enable --now ${UNIT}.timer`]);
   const unit = (name: string) => readFileSync(join(home, '.config', 'systemd', 'user', name), 'utf8');
   assert.match(unit(`${UNIT}.timer`), /OnCalendar=\*:0\/15\nPersistent=true/);
@@ -169,7 +262,7 @@ test('installing writes a timer every 15 minutes and the script it runs, and aga
   assert.deepEqual(install(options), [join(appDir(home), 'disk-alert.ts')]);
 });
 
-const empty: Recorded = { targets: [], needsHuman: [], fresh: [], unreadable: [], refused: [], removed: [], exit: 0 };
+const empty: Recorded = { targets: [], needsHuman: [], fresh: [], unreadable: [], refused: [], removed: [], failed: [], exit: 0 };
 
 test('a clean is written down: what went, what stayed and why, and the bytes freed', t => {
   const state = folder(t);
