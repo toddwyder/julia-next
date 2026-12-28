@@ -94,7 +94,7 @@ The address is the one a reviewer opens, loaded cold by this run. A local server
 
 ## Evidence
 
-Everything goes in `$EVIDENCE` under `verify-julia/` in the scratch folder (`scripts/scratch-dir.mjs`) by default. A proof includes:
+Everything goes in `$EVIDENCE` under `~/.local/state/julia-scratch/verify-julia/` by default. A proof includes:
 
 - `launch.json` and `doctor.json`, which say which build was checked.
 - For each step, the action and what changed: the snapshot or text saved before and after, and a screenshot of the result.

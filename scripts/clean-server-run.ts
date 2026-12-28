@@ -29,8 +29,8 @@ export type Config = {
   sessions: string;
   sessionPrefixes: string[];
   scratch: string;
-  /** Where scratch used to be kept. It is cleaned like `scratch` until it is empty. */
-  oldScratch?: string;
+  /** The scratch folder on the second disk, cleaned like `scratch`. */
+  sharedScratch?: string;
   /** Mount points that may sit above a cleanup folder: the disk it is on. */
   disks?: string[];
   /** Temp, logs, builds and the store. Without it only runs and worktrees are cleaned. */
@@ -382,7 +382,7 @@ export function entries(config: Config, folder: string, result: Plan): string[] 
   }
 }
 
-export const scratchRoots = (config: Config) => [config.scratch, ...(config.oldScratch && config.oldScratch !== config.scratch ? [config.oldScratch] : [])];
+export const scratchRoots = (config: Config) => [config.scratch, ...(config.sharedScratch ? [config.sharedScratch] : [])];
 const runsOf = (config: Config) => scratchRoots(config).map(scratch => join(scratch, 'verify-julia'));
 const runsHolding = (config: Config, path: string) => runsOf(config).find(runs => within(path, runs)) ?? runsOf(config)[0];
 
@@ -450,29 +450,6 @@ export function ownRecord(own: string): string | { from: string; sha: string }[]
   return named;
 }
 
-/** GitHub could not be asked, so nothing was proved either way. That is a failed clean. */
-export class Outage extends Error {}
-
-/** Whether something could not be looked at at all, so that the clean failed and did not decide. */
-export const failedToLook = (error: unknown) => error instanceof Outage || ['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
-
-/**
- * A pull request closed without a merge, whose branch is no longer on GitHub, was given up: the
- * checkout may be the only place left where anyone keeps that work, so it stays. A merged one's
- * branch is deleted by GitHub itself, and what was merged is kept by the pull request.
- */
-export function branchGone(config: Config, tree: Worktree, pulls: Pull[]): string | null {
-  if (!tree.branch || pulls.some(pull => pull.state === 'MERGED' && !pull.isCrossRepository && pull.headRefName === tree.branch && pull.headRefOid === tree.head)) return null;
-  let refs: unknown;
-  try {
-    refs = config.ask(`repos/${REPOSITORY}/git/matching-refs/heads/${tree.branch.split('/').map(encodeURIComponent).join('/')}`);
-  } catch (error) {
-    throw new Outage(`GitHub could not be asked (${message(error)})`);
-  }
-  if (!Array.isArray(refs)) throw new Outage('GitHub did not list its branches');
-  return refs.some(ref => ref?.ref === `refs/heads/${tree.branch}`) ? null : 'its PR was closed unmerged and its branch is gone from GitHub';
-}
-
 /**
  * Whether GitHub has a commit: on its main, in a pull request, or at the tip of a branch. Nothing
  * local counts. "Not found" is a no, and any other failure is thrown on, which keeps the worktree.
@@ -502,7 +479,7 @@ export function githubProof(config: Config): (sha: string) => boolean {
       try {
         found = /^[0-9a-f]{40}$/.test(sha) && look(sha);
       } catch (error) {
-        if (!/HTTP (404|422)/.test(`${message(error)} ${(error as { stderr?: unknown }).stderr ?? ''}`)) throw new Outage(`GitHub could not be asked (${message(error)})`);
+        if (!/HTTP (404|422)/.test(`${message(error)} ${(error as { stderr?: unknown }).stderr ?? ''}`)) throw error;
         found = false;
       }
       known.set(sha, found);
@@ -542,9 +519,9 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
 }
 
 /** What GitHub says about a worktree that nothing on this machine keeps, or null if it may go. */
-function githubReason(config: Config, tree: Worktree, named: { from: string; sha: string }[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
+function githubReason(tree: Worktree, named: { from: string; sha: string }[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
   if (tree.branch) {
-    const unfinished = pullRefusal(tree, pulls) ?? branchGone(config, tree, pulls);
+    const unfinished = pullRefusal(tree, pulls);
     if (unfinished) return unfinished;
   } else if (!onGitHub(tree.head)) return 'GitHub does not show its commit on main, in a pull request or at a branch tip';
   const lost = named.find(({ sha }) => !onGitHub(sha));
@@ -587,7 +564,7 @@ function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls
     try {
       // A name that is not valid UTF-8 arrives with this mark in place of its bytes.
       const local: Local = tree.path.includes('\uFFFD') ? { why: 'its path is not valid UTF-8' } : localCheck(config, tree, trees);
-      const why = local.why ?? (pulls ? githubReason(config, tree, local.named, pulls, onGitHub) : 'pull requests could not be read');
+      const why = local.why ?? (pulls ? githubReason(tree, local.named, pulls, onGitHub) : 'pull requests could not be read');
       if (local.why !== null || why) {
         mention(config, tree.path, `${what}, ${why}`, result);
       } else {
@@ -595,7 +572,6 @@ function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls
         result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree, state: local.state });
       }
     } catch (error) {
-      if (failedToLook(error)) result.unreadable.push(`${tree.path}: ${what} is kept, ${message(error)}`);
       mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);
     }
   }
@@ -668,7 +644,7 @@ function removeWorktree(config: Config, planned: Worktree, state: string): strin
   if (!before) return 'its commit or branch changed';
   const first = localCheck(config, before.tree, before.trees);
   if (first.why !== null) return first.why;
-  const why = githubReason(config, before.tree, first.named, config.pulls(), githubProof(config));
+  const why = githubReason(before.tree, first.named, config.pulls(), githubProof(config));
   if (why) return why;
   const now = find();
   if (!now) return 'its commit or branch changed';

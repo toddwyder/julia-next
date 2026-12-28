@@ -24,7 +24,7 @@ From the repository root, with Node.js v24.14.1:
 node machine/budget/formal/verify.mjs
 ```
 
-No secrets, provider access, TLC install, or production state are required. Disposable records and the real-code mutant live in the scratch folder (`scripts/scratch-dir.mjs`) and are removed. JSON includes bounds, exhaustive state count, shortest counterexample, real-code findings, mutation detection, and source hash. It exits nonzero on a finding. A state-resource bound throws instead of reporting success.
+No secrets, provider access, TLC install, or production state are required. Disposable records and the real-code mutant live under `~/.local/state/julia-scratch` and are removed. JSON includes bounds, exhaustive state count, shortest counterexample, real-code findings, mutation detection, and source hash. It exits nonzero on a finding. A state-resource bound throws instead of reporting success.
 
 The current expected result is **PASS**: a shared latch lock (`latch.lock`) synchronizes admission with stop publication so that once `stop.lock` is published, no admission may persist `slice_start`. The real two-process reproduction and the explicit-state model checker both pass with zero counterexamples.
 

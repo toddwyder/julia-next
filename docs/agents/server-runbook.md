@@ -107,11 +107,15 @@ in which case the next timer run does the work.
 
 ## Scratch and daily maintenance
 
-Throwaway copies go in the scratch folder `scripts/scratch-dir.mjs` picks. Studio run state stays
-in `.artifacts/flow` so a run waiting for Todd can resume after any number of days.
-`pnpm clean-server` cleans the server (`scripts/clean-server.ts`), and `julia-disk-alert.timer`
-tells Todd's phone when the disk fills (`scripts/disk-alert.ts`).
-User lingering is enabled, so user timers continue without a login.
+Throwaway copies use `~/.local/state/julia-scratch` by default. Studio run state stays
+in `.artifacts/flow` so a run waiting for Todd can resume after any number of days. The user tmpfiles configuration `~/.config/user-tmpfiles.d/julia-scratch.conf`
+cleans entries untouched for three days. `pnpm clean-server` also cleans marked `/tmp` folders, and `julia-disk-alert.timer` tells Todd's phone when the disk fills. The stock
+`systemd-tmpfiles-clean.timer` runs daily.
+User lingering is enabled, so user timers continue without a login. Inspect them with
+`systemctl --user list-timers --all` and inspect cleanup with
+`journalctl --user -u systemd-tmpfiles-clean.service`. `julia-disk-check.timer` also runs daily. Its unit file lives in `~/.config/systemd/user`.
+The disk check alerts Todd on JUL-276 only when the machine fails to recover alone (below 10 GB free disk, below 1024 MB available memory, or leftovers remain after cleanup) through the Julia controller account.
+Inspect its result with `journalctl --user -u julia-disk-check.service`.
 
 ### `/tmp/mc` belongs to Mastra Code and is never deleted
 
