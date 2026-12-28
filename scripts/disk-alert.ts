@@ -2,7 +2,7 @@
 // 15 minutes, so nothing depends on an agent being there. `pnpm install-disk-alert` sets that up.
 //
 // It tells him when `/` passes 70, 80 and 90% full, when at the rate of the last 6 hours it would be
-// full within 24, and when the last `pnpm clean-server --apply` failed. Each is sent once, and again
+// full within 24, and when the last `pnpm clean-server --apply` failed or none has run for 7 days. Each is sent once, and again
 // only after the trouble has passed and come back. A send that fails is tried again next time.
 //
 // What it saw is in `status.json` and what it did in `events.log`, both in `~/.local/state/julia-disk`.
@@ -33,7 +33,7 @@ export type Status = {
   told: string[]; lastSent?: string; sendProblem?: string; lastClean?: CleanerRun;
 };
 
-type Memory = { samples: Sample[]; told: string[]; lastSent?: string };
+type Memory = { since: number; samples: Sample[]; told: string[]; lastSent?: string };
 
 export async function tick({ folder, disk, now, send, levels = LEVELS, test }: Deps): Promise<Status> {
   const at = now();
@@ -42,8 +42,9 @@ export async function tick({ folder, disk, now, send, levels = LEVELS, test }: D
   const samples = [...(memory?.samples ?? []).filter(sample => sample.at > at - KEEP_SAMPLES), { at, free }];
   const clean = readJson<CleanerRun>(join(folder, 'cleaner.json'));
   const percent = percentFull({ used, free });
+  const since = memory?.since ?? at;
   const hours = hoursToFull(samples, at);
-  const decided = decide({ percent, free, hours, cleaner: cleanerProblem(clean, at) }, memory?.told ?? [], levels);
+  const decided = decide({ percent, free, hours, cleaner: cleanerProblem(clean, at, since) }, memory?.told ?? [], levels);
   let { told } = decided;
   let lastSent = memory?.lastSent;
   let sendProblem: string | undefined;
@@ -59,7 +60,7 @@ export async function tick({ folder, disk, now, send, levels = LEVELS, test }: D
       logEvent(folder, `alert-send-failed "${marked}": ${sendProblem}`, at);
     }
   }
-  writeJson(join(folder, 'alert-memory.json'), { samples, told, lastSent } satisfies Memory);
+  writeJson(join(folder, 'alert-memory.json'), { since, samples, told, lastSent } satisfies Memory);
   const status: Status = {
     checkedAt: pacific(at), checkedAtMs: at, percentFull: percent, freeGB: Number((free / 1024 ** 3).toFixed(1)),
     hoursToFull: hours === undefined ? null : Number(hours.toFixed(1)), told, lastSent, sendProblem, lastClean: clean,

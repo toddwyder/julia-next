@@ -1,4 +1,4 @@
-// The disk alert's decisions, its run with a stand-in disk and sender, how it is installed, and what
+// The disk alert's decisions, its run on disk readings and a send passed in, how it is installed, and what
 // the cleaner writes down for it.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -73,6 +73,8 @@ test('full within 24 hours is told once, and again only after it was well clear'
 test('a clean that failed or was killed is told', () => {
   const run = { startedAt: NOW - 3 * HOUR, mode: 'apply' };
   assert.equal(cleanerProblem(undefined, NOW), undefined);
+  assert.match(cleanerProblem(undefined, NOW, NOW - 8 * 24 * HOUR)!, /over 7 days/);
+  assert.match(cleanerProblem({ ...run, startedAt: NOW - 8 * 24 * HOUR, finishedAt: NOW - 8 * 24 * HOUR, exit: 0 }, NOW)!, /over 7 days/);
   assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 0 }, NOW), undefined);
   assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 1 }, NOW), undefined, 'something waiting for a person is not a failure');
   assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 2, error: 'no gh' }, NOW), 'no gh');

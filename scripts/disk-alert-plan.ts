@@ -18,6 +18,8 @@ export const CLEANED = GB;
 export const KEEP_SAMPLES = 48 * HOUR;
 /** A cleaner run that has not ended by now was killed. */
 export const RUN_LOST_AFTER = 2 * HOUR;
+/** It runs after every merge, so this long without one means that stopped. */
+export const NO_CLEAN_AFTER = 7 * 24 * HOUR;
 
 export type Sample = { at: number; free: number };
 
@@ -39,7 +41,8 @@ export function hoursToFull(samples: Sample[], now: number): number | undefined 
 export type Alert = { key: string; title: string; message: string };
 
 /** Why the last clean did not do its job, or nothing. */
-export function cleanerProblem(run: CleanerRun | undefined, now: number): string | undefined {
+export function cleanerProblem(run: CleanerRun | undefined, now: number, watchedSince = now): string | undefined {
+  if (now - (run?.startedAt ?? watchedSince) > NO_CLEAN_AFTER) return 'none has run for over 7 days';
   if (!run) return undefined;
   if (run.finishedAt === undefined) return now - run.startedAt > RUN_LOST_AFTER ? 'it started and never finished' : undefined;
   return run.exit === 2 ? run.error ?? 'it could not read everything it needed' : undefined;

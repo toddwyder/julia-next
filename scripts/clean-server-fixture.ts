@@ -29,16 +29,19 @@ export function age(path: string | Buffer, hours = 100) {
   lutimesSync(path, at, at);
 }
 
-function openAll(folder: string) {
+/** Names as bytes, since a case may make one that is not UTF-8. */
+function openAll(folder: Buffer) {
   chmodSync(folder, 0o700);
-  for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) openAll(join(folder, entry.name));
+  for (const entry of readdirSync(folder, { withFileTypes: true, encoding: 'buffer' })) {
+    if (entry.isDirectory()) openAll(Buffer.concat([folder, Buffer.from('/'), entry.name]));
+  }
 }
 
 export function fixture(t: TestContext) {
   mkdirSync(scratchDir, { recursive: true });
   const base = realpathSync(mkdtempSync(join(scratchDir, 'cs-test-')));
   // A case may shut a folder, which would stop the removal and every cleanup registered after it.
-  t.after(() => { openAll(base); rmSync(base, { recursive: true, force: true }); });
+  t.after(() => { openAll(Buffer.from(base)); rmSync(base, { recursive: true, force: true }); });
   const main = join(base, 'main');
   const origin = join(base, 'origin.git');
   git(base, 'init', '-q', '-b', 'main', main);

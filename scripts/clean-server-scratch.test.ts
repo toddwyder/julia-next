@@ -1,5 +1,5 @@
 // Every rule of `clean-server-scratch.ts` that removes something, and every reason it gives for not
-// removing it, on real folders with a stand-in GitHub.
+// removing it, on real folders and git repositories. What GitHub answers is passed in as plain data.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, statSync, symlinkSync, type Stats } from 'node:fs';
@@ -46,7 +46,7 @@ async function running(t: TestContext, folder: string, argument = '') {
   t.after(() => child.kill('SIGKILL'));
   await new Promise((done, fail) => {
     child.stdout.once('data', done);
-    child.once('exit', code => fail(new Error(`the stand-in process ended ${code}`)));
+    child.once('exit', code => fail(new Error(`the helper process ended ${code}`)));
   });
   return String(child.pid);
 }
@@ -101,7 +101,7 @@ const keptBuilds: [string, RegExp, (tree: string, f: ReturnType<typeof extras>) 
   ['a commit that is not pushed', /not the PR's head commit/, tree => { git(tree, 'commit', '-q', '--allow-empty', '-m', 'more'); }],
   ['no pull request', /no merged or closed PR/, (tree, f) => { f.pulls.length = 0; }],
   ['uncommitted work', /uncommitted changes/, tree => { write(join(tree, 'draft')); }],
-  ['a lock', /worktree \(detached\)/, (tree, f) => { git(f.main, 'worktree', 'lock', tree); }],
+  ['a lock', /locked/, (tree, f) => { git(f.main, 'worktree', 'lock', tree); }],
   ['this command running in it', /this command runs in it/, (tree, f) => ({ ...f.config, repo: tree })],
   ['a checkout inside its packages', /git checkout/, tree => { git(tree, 'init', '-q', join(tree, 'node_modules', 'inner')); }],
   ['packages that are a symlink', /symlink/, (tree, f) => {

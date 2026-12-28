@@ -2,7 +2,7 @@
 // owner's decision test, .agents/skills/verify-julia/tests/decisions/backup.test.ts.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -10,25 +10,9 @@ import test, { type TestContext } from 'node:test';
 import * as format from './backup-format.ts';
 import { commits } from './backup-firestore.ts';
 import { backupText, buildBackup, canonical, checkDocuments, expired, freeNames, parseBackup, prune, publish, retarget, type Fields, type Value } from './backup-format.ts';
-import { scratchDir } from './scratch-dir.mjs';
+import { testFolder } from './test-folder.ts';
 
-function folder(t: TestContext): string {
-  mkdirSync(scratchDir, { recursive: true });
-  const made = mkdtempSync(join(scratchDir, 'backup-unit-'));
-  // A test may shut its folder; it is opened again before it is removed, or it would stay for good.
-  const open = () => { if (existsSync(made)) chmodSync(made, 0o700); };
-  // A test run that is stopped runs no cleanup of its own.
-  const stopped = (signal: NodeJS.Signals) => { open(); process.kill(process.pid, signal); };
-  for (const signal of STOPS) process.once(signal, stopped);
-  t.after(() => {
-    for (const signal of STOPS) process.removeListener(signal, stopped);
-    open();
-    rmSync(made, { recursive: true, force: true });
-  });
-  return made;
-}
-
-const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+const folder = (t: TestContext) => testFolder(t, 'backup-unit-');
 
 const AT = '2026-12-27T00:00:00.000Z';
 const reference = (project: string): Value => ({ referenceValue: `projects/${project}/databases/(default)/documents/recipes/a` });
