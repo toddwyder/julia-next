@@ -13,11 +13,12 @@ Head: <!-- the full commit the evidence was made at; it must be the head that ge
      on the server. Passing tests are not this. -->
 
 ### Evidence
-<!-- One file per line, as "- /full/path". Each is a run record made by
-     `pnpm proof-run [--file <what it wrote>] -- <command>` at the Head commit, or a file such a
-     record lists. The gate does not take the record's word: it counts only
-     `node scripts/test-owners.mjs --run local` and `pnpm test:e2e` as CI runs them (both against
-     GitHub's checks), and `pnpm smoke` (which it runs itself). -->
+<!-- Screenshots or recordings, and saved `pnpm observe` output. One per line:
+     - /full/path/shot.png https://julia-next-hazel.vercel.app/page <commit the live site was serving>
+     - /full/path/observe.txt
+     Before the pull request, show it on the real surface you can reach; after the merge, make these
+     lines show the deployed site. `pnpm close-card` refuses test output, green CI, a local server or
+     an emulator. -->
 
 Made by: <!-- the command that produced it -->
 

@@ -12,6 +12,8 @@ export type Proof = {
   madeBy: string;
   action: string;
   evidence: string[];
+  /** Each listed thing's whole line, where its address and commit are written. */
+  lines: Record<string, string>;
   why: string;
   notProven: string;
   observability: string;
@@ -78,7 +80,7 @@ export const isCheck = (path: string) => /\.(test|spec)\.[cm]?[jt]sx?$|\.e2e\.ts
 
 export function parseProof(body: string, pull: { title?: string; branch?: string } = {}): { proof: Proof; problems: Problem[] } {
   const problems: Problem[] = [];
-  const proof: Proof = { card: '', head: '', madeBy: '', action: '', evidence: [], why: '', notProven: '', observability: '', checks: [] };
+  const proof: Proof = { card: '', head: '', madeBy: '', action: '', evidence: [], lines: {}, why: '', notProven: '', observability: '', checks: [] };
   const section = headed(uncommented(body).split('\n'), 2).get('proof');
   const missing = (rule: string, message: string) => problems.push({ rule, message });
   if (!section) {
@@ -104,6 +106,7 @@ export function parseProof(body: string, pull: { title?: string; branch?: string
   const listing = parts.get(SECTIONS.evidence.toLowerCase()) ?? [];
   proof.evidence = listing.map(item).filter((found): found is string => !!found && !blank(found));
   if (!proof.evidence.length) missing('evidence', `"### ${SECTIONS.evidence}" lists no file or link (one per "- " line).`);
+  for (const line of listing) { const found = item(line); if (found) proof.lines[found] = line.trim(); }
   proof.madeBy = field(listing, 'Made by');
   if (blank(proof.madeBy)) missing('made-by', `"### ${SECTIONS.evidence}" needs a "Made by:" line naming the script that produced it.`);
 
@@ -153,29 +156,53 @@ export function proofLinks(body: string): string[] {
 
 export type Review = { body: string; createdAt: string; author?: { login?: string } | null };
 
-/**
- * The newest "## Proof review" comment by someone other than the pull request's author decides: a
- * later fail takes back an earlier pass, and nobody passes their own work.
- */
-const proofReviews = (comments: Review[]) => comments
-  .map(comment => ({ ...comment, section: headed(uncommented(comment.body).split('\n'), 2).get('proof review') }))
-  .filter(comment => comment.section)
+/** The comments that have a "## <name>" heading with something under it, oldest first. */
+const commented = (comments: Review[], name: string) => comments
+  .map(comment => ({ ...comment, section: headed(uncommented(comment.body).split('\n'), 2).get(name) }))
+  .filter((comment): comment is Review & { section: string[] } => !!comment.section?.join('').trim())
   .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
-/** The reviews that count, oldest first: an author's own, or nobody's, never do. */
-export const outsideReviews = (comments: Review[], author: string) => proofReviews(comments)
-  .filter(comment => author && comment.author?.login && comment.author.login !== author);
+export const proofReviews = (comments: Review[]) => commented(comments, 'proof review');
+export const designReviews = (comments: Review[]) => commented(comments, 'design review');
 
-export function reviewProblems(comments: Review[], head: string, author: string): Problem[] {
-  const all = proofReviews(comments);
-  const reviews = outsideReviews(comments, author);
-  if (all.length && !reviews.length) return [{ rule: 'review-author', message: `The only proof review is by the pull request's own author (${author || 'unknown'}), or by nobody GitHub names. It has to come from another account.` }];
-  const last = reviews.at(-1)?.section;
-  if (!last) return [{ rule: 'review', message: 'No proof review: a reviewer other than the builder must comment "## Proof review" with "Verdict:" and "Head:" lines.' }];
-  const verdict = field(last, 'Verdict').toLowerCase();
-  if (verdict !== 'pass') return [{ rule: 'review-verdict', message: `The latest proof review does not pass (Verdict: ${verdict || 'none'}).` }];
+const LISTS = ['Fixes within the approved sentence', 'Suggestions for Todd'] as const;
+
+/** The newest "## Proof review" comment decides. Only its first list can block; a suggestion never does. */
+export function reviewProblems(comments: Review[], head: string): Problem[] {
+  const last = proofReviews(comments).at(-1)?.section;
+  if (!last) return [{ rule: 'review', message: `No proof review: a reviewer other than the builder comments "## Proof review" with a "Head:" line and the lists "### ${LISTS[0]}" and "### ${LISTS[1]}".` }];
   const reviewed = field(last, 'Head').toLowerCase();
   if (!sameCommit(reviewed, head)) return [{ rule: 'review-head', message: `The proof review is of ${reviewed || 'no commit'}, not the merged head ${head.slice(0, 8)}.` }];
-  const words = last.filter(line => !/^\s*(verdict|head):/i.test(line)).join(' ').trim();
-  return words ? [] : [{ rule: 'review-reasons', message: 'The proof review gives a verdict with no reasons.' }];
+  const lists = headed(last, 3);
+  const [fixes, suggestions] = LISTS.map(name => (lists.get(name.toLowerCase()) ?? []).map(line => line.trim()).filter(Boolean));
+  if (!fixes.length || !suggestions.length) return [{ rule: 'review-lists', message: `The proof review needs both "### ${LISTS[0]}" and "### ${LISTS[1]}", each with its items or "None".` }];
+  const open = fixes.filter(line => !/^([-*]\s*)?none\.?$/i.test(line));
+  return open.length ? [{ rule: 'review-fixes', message: `The proof review still asks for fixes within the approved sentence: ${open.join(' ')}` }] : [];
+}
+
+export type Push = { sha: string; at: string };
+export type Commit = { sha: string; parents: string[] };
+
+/**
+ * How many pushes after `since` brought the pull request a new commit of its own. A push that only
+ * merges main is not a fix; a commit since rewritten away still counts.
+ */
+export function fixPushes(pushes: Push[], commits: Commit[], since: string): number {
+  const known = new Map(commits.map(commit => [commit.sha, commit]));
+  const seen = new Set<string>();
+  let count = 0;
+  for (const push of [...pushes].sort((a, b) => a.at.localeCompare(b.at))) {
+    if (seen.has(push.sha)) continue;
+    let fix = !known.has(push.sha);
+    seen.add(push.sha);
+    const walk = [push.sha];
+    while (walk.length) {
+      const commit = known.get(walk.pop()!);
+      if (!commit) continue;
+      if (commit.parents.length === 1) fix = true;
+      for (const parent of commit.parents) if (known.has(parent) && !seen.has(parent)) { seen.add(parent); walk.push(parent); }
+    }
+    if (fix && push.at > since) count += 1;
+  }
+  return count;
 }

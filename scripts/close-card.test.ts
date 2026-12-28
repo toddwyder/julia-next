@@ -11,32 +11,33 @@ import { execFileSync } from 'node:child_process';
 import { run as checkProof } from './check-proof.ts';
 import { runAtBase, runMerged } from './proof-check-run.ts';
 import { record, sha256 } from './proof-record.ts';
-import { CHILD_VARIABLES } from './smoke.ts';
-import { answeredBy, ciChecks, liveSmoke, SMOKE_VARIABLES, CI_COMMANDS, run, WORKFLOW, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
+import { AXIOM_DATASET } from './observe-plan.ts';
+import { fixPushes, type Commit, type Push } from './proof-plan.ts';
+import { deployed, pushes, run, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
 
 const HEAD = 'c9eb0511bb566394e96163fce99238d0b5203b54';
 const SHORT = HEAD.slice(0, 8);
 let folder: string;
+const LIVE = 'https://julia-next-hazel.vercel.app';
+/** The first bytes of a PNG, which is how the gate tells a picture. */
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+const OBSERVED = `Axiom ${AXIOM_DATASET}: events in the last 1h, test events left out (--tests shows them)\nnone\n`;
+let shot: string;
+let observed: string;
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), 'close-card-test-'));
-  await writeFile(join(folder, `${SHORT}-run.txt`), 'ok 1 - kept');
-  await writeFile(join(folder, 'inside.txt'), `commit ${HEAD}\nok`);
-  await writeFile(join(folder, 'other.txt'), 'commit e653962d1111\nok');
-  await writeFile(join(folder, `${SHORT}-empty.txt`), '');
-  await mkdir(join(folder, `${SHORT}-folder`));
-  await writeFile(join(folder, 'run.run.json'), runRecord());
+  shot = join(folder, 'recipes.png');
+  observed = join(folder, 'observe.txt');
+  await writeFile(shot, PNG);
+  await writeFile(observed, OBSERVED);
+  await writeFile(join(folder, 'tests.txt'), 'ok 1 - keeps the recipe\nℹ pass 1016\nℹ fail 0\n');
+  await writeFile(join(folder, 'empty.png'), '');
+  await mkdir(join(folder, 'a-folder'));
 });
-
-/** A run record as `pnpm proof-run` writes it, naming the two evidence files. */
-function runRecord(over: Record<string, unknown> = {}) {
-  const output = 'SMOKE PASSED';
-  return JSON.stringify({
-    record: 'julia-proof-run/1', head: HEAD, command: ['pnpm', 'smoke'], startedAt: '2026-12-28T05:00:00Z', exit: 0, output, outputSha256: sha256(output),
-    files: [{ path: `${folder}/${SHORT}-run.txt`, sha256: sha256('ok 1 - kept') }, { path: `${folder}/inside.txt`, sha256: sha256(`commit ${HEAD}\nok`) }],
-    ...over,
-  });
-}
 after(() => rm(folder, { recursive: true, force: true }));
+
+/** The evidence lines of a complete proof; `picture` is what follows the screenshot's path. */
+const listed = (picture = `${LIVE}/recipes ${SHORT}`) => `- ${shot} ${picture}\n- ${observed}`;
 
 type Parts = Partial<Record<'card' | 'head' | 'action' | 'evidence' | 'madeBy' | 'why' | 'notProven' | 'observability' | 'recurrence', string>>;
 
@@ -44,8 +45,8 @@ function body(parts: Parts = {}) {
   const part = {
     card: 'JUL-507', head: HEAD,
     action: 'Pressed Keep on https://proof.example/recipes in Chrome and saw the recipe in the Library.',
-    evidence: `- ${folder}/run.run.json\n- ${folder}/${SHORT}-run.txt\n- [log](${folder}/inside.txt)`,
-    madeBy: '`pnpm smoke`',
+    evidence: listed(),
+    madeBy: '`pnpm observe` and Chrome',
     why: 'The card says Keep stores the recipe, and the run shows it stored and listed.',
     notProven: 'Chrome on a Mac was not driven.',
     observability: '`julia-next.recipes` `import ok`, seen with `pnpm observe --tests`.',
@@ -60,15 +61,15 @@ function body(parts: Parts = {}) {
   ].join('\r\n');
 }
 
-const review = (verdict = 'PASS', head = HEAD, createdAt = '2026-12-28T05:00:00Z', words = 'Re-ran the journey and broke it; it went red.') =>
-  ({ createdAt, author: { login: 'reviewer' }, body: `## Proof review\nVerdict: ${verdict}\nHead: ${head}\n${words}` });
+const review = (fixes = 'None', head = HEAD, createdAt = '2026-12-28T05:00:00Z', suggestions = '- A dark screenshot too.') =>
+  ({ createdAt, body: `## Proof review\nHead: ${head}\n### Fixes within the approved sentence\n${fixes}\n### Suggestions for Todd\n${suggestions}` });
 
 const pull = (over: Partial<PullRequest> = {}): PullRequest => ({
   number: 900, title: 'feat: gate (JUL-507)', url: 'https://github.example/pull/900', body: body(),
-  headRefName: 't3/close-card-gate', headRefOid: HEAD, author: { login: 'builder' }, mergedAt: '2026-12-28T04:56:18Z', comments: [review()], ...over,
+  headRefName: 't3/close-card-gate', headRefOid: HEAD, mergedAt: '2026-12-28T04:56:18Z', mergeCommit: { oid: HEAD }, comments: [review()], ...over,
 });
 
-type World = { ci?: { name: string; status?: string; conclusion: string | null; workflow?: string; head?: string }[]; smoke?: () => { exit: number; detail: string }; smoked?: number[]; check?: (check: { path: string; name: string }) => { ok: boolean; why: string }; repo?: (commit: string, path: string) => string | null; pulls?: PullRequest[]; web?: (url: string) => Response | Promise<Response>; card?: Partial<LinearCard>; linearDown?: boolean; githubDown?: boolean; completed?: string[] };
+type World = { pushed?: { pushes: Push[]; commits: Commit[] }; deployed?: (commit: string) => boolean; check?: (check: { path: string; name: string }) => { ok: boolean; why: string }; repo?: (commit: string, path: string) => string | null; pulls?: PullRequest[]; web?: (url: string) => Response | Promise<Response>; card?: Partial<LinearCard>; linearDown?: boolean; githubDown?: boolean; completed?: string[] };
 
 function world(options: World = {}) {
   const said: string[] = [];
@@ -95,8 +96,8 @@ function world(options: World = {}) {
         move: async (_, stateId) => { moves.push(stateId); state = stateId === 'done' ? 'completed' : 'started'; },
       };
     },
-    ciChecks: async () => (options.ci ?? [{ name: 'package-tests', conclusion: 'success' }, { name: 'browser-tests', conclusion: 'success' }]).map(one => ({ status: 'completed', workflow: WORKFLOW, head: HEAD, ...one })),
-    liveSmoke: async pull => { options.smoked?.push(pull.number); return (options.smoke ?? (() => ({ exit: 0, detail: 'gate-report.txt' })))(); },
+    pushes: async () => options.pushed ?? { pushes: [], commits: [] },
+    deployed: async commit => (options.deployed ?? (() => true))(commit),
     say: line => said.push(line),
     log: async entry => { logged.push(entry); },
     now: () => Date.parse('2026-12-28T06:00:00Z'),
@@ -114,10 +115,10 @@ async function gate(over: Partial<PullRequest>, options: World = {}) {
 test('a complete proof with a passing review is let through, and the verdict is logged', async () => {
   const here = world();
   assert.equal(await run(['JUL-507', '--check'], here.deps), 0, here.text());
-  assert.match(here.text(), /^PROVEN {2}JUL-507 {2}pull request #900, merged head c9eb0511\n {2}checked the gate ran the smoke/);
+  assert.match(here.text(), /^PROVEN {2}JUL-507 {2}pull request #900, merged head c9eb0511$/);
   assert.equal(here.logged[0].verdict, 'PROVEN');
   assert.equal(here.logged[0].at, 'Dec 27, 2026, 10:00 PM Pacific');
-  assert.equal(here.logged[0].evidence.length, 3);
+  assert.equal(here.logged[0].evidence.length, 2);
   assert.deepEqual(here.logged[0].runs, []);
   assert.deepEqual(here.comments, []);
 });
@@ -142,75 +143,121 @@ test('a plain "No event" with a reason is an answer', async () => {
   assert.equal((await gate({ body: body({ observability: 'No event: this is a local tool with no server.' }) })).exit, 0);
 });
 
-/** The gate's answer on a proof whose evidence is these files. */
-const evidenced = (...files: string[]) => gate({ body: body({ evidence: files.map(file => `- ${file}`).join('\n') }) });
+/** The gate's answer on a proof with these evidence lines. */
+const evidenced = (lines: string, options: World = {}) => gate({ body: body({ evidence: lines }) }, options);
 
-test('forged evidence is refused: a hand-written file, an edited record, a record of another run', async () => {
-  const stale = await gate({ body: body({ head: 'e653962d1111' }) });
-  assert.deepEqual([stale.exit, stale.rules], [1, ['head-mismatch']]);
-  // A file that only says the commit, in its name and inside.
-  const handmade = join(folder, `${SHORT}-handmade.txt`);
-  await writeFile(handmade, `commit ${HEAD}\nall good`);
-  assert.deepEqual((await evidenced(handmade)).rules, ['unrecorded', 'no-record']);
-  assert.deepEqual((await evidenced(`${folder}/run.run.json`, handmade)).rules, ['unrecorded']);
-  const forged = async (name: string, content: string) => {
-    await writeFile(join(folder, `${name}.run.json`), content);
-    return (await evidenced(join(folder, `${name}.run.json`))).rules;
-  };
-  assert.deepEqual(await forged('old', runRecord({ head: 'e653962d11112222333344445555666677778888' })), ['record']);
-  assert.deepEqual(await forged('failed', runRecord({ exit: 1 })), ['record']);
-  assert.deepEqual(await forged('edited', runRecord({ output: 'SMOKE PASSED really' })), ['record']);
-  assert.deepEqual(await forged('cat', runRecord({ command: ['cat', handmade] })), ['record']);
-  assert.deepEqual(await forged('eval', runRecord({ command: ['node', '-e', 'console.log(1)'] })), ['record']);
-  assert.deepEqual(await forged('noscript', runRecord({ command: ['pnpm', 'no-such-script'] })), ['record']);
-  assert.deepEqual(await forged('words', `commit ${HEAD}`), ['record']);
-  await writeFile(join(folder, 'changed.txt'), 'edited after the run');
-  await writeFile(join(folder, 'listing.run.json'), runRecord({ files: [{ path: `${folder}/changed.txt`, sha256: sha256('as written') }] }));
-  assert.deepEqual((await evidenced(`${folder}/listing.run.json`, `${folder}/changed.txt`)).rules, ['record']);
+test('test output, a green CI run and a local or emulator screen are refused as evidence', async () => {
+  const rules = async (lines: string) => { const found = await evidenced(lines); assert.equal(found.exit, 1, found.text); return found.rules; };
+  assert.deepEqual(await rules(`- ${folder}/tests.txt`), ['evidence-kind', 'no-picture', 'no-observe']);
+  assert.deepEqual(await rules(`${listed()}\n- ${folder}/tests.txt`), ['evidence-kind']);
+  assert.deepEqual(await rules(`${listed()}\n- https://github.com/toddwyder/julia-next/actions/runs/1`), ['evidence-kind']);
+  for (const local of ['http://localhost:3000/recipes', 'http://127.0.0.1:4000/emulator', 'https://julia-next-git-preview-x.vercel.app/recipes']) {
+    assert.deepEqual(await rules(listed(`${local} ${SHORT}`)), ['not-live'], local);
+  }
+  assert.deepEqual(await rules(listed(`${LIVE}/recipes http://localhost:3000 ${SHORT}`)), ['not-live']);
+});
+
+test('a screenshot names the address it shows and the deployed commit, and pnpm observe output comes with it', async () => {
+  const rules = async (lines: string, options: World = {}) => (await evidenced(lines, options)).rules;
+  assert.deepEqual(await rules(listed(SHORT)), ['address']);
+  assert.deepEqual(await rules(listed(`${LIVE}/recipes`)), ['commit']);
+  assert.deepEqual(await rules(listed(), { deployed: () => false }), ['not-deployed']);
+  assert.deepEqual(await rules(`- ${shot} ${LIVE}/recipes ${SHORT}`), ['no-observe']);
+  assert.deepEqual(await rules(`- ${observed}`), ['no-picture']);
+  const unsure = await evidenced(listed(), { deployed: () => { throw new Error('git could not fetch'); } });
+  assert.deepEqual([unsure.exit, unsure.unsure], [2, ['commit-unchecked']]);
+  const clip = join(folder, 'two-phones.webm');
+  await writeFile(clip, Buffer.from('1a45dfa3', 'hex'));
+  assert.equal((await evidenced(`- ${clip} | ${LIVE}/shopping | commit ${HEAD}\n- ${observed}`)).exit, 0);
+});
+
+test('a commit counts as deployed only when it is on main with the merge in it', async () => {
+  const asked: string[] = [];
+  const git = (fails: string) => (...args: string[]) => { asked.push(args.join(' ')); if (args.join(' ').includes(fails)) throw new Error('no'); return ''; };
+  assert.equal(await deployed('live', 'merge', git('never')), true);
+  assert.deepEqual(asked, ['fetch --quiet origin main', 'merge-base --is-ancestor live origin/main', 'merge-base --is-ancestor merge live']);
+  assert.equal(await deployed('live', 'merge', git('live origin/main')), false);
+  assert.equal(await deployed('live', 'merge', git('merge live')), false);
+  await assert.rejects(deployed('live', 'merge', git('fetch')));
 });
 
 test('a file that is missing, empty, a folder or not a full path is dead', async () => {
-  for (const path of [`${folder}/${SHORT}-gone.txt`, `${folder}/${SHORT}-empty.txt`, `${folder}/${SHORT}-folder`, `e2e/${SHORT}.txt`]) {
-    const result = await evidenced(`${folder}/run.run.json`, path);
+  for (const path of [`${folder}/gone.png`, `${folder}/empty.png`, `${folder}/a-folder`, 'e2e/shot.png']) {
+    const result = await evidenced(`${listed()}\n- ${path}`);
     assert.deepEqual([result.exit, result.rules], [1, ['dead-link']], path);
   }
 });
 
 test('a link that is gone is refused, wherever in the Proof it is written', async () => {
   const gone = (url: string) => new Response('page', { status: url.includes('old') ? 404 : 200 });
-  const listed = await gate({ body: body({ evidence: `- ${folder}/run.run.json\n- https://proof.example/${SHORT}/old` }) }, { web: gone });
-  assert.deepEqual([listed.exit, listed.rules], [1, ['dead-link']]);
-  assert.match(listed.text, /answered 404/);
+  const linked = await gate({ body: body({ evidence: `${listed()}\n- https://proof.example/${SHORT}/old` }) }, { web: gone });
+  assert.deepEqual([linked.exit, linked.rules], [1, ['dead-link', 'evidence-kind']]);
+  assert.match(linked.text, /answered 404/);
   const written = await gate({ body: body({ action: 'Drove https://proof.example/old today.' }) }, { web: gone });
   assert.deepEqual(written.rules, ['dead-link']);
   const nowhere = await gate({}, { web: () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); } });
-  assert.deepEqual(nowhere.rules, ['dead-link']);
+  assert.deepEqual(nowhere.rules, ['dead-link', 'dead-link']);
 });
 
 test('a link that could not be asked is not a pass and not the builder’s failure', async () => {
   for (const web of [() => new Response('', { status: 503 }), () => new Response('', { status: 403 }), () => { throw new Error('timed out'); }]) {
     const result = await gate({}, { web });
-    assert.deepEqual([result.exit, result.rules, result.unsure], [2, [], ['link-unchecked']], result.text);
+    assert.deepEqual([result.exit, result.rules, result.unsure], [2, [], ['link-unchecked', 'link-unchecked']], result.text);
     assert.match(result.text, /^COULD NOT CHECK/);
   }
 });
 
-test('the proof needs a passing review of the merged head, and the newest one decides', async () => {
+test('only the review’s fixes within the approved sentence block; suggestions for Todd never do', async () => {
   const rules = async (comments: PullRequest['comments']) => (await gate({ comments })).rules;
-  assert.deepEqual(await rules([]), ['review']);
-  assert.deepEqual(await rules([review('FAIL')]), ['review-verdict']);
-  assert.deepEqual(await rules([review('PASS', 'e653962d1111')]), ['review-head']);
-  assert.deepEqual(await rules([review('PASS', HEAD, '2026-12-28T05:00:00Z', '')]), ['review-reasons']);
-  assert.deepEqual(await rules([review('FAIL', HEAD, '2026-12-28T06:00:00Z'), review()]), ['review-verdict']);
-  assert.deepEqual(await rules([review('FAIL', HEAD, '2026-12-28T04:00:00Z'), review()]), []);
+  assert.deepEqual(await rules([review('None', HEAD, '2026-12-28T05:00:00Z', '- Rewrite it all.\n- Verdict: FAIL, in my opinion.')]), []);
+  assert.deepEqual(await rules([review('- Keep does not store the recipe.')]), ['review-fixes']);
+  assert.deepEqual(await rules([review('- None\n- Keep does not store the recipe.')]), ['review-fixes']);
+  assert.deepEqual(await rules([review('- none.')]), []);
 });
 
-test('the pull request’s author cannot pass or fail their own proof', async () => {
-  const by = (login: string | undefined, verdict = 'PASS', createdAt = '2026-12-28T05:00:00Z') => ({ ...review(verdict, HEAD, createdAt), author: login ? { login } : null });
+test('the proof needs a review of the merged head in two lists, and the newest one decides', async () => {
   const rules = async (comments: PullRequest['comments']) => (await gate({ comments })).rules;
-  assert.deepEqual(await rules([by('builder')]), ['review-author']);
-  assert.deepEqual(await rules([by(undefined)]), ['review-author']);
-  assert.deepEqual(await rules([by('reviewer', 'FAIL'), by('builder', 'PASS', '2026-12-28T06:00:00Z')]), ['review-verdict']);
+  assert.deepEqual(await rules([]), ['review']);
+  assert.deepEqual(await rules([review('None', 'e653962d1111')]), ['review-head']);
+  assert.deepEqual(await rules([review('')]), ['review-lists']);
+  assert.deepEqual(await rules([review('None', HEAD, '2026-12-28T05:00:00Z', '')]), ['review-lists']);
+  assert.deepEqual(await rules([{ createdAt: '2026-12-28T05:00:00Z', body: `## Proof review\nVerdict: PASS\nHead: ${HEAD}\nAll good.` }]), ['review-lists']);
+  assert.deepEqual(await rules([review('- Broken.', HEAD, '2026-12-28T06:00:00Z'), review()]), ['review-fixes']);
+  assert.deepEqual(await rules([review('- Broken.', HEAD, '2026-12-28T04:00:00Z'), review()]), []);
+});
+
+const commit = (sha: string, ...parents: string[]) => ({ sha, parents });
+const push = (sha: string, hour: number) => ({ sha, at: `2026-12-28T0${hour}:00:00Z` });
+/** A first push before the review at 05:00, then three fixes and a merge of main. */
+const HISTORY = {
+  commits: [commit('a', 'main0'), commit('b', 'a'), commit('c', 'b'), commit('d', 'c'), commit('m', 'd', 'main1')],
+  pushes: [push('a', 4), push('b', 6), push('c', 7), push('d', 8), push('m', 9), push('m', 9)],
+};
+
+test('more than two fix pushes after the first review need a saved design review', async () => {
+  assert.equal(fixPushes(HISTORY.pushes, HISTORY.commits, '2026-12-28T05:00:00Z'), 3);
+  assert.equal(fixPushes(HISTORY.pushes, HISTORY.commits, '2026-12-28T06:30:00Z'), 2);
+  // One push of three commits is one fix push, and a commit rewritten away still counts.
+  assert.equal(fixPushes([push('a', 4), push('d', 6)], HISTORY.commits, '2026-12-28T05:00:00Z'), 1);
+  assert.equal(fixPushes([push('gone', 6)], HISTORY.commits, '2026-12-28T05:00:00Z'), 1);
+  const refused = await gate({}, { pushed: HISTORY });
+  assert.deepEqual([refused.exit, refused.rules], [1, ['design-review']], refused.text);
+  assert.match(refused.text, /3 fix pushes followed the first review/);
+  assert.equal((await gate({}, { pushed: { ...HISTORY, pushes: HISTORY.pushes.slice(0, 3) } })).exit, 0);
+  const saved = { createdAt: '2026-12-28T10:00:00Z', body: '## Design review\nThe gate stays; the retry loop goes.' };
+  assert.equal((await gate({ comments: [review(), saved] }, { pushed: HISTORY })).exit, 0);
+  const empty = { ...saved, body: '## Design review\n<!-- to do -->' };
+  assert.deepEqual((await gate({ comments: [review(), empty] }, { pushed: HISTORY })).rules, ['design-review']);
+});
+
+test('the pushes are the CI runs of the branch, with the pull request’s own commits', async () => {
+  const asked: string[] = [];
+  const found = await pushes(pull(), async args => {
+    asked.push(args[1]);
+    return args[1].includes('/runs?') ? { workflow_runs: [{ head_sha: 'a', created_at: 'x' }] } : [{ sha: 'a', parents: [{ sha: 'p' }] }];
+  });
+  assert.deepEqual(found, { pushes: [{ sha: 'a', at: 'x' }], commits: [{ sha: 'a', parents: ['p'] }] });
+  assert.deepEqual(asked, ['repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=t3%2Fclose-card-gate&event=pull_request&per_page=100', 'repos/{owner}/{repo}/pulls/900/commits?per_page=100&page=1']);
 });
 
 test('the card’s pull request is the latest merged one that names it', async () => {
@@ -232,7 +279,9 @@ test('closing posts the proof with its review once, then marks the card Complete
   const here = world();
   assert.equal(await run(['JUL-507'], here.deps), 0, here.text());
   assert.equal(here.comments.length, 1);
-  for (const part of [HEAD, 'Why this proves it is done', 'Not proven', `${SHORT}-run.txt`, 'Proof review', 'Verdict: PASS']) assert.ok(here.comments[0].includes(part), part);
+  for (const part of [HEAD, 'Why this proves it is done', 'Not proven', `${shot} ${LIVE}/recipes ${SHORT}`, observed, 'Proof review', 'Suggestions for Todd']) assert.ok(here.comments[0].includes(part), part);
+  // Printed too, for Todd.
+  assert.ok(here.text().includes(here.comments[0]));
   assert.deepEqual(here.moves, ['done']);
   assert.equal(await run(['JUL-507'], here.deps), 0);
   assert.deepEqual([here.comments.length, here.moves.length], [1, 1]);
@@ -265,25 +314,31 @@ test('--pr checks one pull request against its own card line', async () => {
   assert.deepEqual([here.comments, here.moves], [[], []]);
 });
 
-test('the audit lists Complete cards without proof, and reopens only when asked', async () => {
-  const pulls = [pull(), pull({ number: 2, title: 'x (JUL-9)', headRefName: 'x', body: 'nothing' })];
-  const listed = world({ pulls, completed: ['JUL-507', 'JUL-9'], card: { stateType: 'completed' } });
-  assert.equal(await run(['--audit'], listed.deps), 1);
-  assert.match(listed.text(), /2 Complete card\(s\) read, 1 without proof: JUL-9, 0 not checked/);
-  assert.deepEqual(listed.moves, []);
-  const reopened = world({ pulls, completed: ['JUL-9'], card: { stateType: 'completed' } });
+test('the audit lists Complete cards with no evidence comment, and reopens only when asked', async () => {
+  const bare = { completed: ['JUL-9'], card: { stateType: 'completed', comments: ['Looks done to me.'] } };
+  const found = world(bare);
+  assert.equal(await run(['--audit'], found.deps), 1);
+  assert.match(found.text(), /NO EVIDENCE {2}JUL-9[\s\S]*1 Complete card\(s\) read, 1 without evidence: JUL-9, 0 not checked/);
+  assert.deepEqual([found.moves, found.comments.length], [[], 1]);
+  const reopened = world(bare);
   assert.equal(await run(['--audit', '--reopen', '--cards', 'JUL-9'], reopened.deps), 1);
   assert.deepEqual(reopened.moves, ['doing']);
-  assert.match(reopened.comments[0], /Reopened by the proof audit/);
+  assert.match(reopened.comments[1], /Reopened by the proof audit/);
+  // What closing leaves on the card is what the audit looks for.
+  const closed = world();
+  assert.equal(await run(['JUL-507'], closed.deps), 0, closed.text());
+  assert.equal(await run(['--audit', '--cards', 'JUL-507'], closed.deps), 0, closed.text());
 });
 
 test('an audit that could not read ends 2, never "all proven"', async () => {
   const down = world({ linearDown: true });
   assert.equal(await run(['--audit'], down.deps), 2);
   assert.match(down.text(), /COULD NOT AUDIT/);
-  const github = world({ githubDown: true });
-  assert.equal(await run(['--audit', '--cards', 'JUL-507'], github.deps), 2);
-  assert.match(github.text(), /1 Complete card\(s\) read, 0 without proof, 1 not checked/);
+  const card = world();
+  const linear = await card.deps.linear();
+  card.deps.linear = async () => ({ ...linear, card: async () => { throw new Error('Linear answered 500'); } });
+  assert.equal(await run(['--audit', '--cards', 'JUL-507'], card.deps), 2);
+  assert.match(card.text(), /1 Complete card\(s\) read, 0 without evidence, 1 not checked/);
 });
 
 test('a command it does not understand ends 2, is logged, and never reaches Linear', async () => {
@@ -301,96 +356,17 @@ test('a command it does not understand ends 2, is logged, and never reaches Line
 });
 
 test('a card that could not be reopened is logged', async () => {
-  const here = world({ pulls: [pull({ body: 'nothing' })], card: { stateType: 'completed' } });
+  const here = world({ card: { stateType: 'completed' } });
   const linear = await here.deps.linear();
   here.deps.linear = async () => ({ ...linear, move: async () => { throw new Error('Linear answered 500'); } });
   assert.equal(await run(['--audit', '--reopen', '--cards', 'JUL-507'], here.deps), 1);
   assert.deepEqual([here.logged.at(-1)!.verdict, here.logged.at(-1)!.why], ['NOT REOPENED', 'Linear answered 500']);
 });
 
-test('a hand-written record does not close a card: the gate gets its own answer', async () => {
-  const record = async (command: string[]) => {
-    const path = join(folder, `by-hand-${command.join('-').replace(/\W+/g, '_')}.run.json`);
-    await writeFile(path, runRecord({ command, files: [] }));
-    return body({ evidence: `- ${path}` });
-  };
-  // Never ran: the record says it passed, the gate's own smoke says otherwise.
-  const smoked: number[] = [];
-  const never = world({ pulls: [pull({ body: await record(['pnpm', 'smoke']) })], smoked, smoke: () => ({ exit: 1, detail: 'FAIL keep' }) });
-  assert.equal(await run(['JUL-507'], never.deps), 1, never.text());
-  assert.deepEqual([never.logged[0].rules, never.moves, never.comments, smoked], [['unverified'], [], [], [900]]);
-  const unable = await gate({ body: await record(['node', 'scripts/smoke.ts']) }, { smoke: () => ({ exit: 2, detail: 'no account' }) });
-  assert.deepEqual([unable.exit, unable.unsure], [2, ['unverified']]);
-  // A suite is answered by GitHub, not by the record.
-  for (const [command, check] of [[['node', 'scripts/test-owners.mjs', '--run', 'local'], 'package-tests'], [['pnpm', '-s', 'test:e2e'], 'browser-tests']] as const) {
-    const described = await record([...command]);
-    const answer = async (ci: World['ci']) => { const found = await gate({ body: described }, { ci }); return [found.exit, found.rules, found.unsure]; };
-    assert.deepEqual(await answer([{ name: check, conclusion: 'success' }]), [0, [], []]);
-    assert.deepEqual(await answer([{ name: check, conclusion: 'failure' }]), [1, ['unverified'], []]);
-    assert.deepEqual(await answer([{ name: check, conclusion: 'skipped' }]), [1, ['unverified'], []]);
-    assert.deepEqual(await answer([]), [1, ['unverified'], []]);
-    assert.deepEqual(await answer([{ name: check, status: 'in_progress', conclusion: null }]), [2, [], ['unverified']]);
-  }
-  assert.deepEqual(answeredBy(['pnpm', 'run', 'test:e2e', '--reporter=line']), 'browser-tests');
-  // A narrower or different run than CI's is not what a green check says passed; nothing is run for it.
-  for (const command of [['node', '--test', 'lib/x.test.ts'], ['node', '--test', '--test-name-pattern=nothing', 'lib/x.test.ts'], ['node', 'scripts/test-owners.mjs', '--run', 'server'], ['node', 'scripts/test-owners.mjs', '--plan'], ['pnpm', 'test:e2e', 'tests/one.e2e.ts'], ['pnpm', 'test:e2e', '--grep', 'x'], ['pnpm', 'smoke:other'], ['node', 'scripts/restore.ts'], ['node', 'scripts/smoke.ts', '--setup'], ['pnpm', 'restore']]) assert.equal(answeredBy(command), null, command.join(' '));
-  const narrow = await gate({ body: await record(['node', '--test', 'lib/x.test.ts']) });
-  assert.deepEqual([narrow.exit, narrow.rules], [1, ['unverified']], narrow.text);
-});
-
-test('the commands a GitHub check answers for are the ones that job runs', async () => {
-  const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  for (const [job, command] of Object.entries(CI_COMMANDS)) {
-    const [, body] = new RegExp(`^  ${job}:\\n((?:(?:    .*)?\\n)+)`, 'm').exec(workflow)!;
-    assert.ok(body.split('\n').some(line => line.trim() === `run: ${command}`), `${job} does not run: ${command}`);
-  }
-});
-
-test('a job of the same name from another workflow or commit does not answer, and Linear is not touched', async () => {
-  const path = join(folder, 'suite.run.json');
-  await writeFile(path, runRecord({ command: CI_COMMANDS['package-tests'].split(' '), files: [] }));
-  for (const other of [{ workflow: '.github/workflows/other.yml' }, { head: 'e653962d11112222333344445555666677778888' }]) {
-    const here = world({ pulls: [pull({ body: body({ evidence: `- ${path}` }) })], ci: [{ name: 'package-tests', conclusion: 'success', ...other }] });
-    assert.equal(await run(['JUL-507'], here.deps), 1, here.text());
-    assert.deepEqual([here.logged[0].rules, here.moves, here.comments], [['unverified'], [], []]);
-  }
-});
-
-test('the jobs are those of the newest run of the CI workflow at that commit', async () => {
-  const asked: string[] = [];
-  const jobs = await ciChecks(HEAD, async args => {
-    asked.push(args[1]);
-    return args[1].includes('/workflows/')
-      ? { workflow_runs: [{ id: 1, run_number: 4, path: WORKFLOW }, { id: 2, run_number: 9, path: WORKFLOW }] }
-      : { jobs: [{ name: 'web', status: 'completed', conclusion: 'success', head_sha: HEAD }] };
-  });
-  assert.deepEqual(asked, [`repos/{owner}/{repo}/actions/workflows/ci.yml/runs?head_sha=${HEAD}&per_page=100`, 'repos/{owner}/{repo}/actions/runs/2/jobs?filter=latest&per_page=100']);
-  assert.deepEqual(jobs, [{ name: 'web', status: 'completed', conclusion: 'success', workflow: WORKFLOW, head: HEAD }]);
-});
-
-test('the gate’s live smoke is given no token, password or emulator setting the shell holds', async t => {
-  const held = { NEXT_PUBLIC_FIREBASE_EMULATOR: '1', NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9', FIRESTORE_EMULATOR_HOST: '127.0.0.1:9', JULIA_TEST_PASSWORD: ['an', 'emulator', 'password'].join('-'), LINEAR_API_KEY: 'synthetic-linear', GH_TOKEN: 'synthetic-gh', AXIOM_TOKEN: 'synthetic-axiom', SOMETHING_ELSE: 'synthetic-other' };
-  const before = Object.fromEntries(Object.keys(held).map(name => [name, process.env[name]]));
-  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
-  Object.assign(process.env, held);
-  let given: Record<string, string> = {};
-  const result = await liveSmoke(pull({ mergeCommit: { oid: HEAD } }), {
-    send: (async () => Response.json({ commit: HEAD })) as typeof fetch,
-    git: () => '',
-    execute: (_file: string, _args: string[], options: { env: Record<string, string> }, done: (error: null, stdout: string) => void) => { given = options.env; done(null, 'report: r.txt'); },
-  });
-  assert.equal(result.exit, 0, result.detail);
-  assert.equal(given.JULIA_SMOKE_COMMIT, HEAD);
-  assert.deepEqual(Object.keys(held).filter(name => name in given), []);
-  const allowed = [...CHILD_VARIABLES, ...SMOKE_VARIABLES, 'JULIA_VERIFY_URL', 'JULIA_SMOKE_COMMIT'];
-  assert.deepEqual(Object.keys(given).filter(name => !allowed.includes(name)), []);
-  assert.equal(given.PATH, process.env.PATH);
-});
-
 test('nothing of an unmerged pull request is run', async () => {
   const ran: string[] = [];
   const fix = { title: 'fix: keep (JUL-507)', body: body({ recurrence: '- lib/keep.test.ts :: keeps the recipe' }), mergedAt: null };
-  const here = world({ pulls: [pull(fix)], check: () => { ran.push('test'); return { ok: true, why: '' }; }, smoked: [] });
+  const here = world({ pulls: [pull(fix)], check: () => { ran.push('test'); return { ok: true, why: '' }; } });
   assert.equal(await run(['--pr', '900'], here.deps), 1, here.text());
   assert.deepEqual([here.logged[0].rules, ran], [['not-merged'], []]);
 });
@@ -420,15 +396,6 @@ test('the gate runs only a merge commit that is on main, with an empty home fold
   assert.equal(result.ok, true, result.why);
   const home = await readFile(seen, 'utf8');
   assert.ok(home !== process.env.HOME && /julia-proof-home-/.test(home), home);
-});
-
-test('the closure comment quotes the review that decided, never the author’s own', async () => {
-  const mine = { ...review('FAIL', HEAD, '2026-12-28T09:00:00Z', 'AUTHOR-WORDS'), author: { login: 'builder' } };
-  const here = world({ pulls: [pull({ comments: [review(), mine] })] });
-  assert.equal(await run(['JUL-507'], here.deps), 0, here.text());
-  assert.match(here.comments[0], /Verdict: PASS/);
-  assert.doesNotMatch(here.comments[0], /AUTHOR-WORDS|Verdict: FAIL/);
-  assert.match(here.comments[0], /Checked by the gate itself\n- the gate ran the smoke[\s\S]*Attached by the builder \(the gate did not make these\)/);
 });
 
 test('a bug fix must name a test the gate can run, and the gate’s own run decides', async () => {

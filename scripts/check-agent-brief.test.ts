@@ -3,11 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
-import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.mjs';
+import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.ts';
 
-function root(t, doc = '') {
+const PROOF = 'Show it working on the real surface and fill in the Proof section before the pull request.';
+
+function root(t: TestContext, doc = '') {
   const directory = mkdtempSync(join(tmpdir(), 'agent-brief-'));
   t.after(() => rmSync(directory, { force: true, recursive: true }));
   if (doc) writeFileSync(join(directory, 'AGENTS.md'), doc);
@@ -66,15 +68,15 @@ test('accepts an outcome criterion with no implementation words or negations', (
 
 test('accepts any number of criteria; pstack slices large cards', t => {
   const directory = root(t, '# Rules\n\nWrite the observed behavior.\n');
-  const six = '## Outcome\n\nOne outcome.\n\n## Acceptance criteria\n\n- One.\n- Two.\n- Three.\n- Four.\n- Five.\n- Six.\n';
+  const six = `${PROOF}\n\n` + '## Outcome\n\nOne outcome.\n\n## Acceptance criteria\n\n- One.\n- Two.\n- Three.\n- Four.\n- Five.\n- Six.\n';
   assert.deepEqual(checkBrief({ text: six, file: 'brief.md', root: directory }), []);
 });
 
 test('accepts a clean brief and refuses one with no criteria', t => {
   const directory = root(t, '# Rules\n\nWrite the observed behavior.\n');
-  const clean = '## Outcome\n\nThe dashboard shows the live checklist.\n\n## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n- [ ] Each skipped step has its own count.\n';
+  const clean = `${PROOF}\n\n` + '## Outcome\n\nThe dashboard shows the live checklist.\n\n## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n- [ ] Each skipped step has its own count.\n';
   assert.deepEqual(checkBrief({ text: clean, file: 'brief.md', root: directory }), []);
-  assert.deepEqual(checkBrief({ text: '## Outcome\n\nOne outcome.\n', file: 'brief.md', root: directory }), [
+  assert.deepEqual(checkBrief({ text: `${PROOF}\n\n## Outcome\n\nOne outcome.\n`, file: 'brief.md', root: directory }), [
     'brief.md:1: no acceptance criteria found; a brief needs testable criteria',
   ]);
 });
@@ -82,7 +84,7 @@ test('accepts a clean brief and refuses one with no criteria', t => {
 test('the command exits nonzero and names the failing criterion', t => {
   const directory = root(t, '# Rules\n');
   const result = spawnSync(process.execPath, [
-    join(import.meta.dirname, 'check-agent-brief.mjs'),
+    join(import.meta.dirname, 'check-agent-brief.ts'),
     '--text', '## Acceptance criteria\n\n- [ ] Update the API endpoint.\n',
     '--root', directory,
   ], { encoding: 'utf8' });
@@ -119,4 +121,13 @@ test('the required poteto-mode opener is not reported as copied text', () => {
   assert.deepEqual(findCopiedText({ text: `${opener}\n\n## Goal\n\nSomething new.`, docs }), []);
   const copied = 'The dashboard shows every finished step together with the time each step took to finish.';
   assert.equal(findCopiedText({ text: `${opener}\n\n${copied}`, docs: [{ file: 'AGENTS.md', text: `Rule: ${copied}` }] }).length, 1);
+});
+
+test('refuses a brief that does not require proof on the real surface before the pull request', t => {
+  const directory = root(t, '# Rules\n');
+  const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
+  const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${without}`, file: 'brief.md', root: directory });
+  assert.equal(findings.length, 1);
+  assert.match(findings[0], /does not require proof on the real surface before the pull request/);
+  assert.deepEqual(checkBrief({ text: `${PROOF}\n\n${without}`, file: 'brief.md', root: directory }), []);
 });
