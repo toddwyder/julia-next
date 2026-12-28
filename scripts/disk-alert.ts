@@ -149,7 +149,6 @@ export function ntfy(config: string): Deps['send'] {
         // A connection lost part way through an answer ends neither the request nor the answer.
         const cut = () => reject(new Error('ntfy answer was cut short'));
         response.on('error', cut);
-        response.on('close', () => { if (!response.complete) cut(); });
         response.on('end', () => {
           if (response.statusCode !== 200) return reject(new Error(`ntfy answered ${response.statusCode}`));
           try {

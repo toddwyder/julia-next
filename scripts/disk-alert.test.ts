@@ -83,7 +83,7 @@ test('a clean that failed or was killed is told', () => {
   assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'stopped' }, []).send.map(alert => alert.key), ['cleaner']);
   assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'stopped' }, ['cleaner']).send, []);
   assert.deepEqual(decide({ percent: 1, free: GB }, ['cleaner']).told, []);
-  assert.deepEqual(decide({ percent: 1, free: GB, failures: ['no gh'] }, ['cleaner']).send.map(alert => alert.key), ['failed']);
+  assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'stopped', failures: ['no gh'] }, ['cleaner']).send.map(alert => alert.key), ['failed']);
 });
 
 /** Records a clean as `--apply` does, ending with `error` if one is given. */
@@ -306,16 +306,13 @@ test('the topic said back as the message id is not logged, and is not a send', a
 
 test('pnpm observe shows a failed clean, and --fail-on-errors ends 1 for it', t => {
   const state = folder(t);
-  const bin = folder(t);
-  // 1Password and Sentry stood in for: a token, and no issues.
-  writeFileSync(join(bin, 'op'), '#!/bin/sh\necho token\n', { mode: 0o755 });
-  writeFileSync(join(bin, 'sentry.mjs'), "globalThis.fetch = async () => new Response('[]');\n");
-  const observe = () => spawnSync(process.execPath, ['--import', join(bin, 'sentry.mjs'), join(import.meta.dirname, 'observe.ts'), '--since', '1h', '--fail-on-errors'], {
-    env: { PATH: bin, HOME: bin, JULIA_DISK_STATE: state } as unknown as NodeJS.ProcessEnv, encoding: 'utf8',
-  });
+  // With no PATH production cannot be read, which ends 2 unless a failed clean is found.
+  const env = { PATH: '/nonexistent', HOME: folder(t), JULIA_DISK_STATE: state } as unknown as NodeJS.ProcessEnv;
+  const observe = () => spawnSync(process.execPath, [join(import.meta.dirname, 'observe.ts'), '--since', '1h', '--fail-on-errors'], { env, encoding: 'utf8' });
   cleanedAt(state, Date.now() - 2 * HOUR, 'too long ago');
   const quiet = observe();
-  assert.equal(quiet.status, 0, quiet.stdout + quiet.stderr);
+  assert.equal(quiet.status, 2, quiet.stdout + quiet.stderr);
+  assert.doesNotMatch(quiet.stdout, /Server cleaner/);
   cleanedAt(state, Date.now(), 'prune failed');
   cleanedAt(state, Date.now());
   const loud = observe();

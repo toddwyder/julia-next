@@ -167,6 +167,17 @@ test('a temp file with something mounted on it is left alone', t => {
   says(result.needsHuman, file, /mounted/);
 });
 
+test('a log file with something mounted on it is left alone', t => {
+  const f = extras(t);
+  f.thread('a');
+  const file = join(f.logs, 'events.a.log');
+  write(file);
+  age(file, 8 * DAY);
+  const result = f.run({ ...f.config, mounts: () => ['/', file] });
+  assert.equal(existsSync(file), true);
+  says(result.needsHuman, file, /mounted/);
+});
+
 test('builds are kept while a process is in the worktree', async t => {
   const f = extras(t);
   const { tree, builds } = built(f);
