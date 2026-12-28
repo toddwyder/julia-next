@@ -158,7 +158,7 @@ test('a cold start readies Sentry for errors and reports nothing to it', async (
   };
 
   const result = await emitBootEvents({
-    env: { NEXT_PUBLIC_SENTRY_DSN: 'placeholder-dsn' },
+    env: { NEXT_PUBLIC_SENTRY_DSN: 'placeholder-dsn', VERCEL_ENV: 'production' },
     sentryImpl,
   });
 
@@ -176,9 +176,19 @@ test('a failing Sentry implementation is swallowed', async () => {
   };
 
   const result = await emitBootEvents({
-    env: { NEXT_PUBLIC_SENTRY_DSN: 'placeholder-dsn' },
+    env: { NEXT_PUBLIC_SENTRY_DSN: 'placeholder-dsn', VERCEL_ENV: 'production' },
     sentryImpl,
   });
 
   assert.equal(result.sentry, true);
+});
+
+test('a preview or a local run never readies Sentry, which would then catch its errors', async () => {
+  const inits: unknown[] = [];
+  const result = await emitBootEvents({
+    env: { NEXT_PUBLIC_SENTRY_DSN: 'placeholder-dsn', VERCEL_ENV: 'preview' },
+    sentryImpl: { init: options => inits.push(options) },
+  });
+  assert.equal(result.sentry, false);
+  assert.deepEqual(inits, []);
 });

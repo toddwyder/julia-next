@@ -1,6 +1,7 @@
 // The parts of `pnpm triage` that need no network and no disk: which failures count, which have
 // already been handed to a builder, and what the weekly note says.
 import { AXIOM_DATASET, clean, isError, type Issue, type Row } from './observe-plan.ts';
+import { REAL_ONLY } from './test-events.ts';
 import { HANDLED, type Handled } from './triage-handled.ts';
 
 const DAY = 86400;
@@ -130,8 +131,8 @@ const SUCCESS = new Set(['ok', 'recipe']);
 /** Failures of one event and action that are too many to be a one-off. */
 export const abnormal = (failed: number, total: number) => failed >= 3 || (failed >= 2 && failed * 2 >= total);
 
-/** COUNTS_APL with the error code, which tells one failed save from another. */
-export const FAILURES_APL = `['${AXIOM_DATASET}'] | summarize n=count() by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", ""), code=column_ifexists("code", "")`;
+/** countsApl with the error code, which tells one failed save from another. */
+export const FAILURES_APL = `['${AXIOM_DATASET}'] ${REAL_ONLY} | summarize n=count() by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", ""), code=column_ifexists("code", "")`;
 
 const expected = (row: Row, handled: Handled[]) => handled.find(entry => 'event' in entry && entry.event === row.event
   && entry.outcome === row.outcome && (entry.action === undefined || entry.action === (row.action ?? '')));

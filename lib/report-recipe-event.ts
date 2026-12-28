@@ -24,11 +24,13 @@ function held(browser: Browser): { id: string; event: Report }[] {
   }
 }
 
-function keep(browser: Browser, reports: { id: string; event: Report }[]) {
+function keep(browser: Browser, reports: { id: string; event: Report }[]): boolean {
   try {
     browser.store().setItem(HELD_KEY, JSON.stringify(reports.slice(-HELD_MOST)));
+    return true;
   } catch {
     // A browser that denies storage still sends at once.
+    return false;
   }
 }
 
@@ -50,10 +52,21 @@ function send(user: Reporter, event: Report, browser: Browser, id?: string): Pro
 
 /** Returns nothing the screen should wait on. */
 export function reportRecipeEvent(user: Reporter, event: Report, browser: Browser = here): Promise<void> {
-  if (event.outcome === 'ok') return send(user, event, browser);
+  // With no connection a report waits for it.
+  const offline = globalThis.navigator?.onLine === false;
+  if (event.outcome === 'ok') {
+    if (!offline) return send(user, event, browser);
+    window.addEventListener('online', () => send(user, event, browser), { once: true });
+    return Promise.resolve();
+  }
   const id = crypto.randomUUID();
-  keep(browser, [...held(browser), { id, event }]);
-  return send(user, event, browser, id);
+  const written = keep(browser, [...held(browser), { id, event }]);
+  if (!offline) return send(user, event, browser, id);
+  // `sendHeldReports` may have it on its way, or already delivered, by the time this hears.
+  window.addEventListener('online', () => {
+    if (!sending.has(id) && (!written || held(browser).some(report => report.id === id))) send(user, event, browser, id);
+  }, { once: true });
+  return Promise.resolve();
 }
 
 /** Tries again with the reports the server does not have yet. */

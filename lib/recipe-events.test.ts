@@ -17,7 +17,7 @@ test('a failed save goes to Axiom and Sentry; a good one goes only to Axiom', as
   const axiom: any[] = [];
   const sentry: any[] = [];
   const options = {
-    env: { AXIOM_TOKEN: 't', AXIOM_DATASET: 'd', NEXT_PUBLIC_SENTRY_DSN: 'fixture', VERCEL_GIT_COMMIT_SHA: 'abc123' },
+    env: { AXIOM_TOKEN: 't', AXIOM_DATASET: 'd', NEXT_PUBLIC_SENTRY_DSN: 'fixture', VERCEL_GIT_COMMIT_SHA: 'abc123', VERCEL_ENV: 'production' },
     fetchImpl: async (_url: string, init: { body: string }) => {
       axiom.push(JSON.parse(init.body)[0]);
       return { ok: true, json: async () => ({ ingested: 1, failed: 0 }) };
@@ -36,6 +36,12 @@ test('a failed save goes to Axiom and Sentry; a good one goes only to Axiom', as
     { event: 'julia-next.recipes', action: 'save', outcome: 'failed', code: 'unavailable' },
   ]);
   assert.deepEqual(axiom.map(event => event.commit), ['abc123', 'abc123']);
+  assert.equal('test' in axiom[0], false);
+  // Anything but the production deployment is a test: tagged in Axiom, and never sent to Sentry.
+  const preview = await recordRecipeEvent({ action: 'save', outcome: 'failed' }, { ...options, env: { ...options.env, VERCEL_ENV: 'preview' } });
+  assert.deepEqual(preview.sentry, { status: 'test-not-sent' });
+  assert.equal(axiom[2].test, 'yes');
+  assert.equal(sentry.length, 1);
   assert.equal(sentry[0].error.message, 'julia-next: recipe save failed (unavailable)');
   assert.deepEqual(sentry[0].context.tags, { route: '/api/recipe-events', routeType: 'route' });
 });

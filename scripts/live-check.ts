@@ -15,8 +15,8 @@
 // whether the run passed, failed or was stopped. After a kill it could not catch, or a lost
 // network, `pnpm live-check --cleanup` does the deleting.
 //
-// The preview reports to neither Sentry nor Axiom unless its env vars say so, and the run
-// prints which. After the journeys it runs `pnpm observe --fail-on-errors` over the run's
+// The preview never reports to Sentry, and to Axiom only if its env vars say so; the run prints
+// which. After the journeys it runs `pnpm observe --fail-on-errors` over the run's
 // window, which reads PRODUCTION: an error logged there during the run fails it.
 //
 // It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names

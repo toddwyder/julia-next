@@ -51,7 +51,7 @@ test('every pasted link that gives no recipe says why and is reported', { tags: 
 
   // The request never reaches the server.
   await browser.route(/\/api\/recipe-import$/, route => route.abort());
-  await fails(`${site}/refused`, 'Julia could not read that link just now.', 'failed failed');
+  await fails(`${site}/refused`, 'Julia could not read that link just now.', 'failed request-failed');
   await browser.unroute(/\/api\/recipe-import$/);
 
   // With no connection the report waits in the browser, and goes when there is one.

@@ -15,10 +15,10 @@ export function problemFor(status: string, pressed?: 'page' | 'no-page') {
 
 /**
  * The screen's report of a pasted link that gave no recipe. `ended` is the status it showed. Only
- * `failed` is Julia's own fault; the rest she refused or could not get, and said so.
+ * `failed`, and a request that was never answered, are Julia's own fault; the rest she refused or could not get, and said so.
  */
 export const importEvent = (ended: string): RecipeEvent =>
-  ({ action: 'import', outcome: ended === 'failed' ? 'failed' : 'turned-away', code: ended });
+  ({ action: 'import', outcome: ended === 'failed' || ended === 'request-failed' ? 'failed' : 'turned-away', code: ended });
 
 export type Ended = { status: string; via?: string; tried?: string; sent?: { page: number; jsonld: number }; draft?: { ingredients?: string; steps?: string } };
 
