@@ -18,6 +18,8 @@ type Draft = ImportDraft & { source?: string };
 type Open = ImportReview & { copyAllowed?: boolean };
 type Problem = ReturnType<typeof importProblem>;
 
+const OTHER_BUTTON = 'That button was not made in this browser, so Julia has not read the page. Make it again in Settings, under Browser button, or press Read recipe to read the link.';
+
 const sameSite = (one: string, other: string) => new URL(one).hostname.replace(/^www\./, '') === new URL(other).hostname.replace(/^www\./, '');
 
 export default function ImportPage() {
@@ -85,7 +87,7 @@ export default function ImportPage() {
       startOver();
       setInput(sent.link);
       // The link stays in the box, for the person to read or not.
-      if (!madeHere(sent.key)) return setProblem(importProblem('other-button'));
+      if (!madeHere(sent.key)) return setProblem({ paste: false, how: '', text: OTHER_BUTTON });
       setReading(true);
       return setClip(sent);
     }
