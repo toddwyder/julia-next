@@ -9,11 +9,12 @@
 //                                      move those of them back to started
 //
 // What it checks: every part of the Proof section is there; no link or file is dead; a bug fix's
-// test passes at the head and fails its own assertion with the fix put back, which the gate runs
-// itself; and a passing review by another GitHub account.
+// test passes on main and fails its own assertion with the fix put back, which the gate runs
+// itself; and a passing review by another GitHub account. It runs code only from a merge commit
+// that is on main, with an empty home folder.
 //
 // A run record is only a pointer: anybody can write one. For what it names, the gate gets its own
-// answer: `node --test` and `pnpm test:e2e` from GitHub's check runs at the merged head, and
+// answer: the two commands in CI_COMMANDS from GitHub's check runs at the merged head, and
 // `pnpm smoke` by running the smoke against the live site now. Any other command is refused.
 // Files a record lists are attached as the builder's; the gate did not make them, and whether
 // they show what the words say is the reviewer's job.
@@ -35,7 +36,7 @@ import { promisify } from 'node:util';
 import { CARD, isCheck, isUrl, outsideReviews, parseProof, proofLinks, reviewProblems, sameCommit, type Problem, type Proof, type Review } from './proof-plan.ts';
 import { redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
-import { runAtBase, runnable, type CheckResult, type CheckRun } from './proof-check-run.ts';
+import { runMerged, runnable, type CheckResult, type CheckRun } from './proof-check-run.ts';
 import { parseRecord, producer, RECORD_SUFFIX, sha256, type RunRecord } from './proof-record.ts';
 
 export const EXIT = { proven: 0, refused: 1, couldNotCheck: 2 } as const;
@@ -63,7 +64,7 @@ export type Deps = {
   fetch: typeof fetch;
   /** A repository file as it was at a commit, or null when it was not there. */
   repoFile(commit: string, path: string): Promise<string | null>;
-  /** Runs a test at the head and again with the pull request's changes put back. */
+  /** Runs a test on the merge commit and again with the pull request's changes put back. */
   runCheck(pull: PullRequest, check: CheckRun): Promise<CheckResult>;
   linear(): Promise<Linear>;
   /** GitHub Actions' own check runs on a commit. */
@@ -130,13 +131,22 @@ export type Verdict = {
   verified?: string[];
 };
 
+/**
+ * The only commands a GitHub check answers for, each written as CI runs it. A narrower run (one
+ * file, one name pattern) says nothing about what CI ran. A test holds these to the workflow.
+ */
+export const CI_COMMANDS = {
+  'package-tests': 'node scripts/test-owners.mjs --run local',
+  'browser-tests': 'pnpm run test:e2e --reporter=line',
+} as const;
+
 /** Where the gate gets its own answer for a recorded command; null when it has no way to. */
 export function answeredBy(command: string[]): 'package-tests' | 'browser-tests' | 'smoke' | null {
-  const [program, ...rest] = command;
-  const [first] = rest.filter(arg => arg !== '-s' && arg !== '--silent');
-  if (program === 'node') return first === '--test' ? 'package-tests' : first === 'scripts/smoke.ts' && rest.length === 1 ? 'smoke' : null;
-  if (program !== 'pnpm') return null;
-  return first === 'smoke' ? 'smoke' : first === 'test:e2e' ? 'browser-tests' : null;
+  // `pnpm -s test:e2e` and `pnpm run test:e2e --reporter=line` are one command.
+  const plain = (words: string[]) => (words[0] === 'pnpm' ? words.filter(word => !['-s', '--silent', 'run', '--reporter=line'].includes(word)) : words).join(' ');
+  const given = plain(command);
+  if (['pnpm smoke', 'node scripts/smoke.ts'].includes(given)) return 'smoke';
+  return (Object.keys(CI_COMMANDS) as (keyof typeof CI_COMMANDS)[]).find(check => plain(CI_COMMANDS[check].split(' ')) === given) ?? null;
 }
 
 async function verify(kind: 'package-tests' | 'browser-tests' | 'smoke', pull: PullRequest, deps: Deps, problems: Problem[], unsure: Problem[], verified: string[]) {
@@ -207,7 +217,7 @@ export async function judge(pull: PullRequest, card: string | null, deps: Deps):
     const wrong = await recordProblems(run, head, deps, unsure);
     for (const problem of wrong) problems.push({ rule: 'record', message: `${target} ${problem}.` });
     const kind = answeredBy(run.command);
-    if (!wrong.length && !kind) problems.push({ rule: 'unverified', message: `${target} records "${run.command.join(' ')}", which the gate has no way to check. It can check node --test, pnpm test:e2e and pnpm smoke.` });
+    if (!wrong.length && !kind) problems.push({ rule: 'unverified', message: `${target} records "${run.command.join(' ')}", which the gate has no way to check. It checks only ${Object.values(CI_COMMANDS).join(', ')} and pnpm smoke.` });
     else if (!wrong.length && kind) needed.add(kind);
     for (const file of run.files) listed.set(file.path, file.sha256);
   }
@@ -229,7 +239,8 @@ export async function judge(pull: PullRequest, card: string | null, deps: Deps):
       const source = await deps.repoFile(head, check.path);
       if (source === null) problems.push({ rule: 'recurrence', message: `${check.path} does not exist at the merged head.` });
       else if (check.name && !source.includes(check.name)) problems.push({ rule: 'recurrence', message: `${check.path} has no check named "${check.name}" at the merged head.` });
-      else if (check.name && runnable(check.path)) {
+      // An unmerged pull request's code is nobody's but its author's, so none of it is run here.
+      else if (check.name && runnable(check.path) && pull.mergedAt) {
         const result = await deps.runCheck(pull, check);
         verdictRuns.push({ check: `${check.path} :: ${check.name}`, ...result });
         if (!result.ok) problems.push({ rule: 'red', message: `${check.path} :: ${check.name} ${result.why}.` });
@@ -482,7 +493,10 @@ export function realDeps(env = process.env): Deps {
     pull: number => gh(['pr', 'view', String(number), '--json', FIELDS]),
     fetch,
     repoFile,
-    runCheck: (pull, check) => runAtBase(process.cwd(), pull.headRefOid, pull.mergeCommit?.oid ? `${pull.mergeCommit.oid}^1` : 'origin/main', check),
+    async runCheck(pull, check) {
+      if (!pull.mergeCommit?.oid) throw new Error('GitHub named no merge commit');
+      return runMerged(process.cwd(), pull.mergeCommit.oid, check);
+    },
     linear: linearClient,
     ciChecks,
     liveSmoke,

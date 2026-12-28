@@ -15,8 +15,9 @@ Head: <!-- the full commit the evidence was made at; it must be the head that ge
 ### Evidence
 <!-- One file per line, as "- /full/path". Each is a run record made by
      `pnpm proof-run [--file <what it wrote>] -- <command>` at the Head commit, or a file such a
-     record lists. The gate does not take the record's word: it checks only `node --test`,
-     `pnpm test:e2e` (both against GitHub's checks) and `pnpm smoke` (which it runs itself). -->
+     record lists. The gate does not take the record's word: it counts only
+     `node scripts/test-owners.mjs --run local` and `pnpm test:e2e` as CI runs them (both against
+     GitHub's checks), and `pnpm smoke` (which it runs itself). -->
 
 Made by: <!-- the command that produced it -->
 

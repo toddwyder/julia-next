@@ -166,5 +166,14 @@ test('a failure after sign-in is sent to the site as an event', async () => {
   assert.equal(run.exit, 2, run.text);
   const reports = run.sent.filter(one => one.url === `${LIVE}/api/recipe-events`);
   assert.deepEqual(reports.map(one => [one.method, one.token, one.redirect, JSON.parse(one.body)]), [['POST', 'Bearer token-1', 'error', { action: 'smoke', outcome: 'failed', code: 'it-is-the-test-household' }]]);
-  assert.match(run.text, /reported to the site/);
+  assert.match(run.text, /the site answered the failure report; not verified in Axiom/);
+});
+
+test('a failure report the site answers with 500 is not counted as taken', async () => {
+  const run = await watched(url => url.endsWith('/api/health') ? health()
+    : url.includes('signInWithPassword') ? Response.json({ idToken: 'token-1', email: TEST_EMAIL, localId: 'u', refreshToken: 'r' })
+    : url.endsWith('/api/recipe-events') ? new Response(null, { status: 500 })
+    : new Response('', { status: 403 }));
+  assert.match(run.text, /the site did not take the failure report/);
+  assert.doesNotMatch(run.text, /answered the failure report/);
 });

@@ -33,7 +33,8 @@ const REPOSITORY_FILE = /^(?!\/)(?!.*\.\.)[\w./[\]-]+\.(ts|mjs|js)$/;
 export function producer(command: string[]): { script: string } | { file: string } | null {
   const [program, ...rest] = command;
   if (program === 'pnpm') {
-    const script = rest.find(arg => !arg.startsWith('-'));
+    const words = rest.filter(arg => !arg.startsWith('-'));
+    const script = words[0] === 'run' ? words[1] : words[0];
     return script && !['exec', 'dlx', 'node'].includes(script) ? { script } : null;
   }
   if (program !== 'node' || rest.some(arg => /^(-e|-p|--eval|--print)\b/.test(arg))) return null;

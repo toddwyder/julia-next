@@ -9,8 +9,8 @@
 //
 // Exit 0: passed. 1: the live site failed a step, which is an incident. 2: could not run, which
 // is not a pass. Each run's report is kept in ~/.local/state/julia-proof/smoke/, every failure is
-// also a line in smoke.jsonl there, and one after sign-in is reported to the site as the event
-// `recipes smoke failed` (see it with `pnpm observe --axiom --tests`).
+// also a line in smoke.jsonl there, and one after sign-in is sent to the site as the event
+// `recipes smoke failed`. That it arrived is not verified: look with `pnpm observe --axiom --tests`.
 //
 // It refuses, before writing anything, a localhost address aimed at the real Firebase project,
 // and a household that is not exactly the test household.
@@ -167,8 +167,29 @@ const stored = (session: Session) => ({
   },
 });
 
+/**
+ * Writes the signed-in session into the browser, only on the address that was verified: no
+ * redirect, and the page's own origin is looked at by the same script that writes.
+ */
+async function writeSession(page: any, base: string, entry: unknown) {
+  const response = await page.goto(`${base}/api/health`, { timeout: 60_000 });
+  if (response?.request().redirectedFrom()) throw new Error(`/api/health redirected to ${new URL(page.url()).origin}, so nothing was written there`);
+  await page.evaluate(({ entry, origin }: { entry: unknown; origin: string }) => new Promise((done, fail) => {
+    if (location.origin !== origin) return fail(new Error(`the page is on ${location.origin}, not ${origin}, so nothing was written`));
+    const request = indexedDB.open('firebaseLocalStorageDb', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('firebaseLocalStorage', { keyPath: 'fbase_key' });
+    request.onerror = () => fail(request.error);
+    request.onsuccess = () => {
+      const write = request.result.transaction('firebaseLocalStorage', 'readwrite');
+      write.objectStore('firebaseLocalStorage').put(entry);
+      write.oncomplete = () => { request.result.close(); done(null); };
+      write.onerror = () => fail(write.error);
+    };
+  }), { entry, origin: new URL(base).origin });
+}
+
 /** `send` and `secret` are how a test watches what leaves this machine. */
-export async function smoke(say: (line: string) => void, shots: string, { address = process.env.JULIA_VERIFY_URL!, send = fetch, secret = password } = {}): Promise<number> {
+export async function smoke(say: (line: string) => void, shots: string, { address = process.env.JULIA_VERIFY_URL!, send = fetch, secret = password, onContext = async (_context: any) => {} } = {}): Promise<number> {
   const base = address.replace(/\/$/, '');
   const wrong = wrongTarget(base, EMULATED);
   if (wrong) throw new Error(`refused: ${wrong}`);
@@ -196,9 +217,10 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
         headers: { Authorization: `Bearer ${session.idToken}`, 'Content-Type': 'application/json', 'x-julia-run': run },
         body: JSON.stringify({ action: 'smoke', outcome: 'failed', code: stepCode(step) }),
       }).then(response => response.ok, () => false);
-      say(reported ? 'reported to the site as "recipes smoke failed"' : 'the site did not take the failure report');
+      // The site answers before Axiom is known to have the event, so arrival is not claimed.
+      say(reported ? 'the site answered the failure report; not verified in Axiom' : 'the site did not take the failure report');
     }
-    await logFailure({ run, address: base, commit, step, exit, why, reported });
+    await logFailure({ run, address: base, commit, step, exit, why, reported, verifiedInAxiom: false });
   };
   try {
     return await runSteps([
@@ -221,9 +243,11 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
         name: 'start a browser',
         async run() {
           browser = await chromium.launch();
-          page = await (await browser.newContext()).newPage();
+          const context = await browser.newContext();
+          await onContext(context);
+          page = await context.newPage();
           // Only the app's own server is told the run's name.
-          await page.route(`${base}/api/**`, (route: any) => route.continue({ headers: { ...route.request().headers(), 'x-julia-run': run } }));
+          await page.route(`${base}/api/**`, (route: any) => route.fallback({ headers: { ...route.request().headers(), 'x-julia-run': run } }));
           page.on('pageerror', (error: Error) => errors.push(error.message));
           page.on('console', (message: any) => { if (message.type() === 'error') errors.push(message.text()); });
         },
@@ -244,18 +268,7 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
       {
         name: 'the site opens the test household',
         async run() {
-          await open('/api/health');
-          await page.evaluate((entry: unknown) => new Promise((done, fail) => {
-            const request = indexedDB.open('firebaseLocalStorageDb', 1);
-            request.onupgradeneeded = () => request.result.createObjectStore('firebaseLocalStorage', { keyPath: 'fbase_key' });
-            request.onerror = () => fail(request.error);
-            request.onsuccess = () => {
-              const write = request.result.transaction('firebaseLocalStorage', 'readwrite');
-              write.objectStore('firebaseLocalStorage').put(entry);
-              write.oncomplete = () => { request.result.close(); done(null); };
-              write.onerror = () => fail(write.error);
-            };
-          }), stored(session!));
+          await writeSession(page, base, stored(session!));
           await open('/recipes');
           await shown(page.getByText(`Signed in as ${TEST_EMAIL}`));
         },

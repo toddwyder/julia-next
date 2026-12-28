@@ -1,4 +1,4 @@
-// The gate's own run of a bug fix's check: it passes at the merged head, and fails when the files
+// The gate's own run of a bug fix's check: it passes on the merge commit, and fails when the files
 // the pull request changed are put back. Nobody's transcript is taken for either.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
@@ -27,14 +27,24 @@ export function failedAssertion(tap: string, name: string): boolean {
 function testRun(cwd: string, check: CheckRun): Promise<{ exit: number; passed: number; output: string }> {
   const pattern = check.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new Promise(done => {
-    // No tokens reach a run: only what a program needs to start.
-    const env = { PATH: process.env.PATH, HOME: process.env.HOME } as unknown as NodeJS.ProcessEnv;
+    // No credentials reach a run: no tokens, and an empty home folder.
+    const home = mkdtempSync(join(tmpdir(), 'julia-proof-home-'));
+    const env = { PATH: process.env.PATH, HOME: home } as unknown as NodeJS.ProcessEnv;
     execFile(process.execPath, ['--test', '--test-reporter=tap', `--test-name-pattern=${pattern}`, check.path], { cwd, env, timeout: 600_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
       // A pattern that matches nothing still counts the file as passed, so the test's own line is looked for.
       const passed = stdout.split('\n').filter(line => /^\s*ok \d+ - /.test(line) && line.includes(check.name) && !/# (SKIP|TODO)/i.test(line)).length;
+      rmSync(home, { recursive: true, force: true });
       done({ exit: error ? 1 : 0, passed, output: `${stdout}${stderr}` });
     });
   });
+}
+
+/** The gate's way in: it runs nothing that is not a merge commit on main. */
+export async function runMerged(root: string, merge: string, check: CheckRun, main = 'origin/main'): Promise<CheckResult> {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  if (main.startsWith('origin/')) git('fetch', '--quiet', 'origin', main.slice('origin/'.length));
+  try { git('merge-base', '--is-ancestor', merge, main); } catch { throw new Error(`${merge.slice(0, 8)} is not on ${main}, so none of it was run`); }
+  return runAtBase(root, merge, `${merge}^1`, check);
 }
 
 /** Throws when the commits or a checkout cannot be had; answers when the check could be judged. */
@@ -52,7 +62,7 @@ export async function runAtBase(root: string, head: string, against: string, che
     if (existsSync(join(root, 'node_modules'))) symlinkSync(join(root, 'node_modules'), join(tree, 'node_modules'));
     const changed = git(tree, 'diff', '--name-only', '--diff-filter=MD', base, head).split('\n').filter(path => path && !isTest(path));
     const at = await testRun(tree, check);
-    if (at.exit || !at.passed) return { ok: false, why: at.exit ? 'fails at the merged head' : 'ran no test of that name', base, reverted: [] };
+    if (at.exit || !at.passed) return { ok: false, why: at.exit ? 'fails at the merged commit' : 'ran no test of that name', base, reverted: [] };
     if (!changed.length) return { ok: false, why: 'cannot be shown red: the pull request changed no existing file to put back', base, reverted: [] };
     git(tree, 'checkout', '--quiet', base, '--', ...changed);
     const before = await testRun(tree, check);

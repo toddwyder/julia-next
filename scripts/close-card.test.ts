@@ -9,9 +9,9 @@ import { after, before, test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 
 import { run as checkProof } from './check-proof.ts';
-import { runAtBase } from './proof-check-run.ts';
+import { runAtBase, runMerged } from './proof-check-run.ts';
 import { record, sha256 } from './proof-record.ts';
-import { answeredBy, run, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
+import { answeredBy, CI_COMMANDS, run, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
 
 const HEAD = 'c9eb0511bb566394e96163fce99238d0b5203b54';
 const SHORT = HEAD.slice(0, 8);
@@ -80,7 +80,7 @@ function world(options: World = {}) {
     pulls: async () => read(),
     pull: async number => read().find(one => one.number === number)!,
     fetch: (async (url: string) => (options.web ?? (() => new Response('picture')))(url)) as typeof fetch,
-    repoFile: async (commit, path) => path === 'package.json' ? '{"scripts":{"smoke":"node scripts/smoke.ts"}}' : (options.repo ?? (() => "test('keeps the recipe', () => {})"))(commit, path),
+    repoFile: async (commit, path) => path === 'package.json' ? '{"scripts":{"smoke":"node scripts/smoke.ts","test:e2e":"e2e run"}}' : (options.repo ?? (() => "test('keeps the recipe', () => {})"))(commit, path),
     runCheck: async (_, check) => ({ ...(options.check ?? (() => ({ ok: true, why: 'passes at the head and fails with the fix put back' })))(check), base: 'b', reverted: ['lib/keep.ts'] }),
     linear: async () => {
       if (options.linearDown) throw new Error('no LINEAR_API_KEY');
@@ -321,21 +321,63 @@ test('a hand-written record does not close a card: the gate gets its own answer'
   const unable = await gate({ body: await record(['node', 'scripts/smoke.ts']) }, { smoke: () => ({ exit: 2, detail: 'no account' }) });
   assert.deepEqual([unable.exit, unable.unsure], [2, ['unverified']]);
   // A suite is answered by GitHub, not by the record.
-  for (const [command, check] of [[['node', '--test', 'lib/x.test.ts'], 'package-tests'], [['pnpm', '-s', 'test:e2e'], 'browser-tests']] as const) {
+  for (const [command, check] of [[['node', 'scripts/test-owners.mjs', '--run', 'local'], 'package-tests'], [['pnpm', '-s', 'test:e2e'], 'browser-tests']] as const) {
     const described = await record([...command]);
-    const answer = async (ci: World['ci']) => { const found = await gate({ body: described }, { ci, repo: () => '{"scripts":{}}' }); return [found.exit, found.rules, found.unsure]; };
-    if (command[0] === 'pnpm') continue;
+    const answer = async (ci: World['ci']) => { const found = await gate({ body: described }, { ci }); return [found.exit, found.rules, found.unsure]; };
     assert.deepEqual(await answer([{ name: check, conclusion: 'success' }]), [0, [], []]);
     assert.deepEqual(await answer([{ name: check, conclusion: 'failure' }]), [1, ['unverified'], []]);
     assert.deepEqual(await answer([{ name: check, conclusion: 'skipped' }]), [1, ['unverified'], []]);
     assert.deepEqual(await answer([]), [1, ['unverified'], []]);
     assert.deepEqual(await answer([{ name: check, status: 'in_progress', conclusion: null }]), [2, [], ['unverified']]);
   }
-  assert.deepEqual(answeredBy(['pnpm', '-s', 'test:e2e']), 'browser-tests');
-  // A command the gate cannot check proves nothing, and is not run.
-  for (const command of [['pnpm', 'smoke:other'], ['node', 'scripts/restore.ts'], ['node', 'scripts/smoke.ts', '--setup'], ['pnpm', 'restore']]) assert.equal(answeredBy(command), null, command.join(' '));
-  const other = await gate({ body: await record(['pnpm', 'smoke']).then(() => record(['node', 'scripts/restore.ts'])) });
-  assert.deepEqual([other.exit, other.rules], [1, ['unverified']], other.text);
+  assert.deepEqual(answeredBy(['pnpm', 'run', 'test:e2e', '--reporter=line']), 'browser-tests');
+  // A narrower or different run than CI's is not what a green check says passed; nothing is run for it.
+  for (const command of [['node', '--test', 'lib/x.test.ts'], ['node', '--test', '--test-name-pattern=nothing', 'lib/x.test.ts'], ['node', 'scripts/test-owners.mjs', '--run', 'server'], ['node', 'scripts/test-owners.mjs', '--plan'], ['pnpm', 'test:e2e', 'tests/one.e2e.ts'], ['pnpm', 'test:e2e', '--grep', 'x'], ['pnpm', 'smoke:other'], ['node', 'scripts/restore.ts'], ['node', 'scripts/smoke.ts', '--setup'], ['pnpm', 'restore']]) assert.equal(answeredBy(command), null, command.join(' '));
+  const narrow = await gate({ body: await record(['node', '--test', 'lib/x.test.ts']) });
+  assert.deepEqual([narrow.exit, narrow.rules], [1, ['unverified']], narrow.text);
+});
+
+test('the commands a GitHub check answers for are the ones that job runs', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  for (const [job, command] of Object.entries(CI_COMMANDS)) {
+    const [, body] = new RegExp(`^  ${job}:\\n((?:(?:    .*)?\\n)+)`, 'm').exec(workflow)!;
+    assert.ok(body.split('\n').some(line => line.trim() === `run: ${command}`), `${job} does not run: ${command}`);
+  }
+});
+
+test('nothing of an unmerged pull request is run', async () => {
+  const ran: string[] = [];
+  const fix = { title: 'fix: keep (JUL-507)', body: body({ recurrence: '- lib/keep.test.ts :: keeps the recipe' }), mergedAt: null };
+  const here = world({ pulls: [pull(fix)], check: () => { ran.push('test'); return { ok: true, why: '' }; }, smoked: [] });
+  assert.equal(await run(['--pr', '900'], here.deps), 1, here.text());
+  assert.deepEqual([here.logged[0].rules, ran], [['not-merged'], []]);
+});
+
+test('the gate runs only a merge commit that is on main, with an empty home folder', async t => {
+  const repo = await mkdtemp(join(tmpdir(), 'close-card-main-'));
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=a@b.invalid', '-c', 'user.name=a', ...args], { cwd: repo, encoding: 'utf8' }).trim();
+  const commit = async (files: Record<string, string>) => {
+    for (const [name, content] of Object.entries(files)) await writeFile(join(repo, name), content);
+    git('add', '-A');
+    git('commit', '-qm', 'x');
+    return git('rev-parse', 'HEAD');
+  };
+  const seen = join(repo, '..', `${repo.split('/').at(-1)}.home`);
+  t.after(() => rm(seen, { force: true }));
+  const check = (value: number) => `import assert from 'node:assert';\nimport { writeFileSync } from 'node:fs';\nimport { test } from 'node:test';\nimport { value } from './value.mjs';\nwriteFileSync(${JSON.stringify(seen)}, process.env.HOME);\ntest('holds', () => assert.equal(value, ${value}));\n`;
+  git('init', '-q', '-b', 'main');
+  await commit({ 'value.mjs': 'export const value = 1;\n' });
+  git('checkout', '-qb', 'side');
+  const unmerged = await commit({ 'value.mjs': 'export const value = 2;\n', 'value.test.mjs': check(2) });
+  await assert.rejects(runMerged(repo, unmerged, { path: 'value.test.mjs', name: 'holds' }, 'main'), /is not on main, so none of it was run/);
+  await assert.rejects(readFile(seen), /ENOENT/);
+  git('checkout', '-q', 'main');
+  const merged = await commit({ 'value.mjs': 'export const value = 2;\n', 'value.test.mjs': check(2) });
+  const result = await runMerged(repo, merged, { path: 'value.test.mjs', name: 'holds' }, 'main');
+  assert.equal(result.ok, true, result.why);
+  const home = await readFile(seen, 'utf8');
+  assert.ok(home !== process.env.HOME && /julia-proof-home-/.test(home), home);
 });
 
 test('the closure comment quotes the review that decided, never the author’s own', async () => {
@@ -402,7 +444,7 @@ test('the gate’s own run: the test passes at the head and fails with the fix p
     assert.deepEqual([result.ok, /own assertion/.test(result.why)], [false, true], `${path}: ${result.why}`);
   }
   const broken = await commit({ 'add.mjs': 'export const add = () => 0;\n' });
-  assert.deepEqual(await answer('adds', broken), [false, 'fails at the merged head']);
+  assert.deepEqual(await answer('adds', broken), [false, 'fails at the merged commit']);
 });
 
 test('proof-run records a clean checkout’s run, and refuses anything else', async t => {
