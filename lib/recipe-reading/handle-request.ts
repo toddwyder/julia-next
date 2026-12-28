@@ -1,6 +1,7 @@
 import { sendAxiomEvent } from '../delivery-events.js';
 import { householdMemberStatus } from '../household-member.ts';
 import { recipePreviewEnabled } from '../recipe-preview-mode.js';
+import { testTag } from '../test-events.ts';
 import { countRead, readsPerDay } from './daily-cap.ts';
 import { geminiModel, shownDetail } from './gemini.js';
 import { ModelError, readRecipe } from './read-recipe.js';
@@ -182,7 +183,7 @@ function quietly(log: () => void) {
 /** Records one reading's outcome, counts and time. It never throws. */
 export async function logReading(event: Event) {
   try {
-    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'commit'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA });
+    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag() });
     console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...event, axiom: axiom.status }));
   } catch {}
 }
