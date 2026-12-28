@@ -9,10 +9,11 @@ The household's one shopping list at `/shopping`, live on every phone and usable
 - `shopping-recipe`: Add to shopping list on a recipe shows a checklist at the chosen servings; pantry staples start unticked and only ticked lines go on. Recipe lines of one name are one row where their units fit, and each says which recipes it came from. A reading is needed to add up: an unread recipe's lines go on as said.
 - `pantry-staples`: Settings, then Pantry staples, adds and removes them.
 - `shopping-add`: typing and Add or Enter puts the item under its store aisle. Aisles come in a fixed order, and unknown words go to Miscellaneous.
+- `shopping-aisle`: swiping a row sideways with a finger (never the mouse) opens a list of aisles. The one picked is remembered for that name, by the whole household, and moves it at once. An item still under Miscellaneous is looked up again whenever the list is shown.
 - `shopping-tick`: a tick is saved at once, stays in place with Undo for 2.5 seconds, then moves to Done.
 - `shopping-clear`: Clear completed asks first, then removes what is ticked.
 - `shopping-offline`: with no signal it opens, takes changes and sends them when the signal returns.
-- `shopping-reporting`: a refused change (also after a reload), an unreadable list or staples (`shopping-staples`), a device that will not keep the list or the pages, and a sign-out that leaves data behind are sent to `/api/recipe-events`, and held on the device until Sentry or Axiom has it.
+- `shopping-reporting`: a refused change (also after a reload), an unreadable list, staples (`shopping-staples`) or corrected aisles (`shopping-aisle`), a device that will not keep the list or the pages, and a sign-out that leaves data behind are sent to `/api/recipe-events`, and held on the device until Sentry or Axiom has it.
 
 ## How to get to it (user POV)
 

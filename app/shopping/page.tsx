@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import KeepOffline from '../keep-offline';
 import { newRecipeId as newId } from '../../lib/recipe-record.js';
+import { AISLES, type AisleId } from '../../lib/shopping/aisles';
 import { combine, groupList, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
+import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
 import Sources from './sources';
+import { useSwipe } from './swipe';
 import { useShoppingSource } from './shopping-provider';
 import styles from './shopping.module.css';
 
@@ -39,12 +42,17 @@ export default function ShoppingPage() {
   const [stale, setStale] = useState(false);
   const [problem, setProblem] = useState('');
   const [typed, setTyped] = useState('');
+  const [memory, setMemory] = useState<AisleMemory>(new Map());
+  // The row swiped, and the aisle it is in, while the person picks another.
+  const [moving, setMoving] = useState<{ line: Line; from: AisleId } | null>(null);
   // Just ticked here: each stays in its aisle, with its own Undo, until its time is up, even if
   // the other phone clears it meanwhile.
   const [lingering, setLingering] = useState<ReadonlyMap<string, ShoppingItem>>(new Map());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const field = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const mover = useRef<HTMLDialogElement>(null);
+  const swipe = useSwipe();
   const noSignal = useNoSignal(stale);
 
   useEffect(() => source?.subscribe({
@@ -54,6 +62,13 @@ export default function ShoppingPage() {
     },
     error: () => setProblem('Julia could not open the shopping list.'),
   }), [source]);
+
+  useEffect(() => source?.subscribeAisles(setMemory), [source]);
+
+  useEffect(() => {
+    if (moving) mover.current?.showModal();
+    else mover.current?.close();
+  }, [moving]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -97,7 +112,7 @@ export default function ShoppingPage() {
   const list = items ?? [];
   const clearedElsewhere = [...lingering.values()].filter(item => !list.some(held => held.id === item.id));
   const shown = [...list, ...clearedElsewhere];
-  const { aisles, done } = groupList(shown, new Set(lingering.keys()));
+  const { aisles, done } = groupList(shown, new Set(lingering.keys()), item => placeOf(item, memory));
   const ticked = list.filter(item => item.done);
   const undoable = combine(shown.filter(item => item.done && lingering.has(item.id)));
   const tickedRows = combine(ticked).length;
@@ -112,9 +127,18 @@ export default function ShoppingPage() {
     field.current?.focus();
   }
 
-  const row = (line: Line) => (
+  function move(to: AisleId) {
+    if (source && moving) send(source.setAisle(moving.line.items[0].name, to));
+    setMoving(null);
+  }
+
+  /** `aisle` is where the row stands, or absent in the done list, which has no aisles to move between. */
+  const row = (line: Line, aisle?: AisleId) => (
     <li key={line.key}>
-      <label className={line.done ? `${styles.row} ${styles.ticked}` : styles.row}>
+      <label
+        className={[styles.row, line.done ? styles.ticked : '', aisle ? styles.swipes : ''].filter(Boolean).join(' ')}
+        {...(aisle ? swipe(() => setMoving({ line, from: aisle })) : {})}
+      >
         <input type="checkbox" checked={line.done} onChange={() => tick(line)} />
         <span>{line.name}</span>
         {line.amount ? <strong className={styles.amount}>{line.amount}</strong> : null}
@@ -153,13 +177,13 @@ export default function ShoppingPage() {
       {aisles.map(aisle => (
         <section key={aisle.id} className={styles.aisle} aria-labelledby={`aisle-${aisle.id}`}>
           <h2 id={`aisle-${aisle.id}`}>{aisle.label}</h2>
-          <ul>{aisle.lines.map(row)}</ul>
+          <ul>{aisle.lines.map(line => row(line, aisle.id))}</ul>
         </section>
       ))}
       {done.length ? (
         <details className={styles.done}>
           <summary>Done ({done.length})</summary>
-          <ul>{done.map(row)}</ul>
+          <ul>{done.map(line => row(line))}</ul>
         </details>
       ) : null}
       {ticked.length ? (
@@ -171,6 +195,17 @@ export default function ShoppingPage() {
         <div className={styles.choices}>
           <button type="button" onClick={() => dialog.current?.close()} autoFocus>Cancel</button>
           <button type="button" className={styles.confirm} onClick={clearCompleted}>Clear</button>
+        </div>
+      </dialog>
+      <dialog ref={mover} className={`${styles.dialog} ${styles.mover}`} aria-labelledby="move-title" onClose={() => setMoving(null)}>
+        <h2 id="move-title">Move {moving?.line.name} to</h2>
+        <div className={styles.aisleChoices}>
+          {AISLES.map(({ id, label }) => (
+            <button key={id} type="button" aria-current={moving?.from === id || undefined} onClick={() => move(id)}>{label}</button>
+          ))}
+        </div>
+        <div className={styles.choices}>
+          <button type="button" onClick={() => setMoving(null)} autoFocus>Cancel</button>
         </div>
       </dialog>
       <div className={styles.toasts} role="status">

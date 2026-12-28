@@ -4,6 +4,7 @@
 import { collection, deleteDoc, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
 import { isShoppingItem } from './list.ts';
+import { aisleMemory, correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingFailure, type ShoppingSource } from './source.ts';
 import { forgetChanges, latestChanges, leftovers, refusedChanges, tickRefused, tracked, type Op } from './unsent.ts';
 
@@ -36,18 +37,18 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
   }
 }
 
-export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples'): ShoppingSource {
+export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles'): ShoppingSource {
   const at = (id: string) => doc(db, from, id);
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
   const told = (op: Op, id: string, write: () => Promise<void>) =>
     tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown));
   const changing = latestChanges();
-  /** Reports a refused staple change. A database that has stopped working throws at once. */
-  const stapled = async (write: () => Promise<void>) => {
+  /** Reports a refused staple or aisle change. A database that has stopped working throws at once. */
+  const reported = async (action: ShoppingFailure, write: () => Promise<void>) => {
     try {
       await write();
     } catch (thrown) {
-      report('shopping-staples', thrown);
+      report(action, thrown);
       throw thrown;
     }
   };
@@ -85,7 +86,16 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
         listener.error();
       },
     ),
-    addStaple: staple => stapled(() => setDoc(doc(db, staplesFrom, staple.id), staple)),
-    removeStaple: id => stapled(() => deleteDoc(doc(db, staplesFrom, id))),
+    addStaple: staple => reported('shopping-staples', () => setDoc(doc(db, staplesFrom, staple.id), staple)),
+    removeStaple: id => reported('shopping-staples', () => deleteDoc(doc(db, staplesFrom, id))),
+    subscribeAisles: listener => onSnapshot(
+      collection(db, aislesFrom),
+      snapshot => listener(aisleMemory(snapshot.docs.map(stored => stored.data()))),
+      thrown => report('shopping-aisle', thrown),
+    ),
+    setAisle: (name, aisle) => {
+      const kept = correction(name, aisle);
+      return reported('shopping-aisle', () => setDoc(doc(db, aislesFrom, kept.id), kept));
+    },
   };
 }

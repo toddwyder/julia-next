@@ -103,10 +103,10 @@ export const sourcesOf = (items: ShoppingItem[]) => items.flatMap(item => (item.
  * The list as the screen shows it: each aisle that has something, in store order, then what is
  * done. An item in `lingering` was just ticked here and stays in its aisle while it can be undone.
  */
-export function groupList(items: ShoppingItem[], lingering: ReadonlySet<string>) {
+export function groupList(items: ShoppingItem[], lingering: ReadonlySet<string>, aisleOf = (item: ShoppingItem): AisleId => item.aisle) {
   const inAisle = (item: ShoppingItem) => !item.done || lingering.has(item.id);
   return {
-    aisles: AISLES.map(({ id, label }) => ({ id, label, lines: combine(items.filter(item => item.aisle === id && inAisle(item))) }))
+    aisles: AISLES.map(({ id, label }) => ({ id, label, lines: combine(items.filter(item => aisleOf(item) === id && inAisle(item))) }))
       .filter(aisle => aisle.lines.length),
     done: combine(items.filter(item => !inAisle(item))),
   };

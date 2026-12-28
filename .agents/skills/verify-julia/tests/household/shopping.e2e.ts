@@ -357,6 +357,60 @@ test('Sign out and lose them signs out, and what was not sent never arrives', { 
   expect((await stored()).map(item => item.name)).toEqual(['Milk']);
 });
 
+const headings = browser => browser.evaluate(() => [...document.querySelectorAll('main section h2')].map(heading => heading.textContent));
+/** Drags a pointer of one kind leftwards across the row that names the item. */
+const swipe = (browser, name: string, pointerType = 'touch') => browser.evaluate(({ name, pointerType }) => {
+  const row = [...document.querySelectorAll('main section label')].find(label => label.querySelector('span').textContent === name);
+  const at = (type: string, clientX: number) => row.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType, isPrimary: true, pointerId: 7, clientX, clientY: 100 }));
+  at('pointerdown', 300);
+  at('pointermove', 200);
+  at('pointerup', 200);
+}, { name, pointerType });
+
+/** The corrections the household's database holds. */
+async function corrections() {
+  const response = await fetch(`${firestoreDocuments()}/aisles?pageSize=100`, { headers: OWNER });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+  return ((await response.json()).documents ?? []).map(({ fields }) => ({ name: fields.name.stringValue, aisle: fields.aisle.stringValue }));
+}
+
+test('swiping an item with a finger moves it to the aisle picked, and the same item lands there next time', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Gizmo');
+  await expect.poll(() => headings(browser)).toEqual(['Miscellaneous']);
+  await swipe(browser, 'Gizmo', 'mouse');
+  await expect(browser.locator('dialog[open]')).toHaveCount(0);
+  await swipe(browser, 'Gizmo');
+  await app.screenshot('shopping-move-phone');
+  await screen.getByRole('button', { name: 'Bakery' }).click();
+  await expect.poll(() => headings(browser)).toEqual(['Bakery']);
+  await expect(box(screen, 'Gizmo')).not.toBeChecked();
+  await expect.poll(corrections).toEqual([{ name: 'gizmo', aisle: 'bakery' }]);
+
+  // The item keeps what it was added with: a tick and its Undo are still allowed.
+  await box(screen, 'Gizmo').click();
+  await screen.getByRole('button', { name: 'Undo ticking Gizmo' }).click();
+  await expect(box(screen, 'Gizmo')).not.toBeChecked();
+
+  await browser.reload();
+  await add(screen, 'gizmos');
+  await expect(box(screen, 'gizmos')).toBeVisible();
+  await expect.poll(() => headings(browser)).toEqual(['Bakery']);
+  expect(actions(events)()).not.toContain('shopping-undo');
+});
+
+test('an unknown item moves out of Miscellaneous when a correction from another phone arrives with the signal', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await browser.setNetwork('offline');
+  for (const name of ['Gizmo', 'Milk']) await add(screen, name);
+  await expect.poll(() => headings(browser)).toEqual(['Dairy & Eggs', 'Miscellaneous']);
+  const fields = { id: { stringValue: 'n:gizmo' }, name: { stringValue: 'gizmo' }, aisle: { stringValue: 'snacks' } };
+  await fetch(`${firestoreDocuments()}/aisles/n:gizmo`, { method: 'PATCH', headers: OWNER, body: JSON.stringify({ fields }) });
+  await browser.setNetwork('online');
+  await expect.poll(() => headings(browser), { timeout: 60_000 }).toEqual(['Dairy & Eggs', 'Snacks']);
+});
+
 const shoppingRules = (allow: string) => RULES.replace(/(match \/shopping\/\{id\} \{)[\s\S]*?(\n    \}\n\n    match \/recipes)/, `$1\n      ${allow}$2`);
 /** Waits for the app to report that the database refused this. */
 const reported = (events: unknown[], action: string, code = 'permission-denied') => expect.poll(() => events.map(event => JSON.stringify(event))
@@ -381,6 +435,9 @@ test('each change the database refuses is reported, by what was being done', { t
     await screen.getByRole('button', { name: 'Clear completed' }).click();
     await screen.getByRole('button', { name: 'Clear', exact: true }).click();
     await reported(events, 'shopping-clear');
+    await swipe(browser, 'Bread');
+    await screen.getByRole('button', { name: 'Snacks' }).click();
+    await reported(events, 'shopping-aisle');
   } finally {
     await publishRules(RULES);
   }

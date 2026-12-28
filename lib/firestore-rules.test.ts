@@ -144,6 +144,22 @@ test('only a whole shopping item under its own id can be added', async () => {
   await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1', { aisle, name: 'x'.repeat(200) })));
 });
 
+test('either member can correct an aisle and correct it again; nobody else, and only a whole correction', async () => {
+  const gizmo = { id: 'n:gizmo', name: 'gizmo', aisle: 'bakery' };
+  await assertSucceeds(setDoc(doc(household.as(TODD), 'aisles', 'n:gizmo'), gizmo));
+  await assertSucceeds(setDoc(doc(household.as(KATINA), 'aisles', 'n:gizmo'), { ...gizmo, aisle: 'frozen' }));
+  await assertSucceeds(getDocs(collection(household.as(TODD), 'aisles')));
+  const { aisle: _aisle, ...without } = gizmo;
+  for (const bad of [without, { ...gizmo, id: 'other' }, { ...gizmo, aisle: 'garage' }, { ...gizmo, name: ' ' }, { ...gizmo, by: TODD.email }]) {
+    await assertFails(setDoc(doc(household.as(TODD), 'aisles', 'n:gizmo'), bad));
+  }
+  await assertFails(deleteDoc(doc(household.as(TODD), 'aisles', 'n:gizmo')));
+  for (const db of [household.as(STRANGER), household.as(SMOKE), household.signedOut()]) {
+    await assertFails(getDocs(collection(db, 'aisles')));
+    await assertFails(setDoc(doc(db, 'aisles', 'n:gizmo'), gizmo));
+  }
+});
+
 test('a change to a shopping item may change only whether it is done', async () => {
   await listed('s1');
   const db = household.as(TODD);
@@ -180,6 +196,9 @@ test('the test account reads and writes its own list and recipes, and can empty 
   await assertSucceeds(deleteDoc(doc(db, 'testShopping', 'i1')));
   await assertSucceeds(setDoc(doc(db, 'testStaples', 'p1'), { id: 'p1', name: 'Salt', createdAt: '2026-12-28T00:00:00.000Z' }));
   await assertSucceeds(deleteDoc(doc(db, 'testStaples', 'p1')));
+  await assertSucceeds(setDoc(doc(db, 'testAisles', 'n:milk'), { id: 'n:milk', name: 'milk', aisle: 'frozen' }));
+  await assertSucceeds(getDocs(collection(db, 'testAisles')));
+  await assertSucceeds(deleteDoc(doc(db, 'testAisles', 'n:milk')));
   await assertFails(getDocs(collection(db, 'staples')));
   await assertSucceeds(deleteDoc(doc(db, 'testRecipes', 'r1')));
   await assertFails(getDocs(collection(household.as(SMOKE, { verified: false }), 'testShopping')));
@@ -230,5 +249,6 @@ test('members add and remove pantry staples, nobody else can, and the two househ
   await assertFails(getDocs(collection(household.as(STRANGER), 'staples')));
   await assertFails(deleteDoc(doc(household.as(STRANGER), 'staples', 's1')));
   await assertFails(getDocs(collection(household.as(TODD), 'testStaples')));
+  await assertFails(getDocs(collection(household.as(TODD), 'testAisles')));
   await assertSucceeds(deleteDoc(doc(household.as(KATINA), 'staples', 's1')));
 });

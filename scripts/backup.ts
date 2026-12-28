@@ -26,7 +26,8 @@
 // Refused as shrunk, unless --allow-shrink: a library with no recipes, or with over a fifth fewer
 // than the newest backup in the folder being written to, whatever that file is called.
 //
-// Kept: every recipe, the shopping list, the pantry staples and the household member list. Only recipes count toward
+// Kept: every recipe, the shopping list, the pantry staples, the corrected
+// aisles and the household member list. Only recipes count toward
 // shrinking: a shopping list empties every week. The icons-to-make list is worked out from
 // the recipes (lib/missing-icons.js). The daily AI read counts (`usage`) are left out.
 //

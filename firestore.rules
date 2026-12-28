@@ -108,7 +108,22 @@ service cloud.firestore {
         && isText(staple.createdAt, 40);
     }
 
-    // One item of a shopping list. The aisles are those of lib/shopping/aisles.ts.
+    // The aisles of lib/shopping/aisles.ts.
+    function isAisle(aisle) {
+      return aisle in ['produce', 'meat', 'dairy', 'bakery', 'pantry', 'baking', 'canned', 'condiments', 'frozen', 'beverages', 'snacks', 'household', 'misc'];
+    }
+
+    // One aisle the household corrected, by the item's name (lib/shopping/memory.ts).
+    function isCorrection(id) {
+      let correction = request.resource.data;
+      return correction.keys().hasOnly(['id', 'name', 'aisle'])
+        && correction.keys().hasAll(['id', 'name', 'aisle'])
+        && correction.id == id
+        && isText(correction.name, 200) && correction.name.trim().size() > 0
+        && isAisle(correction.aisle);
+    }
+
+    // One item of a shopping list.
     function isItem(id) {
       let item = request.resource.data;
       return item.keys().hasOnly(['id', 'name', 'aisle', 'done', 'createdAt', 'recipeId', 'recipe', 'amount', 'quantity', 'unit'])
@@ -116,7 +131,7 @@ service cloud.firestore {
         && hasValidOrigin(item)
         && item.id == id
         && isText(item.name, 200) && item.name.trim().size() > 0
-        && item.aisle in ['produce', 'meat', 'dairy', 'bakery', 'pantry', 'baking', 'canned', 'condiments', 'frozen', 'beverages', 'snacks', 'household', 'misc']
+        && isAisle(item.aisle)
         && item.done is bool
         && isText(item.createdAt, 40);
     }
@@ -137,6 +152,12 @@ service cloud.firestore {
       allow create: if isHousehold() && isStaple(id);
     }
 
+    // The aisles the household has corrected: written, and written over by a later correction.
+    match /aisles/{id} {
+      allow read: if isHousehold();
+      allow create, update: if isHousehold() && isCorrection(id);
+    }
+
     match /testHousehold/members {
       allow get: if isTestHousehold();
     }
@@ -152,6 +173,11 @@ service cloud.firestore {
     match /testStaples/{id} {
       allow read, delete: if isTestHousehold();
       allow create: if isTestHousehold() && isStaple(id);
+    }
+
+    match /testAisles/{id} {
+      allow read, delete: if isTestHousehold();
+      allow create, update: if isTestHousehold() && isCorrection(id);
     }
 
     match /testRecipes/{id} {
