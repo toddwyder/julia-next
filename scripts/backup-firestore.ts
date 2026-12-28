@@ -4,7 +4,8 @@ import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = 'julia-home-261225';
 /** Counts that start again each day; losing one loses nothing. */
-const NOT_KEPT = new Set(['usage']);
+// The test household (lib/test-household.ts) is emptied by every smoke run, so it is not kept.
+const NOT_KEPT = new Set(['usage', 'testUsage', 'testHousehold', 'testRecipes']);
 const PAGE = 300;
 /** A commit is all or nothing. */
 const BATCH_WRITES = 500;

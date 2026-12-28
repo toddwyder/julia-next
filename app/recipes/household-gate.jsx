@@ -8,6 +8,7 @@ import { household } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
 import { moveBrowserRecipes } from '../../lib/recipes';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
+import { libraryFor } from '../../lib/test-household';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
 
@@ -36,8 +37,9 @@ export default function HouseholdGate({ children }) {
       const freshSignIn = signingIn.current;
       signingIn.current = false;
       setState({ status: 'checking' });
+      const library = libraryFor(user.email);
       try {
-        await getDoc(doc(db, 'household', 'members'));
+        await getDoc(doc(db, ...library.members));
       } catch (thrown) {
         if (errorCode(thrown) === 'permission-denied') {
           reportRecipeEvent(user, { action: 'sign-in', outcome: 'turned-away' });
@@ -53,7 +55,7 @@ export default function HouseholdGate({ children }) {
       if (freshSignIn) reportRecipeEvent(user, { action: 'sign-in', outcome: 'ok' });
       let moveError = '';
       try {
-        const count = await moveBrowserRecipes(db, window.localStorage);
+        const count = await moveBrowserRecipes(db, window.localStorage, library.recipes);
         if (count > 0) reportRecipeEvent(user, { action: 'move', outcome: 'ok', count });
       } catch (thrown) {
         reportRecipeEvent(user, { action: 'move', outcome: 'failed', code: errorCode(thrown) });

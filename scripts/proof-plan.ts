@@ -15,6 +15,10 @@ export type Proof = {
   why: string;
   notProven: string;
   observability: string;
+  /** For a bug fix, the checks in code that would catch it again. Empty when it says it is not one. */
+  checks: { path: string; name: string }[];
+  /** Output of those checks failing on the broken code. */
+  red: string;
 };
 
 const SECTIONS = {
@@ -23,6 +27,7 @@ const SECTIONS = {
   why: 'Why this proves it is done',
   notProven: 'Not proven',
   observability: 'Observability',
+  recurrence: 'Recurrence check',
 } as const;
 
 export const CARD = /^JUL-\d+$/;
@@ -67,9 +72,18 @@ function item(line: string): string | null {
   return linked ?? quoted ?? listed.split(/\s+/)[0].replace(/^<(.*)>$/, '$1');
 }
 
-export function parseProof(body: string): { proof: Proof; problems: Problem[] } {
+/** A pull request that says it fixes a bug: `fix: …`, `fix(scope): …` or a `fix/` branch. */
+export const isBugFix = (title: string, branch = '') => /^\s*(fix|bug|hotfix)\b/i.test(title) || /(^|\/)(fix|hotfix)[/-]/i.test(branch);
+
+/** What CI runs: a test file, or a repository check. Prose and helpers catch nothing. */
+export const isCheck = (path: string) => /\.(test|spec)\.[cm]?[jt]sx?$|\.e2e\.ts$|^scripts\/check-[^/]+\.(ts|mjs)$/.test(path) && !path.startsWith('/') && !path.includes('..');
+
+/** Output in which a check failed: node's test runner, e2e, TAP and our own checks. */
+export const showsFailure = (text: string) => /✖|^not ok |\b(?:ℹ|#) fail [1-9]|\b[1-9]\d* failed\b|^(?:FAIL|REFUSED)\b|::error/m.test(text);
+
+export function parseProof(body: string, pull: { title?: string; branch?: string } = {}): { proof: Proof; problems: Problem[] } {
   const problems: Problem[] = [];
-  const proof: Proof = { card: '', head: '', madeBy: '', action: '', evidence: [], why: '', notProven: '', observability: '' };
+  const proof: Proof = { card: '', head: '', madeBy: '', action: '', evidence: [], why: '', notProven: '', observability: '', checks: [], red: '' };
   const section = headed(uncommented(body).split('\n'), 2).get('proof');
   const missing = (rule: string, message: string) => problems.push({ rule, message });
   if (!section) {
@@ -108,6 +122,24 @@ export function parseProof(body: string): { proof: Proof; problems: Problem[] } 
   const seen = /pnpm observe/.test(proof.observability) && /julia-next\.[a-z-]+|\brecipes\s+[a-z-]+/.test(proof.observability);
   const none = /^no event:\s*\S+(\s+\S+){3}/im.test(proof.observability);
   if (!seen && !none) missing('observability', `"### ${SECTIONS.observability}" must name the event and show it in \`pnpm observe\`, or say "No event: <why>".`);
+
+  const recurrence = parts.get(SECTIONS.recurrence.toLowerCase()) ?? [];
+  const notABug = recurrence.some(line => /^\s*not a bug fix\b/i.test(line));
+  proof.checks = recurrence.filter(line => /^\s*[-*]\s/.test(line)).map(line => {
+    const [path, ...name] = line.replace(/^\s*[-*]\s+/, '').split('::');
+    return { path: path.trim().replace(/^`(.*)`$/, '$1'), name: name.join('::').trim().replace(/^`(.*)`$/, '$1') };
+  }).filter(check => !blank(check.path));
+  proof.red = field(recurrence, 'Red when broken');
+  const fix = isBugFix(pull.title ?? '', pull.branch);
+  if (!proof.checks.length && !(notABug && !fix)) {
+    missing('recurrence', fix && notABug
+      ? 'This pull request says it is a fix, so "Not a bug fix" is not an answer: name the check in code that would catch the bug again.'
+      : `"### ${SECTIONS.recurrence}" needs "- <test file> :: <test name>" for a bug fix, or the line "Not a bug fix".`);
+  }
+  for (const check of proof.checks) {
+    if (!isCheck(check.path)) missing('recurrence', `${check.path} is not a check CI runs (a test file or scripts/check-*), so it would catch nothing.`);
+  }
+  if (proof.checks.length && blank(proof.red)) missing('red', `"### ${SECTIONS.recurrence}" needs "Red when broken: <file or link>", the check failing on the broken code.`);
 
   return { proof, problems };
 }

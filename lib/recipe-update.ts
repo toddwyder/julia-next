@@ -65,8 +65,8 @@ function changesTo(stored: Recipe, opened: Fields, edited: Fields): Changes {
   return changes;
 }
 
-export async function updateRecipe(db: Firestore, id: string, opened: Draft, edited: Draft): Promise<void> {
-  const ref = doc(db, 'recipes', id);
+export async function updateRecipe(db: Firestore, id: string, opened: Draft, edited: Draft, from = 'recipes'): Promise<void> {
+  const ref = doc(db, from, id);
   await runTransaction(db, async transaction => {
     const stored = await transaction.get(ref);
     if (!stored.exists()) throw new Error('There is no recipe to change.');

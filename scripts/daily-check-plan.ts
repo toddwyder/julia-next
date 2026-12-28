@@ -11,7 +11,7 @@ export const LINKS: readonly Link[] = [
   { url: 'https://www.bbcgoodfood.com/recipes/best-spaghetti-bolognese-recipe', refusesJulia: false },
   { url: 'https://www.kingarthurbaking.com/recipes/banana-bread-recipe', refusesJulia: false },
   { url: 'https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/', refusesJulia: true },
-  { url: 'https://www.seriouseats.com/the-best-chocolate-chip-cookies-recipe', refusesJulia: true },
+  { url: 'https://www.seriouseats.com/the-food-lab-best-chocolate-chip-cookie-recipe', refusesJulia: true },
 ];
 
 export const EXIT = { passed: 0, failed: 1, couldNotRun: 2, notCleanedUp: 3, skipped: 4 } as const;
@@ -26,8 +26,27 @@ export function afterCap(code: number | null): { run: true } | { run: false; exi
 
 const firstLine = (text: string) => text.split('\n')[0];
 
+/**
+ * Whether there is no page at `url`. A site that refuses robots answers 403 for a page that is
+ * not there too, so the reader service is asked what the site told it.
+ */
+export async function isDead(url: string, readerKey: string | null, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const gone = (status: number) => status === 404 || status === 410;
+  try {
+    const direct = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+    await direct.body?.cancel();
+    if (direct.ok) return false;
+    if (gone(direct.status)) return true;
+    if (!readerKey) return false;
+    const read = await fetchImpl(`https://r.jina.ai/${url}`, { headers: { Authorization: `Bearer ${readerKey}` }, signal: AbortSignal.timeout(60_000) });
+    return /^Warning: Target URL returned error (404|410)\b/m.test(await read.text());
+  } catch {
+    return false;
+  }
+}
+
 /** `run` is null when live-check ended without writing what happened. */
-export function summarize(links: readonly Link[], run: RunReport | null): { lines: string[]; exit: Exit } {
+export function summarize(links: readonly Link[], run: RunReport | null, dead: ReadonlySet<string> = new Set()): { lines: string[]; exit: Exit } {
   if (!run) {
     return {
       lines: ['Could not run: live-check ended without a report; its output above says why.', 'If it was killed, run: pnpm live-check --cleanup'],
@@ -40,7 +59,10 @@ export function summarize(links: readonly Link[], run: RunReport | null): { line
   for (const { url, refusesJulia } of links) {
     const journey = run.journeys.find(one => one.link === url);
     const note = refusesJulia ? ' (a site that refuses Julia)' : '';
-    if (!journey) {
+    if (journey?.failure != null && dead.has(url)) {
+      unchecked += 1;
+      lines.push(`LINK DEAD  ${url}${note}`, '        link is dead, replace it in scripts/daily-check-plan.ts (inconclusive, not a failure of Julia)');
+    } else if (!journey) {
       unchecked += 1;
       lines.push(`NOT CHECKED  ${url}${note}`);
     } else if (journey.failure !== null) {

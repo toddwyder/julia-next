@@ -181,9 +181,9 @@ function quietly(log: () => void) {
 }
 
 /** Records one reading's outcome, counts and time. It never throws. */
-export async function logReading(event: Event) {
+export async function logReading(event: Event, email?: string) {
   try {
-    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag() });
+    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag(process.env, email) });
     console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...event, axiom: axiom.status }));
   } catch {}
 }

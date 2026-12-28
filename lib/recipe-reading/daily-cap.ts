@@ -3,6 +3,7 @@
 // own sign-in, and firestore.rules lets it only go up by one.
 import { FIREBASE_WEB_CONFIG } from '../firebase-project.ts';
 import { FIRESTORE_HOST } from '../household-member.ts';
+import { claimedEmail, libraryFor } from '../test-household.ts';
 
 // Raised with AI_READS_PER_DAY on the server, see .env.example.
 const DEFAULT_PER_DAY = 200;
@@ -43,7 +44,7 @@ export async function countRead(request: Request, limit: number, at: number): Pr
     const authorization = request.headers.get('authorization');
     if (!authorization || !FIREBASE_WEB_CONFIG) return 'uncounted';
     const documents = `projects/${FIREBASE_WEB_CONFIG.projectId}/databases/(default)/documents`;
-    const name = `${documents}/usage/ai-reads-${pacificDay.format(at)}`;
+    const name = `${documents}/${libraryFor(claimedEmail(request)).usage}/ai-reads-${pacificDay.format(at)}`;
     const headers = { Authorization: authorization, 'Content-Type': 'application/json' };
     const signal = AbortSignal.timeout(COUNT_MS);
     const look = async () => {

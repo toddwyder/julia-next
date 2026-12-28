@@ -1,4 +1,5 @@
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from './firebase-project.ts';
+import { claimedEmail, libraryFor } from './test-household.ts';
 
 export const FIRESTORE_HOST = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
 
@@ -11,7 +12,7 @@ export const FIRESTORE_HOST = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'h
 export async function householdMemberStatus(request: Request, timeLimitMs = 5000): Promise<200 | 401 | 403 | 503> {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
   if (!token || !FIREBASE_WEB_CONFIG) return 401;
-  const response = await fetch(`${FIRESTORE_HOST}/v1/projects/${FIREBASE_WEB_CONFIG.projectId}/databases/(default)/documents/household/members`, {
+  const response = await fetch(`${FIRESTORE_HOST}/v1/projects/${FIREBASE_WEB_CONFIG.projectId}/databases/(default)/documents/${libraryFor(claimedEmail(request)).members.join('/')}`, {
     headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(timeLimitMs),
   }).catch(() => null);
   await response?.body?.cancel();

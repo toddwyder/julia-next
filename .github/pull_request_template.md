@@ -27,3 +27,10 @@ Made by: <!-- the command that produced it -->
 ### Observability
 <!-- What can fail, which event reports it, and that event as `pnpm observe` printed it
      (add --tests for one you caused). If there is truly none: "No event: why". -->
+
+### Recurrence check
+<!-- For a bug fix: the check in code that would catch it again, as early as possible, one per line,
+     "- path/to/file.test.ts :: test name", then the check failing on the broken code. Otherwise the
+     line: Not a bug fix -->
+
+Red when broken: <!-- /full/path or link to that failing output; it names the Head commit -->

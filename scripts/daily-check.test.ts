@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { afterCap, EXIT, LINKS, summarize, type Link } from './daily-check-plan.ts';
+import { afterCap, EXIT, isDead, LINKS, summarize, type Link } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
 const links: Link[] = [{ url: 'https://a.test/1', refusesJulia: false }, { url: 'https://b.test/2', refusesJulia: true }];
@@ -58,4 +58,20 @@ test('an incomplete cleanup, or no report at all, ends 3 whatever the links did'
 test('live-check takes a report file, and not another option in its place', () => {
   assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], from: 'origin/main', report: '/r.json' });
   assert.throws(() => parseArgs(['--report', '--from', 'https://a.test/1']), /usage/);
+});
+
+test('a dead link says to replace it, and is inconclusive rather than a failure of Julia', async () => {
+  const gone = { link: 'https://b.test/2', failure: 'no recipe', from: null, shots: '/s' };
+  const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1'), gone] }, new Set(['https://b.test/2']));
+  assert.equal(exit, EXIT.couldNotRun);
+  assert.match(lines.join('\n'), /LINK DEAD {2}https:\/\/b\.test\/2[\s\S]*link is dead, replace it/);
+
+  const answers = (direct: number, reader = 'Title: A recipe') => (async (url: string) =>
+    new Response(url.startsWith('https://r.jina.ai/') ? reader : 'x', { status: url.startsWith('https://r.jina.ai/') ? 200 : direct })) as typeof fetch;
+  const warning = 'Title: Page Not Found\nWarning: Target URL returned error 404: Not Found';
+  assert.equal(await isDead('https://b.test/2', null, answers(404)), true);
+  assert.equal(await isDead('https://b.test/2', 'k', answers(403, warning)), true);
+  assert.equal(await isDead('https://b.test/2', 'k', answers(403)), false);
+  assert.equal(await isDead('https://b.test/2', null, answers(403, warning)), false);
+  assert.equal(await isDead('https://b.test/2', 'k', answers(200, warning)), false);
 });

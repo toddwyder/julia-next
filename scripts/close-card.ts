@@ -19,7 +19,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { CARD, isUrl, parseProof, proofLinks, reviewProblems, sameCommit, type Problem, type Proof, type Review } from './proof-plan.ts';
+import { CARD, isCheck, isUrl, parseProof, proofLinks, reviewProblems, sameCommit, showsFailure, type Problem, type Proof, type Review } from './proof-plan.ts';
 import { redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
 
@@ -45,6 +45,8 @@ export type Deps = {
   pulls(card: string): Promise<PullRequest[]>;
   pull(number: number): Promise<PullRequest>;
   fetch: typeof fetch;
+  /** A repository file as it was at a commit, or null when it was not there. */
+  repoFile(commit: string, path: string): Promise<string | null>;
   linear(): Promise<Linear>;
   say(line: string): void;
   log(entry: Record<string, unknown>): Promise<void>;
@@ -103,7 +105,7 @@ export type Verdict = {
 };
 
 export async function judge(pull: PullRequest, card: string | null, deps: Deps): Promise<Verdict> {
-  const { proof, problems } = parseProof(pull.body);
+  const { proof, problems } = parseProof(pull.body, { title: pull.title, branch: pull.headRefName });
   const unsure: Problem[] = [];
   const head = pull.headRefOid.toLowerCase();
   if (!pull.mergedAt) problems.push({ rule: 'not-merged', message: `Pull request #${pull.number} is not merged.` });
@@ -111,13 +113,32 @@ export async function judge(pull: PullRequest, card: string | null, deps: Deps):
   if (proof.head && !sameCommit(proof.head, head)) problems.push({ rule: 'head-mismatch', message: `The Proof section names ${proof.head.slice(0, 8)}, but the merged head is ${head.slice(0, 8)}.` });
 
   const short = head.slice(0, 8);
-  const links = new Set([...proof.evidence.filter(isUrl), ...proofLinks(pull.body)]);
+  const links = new Set([...proof.evidence.filter(isUrl), ...proofLinks(pull.body)].filter(url => url !== proof.red));
   for (const target of new Set([...proof.evidence, ...links])) {
     const found = isUrl(target) ? await fetchLink(target, deps) : await readEvidenceFile(target);
     if (found.state === 'dead') problems.push({ rule: 'dead-link', message: `${target} ${found.why}.` });
     else if (found.state === 'unsure') unsure.push({ rule: 'link-unchecked', message: `${target} ${found.why}.` });
     else if (proof.evidence.includes(target) && !target.toLowerCase().includes(short) && !found.bytes.toString('latin1').toLowerCase().includes(short)) {
       problems.push({ rule: 'evidence-head', message: `${target} does not name the merged head ${short}, in its name or inside.` });
+    }
+  }
+  for (const check of proof.checks.filter(one => isCheck(one.path))) {
+    try {
+      const source = await deps.repoFile(head, check.path);
+      if (source === null) problems.push({ rule: 'recurrence', message: `${check.path} does not exist at the merged head.` });
+      else if (check.name && !source.includes(check.name)) problems.push({ rule: 'recurrence', message: `${check.path} has no check named "${check.name}" at the merged head.` });
+    } catch (error) {
+      unsure.push({ rule: 'recurrence-unchecked', message: `${check.path} could not be read from GitHub: ${(error as Error).message}` });
+    }
+  }
+  if (proof.red) {
+    const found = isUrl(proof.red) ? await fetchLink(proof.red, deps) : await readEvidenceFile(proof.red);
+    if (found.state === 'dead') problems.push({ rule: 'dead-link', message: `${proof.red} ${found.why}.` });
+    else if (found.state === 'unsure') unsure.push({ rule: 'link-unchecked', message: `${proof.red} ${found.why}.` });
+    else {
+      const text = found.bytes.toString('utf8');
+      if (!proof.red.toLowerCase().includes(short) && !text.toLowerCase().includes(short)) problems.push({ rule: 'evidence-head', message: `${proof.red} does not name the merged head ${short}, in its name or inside.` });
+      if (!showsFailure(text)) problems.push({ rule: 'red', message: `${proof.red} shows no failing check.` });
     }
   }
   problems.push(...reviewProblems(pull.comments, head));
@@ -163,6 +184,7 @@ export function proofComment(verdict: Verdict): string {
     `### Evidence\n${proof!.evidence.map(found => `- ${found}`).join('\n')}\n\nMade by: \`${proof!.madeBy}\``,
     `### Not proven\n${proof!.notProven}`,
     `### Observability\n${proof!.observability}`,
+    `### Recurrence check\n${proof!.checks.length ? `${proof!.checks.map(check => `- ${check.path}${check.name ? ` :: ${check.name}` : ''}`).join('\n')}\n\nRed when broken: ${proof!.red}` : 'Not a bug fix'}`,
     review.body.trim().replace(/^## /, '### '),
     '_Reopen the card if this does not show it._',
   ].join('\n\n');
@@ -256,6 +278,16 @@ export async function run(args: string[], deps: Deps): Promise<number> {
   return close(verdict, deps);
 }
 
+async function repoFile(commit: string, path: string): Promise<string | null> {
+  try {
+    const { stdout } = await promisify(execFile)('gh', ['api', `repos/{owner}/{repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${commit}`, '-H', 'Accept: application/vnd.github.raw+json'], { maxBuffer: 8 * 1024 * 1024, timeout: 60_000 });
+    return stdout;
+  } catch (error) {
+    if (/HTTP 404/.test((error as { stderr?: string }).stderr ?? '')) return null;
+    throw new Error('GitHub did not answer');
+  }
+}
+
 const FIELDS = 'number,title,url,body,headRefName,headRefOid,mergedAt,comments';
 
 async function gh(args: string[]) {
@@ -308,6 +340,7 @@ export function realDeps(env = process.env): Deps {
     pulls: card => gh(['pr', 'list', '--state', 'merged', '--search', card, '--limit', '50', '--json', FIELDS]),
     pull: number => gh(['pr', 'view', String(number), '--json', FIELDS]),
     fetch,
+    repoFile,
     linear: linearClient,
     say: line => console.log(redact(line, secrets)),
     async log(entry) {

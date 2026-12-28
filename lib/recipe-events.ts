@@ -1,5 +1,6 @@
 import { captureApplicationError, sendAxiomEvent } from './delivery-events.js';
 import { testTag } from './test-events.ts';
+import { isTestEmail } from './test-household.ts';
 
 export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'failed'; code?: string; count?: number };
 // The delivery helpers are JavaScript; a test hands them its own env, fetch and Sentry.
@@ -19,11 +20,14 @@ export function parseRecipeEvent(body: unknown): RecipeEvent | null {
   return { action, outcome: outcome as RecipeEvent['outcome'], ...(code === undefined ? {} : { code }), ...(count === undefined ? {} : { count }) };
 }
 
-/** Every event goes to Axiom; a failure also goes to Sentry. */
-export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
+/**
+ * Every event goes to Axiom; a failure also goes to Sentry. The test household's are tagged and
+ * stay out of Sentry, where a test failure would be handed to a builder; the smoke run reports it.
+ */
+export async function recordRecipeEvent(event: RecipeEvent, options?: Options, email?: string) {
   const env = options?.env ?? process.env;
-  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'commit', 'test'], { ...event, commit: env.VERCEL_GIT_COMMIT_SHA, ...testTag(env) }, options);
-  if (event.outcome !== 'failed') return { axiom };
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'commit', 'test'], { ...event, commit: env.VERCEL_GIT_COMMIT_SHA, ...testTag(env, email) }, options);
+  if (event.outcome !== 'failed' || isTestEmail(email)) return { axiom };
   const error = new Error(`julia-next: recipe ${event.action} failed (${event.code ?? 'unknown'})`);
   const sentry = await captureApplicationError(error, { routePath: '/api/recipe-events', routeType: 'route' }, options);
   return { axiom, sentry };

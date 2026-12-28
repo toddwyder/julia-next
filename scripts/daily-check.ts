@@ -12,13 +12,15 @@
 //   4  skipped, nothing was made: `pnpm vercel-cap` says the deployment limit is nearly full
 //
 // It deletes what `live-check` makes, and the screenshots of the links that passed. Those of a
-// failed link stay, at the path the report names. It reads no secret itself.
+// failed link stay, at the path the report names. The one secret it reads is the reader service's
+// key, and only to tell whether a failed link's page is gone.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { afterCap, EXIT, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { afterCap, EXIT, isDead, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
+import { onePassword } from './observe-read.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -63,7 +65,12 @@ async function main(): Promise<Exit> {
   const first = report?.journeys[0];
   if (first) await rmdir(dirname(first.shots)).catch(() => {});
 
-  const { lines, exit } = summarize(LINKS, report);
+  const dead = new Set<string>();
+  const failed = (report?.journeys ?? []).filter(journey => journey.failure !== null);
+  const readerKey = failed.length ? await onePassword('Jina', 'credential').catch(() => null) : null;
+  for (const { link } of failed) if (await isDead(link, readerKey)) dead.add(link);
+
+  const { lines, exit } = summarize(LINKS, report, dead);
   console.log(`\nDaily check\n${lines.join('\n')}`);
   return exit;
 }

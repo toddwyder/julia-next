@@ -22,7 +22,7 @@ before(async () => {
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
-type Parts = Partial<Record<'card' | 'head' | 'action' | 'evidence' | 'madeBy' | 'why' | 'notProven' | 'observability', string>>;
+type Parts = Partial<Record<'card' | 'head' | 'action' | 'evidence' | 'madeBy' | 'why' | 'notProven' | 'observability' | 'recurrence', string>>;
 
 function body(parts: Parts = {}) {
   const part = {
@@ -33,13 +33,14 @@ function body(parts: Parts = {}) {
     why: 'The card says Keep stores the recipe, and the run shows it stored and listed.',
     notProven: 'Chrome on a Mac was not driven.',
     observability: '`julia-next.recipes` `import ok`, seen with `pnpm observe --tests`.',
+    recurrence: 'Not a bug fix',
     ...parts,
   };
   return [
     'Some words.', '## Proof', '<!-- a comment -->', `Card: ${part.card}`, `Head: ${part.head}`,
     '### Real action', part.action, '### Evidence', part.evidence, `Made by: ${part.madeBy}`,
     '### Why this proves it is done', part.why, '### Not proven', part.notProven,
-    '### Observability', part.observability, '## UAT', 'later',
+    '### Observability', part.observability, '### Recurrence check', part.recurrence, '## UAT', 'later',
   ].join('\r\n');
 }
 
@@ -51,7 +52,7 @@ const pull = (over: Partial<PullRequest> = {}): PullRequest => ({
   headRefName: 't3/close-card-gate', headRefOid: HEAD, mergedAt: '2026-12-28T04:56:18Z', comments: [review()], ...over,
 });
 
-type World = { pulls?: PullRequest[]; web?: (url: string) => Response | Promise<Response>; card?: Partial<LinearCard>; linearDown?: boolean; githubDown?: boolean; completed?: string[] };
+type World = { repo?: (commit: string, path: string) => string | null; pulls?: PullRequest[]; web?: (url: string) => Response | Promise<Response>; card?: Partial<LinearCard>; linearDown?: boolean; githubDown?: boolean; completed?: string[] };
 
 function world(options: World = {}) {
   const said: string[] = [];
@@ -64,6 +65,7 @@ function world(options: World = {}) {
     pulls: async () => read(),
     pull: async number => read().find(one => one.number === number)!,
     fetch: (async (url: string) => (options.web ?? (() => new Response('picture')))(url)) as typeof fetch,
+    repoFile: async (commit, path) => (options.repo ?? (() => "test('keeps the recipe', () => {})"))(commit, path),
     linear: async () => {
       if (options.linearDown) throw new Error('no LINEAR_API_KEY');
       return {
@@ -244,13 +246,38 @@ test('a command it does not understand ends 2', async () => {
   }
 });
 
-async function ci(description: string | null, { type = 'User', status = 200, event = 'pull_request' } = {}) {
+test('a bug fix must name a check that exists, and show it red', async () => {
+  const red = join(folder, `${SHORT}-red.txt`);
+  const green = join(folder, `${SHORT}-green.txt`);
+  await writeFile(red, '✖ keeps the recipe\nℹ fail 1');
+  await writeFile(green, '✔ keeps the recipe\nℹ fail 0');
+  const named = (lines: string) => ({ title: 'fix(import): keep it (JUL-507)', body: body({ recurrence: lines }) });
+  const good = `- lib/keep.test.ts :: keeps the recipe\nRed when broken: ${red}`;
+  const seen: string[][] = [];
+  const passed = await gate(named(good), { repo: (commit, path) => { seen.push([commit, path]); return "test('keeps the recipe')"; } });
+  assert.equal(passed.exit, 0, passed.text);
+  assert.deepEqual(seen, [[HEAD, 'lib/keep.test.ts']]);
+  const rules = async (lines: string, options: World = {}) => (await gate(named(lines), options)).rules;
+  assert.deepEqual(await rules('Not a bug fix'), ['recurrence']);
+  assert.deepEqual(await rules(''), ['recurrence']);
+  assert.deepEqual(await rules(good, { repo: () => null }), ['recurrence']);
+  assert.deepEqual(await rules(good.replace('keeps the recipe', 'no such test')), ['recurrence']);
+  assert.deepEqual(await rules(good.replace('lib/keep.test.ts', 'AGENTS.md')), ['recurrence']);
+  assert.deepEqual(await rules('- lib/keep.test.ts'), ['red']);
+  assert.deepEqual(await rules(good.replace(red, green)), ['red']);
+  assert.deepEqual(await rules(good.replace(red, `${red}.gone`)), ['dead-link']);
+  const down = await gate(named(good), { repo: () => { throw new Error('GitHub did not answer'); } });
+  assert.deepEqual([down.exit, down.unsure], [2, ['recurrence-unchecked']]);
+  assert.deepEqual((await gate({ headRefName: 'fix/keep' })).rules, ['recurrence']);
+});
+
+async function ci(description: string | null, { type = 'User', status = 200, event = 'pull_request', title = 'feat: x' } = {}) {
   const path = join(folder, 'event.json');
   await writeFile(path, JSON.stringify({ pull_request: { number: 7 } }));
   const said: string[] = [];
   const exit = await checkProof({
     env: { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: path, GITHUB_REPOSITORY: 'a/b', GITHUB_TOKEN: 't' } as NodeJS.ProcessEnv,
-    fetchImpl: (async () => Response.json({ body: description, user: { type } }, { status })) as typeof fetch,
+    fetchImpl: (async () => Response.json({ body: description, title, user: { type } }, { status })) as typeof fetch,
     say: line => said.push(line),
   });
   return { exit, text: said.join('\n') };
@@ -267,6 +294,10 @@ test('the pull request check fails a description without a complete Proof', asyn
   assert.equal((await ci('bumps x', { type: 'Bot' })).exit, 0);
   assert.equal((await ci(null, { event: 'push' })).exit, 0);
   assert.equal((await ci(body(), { status: 500 })).exit, 1);
+  assert.match((await ci(body(), { title: 'fix: x' })).text, /\[recurrence\]/);
+  const gone = body({ recurrence: '- lib/no-such.test.ts\nRed when broken: /x' });
+  assert.match((await ci(gone, { title: 'fix: x' })).text, /lib\/no-such.test.ts does not exist/);
+  assert.equal((await ci(body({ recurrence: '- scripts/close-card.test.ts :: each missing part\nRed when broken: /x' }), { title: 'fix: x' })).exit, 0);
 });
 
 test('the pull request template is refused until it is filled in', async () => {
@@ -274,5 +305,5 @@ test('the pull request template is refused until it is filled in', async () => {
   const template = await readFile(new URL('../.github/pull_request_template.md', import.meta.url), 'utf8');
   const result = await ci(template);
   assert.equal(result.exit, 1);
-  for (const rule of ['card', 'head', 'action', 'evidence', 'made-by', 'why', 'not-proven', 'observability']) assert.ok(result.text.includes(`[${rule}]`), rule);
+  for (const rule of ['card', 'head', 'action', 'evidence', 'made-by', 'why', 'not-proven', 'observability', 'recurrence']) assert.ok(result.text.includes(`[${rule}]`), rule);
 });

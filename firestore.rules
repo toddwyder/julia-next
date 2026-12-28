@@ -4,10 +4,25 @@ rules_version = '2';
 // Firebase Admin SDK edits that list; no browser can write it.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // The one account the live smoke signs in as (lib/test-household.ts). It is never the
+    // household, even if someone puts it on the list.
+    function isTestAccount() {
+      return request.auth.token.email == 'julia-smoke@julia-test.invalid';
+    }
+
     function isHousehold() {
       return request.auth != null
         && request.auth.token.email_verified == true
+        && !isTestAccount()
         && request.auth.token.email in get(/databases/$(database)/documents/household/members).data.emails;
+    }
+
+    // The test household: its own list, recipes and AI counts, and nothing of the real one.
+    function isTestHousehold() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && isTestAccount()
+        && request.auth.token.email in get(/databases/$(database)/documents/testHousehold/members).data.emails;
     }
 
     function isText(value, max) {
@@ -72,6 +87,28 @@ service cloud.firestore {
       allow get: if isDay() && isHousehold();
       allow create: if isDay() && isHousehold() && isCount() && request.resource.data.count == 1;
       allow update: if isDay() && isHousehold() && isCount() && request.resource.data.count == resource.data.count + 1;
+    }
+
+    match /testHousehold/members {
+      allow get: if isTestHousehold();
+    }
+
+    match /testUsage/{day} {
+      function isCount() {
+        return day.matches('ai-reads-[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count is int;
+      }
+      allow get: if isTestHousehold();
+      allow create: if isTestHousehold() && isCount() && request.resource.data.count == 1;
+      allow update: if isTestHousehold() && isCount() && request.resource.data.count == resource.data.count + 1;
+    }
+
+    // Emptied before each smoke run, so the test household may delete its own.
+    match /testRecipes/{id} {
+      allow read, delete: if isTestHousehold();
+      allow create: if isTestHousehold() && isCompleteRecipe(id);
+      allow update: if isTestHousehold() && isCompleteRecipe(id)
+        && changesOnlyEditedFields();
     }
 
     match /recipes/{id} {

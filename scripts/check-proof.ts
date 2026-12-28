@@ -3,13 +3,14 @@
 // judged by `pnpm close-card` after the merge, on the machine that holds the evidence.
 // scripts/check-branch-pr.mjs runs it, in the one CI job that runs on every pull request.
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
-import { HOW, parseProof } from './proof-plan.ts';
+import { HOW, isCheck, parseProof } from './proof-plan.ts';
 
 /** A dependency bot writes no proof; a person or an agent does. */
-type Pull = { body: string | null; user?: { type?: string } };
+type Pull = { body: string | null; title?: string; head?: { ref?: string }; user?: { type?: string } };
 
-export async function run({ env = process.env, fetchImpl = fetch, say = console.log as (line: string) => void } = {}): Promise<number> {
+export async function run({ env = process.env, fetchImpl = fetch, say = console.log as (line: string) => void, root = '.' } = {}): Promise<number> {
   if (env.GITHUB_EVENT_NAME !== 'pull_request') return 0;
   try {
     const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH!, 'utf8'));
@@ -22,7 +23,12 @@ export async function run({ env = process.env, fetchImpl = fetch, say = console.
       say('Proof section: not asked of a bot.');
       return 0;
     }
-    const { problems } = parseProof(pull.body ?? '');
+    const { proof, problems } = parseProof(pull.body ?? '', { title: pull.title, branch: pull.head?.ref });
+    for (const check of proof.checks.filter(one => isCheck(one.path))) {
+      const source = await readFile(join(root, check.path), 'utf8').catch(() => null);
+      if (source === null) problems.push({ rule: 'recurrence', message: `${check.path} does not exist.` });
+      else if (check.name && !source.includes(check.name)) problems.push({ rule: 'recurrence', message: `${check.path} has no check named "${check.name}".` });
+    }
     if (!problems.length) {
       say('Proof section: complete.');
       return 0;
