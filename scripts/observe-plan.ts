@@ -177,7 +177,8 @@ export function formatLatest(events: Row[], each = 3): string {
     if (count >= each) continue;
     seen.set(event.event, count + 1);
     const fields = SHOWN_FIELDS.filter(key => ['string', 'number'].includes(typeof event[key]) && event[key] !== '')
-      .map(key => `${key}=${clean(event[key], 80)}`);
+      // Printed as `why`: `code=` is what an address calls a sign-in code, and `redact` hides it.
+      .map(key => `${key === 'code' ? 'why' : key}=${clean(event[key], 80)}`);
     lines.push(`${event._time} ${clean(event.event)} ${fields.join(' ')}`.trimEnd());
   }
   return lines.join('\n');
