@@ -9,8 +9,10 @@ import { captureApplicationError } from './delivery-events.ts';
 const answers = [403, 200, 429];
 const tags: unknown[] = [];
 const transport = (options: Parameters<typeof Sentry.createTransport>[0]) => Sentry.createTransport(options, async request => {
-  const lines = String(request.body).split('\n');
-  tags.push(JSON.parse(lines[2]).tags);
+  const [, item, event] = String(request.body).split('\n');
+  // Where there is a release, as in CI and on Vercel, Sentry also sends sessions. Only events are answered from the list.
+  if (JSON.parse(item).type !== 'event') return { statusCode: 200 };
+  tags.push(JSON.parse(event).tags);
   return { statusCode: answers.shift() };
 });
 const env = { NEXT_PUBLIC_SENTRY_DSN: 'http://key@localhost:9/1', NEXT_PUBLIC_FIREBASE_EMULATOR: '1' };
