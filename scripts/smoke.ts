@@ -171,7 +171,7 @@ const stored = (session: Session) => ({
  * Writes the signed-in session into the browser, only on the address that was verified: no
  * redirect, and the page's own origin is looked at by the same script that writes.
  */
-async function writeSession(page: any, base: string, entry: unknown) {
+export async function writeSession(page: any, base: string, entry: unknown) {
   const response = await page.goto(`${base}/api/health`, { timeout: 60_000 });
   if (response?.request().redirectedFrom()) throw new Error(`/api/health redirected to ${new URL(page.url()).origin}, so nothing was written there`);
   await page.evaluate(({ entry, origin }: { entry: unknown; origin: string }) => new Promise((done, fail) => {
