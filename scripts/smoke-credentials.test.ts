@@ -49,7 +49,10 @@ function repository() {
   const repo = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
   writeFileSync(join(repo, 'run.mjs'), `
 import { smoke, LIVE } from ${JSON.stringify(new URL('./smoke.ts', import.meta.url).href)};
+const given = process.env.DEBUG;
 const session = ${JSON.stringify(SESSION)};
+// Read before the smoke starts, which turns the logging off for itself.
+console.log('debugging is ' + (given ?? 'off'));
 const send = async url => url === LIVE + '/api/health' ? Response.json({ status: 'ok', commit: process.env.JULIA_SMOKE_COMMIT })
   : url.includes('signInWithPassword') ? Response.json(session)
   : url.endsWith('/testHousehold/members') ? Response.json({ fields: { emails: { arrayValue: { values: [{ stringValue: session.email }] } } } })
@@ -65,7 +68,6 @@ await smoke(line => console.log(line), process.env.JULIA_SMOKE_REPORTS, {
   }),
 });
 console.log('opaque: ' + JSON.stringify({ ['refresh' + 'Token']: ${JSON.stringify(PRINTED)} }));
-console.log('debugging is ' + (process.env.DEBUG ?? 'off'));
 `);
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=a@b.invalid', '-c', 'user.name=a', ...args], { cwd: repo });
   git('init', '-q');
