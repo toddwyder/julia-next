@@ -8,14 +8,20 @@
 // The password is JULIA_TEST_PASSWORD, or the 1Password item "Julia Test Household".
 //
 // Exit 0: passed. 1: the live site failed a step, which is an incident. 2: could not run, which
-// is not a pass. Each run's report is kept in ~/.local/state/julia-proof/smoke/.
+// is not a pass. Each run's report is kept in ~/.local/state/julia-proof/smoke/, every failure is
+// also a line in smoke.jsonl there, and one after sign-in is reported to the site as the event
+// `recipes smoke failed` (see it with `pnpm observe --axiom --tests`).
+//
+// It refuses, before writing anything, a localhost address aimed at the real Firebase project,
+// and a household that is not exactly the test household.
 //
 // Against a local server and emulators, set the emulator variables the app was started with
 // (NEXT_PUBLIC_FIREBASE_EMULATOR=1 among them); the events are then not looked for.
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
@@ -33,7 +39,7 @@ export type Step = { name: string; run(): Promise<string | void> };
  * Runs the steps in order and stops at the first that throws. A step before `proving` could not
  * run; from there on it is the live site that failed.
  */
-export async function runSteps(prepare: Step[], proving: Step[], say: (line: string) => void): Promise<number> {
+export async function runSteps(prepare: Step[], proving: Step[], say: (line: string) => void, failed: (step: string, exit: number, why: string) => Promise<void> = async () => {}): Promise<number> {
   for (const [steps, exit] of [[prepare, EXIT.couldNotRun], [proving, EXIT.failed]] as const) {
     for (const step of steps) {
       try {
@@ -43,6 +49,7 @@ export async function runSteps(prepare: Step[], proving: Step[], say: (line: str
         const why = (error as Error).message.split('\n')[0];
         say(`${exit === EXIT.failed ? 'FAIL' : 'STOP'}  ${step.name}: ${why}`);
         say(exit === EXIT.failed ? `SMOKE FAILED at "${step.name}". The live site is not proven: treat it as an incident.` : `SMOKE COULD NOT RUN at "${step.name}". This is not a pass.`);
+        await failed(step.name, exit, why);
         return exit;
       }
     }
@@ -56,6 +63,66 @@ const API_KEY = FIREBASE_WEB_CONFIG!.apiKey;
 const AUTH = EMULATED ? `http://${EMULATOR.authHost}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
 const FIRESTORE = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
 const DOCUMENTS = `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents`;
+
+const isLocal = (url: string) => /^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])$/i.test(new URL(url).hostname);
+
+/** Why this address and this Firebase target do not belong together, or null. */
+export function wrongTarget(url: string, emulated: boolean): string | null {
+  let local;
+  try { local = isLocal(url); } catch { return `${url} is not a web address`; }
+  if (local && !emulated) return `${url} is on this machine, but the Firebase target is the real project ${PROJECT}. A local run needs the emulators (NEXT_PUBLIC_FIREBASE_EMULATOR=1 and their addresses).`;
+  if (!local && emulated) return `${url} is not on this machine, but the Firebase target is the emulators.`;
+  return null;
+}
+
+type Call = typeof call;
+
+/** Throws unless the signed-in account is the test account and its household is it alone. */
+export async function verifyTestHousehold(ask: Call, session: { idToken: string; email: string }) {
+  if (session.email !== TEST_EMAIL) throw new Error('the signed-in account is not the test account');
+  const { status, answer } = await ask(`${DOCUMENTS}/testHousehold/members`, { token: session.idToken });
+  const listed = answer.fields?.emails?.arrayValue?.values?.map((value: { stringValue?: string }) => value.stringValue);
+  if (status !== 200 || listed?.length !== 1 || listed[0] !== TEST_EMAIL) throw new Error(`this is not the test household (testHousehold/members answered ${status})`);
+}
+
+const testRecipes = async (ask: Call, token: string) => {
+  const { status, answer } = await ask(`${DOCUMENTS}/testRecipes?pageSize=300`, { token });
+  if (status !== 200) throw new Error(`the test library answered ${status}; are the rules deployed?`);
+  return (answer.documents ?? []) as { name: string; fields: { title?: { stringValue: string } } }[];
+};
+
+/** The only thing the smoke deletes, and only once the household is the test one. */
+export async function emptyTestLibrary(ask: Call, session: { idToken: string; email: string }): Promise<number> {
+  await verifyTestHousehold(ask, session);
+  const before = await testRecipes(ask, session.idToken);
+  for (const doc of before) {
+    if (!/\/documents\/testRecipes\/[^/]+$/.test(doc.name)) throw new Error(`refusing to delete ${doc.name}`);
+    const { status } = await ask(`${FIRESTORE}/v1/${doc.name}`, { method: 'DELETE', token: session.idToken });
+    if (status !== 200) throw new Error(`deleting a test recipe answered ${status}`);
+  }
+  return before.length;
+}
+
+/** Waits for this run's own event: an earlier run of the same commit does not count. */
+export async function awaitRunEvent(query: (apl: string) => Promise<unknown[]>, run: string, { tries = 12, pause = 5000 } = {}) {
+  const apl = `['${AXIOM_DATASET}'] | where column_ifexists("run", "") == "${run}" and column_ifexists("test", "") == "yes" and event == "julia-next.recipes" and action == "import" and outcome == "ok" | limit 1`;
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    if ((await query(apl)).length) return;
+    await new Promise(done => setTimeout(done, pause));
+  }
+  throw new Error(`no tagged "recipes import ok" event of run ${run} arrived`);
+}
+
+/** A step's name as an event code: letters, dashes. */
+export const stepCode = (step: string) => step.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 59) || 'unknown';
+
+const reports = () => process.env.JULIA_SMOKE_REPORTS || join(homedir(), '.local/state/julia-proof/smoke');
+
+async function logFailure(entry: Record<string, unknown>) {
+  const file = join(reports(), 'smoke.jsonl');
+  await mkdir(dirname(file), { recursive: true });
+  await appendFile(file, `${redact(JSON.stringify({ at: new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }) + ' Pacific', ...entry }), secrets)}\n`);
+}
 
 async function password(): Promise<string> {
   const value = process.env.JULIA_TEST_PASSWORD || await onePassword('Julia Test Household', 'password').catch(() => {
@@ -74,7 +141,7 @@ async function call(url: string, { method = 'GET', token, body }: { method?: str
   return { status: response.status, answer: await response.json().catch(() => ({})) as any };
 }
 
-type Session = { idToken: string; refreshToken: string; localId: string };
+type Session = { idToken: string; refreshToken: string; localId: string; email: string };
 async function signIn(secret: string): Promise<Session> {
   const { status, answer } = await call(`${AUTH}/v1/accounts:signInWithPassword?key=${API_KEY}`, {
     method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true },
@@ -96,32 +163,44 @@ const stored = (session: Session) => ({
 
 async function smoke(say: (line: string) => void, shots: string): Promise<number> {
   const base = process.env.JULIA_VERIFY_URL!.replace(/\/$/, '');
-  const local = /^https?:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(base);
+  const local = isLocal(base);
   const commit = process.env.JULIA_SMOKE_COMMIT || execFileSync('git', ['rev-parse', 'origin/main'], { encoding: 'utf8' }).trim();
   const started = Date.now();
   const title = `Smoke shortbread ${commit.slice(0, 8)} ${started}`;
-  say(`address ${base}\ncommit  ${commit}\nproject ${PROJECT}`);
+  // This run's own name, carried by its events.
+  const run = `smoke-${commit.slice(0, 8)}-${started.toString(36)}-${randomBytes(3).toString('hex')}`;
+  say(`address ${base}\ncommit  ${commit}\nproject ${PROJECT}\nrun     ${run}`);
 
   const { chromium } = await import('playwright');
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let page: any;
-  let session: Session;
+  let session: Session | undefined;
   const errors: string[] = [];
   const open = async (path: string) => { await page.goto(`${base}${path}`, { timeout: 60_000 }); };
   const shown = async (locator: any) => { await locator.first().waitFor({ timeout: 90_000 }); };
-  const recipeDocs = async () => {
-    const { status, answer } = await call(`${DOCUMENTS}/testRecipes?pageSize=300`, { token: session.idToken });
-    if (status !== 200) throw new Error(`the test library answered ${status}; are the rules deployed?`);
-    return (answer.documents ?? []) as { name: string; fields: { title?: { stringValue: string } } }[];
+  const failed = async (step: string, exit: number, why: string) => {
+    let reported = false;
+    if (session) {
+      reported = await fetch(`${base}/api/recipe-events`, {
+        method: 'POST', signal: AbortSignal.timeout(30_000),
+        headers: { Authorization: `Bearer ${session.idToken}`, 'Content-Type': 'application/json', 'x-julia-run': run },
+        body: JSON.stringify({ action: 'smoke', outcome: 'failed', code: stepCode(step) }),
+      }).then(response => response.ok, () => false);
+      say(reported ? 'reported to the site as "recipes smoke failed"' : 'the site did not take the failure report');
+    }
+    await logFailure({ run, address: base, commit, step, exit, why, reported });
   };
   try {
     return await runSteps([
       { name: 'sign in to the test household', async run() { session = await signIn(await password()); return TEST_EMAIL; } },
+      { name: 'it is the test household', async run() { await verifyTestHousehold(call, session!); } },
       {
         name: 'start a browser',
         async run() {
           browser = await chromium.launch();
           page = await (await browser.newContext()).newPage();
+          // Only the app's own server is told the run's name.
+          await page.route(`${base}/api/**`, (route: any) => route.continue({ headers: { ...route.request().headers(), 'x-julia-run': run } }));
           page.on('pageerror', (error: Error) => errors.push(error.message));
           page.on('console', (message: any) => { if (message.type() === 'error') errors.push(message.text()); });
         },
@@ -141,23 +220,13 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
         name: 'the wall: the test account cannot read the real household',
         async run() {
           for (const path of ['recipes?pageSize=1', 'household/members']) {
-            const { status } = await call(`${DOCUMENTS}/${path}`, { token: session.idToken });
+            const { status } = await call(`${DOCUMENTS}/${path}`, { token: session!.idToken });
             if (status !== 403) throw new Error(`reading ${path.split('?')[0]} answered ${status}, not 403`);
           }
           return 'recipes and household/members answer 403';
         },
       },
-      {
-        name: 'empty the test library',
-        async run() {
-          const before = await recipeDocs();
-          for (const doc of before) {
-            const { status } = await call(`${FIRESTORE}/v1/${doc.name}`, { method: 'DELETE', token: session.idToken });
-            if (status !== 200) throw new Error(`deleting a test recipe answered ${status}`);
-          }
-          return `${before.length} removed`;
-        },
-      },
+      { name: 'empty the test library', async run() { return `${await emptyTestLibrary(call, session!)} removed`; } },
       {
         name: 'the site opens the test household',
         async run() {
@@ -172,7 +241,7 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
               write.oncomplete = () => { request.result.close(); done(null); };
               write.onerror = () => fail(write.error);
             };
-          }), stored(session));
+          }), stored(session!));
           await open('/recipes');
           await shown(page.getByText(`Signed in as ${TEST_EMAIL}`));
         },
@@ -187,7 +256,7 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
           if (await page.getByTestId('reading-problem').count()) throw new Error(`the AI reading failed: ${await page.getByTestId('reading-problem').innerText()}`);
           await page.getByRole('button', { name: 'Keep', exact: true }).click();
           await page.waitForURL(/\/recipes\/(?!new$|import$)[^/]+$/, { timeout: 60_000 });
-          const kept = (await recipeDocs()).map(doc => doc.fields.title?.stringValue);
+          const kept = (await testRecipes(call, session!.idToken)).map(doc => doc.fields.title?.stringValue);
           if (!kept.includes(title)) throw new Error('the recipe was not stored in the test library');
           return title;
         },
@@ -207,17 +276,12 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
       {
         name: 'the run’s events reached Axiom tagged as tests',
         async run() {
-          if (local || EMULATED) return 'not looked for on a local server';
-          const APL = `['${AXIOM_DATASET}'] | where column_ifexists("test", "") == "yes" and event == "julia-next.recipes" and action == "import" and outcome == "ok" and commit == "${commit}" | limit 1`;
-          for (let attempt = 0; attempt < 12; attempt += 1) {
-            const query = await axiomReader(Math.ceil((Date.now() - started) / 1000) + 30);
-            if ((await query(APL)).length) return 'recipes import ok, test=yes';
-            await new Promise(done => setTimeout(done, 5000));
-          }
-          throw new Error('no tagged "recipes import ok" event arrived within a minute');
+          if (local) return 'not looked for on a local server';
+          await awaitRunEvent(async apl => (await axiomReader(Math.ceil((Date.now() - started) / 1000) + 30))(apl), run);
+          return `recipes import ok, test=yes, run=${run}`;
         },
       },
-    ], say);
+    ], say, failed);
   } finally {
     if (page) await page.screenshot({ path: join(shots, 'last.png') }).catch(() => {});
     await browser?.close();
@@ -268,27 +332,32 @@ async function setup(say: (line: string) => void): Promise<number> {
         if (status !== 200) throw new Error(`answered ${status}; deploy them from main: npx firebase deploy --only firestore:rules --project ${PROJECT}`);
       },
     },
-  ], say);
+  ], say, (step, exit, why) => logFailure({ setup: true, step, exit, why }));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
-  const shots = join(process.env.JULIA_SMOKE_REPORTS || join(homedir(), '.local/state/julia-proof/smoke'), new Date().toISOString().replace(/[:.]/g, '-'));
+  const shots = join(reports(), new Date().toISOString().replace(/[:.]/g, '-'));
   const lines: string[] = [];
   const say = (line: string) => { const safe = redact(line, secrets); lines.push(safe); console.log(safe); };
+  const refuse = async (why: string) => {
+    say(`SMOKE COULD NOT RUN: ${why}`);
+    process.exitCode = EXIT.couldNotRun;
+    await logFailure({ step: 'start', exit: EXIT.couldNotRun, why, address: process.env.JULIA_VERIFY_URL ?? null });
+  };
   try {
+    const url = process.env.JULIA_VERIFY_URL;
+    const wrong = url ? wrongTarget(url, EMULATED) : null;
     if (args.length === 1 && args[0] === '--setup') process.exitCode = await setup(say);
-    else if (args.length || !process.env.JULIA_VERIFY_URL) {
-      say('SMOKE COULD NOT RUN: usage: JULIA_VERIFY_URL=<address> pnpm smoke  |  pnpm smoke --setup');
-      process.exitCode = EXIT.couldNotRun;
-    } else {
+    else if (args.length || !url) await refuse('usage: JULIA_VERIFY_URL=<address> pnpm smoke  |  pnpm smoke --setup');
+    else if (wrong) await refuse(`refused: ${wrong}`);
+    else {
       await mkdir(shots, { recursive: true });
       process.exitCode = await smoke(say, shots);
       await writeFile(join(shots, 'report.txt'), `${lines.join('\n')}\nexit ${process.exitCode}\n`);
       console.log(`report: ${join(shots, 'report.txt')}`);
     }
   } catch (error) {
-    say(`SMOKE COULD NOT RUN: ${(error as Error).message}`);
-    process.exitCode = EXIT.couldNotRun;
+    await refuse((error as Error).message);
   }
 }

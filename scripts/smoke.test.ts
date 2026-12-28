@@ -2,10 +2,15 @@
 // The journey itself is driven for real by `pnpm smoke`.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { runSteps, type Step } from './smoke.ts';
+import { awaitRunEvent, emptyTestLibrary, runSteps, stepCode, type Step } from './smoke.ts';
+import { TEST_EMAIL } from '../lib/test-household.ts';
+import { parseRecipeEvent } from '../lib/recipe-events.ts';
 
 const passes = (name: string): Step => ({ name, run: async () => 'seen' });
 const breaks = (name: string): Step => ({ name, run: async () => { throw new Error('it broke\nat somewhere'); } });
@@ -32,12 +37,84 @@ test('only a run of every step says passed', async () => {
   assert.deepEqual((await run([passes('a')], [passes('b')])), { exit: 0, text: 'ok    a: seen\nok    b: seen\nSMOKE PASSED' });
 });
 
-const command = (args: string[], env: Record<string, string>) => spawnSync(process.execPath, [fileURLToPath(new URL('./smoke.ts', import.meta.url)), ...args], {
-  encoding: 'utf8', env: { PATH: '/nonexistent', HOME: '/nonexistent', JULIA_SMOKE_REPORTS: `/tmp/julia-smoke-test-${process.pid}`, ...env } as unknown as NodeJS.ProcessEnv,
-});
+/** Runs the command with nothing but what is given, and reads the failure lines it wrote. */
+function command(args: string[], env: Record<string, string>) {
+  const reports = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('./smoke.ts', import.meta.url)), ...args], {
+    encoding: 'utf8', env: { PATH: '/nonexistent', HOME: '/nonexistent', JULIA_SMOKE_REPORTS: reports, ...env } as unknown as NodeJS.ProcessEnv,
+  });
+  const file = join(reports, 'smoke.jsonl');
+  const logged = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+  rmSync(reports, { recursive: true, force: true });
+  return { ...run, logged };
+}
 
-test('with no address, or no password, the command ends 2', () => {
+test('a command with no address ends 2 and is logged', () => {
   const none = command([], {});
   assert.equal(none.status, 2, none.stderr);
   assert.match(none.stdout, /SMOKE COULD NOT RUN/);
+  assert.deepEqual(none.logged.map(entry => [entry.step, entry.exit]), [['start', 2]]);
+});
+
+test('a localhost address aimed at the real project is refused before anything is asked of it', () => {
+  for (const url of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000', 'http://0.0.0.0:3000']) {
+    const run = command([], { JULIA_VERIFY_URL: url, JULIA_TEST_PASSWORD: 'not-the-password-at-all', JULIA_SMOKE_COMMIT: 'a'.repeat(40) });
+    assert.equal(run.status, 2, run.stdout);
+    assert.match(run.stdout, /refused: .*real project julia-home-261225/, url);
+    assert.doesNotMatch(run.stdout, /sign in/);
+    assert.equal(run.logged.length, 1);
+  }
+});
+
+test('a failure before sign-in is logged', () => {
+  const run = command([], {
+    JULIA_VERIFY_URL: 'http://127.0.0.1:9', NEXT_PUBLIC_FIREBASE_EMULATOR: '1', NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9',
+    JULIA_TEST_PASSWORD: 'long-enough-password-here', JULIA_SMOKE_COMMIT: 'a'.repeat(40),
+  });
+  assert.equal(run.status, 2, run.stdout);
+  assert.deepEqual(run.logged.map(entry => [entry.step, entry.exit, entry.reported]), [['sign in to the test household', 2, false]]);
+});
+
+test('nothing is deleted unless the household is exactly the test household', async () => {
+  const session = { idToken: 't', email: TEST_EMAIL };
+  const members = (...emails: string[]) => ({ fields: { emails: { arrayValue: { values: emails.map(stringValue => ({ stringValue })) } } } });
+  const world = (list: object, doc = 'projects/p/databases/(default)/documents/testRecipes/r1') => {
+    const methods: string[] = [];
+    const ask = async (url: string, options: { method?: string } = {}) => {
+      methods.push(options.method ?? 'GET');
+      return { status: 200, answer: url.includes('testHousehold') ? list : { documents: [{ name: doc, fields: {} }] } };
+    };
+    return { ask, methods };
+  };
+  for (const [list, who] of [[members('todd@household.test'), session], [members(TEST_EMAIL, 'todd@household.test'), session], [{}, session], [members(TEST_EMAIL), { ...session, email: 'todd@household.test' }]] as const) {
+    const here = world(list);
+    await assert.rejects(emptyTestLibrary(here.ask as never, who), /test (household|account)/);
+    assert.ok(!here.methods.includes('DELETE'));
+  }
+  const real = world(members(TEST_EMAIL), 'projects/p/databases/(default)/documents/recipes/r1');
+  await assert.rejects(emptyTestLibrary(real.ask as never, session), /refusing to delete/);
+  assert.ok(!real.methods.includes('DELETE'));
+  const right = world(members(TEST_EMAIL));
+  assert.equal(await emptyTestLibrary(right.ask as never, session), 1);
+  assert.deepEqual(right.methods, ['GET', 'GET', 'DELETE']);
+});
+
+test('only this run’s own event satisfies the Axiom check', async () => {
+  // Answers a query the way Axiom would for the one clause that tells runs apart.
+  const holding = (...runs: string[]) => async (apl: string) => {
+    const wanted = /column_ifexists\("run", ""\) == "([^"]+)"/.exec(apl)?.[1];
+    return runs.filter(run => !wanted || run === wanted);
+  };
+  const quick = { tries: 2, pause: 0 };
+  await assert.rejects(awaitRunEvent(holding('smoke-earlier'), 'smoke-now', quick), /of run smoke-now/);
+  await awaitRunEvent(holding('smoke-earlier', 'smoke-now'), 'smoke-now', quick);
+});
+
+test('a failed step is told to whoever records it, as a code the site accepts', async () => {
+  const told: unknown[] = [];
+  await runSteps([], [breaks('open it again and start cooking')], () => {}, async (...args) => { told.push(args); });
+  assert.deepEqual(told, [['open it again and start cooking', 1, 'it broke']]);
+  for (const step of ['the run’s events reached Axiom tagged as tests', 'the wall: the test account cannot read the real household']) {
+    assert.ok(parseRecipeEvent({ action: 'smoke', outcome: 'failed', code: stepCode(step) }), stepCode(step));
+  }
 });

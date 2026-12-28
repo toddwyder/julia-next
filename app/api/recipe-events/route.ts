@@ -10,7 +10,10 @@ export async function POST(request: Request) {
   if (!email) return new Response(null, { status: 401 });
   const event = parseRecipeEvent(await request.json().catch(() => null));
   if (!event) return new Response(null, { status: 400 });
-  const result = await recordRecipeEvent(event, undefined, email);
-  console.info(JSON.stringify({ event: 'julia-next.recipe-event', ...event, ...(isTestEmail(email) ? { test: 'yes' } : {}), axiom: result.axiom.status, sentry: result.sentry?.status }));
+  // A smoke run names itself, so that it can find its own events. Nobody else's is taken.
+  const named = request.headers.get('x-julia-run') ?? '';
+  const run = isTestEmail(email) && /^smoke-[a-z0-9-]{1,60}$/.test(named) ? named : undefined;
+  const result = await recordRecipeEvent(event, undefined, email, run);
+  console.info(JSON.stringify({ event: 'julia-next.recipe-event', ...event, ...(isTestEmail(email) ? { test: 'yes' } : {}), ...(run ? { run } : {}), axiom: result.axiom.status, sentry: result.sentry?.status }));
   return new Response(null, { status: 204 });
 }

@@ -1,14 +1,15 @@
-// Fails a pull request whose description has no complete Proof section. It reads the description
-// from GitHub each time, so a rerun sees an edit. Links, the evidence's commit and the review are
+// Fails a pull request whose description has no complete Proof section, or one naming another
+// commit than its head. It reads the description from GitHub each time, so a rerun sees an edit.
+// Links, the run records and the review are
 // judged by `pnpm close-card` after the merge, on the machine that holds the evidence.
 // scripts/check-branch-pr.mjs runs it, in the one CI job that runs on every pull request.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { HOW, isCheck, parseProof } from './proof-plan.ts';
+import { HOW, isCheck, parseProof, sameCommit } from './proof-plan.ts';
 
 /** A dependency bot writes no proof; a person or an agent does. */
-type Pull = { body: string | null; title?: string; head?: { ref?: string }; user?: { type?: string } };
+type Pull = { body: string | null; title?: string; head?: { ref?: string; sha?: string }; user?: { type?: string } };
 
 export async function run({ env = process.env, fetchImpl = fetch, say = console.log as (line: string) => void, root = '.' } = {}): Promise<number> {
   if (env.GITHUB_EVENT_NAME !== 'pull_request') return 0;
@@ -24,6 +25,9 @@ export async function run({ env = process.env, fetchImpl = fetch, say = console.
       return 0;
     }
     const { proof, problems } = parseProof(pull.body ?? '', { title: pull.title, branch: pull.head?.ref });
+    const head = pull.head?.sha?.toLowerCase() ?? '';
+    if (!head) throw new Error('GitHub named no head commit');
+    if (proof.head && !sameCommit(proof.head, head)) problems.push({ rule: 'head-mismatch', message: `The Proof section names ${proof.head.slice(0, 8)}, but this pull request's head is ${head.slice(0, 8)}. Make the evidence again and edit the description.` });
     for (const check of proof.checks.filter(one => isCheck(one.path))) {
       const source = await readFile(join(root, check.path), 'utf8').catch(() => null);
       if (source === null) problems.push({ rule: 'recurrence', message: `${check.path} does not exist.` });

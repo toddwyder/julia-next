@@ -44,5 +44,7 @@ test('a failed save goes to Axiom and Sentry; a good one goes only to Axiom', as
   // The test household's failure on production: tagged, and nothing for a builder in Sentry.
   const smoke = await recordRecipeEvent({ action: 'import', outcome: 'failed' }, { ...options, env: { ...options.env, VERCEL_ENV: 'production' } }, 'julia-smoke@julia-test.invalid');
   assert.deepEqual([smoke, axiom.at(-1).test, sentry.length], [{ axiom: { status: 'sent' } }, 'yes', 1]);
+  await recordRecipeEvent({ action: 'import', outcome: 'ok' }, options, undefined, 'smoke-run-9');
+  assert.equal(axiom.at(-1).run, 'smoke-run-9');
   assert.deepEqual(sentry[0].context.tags, { route: '/api/recipe-events', routeType: 'route' });
 });

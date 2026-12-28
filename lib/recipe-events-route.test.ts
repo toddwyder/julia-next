@@ -36,8 +36,8 @@ async function account(action: string, { email }: { email: string }): Promise<{ 
   return response.json();
 }
 
-const report = (authorization?: string, body = '{"action":"save","outcome":"ok"}') => POST(new Request('http://julia.example/api/recipe-events', {
-  method: 'POST', headers: authorization ? { authorization } : {}, body,
+const report = (authorization?: string, body = '{"action":"save","outcome":"ok"}', run?: string) => POST(new Request('http://julia.example/api/recipe-events', {
+  method: 'POST', headers: { ...(authorization ? { authorization } : {}), ...(run ? { 'x-julia-run': run } : {}) }, body,
 }));
 
 test('a report is taken only from a signed-in browser, and only with allowed fields', async t => {
@@ -62,9 +62,12 @@ test('an address nobody verified, as a self-made password account has, cannot re
 test('the route knows the test household’s reports and marks them', async t => {
   const token = await issuedToken(TEST_EMAIL);
   const logged = t.mock.method(console, 'info', () => {});
-  assert.equal((await report(`Bearer ${token}`)).status, 204);
+  assert.equal((await report(`Bearer ${token}`, '{"action":"smoke","outcome":"failed","code":"cook"}', 'smoke-abc-1')).status, 204);
   const line = JSON.parse(String(logged.mock.calls[0].arguments[0]));
-  assert.equal(line.test, 'yes');
+  assert.deepEqual([line.test, line.run, line.action], ['yes', 'smoke-abc-1', 'smoke']);
+  // Only the test household names a run.
+  assert.equal((await report(`Bearer ${await issuedToken('cook@household.test')}`, undefined, 'smoke-abc-2')).status, 204);
+  assert.equal(JSON.parse(String(logged.mock.calls[1].arguments[0])).run, undefined);
 });
 
 // Vercel's runtime cannot require() an ES module, which some server packages still try.

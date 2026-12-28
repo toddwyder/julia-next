@@ -13,8 +13,9 @@ Head: <!-- the full commit the evidence was made at; it must be the head that ge
      on the server. Passing tests are not this. -->
 
 ### Evidence
-<!-- One file or link per line, as "- /full/path" or "- https://...". Raw output a script wrote,
-     not retyped. Each must name the Head commit, in its file name or inside. -->
+<!-- One file per line, as "- /full/path". Each is a run record made by
+     `pnpm proof-run [--file <what it wrote>] -- <command>` at the Head commit, or a file such a
+     record lists. Retyped or hand-made files are refused. -->
 
 Made by: <!-- the command that produced it -->
 
@@ -29,8 +30,5 @@ Made by: <!-- the command that produced it -->
      (add --tests for one you caused). If there is truly none: "No event: why". -->
 
 ### Recurrence check
-<!-- For a bug fix: the check in code that would catch it again, as early as possible, one per line,
-     "- path/to/file.test.ts :: test name", then the check failing on the broken code. Otherwise the
-     line: Not a bug fix -->
-
-Red when broken: <!-- /full/path or link to that failing output; it names the Head commit -->
+<!-- For a bug fix: "- path/to/file.test.ts :: test name". The gate runs it itself: it must pass at
+     the merged head and fail with your changes put back. Otherwise the line: Not a bug fix -->

@@ -3,8 +3,16 @@
 //   pnpm close-card JUL-507            check, post the proof to the card, mark it Complete
 //   pnpm close-card JUL-507 --check    check only; Linear is not touched
 //   pnpm close-card --pr 813           check one merged pull request, whatever its card
-//   pnpm close-card --audit [--days 14] [--cards JUL-1,JUL-2] [--reopen]
+//   pnpm close-card --audit [--days 14] [--cards JUL-1,JUL-2]
 //                                      list Complete cards whose proof does not pass
+//   pnpm close-card --audit --reopen --cards JUL-1,JUL-2
+//                                      move those of them back to started
+//
+// What it checks: every part of the Proof section is there; the evidence is run records made by
+// `pnpm proof-run` at the merged head (and files they list, unchanged); no link or file is dead; a
+// bug fix's test passes at the head and fails with the fix put back, which the gate runs itself;
+// and a passing review by another GitHub account. It cannot show that a run record was not
+// written by hand, or that the evidence proves what the words say: that is the reviewer's job.
 //
 // Exit 0: proven (and closed, unless --check). 1: refused. 2: could not check or could not write,
 // which is not a pass. Every verdict is also appended to JULIA_CLOSE_CARD_LOG
@@ -19,17 +27,20 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { CARD, isCheck, isUrl, parseProof, proofLinks, reviewProblems, sameCommit, showsFailure, type Problem, type Proof, type Review } from './proof-plan.ts';
+import { CARD, isCheck, isUrl, parseProof, proofLinks, reviewProblems, sameCommit, type Problem, type Proof, type Review } from './proof-plan.ts';
 import { redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
+import { runAtBase, runnable, type CheckResult, type CheckRun } from './proof-check-run.ts';
+import { parseRecord, producer, RECORD_SUFFIX, sha256, type RunRecord } from './proof-record.ts';
 
 export const EXIT = { proven: 0, refused: 1, couldNotCheck: 2 } as const;
 
-export const USAGE = 'usage: pnpm close-card JUL-n [--check]  |  --pr <number>  |  --audit [--days 14] [--cards JUL-1,JUL-2] [--reopen]';
+export const USAGE = 'usage: pnpm close-card JUL-n [--check]  |  --pr <number>  |  --audit [--days 14] [--cards JUL-1,JUL-2]  |  --audit --reopen --cards JUL-1,JUL-2';
 
 export type PullRequest = {
   number: number; title: string; url: string; body: string; headRefName: string; headRefOid: string;
-  mergedAt: string | null; comments: Review[];
+  mergedAt: string | null; comments: Review[]; author?: { login?: string } | null;
+  mergeCommit?: { oid: string } | null;
 };
 
 export type LinearCard = { id: string; identifier: string; stateType: string; comments: string[]; states: { id: string; name: string; type: string; position: number }[] };
@@ -47,6 +58,8 @@ export type Deps = {
   fetch: typeof fetch;
   /** A repository file as it was at a commit, or null when it was not there. */
   repoFile(commit: string, path: string): Promise<string | null>;
+  /** Runs a test at the head and again with the pull request's changes put back. */
+  runCheck(pull: PullRequest, check: CheckRun): Promise<CheckResult>;
   linear(): Promise<Linear>;
   say(line: string): void;
   log(entry: Record<string, unknown>): Promise<void>;
@@ -102,9 +115,28 @@ export type Verdict = {
   problems: Problem[];
   /** Things that stopped the check from being made, which are not the builder's fault. */
   unsure: Problem[];
+  /** The gate's own runs of a bug fix's tests. */
+  runs?: ({ check: string } & CheckResult)[];
 };
 
+/** A record counts when the run it describes was of this head, of this repository's own code, and ended well. */
+async function recordProblems(run: RunRecord, head: string, deps: Deps, unsure: Problem[]): Promise<string[]> {
+  const problems: string[] = [];
+  if (run.head.toLowerCase() !== head) problems.push(`is a run at ${run.head.slice(0, 8)}, not the merged head ${head.slice(0, 8)}`);
+  if (run.exit !== 0) problems.push(`is a run that failed (exit ${run.exit})`);
+  const made = producer(run.command);
+  try {
+    const source = made && await deps.repoFile(head, 'script' in made ? 'package.json' : made.file);
+    const known = !!made && source != null && (!('script' in made) || !!JSON.parse(source).scripts?.[made.script]);
+    if (!known) problems.push(`ran "${run.command.join(' ')}", which is not this repository's code at the merged head`);
+  } catch (error) {
+    unsure.push({ rule: 'record-unchecked', message: `The command of a run record could not be checked: ${(error as Error).message}` });
+  }
+  return problems;
+}
+
 export async function judge(pull: PullRequest, card: string | null, deps: Deps): Promise<Verdict> {
+  const verdictRuns: NonNullable<Verdict['runs']> = [];
   const { proof, problems } = parseProof(pull.body, { title: pull.title, branch: pull.headRefName });
   const unsure: Problem[] = [];
   const head = pull.headRefOid.toLowerCase();
@@ -112,38 +144,53 @@ export async function judge(pull: PullRequest, card: string | null, deps: Deps):
   if (card && proof.card && proof.card !== card) problems.push({ rule: 'wrong-card', message: `The Proof section is for ${proof.card}, not ${card}.` });
   if (proof.head && !sameCommit(proof.head, head)) problems.push({ rule: 'head-mismatch', message: `The Proof section names ${proof.head.slice(0, 8)}, but the merged head is ${head.slice(0, 8)}.` });
 
-  const short = head.slice(0, 8);
-  const links = new Set([...proof.evidence.filter(isUrl), ...proofLinks(pull.body)].filter(url => url !== proof.red));
-  for (const target of new Set([...proof.evidence, ...links])) {
-    const found = isUrl(target) ? await fetchLink(target, deps) : await readEvidenceFile(target);
-    if (found.state === 'dead') problems.push({ rule: 'dead-link', message: `${target} ${found.why}.` });
-    else if (found.state === 'unsure') unsure.push({ rule: 'link-unchecked', message: `${target} ${found.why}.` });
-    else if (proof.evidence.includes(target) && !target.toLowerCase().includes(short) && !found.bytes.toString('latin1').toLowerCase().includes(short)) {
-      problems.push({ rule: 'evidence-head', message: `${target} does not name the merged head ${short}, in its name or inside.` });
-    }
+  const found = new Map<string, Fetched>();
+  for (const target of new Set([...proof.evidence, ...proofLinks(pull.body)])) {
+    const got = isUrl(target) ? await fetchLink(target, deps) : await readEvidenceFile(target);
+    found.set(target, got);
+    if (got.state === 'dead') problems.push({ rule: 'dead-link', message: `${target} ${got.why}.` });
+    else if (got.state === 'unsure') unsure.push({ rule: 'link-unchecked', message: `${target} ${got.why}.` });
   }
+
+  const listed = new Map<string, string>();
+  const records = new Set<string>();
+  let read = true;
+  for (const target of proof.evidence.filter(one => one.endsWith(RECORD_SUFFIX) && !isUrl(one))) {
+    const got = found.get(target)!;
+    if (got.state !== 'alive') { read = false; continue; }
+    records.add(target);
+    const run = parseRecord(got.bytes.toString('utf8'));
+    if (typeof run === 'string') { problems.push({ rule: 'record', message: `${target} ${run}.` }); continue; }
+    for (const problem of await recordProblems(run, head, deps, unsure)) problems.push({ rule: 'record', message: `${target} ${problem}.` });
+    for (const file of run.files) listed.set(file.path, file.sha256);
+  }
+  for (const target of proof.evidence) {
+    if (records.has(target)) continue;
+    const got = found.get(target);
+    if (got?.state !== 'alive') continue;
+    const expected = listed.get(target);
+    if (!expected) problems.push({ rule: 'unrecorded', message: `${target} is in no run record, so nothing says a run at ${head.slice(0, 8)} made it. Run it through \`pnpm proof-run\`.` });
+    else if (sha256(got.bytes) !== expected) problems.push({ rule: 'record', message: `${target} is not the file its run record wrote: it was changed.` });
+  }
+  if (proof.evidence.length && !records.size && read) problems.push({ rule: 'no-record', message: `The evidence names no run record (a ${RECORD_SUFFIX} file from \`pnpm proof-run\`).` });
+
   for (const check of proof.checks.filter(one => isCheck(one.path))) {
     try {
       const source = await deps.repoFile(head, check.path);
       if (source === null) problems.push({ rule: 'recurrence', message: `${check.path} does not exist at the merged head.` });
       else if (check.name && !source.includes(check.name)) problems.push({ rule: 'recurrence', message: `${check.path} has no check named "${check.name}" at the merged head.` });
+      else if (check.name && runnable(check.path)) {
+        const result = await deps.runCheck(pull, check);
+        verdictRuns.push({ check: `${check.path} :: ${check.name}`, ...result });
+        if (!result.ok) problems.push({ rule: 'red', message: `${check.path} :: ${check.name} ${result.why}.` });
+      }
     } catch (error) {
-      unsure.push({ rule: 'recurrence-unchecked', message: `${check.path} could not be read from GitHub: ${(error as Error).message}` });
+      unsure.push({ rule: 'recurrence-unchecked', message: `${check.path} could not be checked: ${(error as Error).message}` });
     }
   }
-  if (proof.red) {
-    const found = isUrl(proof.red) ? await fetchLink(proof.red, deps) : await readEvidenceFile(proof.red);
-    if (found.state === 'dead') problems.push({ rule: 'dead-link', message: `${proof.red} ${found.why}.` });
-    else if (found.state === 'unsure') unsure.push({ rule: 'link-unchecked', message: `${proof.red} ${found.why}.` });
-    else {
-      const text = found.bytes.toString('utf8');
-      if (!proof.red.toLowerCase().includes(short) && !text.toLowerCase().includes(short)) problems.push({ rule: 'evidence-head', message: `${proof.red} does not name the merged head ${short}, in its name or inside.` });
-      if (!showsFailure(text)) problems.push({ rule: 'red', message: `${proof.red} shows no failing check.` });
-    }
-  }
-  problems.push(...reviewProblems(pull.comments, head));
+  problems.push(...reviewProblems(pull.comments, head, pull.author?.login ?? ''));
   const exit = problems.length ? EXIT.refused : unsure.length ? EXIT.couldNotCheck : EXIT.proven;
-  return { exit, card: card ?? proof.card, pull, proof, problems, unsure };
+  return { exit, card: card ?? proof.card, pull, proof, problems, unsure, runs: verdictRuns };
 }
 
 const pacific = (at: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' }).format(at) + ' Pacific';
@@ -156,7 +203,7 @@ async function record(verdict: Verdict, deps: Deps) {
   for (const problem of unsure) deps.say(`  unsure  [${problem.rule}] ${problem.message}`);
   await deps.log({
     at: pacific(deps.now()), card, pr: pull?.number ?? null, head: pull?.headRefOid ?? null, verdict: word,
-    rules: problems.map(problem => problem.rule), unsure: unsure.map(problem => problem.rule), evidence: proof?.evidence ?? [],
+    rules: problems.map(problem => problem.rule), unsure: unsure.map(problem => problem.rule), evidence: proof?.evidence ?? [], runs: verdict.runs ?? [],
   });
 }
 
@@ -184,7 +231,7 @@ export function proofComment(verdict: Verdict): string {
     `### Evidence\n${proof!.evidence.map(found => `- ${found}`).join('\n')}\n\nMade by: \`${proof!.madeBy}\``,
     `### Not proven\n${proof!.notProven}`,
     `### Observability\n${proof!.observability}`,
-    `### Recurrence check\n${proof!.checks.length ? `${proof!.checks.map(check => `- ${check.path}${check.name ? ` :: ${check.name}` : ''}`).join('\n')}\n\nRed when broken: ${proof!.red}` : 'Not a bug fix'}`,
+    `### Recurrence check\n${proof!.checks.length ? `${proof!.checks.map(check => `- ${check.path}${check.name ? ` :: ${check.name}` : ''}`).join('\n')}\n\n${(verdict.runs ?? []).map(run => `- the gate ran ${run.check}: ${run.why}`).join('\n')}` : 'Not a bug fix'}`,
     review.body.trim().replace(/^## /, '### '),
     '_Reopen the card if this does not show it._',
   ].join('\n\n');
@@ -238,6 +285,7 @@ async function audit(command: { days: number; cards: string[]; reopen: boolean }
     } catch (error) {
       unchecked += 1;
       deps.say(`  could not reopen ${card}: ${(error as Error).message}`);
+      await deps.log({ at: pacific(deps.now()), card, verdict: 'NOT REOPENED', rules: ['linear'], why: (error as Error).message });
     }
   }
   deps.say(`\n${cards.length} Complete card(s) read, ${lacking.length} without proof${lacking.length ? `: ${lacking.join(', ')}` : ''}, ${unchecked} not checked.`);
@@ -247,14 +295,24 @@ async function audit(command: { days: number; cards: string[]; reopen: boolean }
 export async function run(args: string[], deps: Deps): Promise<number> {
   const rest = args.filter(arg => arg !== '--');
   const flag = (name: string) => rest.includes(name) && !!rest.splice(rest.indexOf(name), 1);
-  const option = (name: string) => rest.includes(name) ? rest.splice(rest.indexOf(name), 2)[1] ?? '' : undefined;
-  const usage = () => { deps.say(USAGE); return EXIT.couldNotCheck; };
+  // An option with no value is a mistake, never an empty list, which would mean every card.
+  const option = (name: string) => {
+    if (!rest.includes(name)) return undefined;
+    const [, value] = rest.splice(rest.indexOf(name), 2);
+    return value && !value.startsWith('-') ? value : '';
+  };
+  const usage = async () => {
+    deps.say(USAGE);
+    await deps.log({ at: pacific(deps.now()), verdict: 'COULD NOT CHECK', rules: ['usage'], args });
+    return EXIT.couldNotCheck;
+  };
 
   if (flag('--audit')) {
     const reopen = flag('--reopen');
     const days = option('--days') ?? '14';
-    const cards = option('--cards')?.toUpperCase().split(',').filter(Boolean) ?? [];
-    if (rest.length || !/^[1-9]\d*$/.test(days) || !cards.every(card => CARD.test(card))) return usage();
+    const named = option('--cards');
+    const cards = named?.toUpperCase().split(',') ?? [];
+    if (rest.length || !/^[1-9]\d*$/.test(days) || !cards.every(card => CARD.test(card)) || (reopen && !cards.length)) return usage();
     return audit({ days: Number(days), cards, reopen }, deps);
   }
   const number = option('--pr');
@@ -288,7 +346,7 @@ async function repoFile(commit: string, path: string): Promise<string | null> {
   }
 }
 
-const FIELDS = 'number,title,url,body,headRefName,headRefOid,mergedAt,comments';
+const FIELDS = 'number,title,url,body,headRefName,headRefOid,mergedAt,comments,author,mergeCommit';
 
 async function gh(args: string[]) {
   const { stdout } = await promisify(execFile)('gh', args, { maxBuffer: 32 * 1024 * 1024, timeout: 60_000 });
@@ -341,6 +399,7 @@ export function realDeps(env = process.env): Deps {
     pull: number => gh(['pr', 'view', String(number), '--json', FIELDS]),
     fetch,
     repoFile,
+    runCheck: (pull, check) => runAtBase(process.cwd(), pull.headRefOid, pull.mergeCommit?.oid ? `${pull.mergeCommit.oid}^1` : 'origin/main', check),
     linear: linearClient,
     say: line => console.log(redact(line, secrets)),
     async log(entry) {
@@ -356,6 +415,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = await run(process.argv.slice(2), realDeps());
   } catch (error) {
     console.error(`COULD NOT CHECK  ${redact((error as Error).message, secrets)}`);
+    await realDeps().log({ at: pacific(Date.now()), verdict: 'COULD NOT CHECK', rules: ['crashed'], why: (error as Error).message }).catch(() => {});
     process.exitCode = EXIT.couldNotCheck;
   }
 }

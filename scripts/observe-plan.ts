@@ -171,7 +171,7 @@ export function formatCounts(counts: Row[]): string {
   ).join('\n');
 }
 
-const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'ms', 'ingredients', 'steps', 'flags', 'stage', 'status', 'commit', 'test'];
+const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'ms', 'ingredients', 'steps', 'flags', 'stage', 'status', 'commit', 'test', 'run'];
 
 /** The newest `each` events of every event name, with the named fields only. */
 export function formatLatest(events: Row[], each = 3): string {

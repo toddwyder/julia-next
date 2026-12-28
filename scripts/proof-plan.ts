@@ -17,8 +17,6 @@ export type Proof = {
   observability: string;
   /** For a bug fix, the checks in code that would catch it again. Empty when it says it is not one. */
   checks: { path: string; name: string }[];
-  /** Output of those checks failing on the broken code. */
-  red: string;
 };
 
 const SECTIONS = {
@@ -78,12 +76,9 @@ export const isBugFix = (title: string, branch = '') => /^\s*(fix|bug|hotfix)\b/
 /** What CI runs: a test file, or a repository check. Prose and helpers catch nothing. */
 export const isCheck = (path: string) => /\.(test|spec)\.[cm]?[jt]sx?$|\.e2e\.ts$|^scripts\/check-[^/]+\.(ts|mjs)$/.test(path) && !path.startsWith('/') && !path.includes('..');
 
-/** Output in which a check failed: node's test runner, e2e, TAP and our own checks. */
-export const showsFailure = (text: string) => /✖|^not ok |\b(?:ℹ|#) fail [1-9]|\b[1-9]\d* failed\b|^(?:FAIL|REFUSED)\b|::error/m.test(text);
-
 export function parseProof(body: string, pull: { title?: string; branch?: string } = {}): { proof: Proof; problems: Problem[] } {
   const problems: Problem[] = [];
-  const proof: Proof = { card: '', head: '', madeBy: '', action: '', evidence: [], why: '', notProven: '', observability: '', checks: [], red: '' };
+  const proof: Proof = { card: '', head: '', madeBy: '', action: '', evidence: [], why: '', notProven: '', observability: '', checks: [] };
   const section = headed(uncommented(body).split('\n'), 2).get('proof');
   const missing = (rule: string, message: string) => problems.push({ rule, message });
   if (!section) {
@@ -129,7 +124,6 @@ export function parseProof(body: string, pull: { title?: string; branch?: string
     const [path, ...name] = line.replace(/^\s*[-*]\s+/, '').split('::');
     return { path: path.trim().replace(/^`(.*)`$/, '$1'), name: name.join('::').trim().replace(/^`(.*)`$/, '$1') };
   }).filter(check => !blank(check.path));
-  proof.red = field(recurrence, 'Red when broken');
   const fix = isBugFix(pull.title ?? '', pull.branch);
   if (!proof.checks.length && !(notABug && !fix)) {
     missing('recurrence', fix && notABug
@@ -139,7 +133,9 @@ export function parseProof(body: string, pull: { title?: string; branch?: string
   for (const check of proof.checks) {
     if (!isCheck(check.path)) missing('recurrence', `${check.path} is not a check CI runs (a test file or scripts/check-*), so it would catch nothing.`);
   }
-  if (proof.checks.length && blank(proof.red)) missing('red', `"### ${SECTIONS.recurrence}" needs "Red when broken: <file or link>", the check failing on the broken code.`);
+  if (proof.checks.length && !proof.checks.some(check => /\.test\.(ts|mjs|js)$/.test(check.path) && check.name)) {
+    missing('recurrence', `"### ${SECTIONS.recurrence}" needs at least one "- <file>.test.ts :: <test name>", which the gate can run itself.`);
+  }
 
   return { proof, problems };
 }
@@ -155,14 +151,19 @@ export function proofLinks(body: string): string[] {
   return [...new Set(found.map(url => url.replace(/[.,;:]+$/, '')))];
 }
 
-export type Review = { body: string; createdAt: string };
+export type Review = { body: string; createdAt: string; author?: { login?: string } | null };
 
-/** The newest "## Proof review" comment decides: a later fail takes back an earlier pass. */
-export function reviewProblems(comments: Review[], head: string): Problem[] {
-  const reviews = comments
+/**
+ * The newest "## Proof review" comment by someone other than the pull request's author decides: a
+ * later fail takes back an earlier pass, and nobody passes their own work.
+ */
+export function reviewProblems(comments: Review[], head: string, author: string): Problem[] {
+  const all = comments
     .map(comment => ({ ...comment, section: headed(uncommented(comment.body).split('\n'), 2).get('proof review') }))
     .filter(comment => comment.section)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const reviews = all.filter(comment => author && comment.author?.login && comment.author.login !== author);
+  if (all.length && !reviews.length) return [{ rule: 'review-author', message: `The only proof review is by the pull request's own author (${author || 'unknown'}), or by nobody GitHub names. It has to come from another account.` }];
   const last = reviews.at(-1)?.section;
   if (!last) return [{ rule: 'review', message: 'No proof review: a reviewer other than the builder must comment "## Proof review" with "Verdict:" and "Head:" lines.' }];
   const verdict = field(last, 'Verdict').toLowerCase();
