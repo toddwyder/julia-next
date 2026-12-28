@@ -1,0 +1,328 @@
+// `pnpm close-card` is how a card is marked Complete. It reads the Proof section of the card's
+// merged pull request and refuses when it cannot stand behind it.
+//   pnpm close-card JUL-507            check, post the proof to the card, mark it Complete
+//   pnpm close-card JUL-507 --check    check only; Linear is not touched
+//   pnpm close-card --pr 813           check one merged pull request, whatever its card
+//   pnpm close-card --audit [--days 14] [--cards JUL-1,JUL-2] [--reopen]
+//                                      list Complete cards whose proof does not pass
+//
+// Exit 0: proven (and closed, unless --check). 1: refused. 2: could not check or could not write,
+// which is not a pass. Every verdict is also appended to JULIA_CLOSE_CARD_LOG
+// (~/.local/state/julia-proof/close-card.jsonl).
+//
+// Evidence files are read on the machine this runs on. Linear is reached with LINEAR_API_KEY, or
+// the 1Password item "Julia Linear".
+import { execFile } from 'node:child_process';
+import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+import { CARD, isUrl, parseProof, proofLinks, reviewProblems, sameCommit, type Problem, type Proof, type Review } from './proof-plan.ts';
+import { redact } from './observe-plan.ts';
+import { onePassword, secrets } from './observe-read.ts';
+
+export const EXIT = { proven: 0, refused: 1, couldNotCheck: 2 } as const;
+
+export const USAGE = 'usage: pnpm close-card JUL-n [--check]  |  --pr <number>  |  --audit [--days 14] [--cards JUL-1,JUL-2] [--reopen]';
+
+export type PullRequest = {
+  number: number; title: string; url: string; body: string; headRefName: string; headRefOid: string;
+  mergedAt: string | null; comments: Review[];
+};
+
+export type LinearCard = { id: string; identifier: string; stateType: string; comments: string[]; states: { id: string; name: string; type: string; position: number }[] };
+
+export type Linear = {
+  card(identifier: string): Promise<LinearCard>;
+  completedSince(iso: string): Promise<string[]>;
+  comment(cardId: string, body: string): Promise<void>;
+  move(cardId: string, stateId: string): Promise<void>;
+};
+
+export type Deps = {
+  pulls(card: string): Promise<PullRequest[]>;
+  pull(number: number): Promise<PullRequest>;
+  fetch: typeof fetch;
+  linear(): Promise<Linear>;
+  say(line: string): void;
+  log(entry: Record<string, unknown>): Promise<void>;
+  now(): number;
+};
+
+/** The merged pull request that is this card's: named in its title, branch or Proof. */
+export function cardPull(card: string, pulls: PullRequest[]): PullRequest | undefined {
+  const named = new RegExp(`\\b${card}(?!\\d)`, 'i');
+  return pulls
+    .filter(pull => pull.mergedAt && (named.test(pull.title) || named.test(pull.headRefName) || parseProof(pull.body).proof.card === card))
+    .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!))[0];
+}
+
+/** `alive` holds the content; `dead` is gone for good; `unsure` could not be asked. */
+type Fetched = { state: 'alive'; bytes: Buffer } | { state: 'dead' | 'unsure'; why: string };
+
+async function fetchLink(url: string, deps: Deps): Promise<Fetched> {
+  try {
+    const response = await deps.fetch(url, { signal: AbortSignal.timeout(20_000), redirect: 'follow' });
+    if (response.ok) {
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return bytes.length ? { state: 'alive', bytes } : { state: 'dead', why: 'answers with nothing' };
+    }
+    await response.body?.cancel();
+    return { state: response.status === 404 || response.status === 410 ? 'dead' : 'unsure', why: `answered ${response.status}` };
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    return code === 'ENOTFOUND' ? { state: 'dead', why: 'has no such site' } : { state: 'unsure', why: 'did not answer' };
+  }
+}
+
+async function readEvidenceFile(path: string): Promise<Fetched> {
+  if (!isAbsolute(path)) return { state: 'dead', why: 'is not a full path or a web address' };
+  try {
+    const found = await stat(path);
+    if (found.isDirectory()) return { state: 'dead', why: 'is a folder; list each file' };
+    if (!found.size) return { state: 'dead', why: 'is empty' };
+    if (found.size > 25 * 1024 * 1024) return { state: 'unsure', why: 'is over 25 MB' };
+    return { state: 'alive', bytes: await readFile(path) };
+  } catch (error) {
+    return (error as { code?: string }).code === 'ENOENT'
+      ? { state: 'dead', why: 'does not exist on this machine' }
+      : { state: 'unsure', why: 'could not be read' };
+  }
+}
+
+export type Verdict = {
+  exit: number;
+  card: string;
+  pull: PullRequest | null;
+  proof: Proof | null;
+  problems: Problem[];
+  /** Things that stopped the check from being made, which are not the builder's fault. */
+  unsure: Problem[];
+};
+
+export async function judge(pull: PullRequest, card: string | null, deps: Deps): Promise<Verdict> {
+  const { proof, problems } = parseProof(pull.body);
+  const unsure: Problem[] = [];
+  const head = pull.headRefOid.toLowerCase();
+  if (!pull.mergedAt) problems.push({ rule: 'not-merged', message: `Pull request #${pull.number} is not merged.` });
+  if (card && proof.card && proof.card !== card) problems.push({ rule: 'wrong-card', message: `The Proof section is for ${proof.card}, not ${card}.` });
+  if (proof.head && !sameCommit(proof.head, head)) problems.push({ rule: 'head-mismatch', message: `The Proof section names ${proof.head.slice(0, 8)}, but the merged head is ${head.slice(0, 8)}.` });
+
+  const short = head.slice(0, 8);
+  const links = new Set([...proof.evidence.filter(isUrl), ...proofLinks(pull.body)]);
+  for (const target of new Set([...proof.evidence, ...links])) {
+    const found = isUrl(target) ? await fetchLink(target, deps) : await readEvidenceFile(target);
+    if (found.state === 'dead') problems.push({ rule: 'dead-link', message: `${target} ${found.why}.` });
+    else if (found.state === 'unsure') unsure.push({ rule: 'link-unchecked', message: `${target} ${found.why}.` });
+    else if (proof.evidence.includes(target) && !target.toLowerCase().includes(short) && !found.bytes.toString('latin1').toLowerCase().includes(short)) {
+      problems.push({ rule: 'evidence-head', message: `${target} does not name the merged head ${short}, in its name or inside.` });
+    }
+  }
+  problems.push(...reviewProblems(pull.comments, head));
+  const exit = problems.length ? EXIT.refused : unsure.length ? EXIT.couldNotCheck : EXIT.proven;
+  return { exit, card: card ?? proof.card, pull, proof, problems, unsure };
+}
+
+const pacific = (at: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' }).format(at) + ' Pacific';
+
+async function record(verdict: Verdict, deps: Deps) {
+  const { card, pull, exit, problems, unsure, proof } = verdict;
+  const word = exit === EXIT.proven ? 'PROVEN' : exit === EXIT.refused ? 'REFUSED' : 'COULD NOT CHECK';
+  deps.say(`${word}  ${card || '(no card)'}${pull ? `  pull request #${pull.number}, merged head ${pull.headRefOid.slice(0, 8)}` : ''}`);
+  for (const problem of problems) deps.say(`  refused [${problem.rule}] ${problem.message}`);
+  for (const problem of unsure) deps.say(`  unsure  [${problem.rule}] ${problem.message}`);
+  await deps.log({
+    at: pacific(deps.now()), card, pr: pull?.number ?? null, head: pull?.headRefOid ?? null, verdict: word,
+    rules: problems.map(problem => problem.rule), unsure: unsure.map(problem => problem.rule), evidence: proof?.evidence ?? [],
+  });
+}
+
+async function cardVerdict(card: string, deps: Deps): Promise<Verdict> {
+  try {
+    const pull = cardPull(card, await deps.pulls(card));
+    if (!pull) return { exit: EXIT.refused, card, pull: null, proof: null, unsure: [], problems: [{ rule: 'no-pull', message: `No merged pull request names ${card} in its title, branch or Proof section.` }] };
+    return await judge(pull, card, deps);
+  } catch (error) {
+    return { exit: EXIT.couldNotCheck, card, pull: null, proof: null, problems: [], unsure: [{ rule: 'github', message: `GitHub could not be read: ${(error as Error).message}` }] };
+  }
+}
+
+/** Marks the lines of a comment so that a rerun does not post it twice. */
+const marker = (head: string) => `close-card proof ${head}`;
+
+export function proofComment(verdict: Verdict): string {
+  const { pull, proof } = verdict;
+  const review = [...pull!.comments].filter(comment => /^## +Proof review/im.test(comment.body)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+  return [
+    `**Proof that this card is done** (${marker(pull!.headRefOid)})`,
+    `Pull request: ${pull!.url}`,
+    `### Why this proves it is done\n${proof!.why}`,
+    `### What was really done\n${proof!.action}`,
+    `### Evidence\n${proof!.evidence.map(found => `- ${found}`).join('\n')}\n\nMade by: \`${proof!.madeBy}\``,
+    `### Not proven\n${proof!.notProven}`,
+    `### Observability\n${proof!.observability}`,
+    review.body.trim().replace(/^## /, '### '),
+    '_Reopen the card if this does not show it._',
+  ].join('\n\n');
+}
+
+async function close(verdict: Verdict, deps: Deps): Promise<number> {
+  try {
+    const linear = await deps.linear();
+    const card = await linear.card(verdict.card);
+    const done = card.states.filter(state => state.type === 'completed').sort((a, b) => a.position - b.position)[0];
+    if (!done) throw new Error('the team has no completed state');
+    if (!card.comments.some(body => body.includes(marker(verdict.pull!.headRefOid)))) await linear.comment(card.id, proofComment(verdict));
+    if (card.stateType !== 'completed') await linear.move(card.id, done.id);
+    deps.say(`Closed ${verdict.card}: the proof is on the card and it is ${done.name}.`);
+    return EXIT.proven;
+  } catch (error) {
+    deps.say(`NOT CLOSED: the proof passes, but Linear could not be updated: ${(error as Error).message}`);
+    await deps.log({ at: pacific(deps.now()), card: verdict.card, pr: verdict.pull!.number, verdict: 'NOT CLOSED', rules: ['linear'] });
+    return EXIT.couldNotCheck;
+  }
+}
+
+async function audit(command: { days: number; cards: string[]; reopen: boolean }, deps: Deps): Promise<number> {
+  let linear: Linear | null = null;
+  let cards = command.cards;
+  try {
+    if (!cards.length || command.reopen) linear = await deps.linear();
+    if (!cards.length) cards = await linear!.completedSince(new Date(deps.now() - command.days * 86_400_000).toISOString());
+  } catch (error) {
+    deps.say(`COULD NOT AUDIT: Linear could not be read: ${(error as Error).message}`);
+    await deps.log({ at: pacific(deps.now()), verdict: 'COULD NOT AUDIT', rules: ['linear'] });
+    return EXIT.couldNotCheck;
+  }
+  const lacking: string[] = [];
+  let unchecked = 0;
+  for (const card of cards) {
+    const verdict = await cardVerdict(card, deps);
+    await record(verdict, deps);
+    if (verdict.exit === EXIT.couldNotCheck) unchecked += 1;
+    if (verdict.exit !== EXIT.refused) continue;
+    lacking.push(card);
+    if (!command.reopen) continue;
+    try {
+      const found = await linear!.card(card);
+      const back = found.states.filter(state => state.type === 'started').sort((a, b) => a.position - b.position)[0];
+      if (!back) throw new Error('the team has no started state');
+      if (found.stateType !== 'completed') continue;
+      await linear!.comment(found.id, `Reopened by the proof audit: this card has no proof that passes.\n\n${verdict.problems.map(problem => `- ${problem.message}`).join('\n')}`);
+      await linear!.move(found.id, back.id);
+      deps.say(`  reopened ${card} to ${back.name}`);
+    } catch (error) {
+      unchecked += 1;
+      deps.say(`  could not reopen ${card}: ${(error as Error).message}`);
+    }
+  }
+  deps.say(`\n${cards.length} Complete card(s) read, ${lacking.length} without proof${lacking.length ? `: ${lacking.join(', ')}` : ''}, ${unchecked} not checked.`);
+  return lacking.length ? EXIT.refused : unchecked ? EXIT.couldNotCheck : EXIT.proven;
+}
+
+export async function run(args: string[], deps: Deps): Promise<number> {
+  const rest = args.filter(arg => arg !== '--');
+  const flag = (name: string) => rest.includes(name) && !!rest.splice(rest.indexOf(name), 1);
+  const option = (name: string) => rest.includes(name) ? rest.splice(rest.indexOf(name), 2)[1] ?? '' : undefined;
+  const usage = () => { deps.say(USAGE); return EXIT.couldNotCheck; };
+
+  if (flag('--audit')) {
+    const reopen = flag('--reopen');
+    const days = option('--days') ?? '14';
+    const cards = option('--cards')?.toUpperCase().split(',').filter(Boolean) ?? [];
+    if (rest.length || !/^[1-9]\d*$/.test(days) || !cards.every(card => CARD.test(card))) return usage();
+    return audit({ days: Number(days), cards, reopen }, deps);
+  }
+  const number = option('--pr');
+  if (number !== undefined) {
+    if (rest.filter(arg => arg !== '--check').length || !/^[1-9]\d*$/.test(number)) return usage();
+    let verdict: Verdict;
+    try { verdict = await judge(await deps.pull(Number(number)), null, deps); } catch (error) {
+      deps.say(`COULD NOT CHECK  GitHub could not be read: ${(error as Error).message}`);
+      await deps.log({ at: pacific(deps.now()), pr: Number(number), verdict: 'COULD NOT CHECK', rules: ['github'] });
+      return EXIT.couldNotCheck;
+    }
+    await record(verdict, deps);
+    return verdict.exit;
+  }
+  const check = flag('--check');
+  const card = rest[0]?.toUpperCase() ?? '';
+  if (rest.length !== 1 || !CARD.test(card)) return usage();
+  const verdict = await cardVerdict(card, deps);
+  await record(verdict, deps);
+  if (verdict.exit !== EXIT.proven || check) return verdict.exit;
+  return close(verdict, deps);
+}
+
+const FIELDS = 'number,title,url,body,headRefName,headRefOid,mergedAt,comments';
+
+async function gh(args: string[]) {
+  const { stdout } = await promisify(execFile)('gh', args, { maxBuffer: 32 * 1024 * 1024, timeout: 60_000 });
+  return JSON.parse(stdout);
+}
+
+async function linearClient(): Promise<Linear> {
+  const key = process.env.LINEAR_API_KEY || await onePassword('Julia Linear', 'LINEAR_API_KEY').catch(() => {
+    throw new Error('no LINEAR_API_KEY, and 1Password has no "Julia Linear" item');
+  });
+  secrets.push(key);
+  const ask = async (query: string, variables: Record<string, unknown>) => {
+    const response = await fetch('https://api.linear.app/graphql', {
+      method: 'POST', headers: { Authorization: key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(30_000),
+    });
+    const answer = await response.json().catch(() => null) as { data?: any; errors?: { message: string }[] } | null;
+    if (!response.ok || !answer?.data || answer.errors) throw new Error(`Linear answered ${response.status} ${answer?.errors?.[0]?.message ?? ''}`.trim());
+    return answer.data;
+  };
+  return {
+    async card(identifier) {
+      const { issue } = await ask(`query($id: String!) { issue(id: $id) { id identifier state { type } comments(first: 250) { nodes { body } } team { states { nodes { id name type position } } } } }`, { id: identifier });
+      return { id: issue.id, identifier: issue.identifier, stateType: issue.state.type, comments: issue.comments.nodes.map((node: { body: string }) => node.body), states: issue.team.states.nodes };
+    },
+    async completedSince(iso) {
+      const found: string[] = [];
+      for (let after: string | null = null; ;) {
+        const { issues }: any = await ask(`query($since: DateTimeOrDuration!, $after: String) { issues(first: 100, after: $after, filter: { completedAt: { gt: $since }, team: { key: { eq: "JUL" } } }) { nodes { identifier } pageInfo { hasNextPage endCursor } } }`, { since: iso, after });
+        found.push(...issues.nodes.map((node: { identifier: string }) => node.identifier));
+        if (!issues.pageInfo.hasNextPage) return found;
+        after = issues.pageInfo.endCursor;
+      }
+    },
+    async comment(issueId, body) {
+      const data = await ask(`mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }`, { input: { issueId, body } });
+      if (!data.commentCreate.success) throw new Error('Linear did not take the comment');
+    },
+    async move(id, stateId) {
+      const data = await ask(`mutation($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success } }`, { id, stateId });
+      if (!data.issueUpdate.success) throw new Error('Linear did not move the card');
+    },
+  };
+}
+
+export function realDeps(env = process.env): Deps {
+  const logFile = env.JULIA_CLOSE_CARD_LOG || join(homedir(), '.local/state/julia-proof/close-card.jsonl');
+  return {
+    pulls: card => gh(['pr', 'list', '--state', 'merged', '--search', card, '--limit', '50', '--json', FIELDS]),
+    pull: number => gh(['pr', 'view', String(number), '--json', FIELDS]),
+    fetch,
+    linear: linearClient,
+    say: line => console.log(redact(line, secrets)),
+    async log(entry) {
+      await mkdir(dirname(logFile), { recursive: true });
+      await appendFile(logFile, `${redact(JSON.stringify(entry), secrets)}\n`);
+    },
+    now: () => Date.now(),
+  };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = await run(process.argv.slice(2), realDeps());
+  } catch (error) {
+    console.error(`COULD NOT CHECK  ${redact((error as Error).message, secrets)}`);
+    process.exitCode = EXIT.couldNotCheck;
+  }
+}

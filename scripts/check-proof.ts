@@ -1,0 +1,37 @@
+// Fails a pull request whose description has no complete Proof section. It reads the description
+// from GitHub each time, so a rerun sees an edit. Links, the evidence's commit and the review are
+// judged by `pnpm close-card` after the merge, on the machine that holds the evidence.
+// scripts/check-branch-pr.mjs runs it, in the one CI job that runs on every pull request.
+import { readFile } from 'node:fs/promises';
+
+import { HOW, parseProof } from './proof-plan.ts';
+
+/** A dependency bot writes no proof; a person or an agent does. */
+type Pull = { body: string | null; user?: { type?: string } };
+
+export async function run({ env = process.env, fetchImpl = fetch, say = console.log as (line: string) => void } = {}): Promise<number> {
+  if (env.GITHUB_EVENT_NAME !== 'pull_request') return 0;
+  try {
+    const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH!, 'utf8'));
+    const response = await fetchImpl(`${env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}/pulls/${event.pull_request.number}`, {
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${env.GITHUB_TOKEN}` },
+    });
+    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+    const pull = await response.json() as Pull;
+    if (pull.user?.type === 'Bot') {
+      say('Proof section: not asked of a bot.');
+      return 0;
+    }
+    const { problems } = parseProof(pull.body ?? '');
+    if (!problems.length) {
+      say('Proof section: complete.');
+      return 0;
+    }
+    say(`::error title=Proof section::This pull request's Proof section is not complete. ${HOW} After editing the description, rerun this job.`);
+    for (const problem of problems) say(`  [${problem.rule}] ${problem.message}`);
+    return 1;
+  } catch (error) {
+    say(`::error title=Proof section::The description could not be read: ${(error as Error).message}`);
+    return 1;
+  }
+}
