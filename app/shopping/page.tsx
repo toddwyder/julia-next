@@ -51,7 +51,7 @@ function KeepWarning({ source }: { source: ShoppingSource }) {
     return () => clearInterval(timer);
   }, []);
 
-  const warning = keepWarning(status, Math.max(now, Date.now()));
+  const warning = keepWarning(status, now);
   useEffect(() => {
     if (!warning || told.current.has(warning)) return;
     told.current.add(warning);
