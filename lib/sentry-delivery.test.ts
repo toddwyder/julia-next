@@ -16,10 +16,10 @@ const env = { NEXT_PUBLIC_SENTRY_DSN: 'http://key@localhost:9/1', NEXT_PUBLIC_FI
 const send = () => captureApplicationError(new Error('julia-next: the same report each time'), { routePath: '/api/recipe-events', routeType: 'route' }, { env, transport });
 
 test('an event is sent only when it is accepted, and the same one is tried again after a refusal', async () => {
-  const refused = await send();
-  assert.deepEqual([refused.status, refused.httpStatus], ['failed', 403]);
-  assert.equal((await send()).status, 'sent');
-  assert.equal((await send()).httpStatus, 429);
+  // From one line, as the route's retries are: Sentry's own de-duplication tells events apart by stack.
+  const results = [];
+  for (let attempt = 0; attempt < 3; attempt++) results.push(await send());
+  assert.deepEqual(results.map(result => [result.status, result.httpStatus]), [['failed', 403], ['sent', undefined], ['failed', 429]]);
   assert.equal(answers.length, 0);
   assert.equal((tags[0] as { test: string }).test, 'emulator');
 });
