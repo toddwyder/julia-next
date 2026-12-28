@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  countsApl, latestApl,
   axiomRequest, classify, formatEvent, formatIssue, formatLatest, issuesUrl, nextPage, parseArgs,
   previewSignals, redact, rows, seenSince, type Issue,
 } from './observe-plan.ts';
+import { REAL_ONLY } from './test-events.ts';
+import { FAILURES_APL } from './triage-plan.ts';
 
 const issue = (id: string, level: string, lastSeen = '2026-01-02T00:00:00Z'): Issue =>
   ({ id, level, count: '1', firstSeen: '2026-01-01T00:00:00Z', lastSeen, title: 't', culprit: '' });
@@ -80,4 +83,9 @@ test('a preview with no settings of its own reports to neither service', () => {
   assert.match(previewSignals(production, 'b').join(' '), /do NOT go to Sentry.*do NOT go to Axiom/);
   const preview = ['NEXT_PUBLIC_SENTRY_DSN', 'AXIOM_TOKEN', 'AXIOM_DATASET'].map(key => ({ key, target: 'preview' }));
   assert.doesNotMatch(previewSignals(preview, 'b').join(' '), /NOT/);
+});
+
+test('observe and triage read production without the test events, unless observe is asked for them', () => {
+  for (const query of [countsApl(), latestApl(), FAILURES_APL]) assert.ok(query.includes(`'] ${REAL_ONLY} |`), query);
+  for (const query of [countsApl(true), latestApl(true)]) assert.ok(!query.includes('untagged'), query);
 });
