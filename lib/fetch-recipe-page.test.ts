@@ -220,6 +220,7 @@ test('a source that turns Julia down is named with its status', () => {
   steps.next({ url: new URL('https://r.jina.ai/'), status: 401, text: null });
   const { value } = steps.next({ url: new URL('https://archive.org/'), status: 429, text: null });
   assert.equal((value as PageResult).tried, 'reader=refused-401 archive=index-refused-429');
+  assert.equal((value as PageResult).status, 'reader-refused');
 });
 
 test('when neither has it, the site\'s refusal is the answer', () => {

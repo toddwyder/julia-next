@@ -39,7 +39,11 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
       }
     },
     importHeaders: async () => ({ Authorization: `Bearer ${await user.getIdToken()}` }),
-    report: event => reportRecipeEvent(user, event),
+    // A report made with no connection waits for it. A tab closed first loses it.
+    report: event => {
+      if (navigator.onLine) reportRecipeEvent(user, event);
+      else window.addEventListener('online', () => reportRecipeEvent(user, event), { once: true });
+    },
   }), [db, user]);
   return <RecipeSource.Provider value={source}>{children}</RecipeSource.Provider>;
 }

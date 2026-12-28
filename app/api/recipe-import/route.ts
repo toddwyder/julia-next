@@ -4,14 +4,12 @@ import { captureApplicationError, sendAxiomEvent } from '../../../lib/delivery-e
 import { EMULATED } from '../../../lib/firebase-project.ts';
 import { householdMemberStatus } from '../../../lib/household-member.ts';
 import { importDeadline } from '../../../lib/import-deadline.ts';
+import { importAlert, importLog } from '../../../lib/import-events.ts';
 import { importFromRequest } from '../../../lib/import-request.ts';
-import { readerKeyRefused } from '../../../lib/reader-key.ts';
 import { recipePreviewEnabled } from '../../../lib/recipe-preview-mode.js';
 
 // Far above `IMPORT_MS`, so the platform never cuts an import off before Julia has answered it.
 export const maxDuration = 60;
-
-const countLines = (text = '') => text.split('\n').filter(line => line.trim() !== '').length;
 
 // Reads a recipe page for someone importing it, from its link or from the page
 // their browser already read, and answers with the draft alone. The log holds the outcome, which source had the recipe, the time taken
@@ -30,16 +28,13 @@ export async function POST(request: Request) {
     after(() => captureApplicationError(error, { routePath: '/api/recipe-import', routeType: 'route' }));
     result = { status: 'failed' };
   }
-  const { via, tried, ...answer } = result;
-  const event = {
-    outcome: result.status, ...(via ? { via } : {}), ...(tried ? { tried } : {}), ms: Date.now() - started,
-    ...(result.draft ? { ingredients: countLines(result.draft.ingredients), steps: countLines(result.draft.steps) } : {}),
-  };
+  const { via: _via, tried, ...answer } = result;
+  const event = importLog(result, Date.now() - started);
   after(async () => {
     const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'tried', 'ms', 'ingredients', 'steps', 'commit'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA });
     console.info(JSON.stringify({ event: 'julia-next.recipe-import', ...event, axiom: axiom.status }));
-    // A key the reader no longer takes looks to the person like every site blocking Julia.
-    if (readerKeyRefused(tried)) await captureApplicationError(new Error('julia-next: the reader service refused Julia’s key'), { routePath: '/api/recipe-import', routeType: 'route' });
+    const alert = importAlert(tried);
+    if (alert) await captureApplicationError(alert, { routePath: '/api/recipe-import', routeType: 'route' });
   });
   return Response.json(answer, { status: result.status === 'failed' ? 500 : result.status === 'too-big' ? 413 : 200 });
 }

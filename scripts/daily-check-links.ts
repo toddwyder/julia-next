@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 
 import { fetchRecipePage } from '../lib/fetch-recipe-page.ts';
 import { readerKeyRefused } from '../lib/reader-key.ts';
-import { isGone, type Dead } from './daily-check-plan.ts';
+import { judge, type Dead } from './daily-check-plan.ts';
 
 /** Without the key a refused site's "not found" may go unseen; the live run then has to say it. */
 export async function useReaderKey(): Promise<void> {
@@ -18,13 +18,16 @@ export async function useReaderKey(): Promise<void> {
   }
 }
 
-export async function askLinks(links: readonly string[], options?: Parameters<typeof fetchRecipePage>[1]): Promise<{ dead: Dead[]; keyRefused: boolean }> {
+export async function askLinks(links: readonly string[], options?: Parameters<typeof fetchRecipePage>[1]) {
   const dead: Dead[] = [];
+  const unverified: Dead[] = [];
   let keyRefused = false;
   for (const url of links) {
     const result = await fetchRecipePage(url, options);
     keyRefused ||= readerKeyRefused(result.tried);
-    if (isGone(result)) dead.push({ url, why: result.tried ?? 'the site answered "not found"' });
+    const verdict = judge(result);
+    if (verdict === 'dead') dead.push({ url, why: result.tried ?? 'the site answered "not found"' });
+    if (verdict === 'unverified') unverified.push({ url, why: result.tried ?? `the site answered "${result.status}"` });
   }
-  return { dead, keyRefused };
+  return { dead, unverified, keyRefused };
 }

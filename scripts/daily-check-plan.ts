@@ -38,6 +38,16 @@ export const isGone = ({ status, tried }: { status: string; tried?: string }) =>
 
 export const KEY_REFUSED = 'The reader service refused Julia’s key (out of credit, or a wrong key), so sites that refuse Julia may not import. Add credit at jina.ai or replace JINA_API_KEY.';
 
+/** Live is a page that answered now. A saved copy, or no answer, says nothing about the page. */
+export function judge(result: { status: string; via?: string; tried?: string }): 'live' | 'dead' | 'unverified' {
+  if (isGone(result)) return 'dead';
+  return result.status === 'recipe' && result.via !== 'archive' ? 'live' : 'unverified';
+}
+
+/** What `--links-only` ends with. */
+export const linksExit = ({ dead, unverified, keyRefused }: { dead: number; unverified: number; keyRefused: boolean }): Exit =>
+  dead || keyRefused ? EXIT.failed : unverified ? EXIT.couldNotRun : EXIT.passed;
+
 const firstLine = (text: string) => text.split('\n')[0];
 
 /** `run` is null when live-check ended without writing what happened. */

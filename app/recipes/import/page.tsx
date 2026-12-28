@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { importEvent, problemFor } from '../../../lib/import-events';
 import { cameBack, loadProgress, saveProgress, type ImportDraft, type ImportReview } from '../../../lib/import-progress';
-import { importProblem } from '../../../lib/import-review';
 import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
 import { askForPage, clipEvent, clippedFrom, importBody, madeHere, type Clip, type ClippedPage } from '../../../lib/web-clipper';
@@ -18,7 +18,7 @@ type Recipe = NonNullable<ReturnType<typeof findSameSource>>;
 type Button = { page?: ClippedPage };
 type Draft = ImportDraft & { source?: string };
 type Open = ImportReview & { copyAllowed?: boolean };
-type Problem = ReturnType<typeof importProblem>;
+type Problem = ReturnType<typeof problemFor>;
 
 const OTHER_BUTTON = 'That button was not made in this browser, so Julia has not read the page. Make it again in Settings, under Browser button, or press Read recipe to read the link.';
 
@@ -118,7 +118,7 @@ export default function ImportPage() {
   }
 
   function fail(status: string, link: string) {
-    const found = importProblem(status);
+    const found = problemFor(status);
     if (found.paste) {
       // A site's front page is nobody's recipe, so it is not worth keeping.
       if (new URL(link).pathname !== '/') setFailedLink(link);
@@ -128,7 +128,11 @@ export default function ImportPage() {
   }
 
   async function readLink(link: string, copyAllowed = false, button?: Button) {
-    if (!navigator.onLine) return fail('offline', link);
+    const report = (ended: string) => library.report(button ? clipEvent(ended, Boolean(button.page)) : importEvent(ended));
+    if (!navigator.onLine) {
+      report('offline');
+      return fail('offline', link);
+    }
     read.current?.abort();
     const { signal } = read.current = new AbortController();
     setReading(true);
@@ -152,7 +156,8 @@ export default function ImportPage() {
     }
     if (signal.aborted) return;
     setReading(false);
-    if (button) library.report(clipEvent(same ? 'already-kept' : draft ? 'review' : status, Boolean(button.page)));
+    // A pasted link that gave a review is reported by Keep, not here.
+    if (button || !(same || draft)) report(same ? 'already-kept' : draft ? 'review' : status);
     if (same) setAlready({ recipe: same, link, button });
     else if (draft) openReview(draft, copyAllowed);
     else fail(status, link);

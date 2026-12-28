@@ -3,8 +3,9 @@
 //
 // Run it once a day. It checks `origin/main`. Before anything is deployed it asks each link for its
 // page: a link whose page is not found fails the run as a dead link and is not driven.
-// A reader that refuses Julia’s key fails the run too. `pnpm daily-check --links-only` asks those two
-// things alone, and ends 0 or 1.
+// A reader that refuses Julia’s key fails the run too. `pnpm daily-check --links-only` asks only for
+// the pages: it ends 0 when every one answered, 1 for a dead link or a refused key, and 2 when a
+// page could not be verified, because no source answered or only a saved copy did.
 //
 // All links share one preview; a run adds two to Vercel's daily deployment count (the push and the preview).
 //
@@ -22,7 +23,7 @@ import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { askLinks, useReaderKey } from './daily-check-links.ts';
-import { afterCap, EXIT, KEY_REFUSED, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { afterCap, EXIT, KEY_REFUSED, linksExit, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -49,12 +50,13 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
 
 async function main(): Promise<Exit> {
   await useReaderKey();
-  const { dead, keyRefused } = await askLinks(LINKS.map(link => link.url));
+  const { dead, unverified, keyRefused } = await askLinks(LINKS.map(link => link.url));
   for (const { url, why } of dead) console.log(`DEAD LINK  ${url} (${why})`);
   if (process.argv.includes('--links-only')) {
-    console.log(`${dead.length} of ${LINKS.length} links are dead.`);
+    for (const { url, why } of unverified) console.log(`NOT VERIFIED  ${url} (${why})`);
+    console.log(`${LINKS.length - dead.length - unverified.length} of ${LINKS.length} links confirmed live, ${dead.length} dead, ${unverified.length} could not be verified.`);
     if (keyRefused) console.log(KEY_REFUSED);
-    return dead.length || keyRefused ? EXIT.failed : EXIT.passed;
+    return linksExit({ dead: dead.length, unverified: unverified.length, keyRefused });
   }
   const alive = LINKS.map(link => link.url).filter(url => !dead.some(one => one.url === url));
   if (!alive.length) {

@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { askLinks } from './daily-check-links.ts';
-import { afterCap, EXIT, isGone, LINKS, summarize, type Link } from './daily-check-plan.ts';
+import { afterCap, EXIT, isGone, judge, linksExit, LINKS, summarize, type Link } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
 const links: Link[] = [{ url: 'https://a.test/1', refusesJulia: false }, { url: 'https://b.test/2', refusesJulia: true }];
@@ -72,8 +72,10 @@ test('a link whose page is not found is dead, and a page that answers is not', a
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
   const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const { dead } = await askLinks([`${site}/here`, `${site}/gone`], { allowLocalPages: true });
+  const { dead, unverified } = await askLinks([`${site}/here`, `${site}/gone`], { allowLocalPages: true });
   assert.deepEqual(dead.map(one => one.url), [`${site}/gone`]);
+  // A page with no recipe on it is not confirmed either.
+  assert.deepEqual(unverified.map(one => one.url), [`${site}/here`]);
 });
 
 test('the reader\'s "not found" counts even when a saved copy gave the recipe', () => {
@@ -91,4 +93,15 @@ test('a reader that refuses the key fails a run whose links all passed', () => {
   const { lines, exit } = summarize(links, clean, [], true);
   assert.equal(exit, EXIT.failed);
   assert.match(lines.join('\n'), /refused Julia’s key/);
+});
+
+test('links nobody could verify do not pass', () => {
+  const blocked = judge({ status: 'blocked', tried: 'reader=no-answer archive=index-no-answer' });
+  assert.equal(blocked, 'unverified');
+  assert.equal(judge({ status: 'recipe', via: 'archive', tried: 'reader=no-answer archive=ok' }), 'unverified');
+  assert.equal(judge({ status: 'recipe', via: 'reader' }), 'live');
+  assert.equal(linksExit({ dead: 0, unverified: 8, keyRefused: false }), EXIT.couldNotRun);
+  assert.equal(linksExit({ dead: 0, unverified: 0, keyRefused: false }), EXIT.passed);
+  assert.equal(linksExit({ dead: 1, unverified: 1, keyRefused: false }), EXIT.failed);
+  assert.equal(linksExit({ dead: 0, unverified: 2, keyRefused: true }), EXIT.failed);
 });

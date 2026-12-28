@@ -81,7 +81,7 @@ const wrong = [
   ]),
   // The dead link again, with a key the reader refuses.
   ...await withServer('jina_not_a_key', true, [
-    { url: DEAD, status: 'blocked', event: { outcome: /^blocked$/, tried: /^reader=refused-40[12] / } },
+    { url: DEAD, status: 'reader-refused', event: { outcome: /^reader-refused$/, tried: /^reader=refused-40[12] / } },
   ]),
 ];
 sink.close();

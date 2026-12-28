@@ -8,6 +8,7 @@ import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw }
 
 import { looksLikeBotCheck } from './bot-check.ts';
 import { capturedAt, createPacing, listedCopy, namesPage, requestsFor, type Source } from './other-sources.ts';
+import { readerKeyRefused } from './reader-key.ts';
 import { readRecipePage, type Draft } from './recipe-import.js';
 import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 
@@ -150,7 +151,7 @@ const pageText = async (response: IncomingMessage, maxBytes: number) =>
   decodePage(await readBody(response, maxBytes), response.headers['content-type'] ?? '');
 
 type Refusal = 'not-found' | 'blocked' | 'unreachable' | 'not-a-page';
-export type Failure = Refusal | 'no-recipe' | 'timeout' | 'bad-address';
+export type Failure = Refusal | 'no-recipe' | 'timeout' | 'bad-address' | 'reader-refused';
 
 const isHtml = ({ headers }: IncomingMessage) => {
   const type = (headers['content-type'] ?? 'text/html').split(';')[0].trim().toLowerCase();
@@ -276,7 +277,9 @@ export function* askingElsewhere(requests: NonNullable<ReturnType<typeof request
     : !saved?.text ? `copy-${unanswered(saved)}` : !captured ? 'other-page' : fromArchive ? 'ok' : 'no-recipe';
   const tried = `reader=${reader} archive=${archive}`;
   if (fromArchive) return { ...fromArchive, tried };
-  return { ...(gone ? { status: 'not-found' as const } : refused), tried };
+  // With the reader shut to Julia, whether the site would have been read is not known.
+  const ended = gone ? 'not-found' : readerKeyRefused(tried) ? 'reader-refused' : null;
+  return { ...(ended ? { status: ended } : refused), tried };
 }
 
 const pacing = createPacing();
