@@ -30,7 +30,7 @@ const oldestFirst = (a: ShoppingItem, b: ShoppingItem) => a.createdAt.localeComp
  * done. An item in `lingering` was just ticked here and stays in its aisle while it can be undone.
  */
 export function groupList(items: ShoppingItem[], lingering: ReadonlySet<string>) {
-  const sorted = items.toSorted(oldestFirst);
+  const sorted = [...items].sort(oldestFirst);
   const inAisle = (item: ShoppingItem) => !item.done || lingering.has(item.id);
   return {
     aisles: AISLES.map(({ id, label }) => ({ id, label, items: sorted.filter(item => item.aisle === id && inAisle(item)) }))

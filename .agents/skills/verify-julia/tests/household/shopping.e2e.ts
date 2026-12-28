@@ -216,17 +216,35 @@ async function removeTodd() {
   if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
 }
 
-/** The databases this browser holds for Firestore. */
-const keptCopies = browser => browser.evaluate(async () => (await indexedDB.databases()).map(held => held.name).filter(name => name?.startsWith('firestore/')));
-const pause = (browser, milliseconds: number) => browser.evaluate(wait => new Promise(resolve => setTimeout(resolve, wait)), milliseconds);
+/** Whether any database this browser holds still contains the text. */
+const phoneHolds = (browser, text: string) => browser.evaluate(async wanted => {
+  const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  for (const { name } of await indexedDB.databases()) {
+    if (!name?.startsWith('firestore/')) continue;
+    const database = await done(indexedDB.open(name));
+    for (const store of database.objectStoreNames) {
+      const records = await done(database.transaction(store).objectStore(store).getAll());
+      if (JSON.stringify(records).includes(wanted)) {
+        database.close();
+        return true;
+      }
+    }
+    database.close();
+  }
+  return false;
+}, text);
 const signOutButton = screen => screen.getByRole('button', { name: 'Sign out', exact: true });
 
 test('after sign-out, someone since removed cannot reopen the list from what the phone kept', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await open(app, browser, screen);
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
+  expect(await phoneHolds(browser, 'Milk')).toBe(true);
   await signOut(browser);
-  expect(await keptCopies(browser)).toEqual([]);
+  expect(await phoneHolds(browser, 'Milk')).toBe(false);
 
   await removeTodd();
   // Signing in works, and the household database does not answer yet.
@@ -251,7 +269,7 @@ test('a member removed while signed in is turned away, and the phone lets go of 
   await browser.reload();
   await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
   await expect(box(screen, 'Milk')).toHaveCount(0);
-  await expect.poll(() => keptCopies(browser).then(copies => copies.length)).toBeLessThanOrEqual(1);
+  await expect.poll(() => phoneHolds(browser, 'Milk')).toBe(false);
 });
 
 test('Undo puts back an item the other phone cleared in the meantime', { tags: ['household'] }, async ({ app, browser, screen }) => {

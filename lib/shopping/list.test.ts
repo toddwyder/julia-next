@@ -33,3 +33,14 @@ test('a done item is in the done list, unless it is still lingering in its aisle
   assert.deepEqual(grouped.aisles.map(a => a.items.map(i => i.name)), [['Kale']]);
   assert.deepEqual(grouped.done.map(i => i.name), ['Apple']);
 });
+
+test('the list is laid out on a browser with no toSorted, such as Firefox 111', () => {
+  const held = Array.prototype.toSorted;
+  // @ts-expect-error taking the method away, as an older browser would
+  delete Array.prototype.toSorted;
+  try {
+    assert.deepEqual(groupList([newItem('a', 'Milk')!], new Set()).aisles.map(aisle => aisle.id), ['dairy']);
+  } finally {
+    Array.prototype.toSorted = held;
+  }
+});
