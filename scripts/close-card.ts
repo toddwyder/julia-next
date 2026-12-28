@@ -29,7 +29,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { LIVE } from './smoke.ts';
+import { EMULATOR_VARIABLES, LIVE } from './smoke.ts';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -37,7 +37,7 @@ import { CARD, isCheck, isUrl, outsideReviews, parseProof, proofLinks, reviewPro
 import { redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
 import { runMerged, runnable, type CheckResult, type CheckRun } from './proof-check-run.ts';
-import { parseRecord, producer, RECORD_SUFFIX, sha256, type RunRecord } from './proof-record.ts';
+import { parseRecord, producer, RECORD_SUFFIX, sha256, tracingProblem, type RunRecord } from './proof-record.ts';
 
 export const EXIT = { proven: 0, refused: 1, couldNotCheck: 2 } as const;
 
@@ -423,9 +423,10 @@ export async function ciChecks(commit: string, api: (args: string[]) => Promise<
   return jobs.map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion, workflow: newest.path.split('@')[0], head: job.head_sha }));
 }
 
-async function liveSmoke(pull: PullRequest): Promise<{ exit: number; detail: string }> {
-  const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const response = await fetch(`${LIVE}/api/health`, { redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+const realGit = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+export async function liveSmoke(pull: PullRequest, { send = fetch, git = realGit, execute = execFile as any } = {}): Promise<{ exit: number; detail: string }> {
+  const response = await send(`${LIVE}/api/health`, { redirect: 'manual', signal: AbortSignal.timeout(30_000) });
   const { commit } = await response.json().catch(() => ({})) as { commit?: string };
   if (!/^[0-9a-f]{40}$/.test(commit ?? '')) return { exit: 2, detail: `${LIVE}/api/health names no commit` };
   git('fetch', '--quiet', 'origin', 'main');
@@ -436,10 +437,12 @@ async function liveSmoke(pull: PullRequest): Promise<{ exit: number; detail: str
     return { exit: 2, detail: `the live site serves ${commit!.slice(0, 8)}, which is not main with this pull request's merge in it` };
   }
   const env: NodeJS.ProcessEnv = { ...process.env, JULIA_VERIFY_URL: LIVE, JULIA_SMOKE_COMMIT: commit };
-  delete env.NEXT_PUBLIC_FIREBASE_EMULATOR;
+  // This is the real project: nothing a shell holds for emulators, the password least of all.
+  // The smoke reads the live one from 1Password.
+  for (const name of [...EMULATOR_VARIABLES, 'JULIA_TEST_PASSWORD']) delete env[name];
   const smoke = fileURLToPath(new URL('./smoke.ts', import.meta.url));
   return new Promise(done => {
-    execFile(process.execPath, [smoke], { env, timeout: 900_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
+    execute(process.execPath, [smoke], { env, timeout: 900_000, maxBuffer: 8 * 1024 * 1024 }, (error: { code?: unknown } | null, stdout: string) => {
       const lines = stdout.trim().split('\n');
       const exit = !error ? 0 : typeof error.code === 'number' ? error.code : 2;
       const report = lines.find(line => line.startsWith('report: '));
@@ -507,7 +510,7 @@ export function realDeps(env = process.env): Deps {
     },
     linear: linearClient,
     ciChecks: commit => ciChecks(commit),
-    liveSmoke,
+    liveSmoke: pull => liveSmoke(pull),
     say: line => console.log(redact(line, secrets)),
     async log(entry) {
       await mkdir(dirname(logFile), { recursive: true });
@@ -519,6 +522,9 @@ export function realDeps(env = process.env): Deps {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
+    // Before gh, git or the smoke is started with anything.
+    const tracing = tracingProblem();
+    if (tracing) throw new Error(tracing);
     process.exitCode = await run(process.argv.slice(2), realDeps());
   } catch (error) {
     console.error(`COULD NOT CHECK  ${redact((error as Error).message, secrets)}`);

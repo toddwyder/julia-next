@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { run as checkProof } from './check-proof.ts';
 import { runAtBase, runMerged } from './proof-check-run.ts';
 import { record, sha256 } from './proof-record.ts';
-import { answeredBy, ciChecks, CI_COMMANDS, run, WORKFLOW, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
+import { answeredBy, ciChecks, liveSmoke, CI_COMMANDS, run, WORKFLOW, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
 
 const HEAD = 'c9eb0511bb566394e96163fce99238d0b5203b54';
 const SHORT = HEAD.slice(0, 8);
@@ -365,6 +365,22 @@ test('the jobs are those of the newest run of the CI workflow at that commit', a
   });
   assert.deepEqual(asked, [`repos/{owner}/{repo}/actions/workflows/ci.yml/runs?head_sha=${HEAD}&per_page=100`, 'repos/{owner}/{repo}/actions/runs/2/jobs?filter=latest&per_page=100']);
   assert.deepEqual(jobs, [{ name: 'web', status: 'completed', conclusion: 'success', workflow: WORKFLOW, head: HEAD }]);
+});
+
+test('the gate’s live smoke is given nothing a shell holds for emulators', async t => {
+  const held = { NEXT_PUBLIC_FIREBASE_EMULATOR: '1', NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9', FIRESTORE_EMULATOR_HOST: '127.0.0.1:9', JULIA_TEST_PASSWORD: ['an', 'emulator', 'password'].join('-') };
+  const before = Object.fromEntries(Object.keys(held).map(name => [name, process.env[name]]));
+  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  Object.assign(process.env, held);
+  let given: Record<string, string> = {};
+  const result = await liveSmoke(pull({ mergeCommit: { oid: HEAD } }), {
+    send: (async () => Response.json({ commit: HEAD })) as typeof fetch,
+    git: () => '',
+    execute: (_file: string, _args: string[], options: { env: Record<string, string> }, done: (error: null, stdout: string) => void) => { given = options.env; done(null, 'report: r.txt'); },
+  });
+  assert.equal(result.exit, 0, result.detail);
+  assert.equal(given.JULIA_SMOKE_COMMIT, HEAD);
+  assert.deepEqual(Object.keys(held).filter(name => name in given), []);
 });
 
 test('nothing of an unmerged pull request is run', async () => {

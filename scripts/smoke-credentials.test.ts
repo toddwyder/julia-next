@@ -1,7 +1,7 @@
 // What the smoke's session must never reach: another origin, the terminal or a run record.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -105,4 +105,53 @@ test('a recorded run keeps no token, turns debug logging off and is for its owne
   assert.equal(statSync(out).mode & 0o777, 0o700);
   const log = join(reports, 'smoke.jsonl');
   assert.equal(statSync(log).mode & 0o777, 0o600);
+});
+
+const script = (name: string) => fileURLToPath(new URL(name, import.meta.url));
+
+test('under Node’s own tracing nothing is started, so no password is printed', t => {
+  const repo = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(join(repo, 'fixture.mjs'), "console.log('fixture ran');\n");
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=a@b.invalid', '-c', 'user.name=a', ...args], { cwd: repo });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  const secret = ['opaque', 'password', 'value', '0001'].join('-');
+  const commands = [
+    [script('./proof-record.ts'), '--out', join(repo, 'unused'), '--', 'node', 'fixture.mjs'],
+    [script('./smoke.ts')],
+    [script('./close-card.ts'), 'JUL-1', '--check'],
+  ];
+  for (const tracing of [{ NODE_DEBUG: 'child_process' }, { NODE_OPTIONS: '--trace-warnings' }]) {
+    for (const command of commands) {
+      const run = spawnSync(process.execPath, command, {
+        cwd: repo, encoding: 'utf8', timeout: 60_000,
+        env: { PATH: process.env.PATH, HOME: repo, JULIA_TEST_PASSWORD: secret, JULIA_VERIFY_URL: 'http://127.0.0.1:9', JULIA_SMOKE_REPORTS: join(repo, 'reports'), JULIA_CLOSE_CARD_LOG: join(repo, 'gate.jsonl'), ...tracing } as unknown as NodeJS.ProcessEnv,
+      });
+      const where = `${command[0]} ${JSON.stringify(tracing)}`;
+      assert.equal(run.status, 2, `${where}: ${run.stdout}`);
+      assert.match(run.stdout + run.stderr, /would print what is passed to other programs/, where);
+      assert.doesNotMatch(run.stdout + run.stderr, new RegExp(`${secret}|fixture ran`), where);
+    }
+  }
+});
+
+test('every folder and file the smoke writes is for its owner only, under umask 000', t => {
+  const root = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const smoke = (reports: string, env: Record<string, string>) => spawnSync('sh', ['-c', 'umask 000; exec "$0" "$@"', process.execPath, script('./smoke.ts')], {
+    encoding: 'utf8', timeout: 60_000, env: { PATH: process.env.PATH, HOME: root, JULIA_SMOKE_REPORTS: reports, ...env } as unknown as NodeJS.ProcessEnv,
+  });
+  const mode = (path: string) => statSync(path).mode & 0o777;
+  // A refusal writes only the log, so the log's own folder is made here.
+  const refused = join(root, 'refused');
+  assert.equal(smoke(refused, {}).status, 2);
+  assert.deepEqual([mode(refused), mode(join(refused, 'smoke.jsonl'))], [0o700, 0o600]);
+  // A run that reaches a step makes a folder for its report and screenshots.
+  const ran = join(root, 'ran');
+  smoke(ran, { JULIA_VERIFY_URL: 'http://127.0.0.1:9', JULIA_SMOKE_COMMIT: 'a'.repeat(40), NEXT_PUBLIC_FIREBASE_EMULATOR: '1', NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '127.0.0.1:9', JULIA_TEST_PASSWORD: 'long-enough-password-here' });
+  const [shots] = readdirSync(ran).filter(name => name !== 'smoke.jsonl');
+  assert.ok(existsSync(join(ran, shots, 'report.txt')));
+  assert.deepEqual([mode(ran), mode(join(ran, shots)), mode(join(ran, shots, 'report.txt'))], [0o700, 0o700, 0o600]);
 });

@@ -31,6 +31,7 @@ import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project
 import { SAMPLE_RECIPE } from '../lib/recipe-reading/stand-in.js';
 import { TEST_EMAIL } from '../lib/test-household.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
+import { tracingProblem } from './proof-record.ts';
 import { axiomReader, onePassword, secrets } from './observe-read.ts';
 
 export const EXIT = { passed: 0, failed: 1, couldNotRun: 2 } as const;
@@ -144,8 +145,15 @@ async function logFailure(entry: Record<string, unknown>) {
   await appendFile(file, `${redact(JSON.stringify({ at: new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }) + ' Pacific', ...entry }), secrets)}\n`, { mode: 0o600 });
 }
 
-/** The stored password is the live one, so a run against emulators never reads it. */
-export async function password({ emulated = EMULATED, given = process.env.JULIA_TEST_PASSWORD, stored = onePassword } = {}): Promise<string> {
+/** What points a shell at emulators. */
+export const EMULATOR_VARIABLES = ['NEXT_PUBLIC_FIREBASE_EMULATOR', 'NEXT_PUBLIC_EMULATOR_PROJECT_ID', 'NEXT_PUBLIC_AUTH_EMULATOR_HOST', 'NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST', 'FIRESTORE_EMULATOR_HOST'];
+
+/**
+ * The stored password is the live one, so a run against emulators never reads it, and a password
+ * from a shell set up for emulators is never sent to the real project.
+ */
+export async function password({ emulated = EMULATED, given = process.env.JULIA_TEST_PASSWORD, stored = onePassword, env = process.env as Record<string, string | undefined> } = {}): Promise<string> {
+  if (!emulated && given && EMULATOR_VARIABLES.some(name => env[name])) throw new Error('this shell is set up for emulators, so its JULIA_TEST_PASSWORD is not sent to the real project; unset it');
   if (emulated && !given) throw new Error('a run against emulators needs JULIA_TEST_PASSWORD; the 1Password one is the live password');
   const value = given || await stored('Julia Test Household', 'password').catch(() => {
     throw new Error('no JULIA_TEST_PASSWORD, and 1Password has no "Julia Test Household" item with a password');
@@ -416,8 +424,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   };
   try {
     const url = process.env.JULIA_VERIFY_URL;
+    const tracing = tracingProblem();
     const emulators = EMULATED ? emulatorProblem() : null;
-    if (emulators) await refuse(`refused: ${emulators}`);
+    if (tracing) await refuse(`refused: ${tracing}`);
+    else if (emulators) await refuse(`refused: ${emulators}`);
     else if (args.length === 1 && args[0] === '--setup') process.exitCode = await setup(say);
     else if (args.length || !url) await refuse('usage: JULIA_VERIFY_URL=<address> pnpm smoke  |  pnpm smoke --setup');
     else {

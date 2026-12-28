@@ -135,7 +135,9 @@ async function watched(answer: (url: string) => Response) {
   try {
     const said: string[] = [];
     const exit = await smoke(line => said.push(line), reports, { address: LIVE, send, secret: async () => 'a-password-that-is-long' });
-    return { exit, sent, text: said.join('\n') };
+    const file = join(reports, 'smoke.jsonl');
+    const logged = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+    return { exit, sent, logged, text: said.join('\n') };
   } finally {
     [process.env.JULIA_SMOKE_REPORTS, process.env.JULIA_SMOKE_COMMIT] = kept;
     if (kept[0] === undefined) delete process.env.JULIA_SMOKE_REPORTS;
@@ -167,6 +169,8 @@ test('a failure after sign-in is sent to the site as an event', async () => {
   const reports = run.sent.filter(one => one.url === `${LIVE}/api/recipe-events`);
   assert.deepEqual(reports.map(one => [one.method, one.token, one.redirect, JSON.parse(one.body)]), [['POST', 'Bearer token-1', 'error', { action: 'smoke', outcome: 'failed', code: 'it-is-the-test-household' }]]);
   assert.match(run.text, /the site answered the failure report; not verified in Axiom/);
+  // What is kept claims no more than what was said.
+  assert.deepEqual(run.logged.map(entry => [entry.reported, entry.verifiedInAxiom]), [[true, false]]);
 });
 
 test('a failure report the site answers with 500 is not counted as taken', async () => {
@@ -176,6 +180,7 @@ test('a failure report the site answers with 500 is not counted as taken', async
     : new Response('', { status: 403 }));
   assert.match(run.text, /the site did not take the failure report/);
   assert.doesNotMatch(run.text, /answered the failure report/);
+  assert.deepEqual(run.logged.map(entry => [entry.reported, entry.verifiedInAxiom]), [[false, false]]);
 });
 
 test('an emulator host that is not on this machine is refused before anything is read or sent', () => {
@@ -203,7 +208,7 @@ test('a run against emulators never reads the stored live password', async () =>
   await assert.rejects(password({ emulated: true, given: undefined, stored }), /needs JULIA_TEST_PASSWORD/);
   assert.equal(read, 0);
   assert.equal(await password({ emulated: true, given: 'a-local-password', stored }), 'a-local-password');
-  assert.equal(await password({ emulated: false, given: undefined, stored }), 'the-stored-live-password');
+  assert.equal(await password({ emulated: false, given: undefined, stored, env: {} }), 'the-stored-live-password');
   assert.equal(read, 1);
 });
 
@@ -219,4 +224,12 @@ test('a token is taken out of anything said or kept, and sign-in follows no redi
   assert.match(run.text, /went wrong holding \[secret\] and \[secret\]/);
   assert.doesNotMatch(run.text, /opaque-(id|refresh)-value/);
   assert.equal(run.sent.find(one => one.url.includes('signInWithPassword'))!.redirect, 'error');
+});
+
+test('a password from a shell set up for emulators is not sent to the real project', async () => {
+  const stored = async () => 'the-stored-live-password';
+  for (const env of [{ NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9' }, { FIRESTORE_EMULATOR_HOST: '127.0.0.1:9' }]) {
+    await assert.rejects(password({ emulated: false, given: 'a-local-password', stored, env }), /set up for emulators/);
+  }
+  assert.equal(await password({ emulated: false, given: 'a-typed-password', stored, env: {} }), 'a-typed-password');
 });

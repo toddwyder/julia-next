@@ -50,7 +50,19 @@ export function parseRecord(text: string): RunRecord | string {
   return found as RunRecord;
 }
 
+/**
+ * Node's own tracing prints what a child process is given, passwords included. Node reads these
+ * before the first line of a script runs, so deleting them there does nothing: refuse to start.
+ */
+export function tracingProblem(env: NodeJS.ProcessEnv = process.env): string | null {
+  const set = ['NODE_DEBUG', 'NODE_DEBUG_NATIVE'].filter(name => env[name]);
+  if (/--(trace|inspect|debug)/.test(env.NODE_OPTIONS ?? '')) set.push('NODE_OPTIONS');
+  return set.length ? `${set.join(' and ')} would print what is passed to other programs; unset it and run again` : null;
+}
+
 export async function record(command: string[], { out, files, cwd = process.cwd() }: { out: string; files: string[]; cwd?: string }): Promise<{ path: string; exit: number }> {
+  const tracing = tracingProblem();
+  if (tracing) throw new Error(tracing);
   if (!producer(command)) throw new Error('the command must be a package.json script or a repository script run with node');
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   if (git('status', '--porcelain')) throw new Error('the checkout has uncommitted changes, so no commit says what would run');
@@ -60,7 +72,7 @@ export async function record(command: string[], { out, files, cwd = process.cwd(
   const exit = await new Promise<number>((done, fail) => {
     // Debug logging in the child prints credentials.
     const env = { ...process.env };
-    for (const name of ['DEBUG', 'DEBUG_FILE', 'PWDEBUG', 'NODE_DEBUG']) delete env[name];
+    for (const name of ['DEBUG', 'DEBUG_FILE', 'PWDEBUG']) delete env[name];
     const child = spawn(command[0], command.slice(1), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     // Shown a whole line at a time, so that nothing is printed before it is redacted.
     const shown = [child.stdout, child.stderr].map(stream => {
