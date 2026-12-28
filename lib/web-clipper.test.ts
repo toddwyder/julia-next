@@ -1,11 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { clippedLink, importBody, MAX_REQUEST_BYTES } from './web-clipper.ts';
+import { askForPage, clippedFrom, importBody, MAX_REQUEST_BYTES } from './web-clipper.ts';
 
-test('only a web page address after #clip= is taken as sent by the button', () => {
-  assert.equal(clippedLink(`#clip=${encodeURIComponent('https://food.example/stew?a=1#top')}`), 'https://food.example/stew?a=1#top');
-  for (const hash of ['', '#top', '#clip=', '#clip=%', '#clip=javascript%3Aalert(1)', '#clip=file%3A%2F%2F%2Fetc']) assert.equal(clippedLink(hash), null, hash);
+test('only a web page address is taken as sent by the button', () => {
+  const sent = `#clip=${encodeURIComponent('https://food.example/stew?a=1+2#top')}&key=abc`;
+  assert.deepEqual(clippedFrom(sent), { link: 'https://food.example/stew?a=1+2#top', key: 'abc' });
+  for (const hash of ['', '#top', '#clip=', '#clip=%', '#clip=javascript%3Aalert(1)', '#clip=file%3A%2F%2F%2Fetc']) assert.equal(clippedFrom(hash), null, hash);
+});
+
+test('only the opener, on the site pressed, knowing the key, can hand over a page', t => {
+  const posted: unknown[] = [];
+  const opener = { postMessage: (...sent: unknown[]) => posted.push(sent) };
+  const tab = Object.assign(new EventTarget(), { opener });
+  Object.assign(globalThis, { window: tab });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const got: unknown[] = [];
+  askForPage({ link: 'https://food.example/stew', key: 'secret' }, page => got.push(page));
+  assert.deepEqual(posted, [['julia-ready', 'https://food.example']]);
+  const say = (source: unknown, origin: string, data: unknown) => tab.dispatchEvent(Object.assign(new Event('message'), { source, origin, data }));
+  say(opener, 'https://other.example', { html: '<h1>Theirs</h1>', key: 'secret' });
+  say(opener, 'https://food.example', { html: '<h1>Theirs</h1>' });
+  say(opener, 'https://food.example', { html: '<h1>Theirs</h1>', key: 'guess' });
+  say({}, 'https://food.example', { html: '<h1>Theirs</h1>', key: 'secret' });
+  assert.deepEqual(got, []);
+  say(opener, 'https://food.example', { html: '<h1>Stew</h1>', key: 'secret' });
+  assert.deepEqual(got, [{ url: 'https://food.example/stew', html: '<h1>Stew</h1>' }]);
 });
 
 test('a page too big to send leaves the link to be read instead', () => {

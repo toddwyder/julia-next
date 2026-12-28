@@ -7,7 +7,7 @@ import { cameBack, loadProgress, saveProgress, type ImportDraft, type ImportRevi
 import { importProblem } from '../../../lib/import-review';
 import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
-import { askForPage, clippedLink, importBody, type ClippedPage } from '../../../lib/web-clipper';
+import { askForPage, clippedFrom, importBody, madeHere, type Clip, type ClippedPage } from '../../../lib/web-clipper';
 import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
 import AlreadyKept, { findSameSource } from './already-kept';
@@ -30,7 +30,7 @@ export default function ImportPage() {
   const [already, setAlready] = useState<{ recipe: Recipe; link: string; page?: ClippedPage } | null>(null);
   const [review, setReview] = useState<Open | null>(null);
   // The page the bookmark button was pressed on, until that browser has handed it over.
-  const [clip, setClip] = useState<string | null>(null);
+  const [clip, setClip] = useState<Clip | null>(null);
   // Until the page has loaded, what is typed is lost: the box is emptied or put back,
   // and the button sends a bare form. So neither takes anything before then.
   const [ready, setReady] = useState(false);
@@ -78,12 +78,14 @@ export default function ImportPage() {
     }
     restored.current = true;
     setReady(true);
-    const sent = clippedLink(window.location.hash);
+    const sent = clippedFrom(window.location.hash);
     if (sent) {
       // Taken off the address, so that a reload does not ask for the page again.
       window.history.replaceState(null, '', window.location.pathname);
       startOver();
-      setInput(sent);
+      setInput(sent.link);
+      // The link stays in the box, for the person to read or not.
+      if (!madeHere(sent.key)) return setProblem(importProblem('other-button'));
       setReading(true);
       return setClip(sent);
     }
@@ -98,7 +100,7 @@ export default function ImportPage() {
     if (!clip) return;
     return askForPage(clip, page => {
       setClip(null);
-      readLink(clip, false, page);
+      readLink(clip.link, false, page);
     });
   }, [clip]);
 

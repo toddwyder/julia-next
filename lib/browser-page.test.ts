@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { readBrowserPage } from './browser-page.ts';
 import { importDeadline } from './import-deadline.ts';
 import { importFromRequest } from './import-request.ts';
 import { MAX_REQUEST_BYTES } from './web-clipper.ts';
@@ -27,9 +28,10 @@ const URL_ = 'https://kitchen.example/tomato-soup/';
 function send(t: TestContext, body: unknown) {
   const fetched = t.mock.method(globalThis, 'fetch', async () => { throw new Error('nothing may be fetched'); });
   const request = new Request('http://julia.example/api/recipe-import', { method: 'POST', body: JSON.stringify(body) });
+  const askedBefore = asked;
   return importFromRequest(request, importDeadline(Date.now()), { allowLocalPages: true }).finally(() => {
     assert.equal(fetched.mock.callCount(), 0);
-    assert.equal(asked, 0);
+    assert.equal(asked, askedBefore);
   });
 }
 
@@ -44,9 +46,17 @@ test('a page the browser read gives the same draft a link would', async t => {
   assert.equal(result.draft?.source, URL_);
 });
 
-test('the address is never fetched, even one that would answer', async t => {
-  assert.equal((await send(t, { url: local(), html: fixture('no-recipe') })).status, 'no-recipe');
-  assert.equal((await send(t, { url: local(), html: 7 })).status, 'no-recipe');
+test('the address of a page that holds the recipe is never fetched, even one that would answer', async t => {
+  assert.equal((await send(t, { url: local(), html: fixture('recipe') })).status, 'recipe');
+});
+
+test('a page sent with no recipe in it, such as one still loading, has its link read', async () => {
+  for (const html of ['<h1>Weeknight Tomato Soup</h1>', 7]) {
+    const before = asked;
+    const request = new Request('http://julia.example/api/recipe-import', { method: 'POST', body: JSON.stringify({ url: local(), html }) });
+    await importFromRequest(request, importDeadline(Date.now()), { allowLocalPages: true });
+    assert.equal(asked, before + 1);
+  }
 });
 
 test('the recipe data may come beside the page instead of in it', async t => {
@@ -57,13 +67,12 @@ test('the recipe data may come beside the page instead of in it', async t => {
   }
 });
 
-test('recipe data nested too deeply to send back is passed over', async t => {
+test('recipe data nested too deeply to send back is passed over', () => {
   let deep: unknown = 'x';
   for (let depth = 0; depth < 3000; depth += 1) deep = [deep];
   const body = `{"url":"${URL_}","html":"<h1>Soup</h1>","jsonLd":${'['.repeat(100_000)}${']'.repeat(100_000)}}`;
-  const request = new Request('http://julia.example/api/recipe-import', { method: 'POST', body });
-  assert.equal((await importFromRequest(request, importDeadline(Date.now()))).status, 'no-recipe');
-  assert.equal((await send(t, { url: URL_, html: '<h1>Soup</h1>', jsonLd: [deep] })).status, 'no-recipe');
+  assert.equal(readBrowserPage(JSON.parse(body)).status, 'no-recipe');
+  assert.equal(readBrowserPage({ url: URL_, html: '<h1>Soup</h1>', jsonLd: [deep] }).status, 'no-recipe');
 });
 
 test('a heading the reader never saw is not the title', async t => {
@@ -82,8 +91,8 @@ test('with no recipe data the page text is read, without scripts, frames or hand
   assert.equal(result.draft?.source, 'https://gran.example/pancakes');
 });
 
-test('a page with no recipe is said to have none, and gives no draft', async t => {
-  assert.deepEqual(await send(t, { url: URL_, html: fixture('no-recipe') }), { status: 'no-recipe' });
+test('a page with no recipe is read as having none, and gives no draft', () => {
+  assert.deepEqual(readBrowserPage({ url: URL_, html: fixture('no-recipe') }), { status: 'no-recipe' });
 });
 
 test('a request over the size limit is too big, and is not read to the end', async t => {
@@ -101,8 +110,8 @@ test('only a web address is taken', async t => {
   }
 });
 
-test('a hostile page is read in reasonable time', { timeout: 5000 }, async t => {
+test('a hostile page is read in reasonable time', { timeout: 5000 }, () => {
   for (const piece of ['<', '<a ', '<a b="', '<svg>', '<!--', '</', '&amp']) {
-    assert.equal((await send(t, { url: URL_, html: piece.repeat(Math.floor(1_000_000 / piece.length)) })).status, 'no-recipe', piece);
+    assert.equal(readBrowserPage({ url: URL_, html: piece.repeat(Math.floor(1_000_000 / piece.length)) }).status, 'no-recipe', piece);
   }
 });

@@ -35,7 +35,8 @@ async function readJson(request: Request, signal: AbortSignal): Promise<Asked | 
 
 /**
  * Reads an import request and its recipe page, all inside the import's deadline.
- * A request that brings the page with it is read as it is: its address is never fetched.
+ * A request that brings the page with it is read as it is, and its address is
+ * fetched only if the page holds no recipe, as when it was sent still loading.
  */
 export async function importFromRequest(request: Request, deadline: ReturnType<typeof importDeadline>, { allowLocalPages = false } = {}): Promise<PageResult | { status: 'too-big'; draft?: undefined; via?: undefined }> {
   const timeLeft = deadline.within(IMPORT_MS);
@@ -45,6 +46,9 @@ export async function importFromRequest(request: Request, deadline: ReturnType<t
   const totalLimitMs = deadline.within(16_000);
   if (body === undefined || !totalLimitMs) return { status: 'timeout' };
   if (body === TOO_BIG) return { status: 'too-big' };
-  if (typeof body === 'object' && body && ('html' in body || 'jsonLd' in body)) return readBrowserPage(body);
+  if (typeof body === 'object' && body && ('html' in body || 'jsonLd' in body)) {
+    const sent = readBrowserPage(body);
+    if (sent.status !== 'no-recipe') return sent;
+  }
   return fetchRecipePage(body?.url, { allowLocalPages, totalLimitMs });
 }

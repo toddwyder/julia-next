@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import { bookmarkFor } from '../../../lib/web-clipper';
+import { bookmarkFor, buttonKey } from '../../../lib/web-clipper';
 import styles from '../../recipes/recipes.module.css';
 
 export default function BrowserButtonPage() {
@@ -17,9 +17,10 @@ export default function BrowserButtonPage() {
         <li>Open a recipe on any site and press &ldquo;Send to Julia&rdquo; on the bar.</li>
       </ol>
       {/* React refuses a javascript: address as a prop, so it is set on the element. */}
-      <p><a className={styles.solidButton} ref={link => link?.setAttribute('href', bookmarkFor(window.location.origin))}
+      <p><a className={styles.solidButton} ref={link => link?.setAttribute('href', bookmarkFor(window.location.origin, buttonKey()))}
         onClick={event => { event.preventDefault(); setPressed(true); }}>Send to Julia</a></p>
       <p role="status" className={styles.importHint}>{pressed ? 'Drag this button to the bookmarks bar. Pressing it here does nothing.' : ''}</p>
+      <p className={styles.importHint}>The button works in the browser it was made in. On another computer, make it there too.</p>
       <p className={styles.importHint}>Some sites do not let the page be handed over. Julia then reads the link, as Import does. If nothing opens at all, that site blocks bookmark buttons, so copy its link into Import.</p>
     </main>
   );
