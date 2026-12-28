@@ -628,3 +628,28 @@ test('a cache the offline worker cannot write is reported to the server, through
     writeFileSync(WORKER, original);
   }
 });
+
+/** Writes what the server's Keep sync (scripts/keep-sync.ts) would. */
+async function keepStatus(lastSyncHoursAgo: number, needsPerson: boolean) {
+  const at = new Date(Date.now() - lastSyncHoursAgo * 3_600_000).toISOString();
+  const fields = { startedAt: { stringValue: at }, lastSyncAt: { stringValue: at }, needsPerson: { booleanValue: needsPerson } };
+  const response = await fetch(`${firestoreDocuments()}/keepSync/status`, { method: 'PATCH', headers: OWNER, body: JSON.stringify({ fields }) });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+}
+
+test('voice adding says when the list may be stale or needs a person, and reports it', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const reports = await recordRecipeEvents(browser);
+  await keepStatus(0, false);
+  await open(app, browser, screen);
+  await expect(screen.getByText('Nothing on the list yet.')).toBeVisible();
+  await expect(browser.locator('main [role="alert"]')).toHaveCount(0);
+  await keepStatus(4, false);
+  await expect(browser.locator('main [role="alert"]')).toContainText('Julia has not checked Google Keep since');
+  await app.screenshot('shopping-keep-stale');
+  await keepStatus(0, true);
+  await expect(browser.locator('main [role="alert"]')).toContainText('Voice adding needs a person');
+  await app.screenshot('shopping-keep-needs-person');
+  await keepStatus(0, false);
+  await expect(browser.locator('main [role="alert"]')).toHaveCount(0);
+  await expect.poll(() => reports.filter(event => event.action === 'keep-sync').map(event => event.code)).toEqual(['stale', 'needs-person']);
+});

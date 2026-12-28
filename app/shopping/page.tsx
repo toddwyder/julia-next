@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import KeepOffline from '../keep-offline';
 import { newRecipeId as newId } from '../../lib/recipe-record.js';
 import { AISLES, type AisleId } from '../../lib/shopping/aisles';
+import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
 import { combine, groupList, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
 import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
 import Sources from './sources';
 import { useSwipe } from './swipe';
 import { useShoppingSource } from './shopping-provider';
+import type { ShoppingSource } from '../../lib/shopping/source';
 import styles from './shopping.module.css';
 
 const UNDO_MILLISECONDS = 2500;
@@ -34,6 +36,36 @@ function useNoSignal(stale: boolean) {
     return () => clearTimeout(timer);
   }, [stale]);
   return offline || unconfirmed;
+}
+
+/** Says when what was said to Google may be missing from the list, and tells the logs once. */
+function KeepWarning({ source }: { source: ShoppingSource }) {
+  const [status, setStatus] = useState<KeepStatus | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const told = useRef(new Set<string>());
+
+  useEffect(() => source.subscribeKeep?.(setStatus), [source]);
+  // The list goes stale by time alone.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const warning = keepWarning(status, now);
+  useEffect(() => {
+    if (!warning || told.current.has(warning)) return;
+    told.current.add(warning);
+    source.report('keep-sync', { code: warning });
+  }, [source, warning]);
+
+  if (!status || !warning) return null;
+  return (
+    <p className={styles.problem} role="alert">
+      {warning === 'needs-person'
+        ? 'Voice adding needs a person: Google has turned Julia away. What you say to Google stays in Google Keep until this is fixed.'
+        : `Julia has not checked Google Keep since ${new Date(uncheckedSince(status)).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Something you added by voice may be missing from this list.`}
+    </p>
+  );
 }
 
 export default function ShoppingPage() {
@@ -156,6 +188,7 @@ export default function ShoppingPage() {
           {source?.shared === false ? 'No signal; this practice list is kept on this phone' : 'No signal; changes will sync'}
         </p>
       ) : null}
+      {source ? <KeepWarning source={source} /> : null}
       <form className={styles.add} onSubmit={add}>
         <input
           ref={field}

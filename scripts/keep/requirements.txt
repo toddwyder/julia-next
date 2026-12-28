@@ -1,0 +1,10 @@
+# The unofficial Google Keep library and what it needs (scripts/keep/helper.py).
+gkeepapi==0.17.1
+gpsoauth==3.0.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+future==1.0.0
+idna==3.22
+pycryptodomex==3.24.2
+requests==2.34.2
+urllib3==2.8.1
