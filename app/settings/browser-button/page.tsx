@@ -21,7 +21,7 @@ export default function BrowserButtonPage() {
         onClick={event => { event.preventDefault(); setPressed(true); }}>Send to Julia</a></p>
       <p role="status" className={styles.importHint}>{pressed ? 'Drag this button to the bookmarks bar. Pressing it here does nothing.' : ''}</p>
       <p className={styles.importHint}>The button works in the browser it was made in. On another computer, make it there too.</p>
-      <p className={styles.importHint}>Some sites do not let the page be handed over. Julia then reads the link, as Import does. If nothing opens at all, that site blocks bookmark buttons, so copy its link into Import.</p>
+      <p className={styles.importHint}>Some sites do not let the page be handed over. Julia then uses the recipe the page publishes for search engines. If nothing opens at all, that site blocks bookmark buttons, so copy its link into Import.</p>
     </main>
   );
 }

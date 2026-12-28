@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { importEvent, problemFor } from '../../../lib/import-events';
 import { cameBack, loadProgress, saveProgress, type ImportDraft, type ImportReview } from '../../../lib/import-progress';
-import { importProblem } from '../../../lib/import-review';
 import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
 import { askForPage, clipEvent, clippedFrom, importBody, madeHere, type Clip, type ClippedPage } from '../../../lib/web-clipper';
@@ -18,7 +18,7 @@ type Recipe = NonNullable<ReturnType<typeof findSameSource>>;
 type Button = { page?: ClippedPage };
 type Draft = ImportDraft & { source?: string };
 type Open = ImportReview & { copyAllowed?: boolean };
-type Problem = ReturnType<typeof importProblem>;
+type Problem = ReturnType<typeof problemFor>;
 
 const OTHER_BUTTON = 'That button was not made in this browser, so Julia has not read the page. Make it again in Settings, under Browser button, or press Read recipe to read the link.';
 
@@ -58,9 +58,9 @@ export default function ImportPage() {
     setClip(null);
   }
 
-  function reportPress(ended: string, received = false) {
+  function reportPress(ended: string, brought?: ClippedPage | 'nothing') {
     pressed.current = false;
-    library.report(clipEvent(ended, received));
+    library.report(clipEvent(ended, brought));
   }
 
   // Next keeps a page's state while another page is on screen. Leaving ends this
@@ -134,8 +134,8 @@ export default function ImportPage() {
     setReview({ id: newRecipeId(), draft, copyAllowed });
   }
 
-  function fail(status: string, link: string) {
-    const found = importProblem(status);
+  function fail(status: string, link: string, button?: Button) {
+    const found = problemFor(status, button && (button.page?.html ? 'page' : 'no-page'));
     if (found.paste) {
       // A site's front page is nobody's recipe, so it is not worth keeping.
       if (new URL(link).pathname !== '/') setFailedLink(link);
@@ -146,9 +146,9 @@ export default function ImportPage() {
 
   async function readLink(link: string, copyAllowed = false, button?: Button) {
     if (!navigator.onLine) {
-      if (button) reportPress('offline', Boolean(button.page));
-      else library.report({ action: 'import', outcome: 'turned-away', code: 'offline' });
-      return fail('offline', link);
+      if (button) reportPress('offline', button.page);
+      else library.report(importEvent('offline'));
+      return fail('offline', link, button);
     }
     read.current?.abort();
     const { signal } = read.current = new AbortController();
@@ -176,12 +176,12 @@ export default function ImportPage() {
     }
     if (signal.aborted) return;
     setFetching(false);
-    if (button) reportPress(same ? 'already-kept' : draft ? 'review' : status, Boolean(button.page));
-    // The server logs what it answers. A pasted link it never answered is only known here.
-    else if (unanswered) library.report(status === 'offline' ? { action: 'import', outcome: 'turned-away', code: status } : { action: 'import', outcome: 'failed', code: 'request-failed' });
+    if (button) reportPress(same ? 'already-kept' : draft ? 'review' : status, button.page ?? 'nothing');
+    // A pasted link that gave a review is reported by Keep, not here.
+    else if (!(same || draft)) library.report(importEvent(unanswered && status === 'failed' ? 'request-failed' : status));
     if (same) setAlready({ recipe: same, link, button });
     else if (draft) openReview(draft, copyAllowed);
-    else fail(status, link);
+    else fail(status, link, button);
   }
 
   function handleSubmit(event: FormEvent) {

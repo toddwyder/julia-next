@@ -3,6 +3,7 @@ import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { deleteDoc, doc, getDoc, getDocs, collection, setDoc, updateDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, STRANGER, TODD } from './household-emulator.ts';
+import { TEST_EMAIL } from './test-household.ts';
 
 let household: Awaited<ReturnType<typeof householdEmulator>>;
 before(async () => { household = await householdEmulator(); });
@@ -164,4 +165,43 @@ test('writing the whole item un-ticked passes whether it is still there or has b
   const db = household.as(TODD);
   await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1')));
   await assertSucceeds(setDoc(doc(db, 'shopping', 'gone'), item('gone')));
+});
+
+const SMOKE = { uid: 'smoke', email: TEST_EMAIL };
+const testListed = () => household.admin(db => setDoc(doc(db, 'testHousehold', 'members'), { emails: [TEST_EMAIL] }));
+
+test('the test account reads and writes its own list and recipes, and can empty them', async () => {
+  await testListed();
+  const db = household.as(SMOKE);
+  await assertSucceeds(getDoc(doc(db, 'testHousehold', 'members')));
+  await assertSucceeds(setDoc(doc(db, 'testShopping', 'i1'), item('i1')));
+  await assertSucceeds(setDoc(doc(db, 'testRecipes', 'r1'), recipe('r1')));
+  await assertSucceeds(getDocs(collection(db, 'testShopping')));
+  await assertSucceeds(deleteDoc(doc(db, 'testShopping', 'i1')));
+  await assertSucceeds(deleteDoc(doc(db, 'testRecipes', 'r1')));
+  await assertFails(getDocs(collection(household.as(SMOKE, { verified: false }), 'testShopping')));
+});
+
+test('the test account reads and writes nothing of the real household, even if put on its list', async () => {
+  await testListed();
+  await stored('r1');
+  await household.admin(db => setDoc(doc(db, 'household', 'members'), { emails: [TODD.email, TEST_EMAIL] }));
+  const db = household.as(SMOKE);
+  for (const path of ['household/members', 'recipes/r1', 'shopping/i1', 'usage/ai-reads-2026-10-27']) {
+    await assertFails(getDoc(doc(db, path)));
+  }
+  await assertFails(getDocs(collection(db, 'recipes')));
+  await assertFails(getDocs(collection(db, 'shopping')));
+  await assertFails(setDoc(doc(db, 'recipes', 'r2'), recipe('r2')));
+  await assertFails(setDoc(doc(db, 'shopping', 'i2'), item('i2')));
+  await assertFails(deleteDoc(doc(db, 'shopping', 'i1')));
+});
+
+test('a household member sees nothing of the test household', async () => {
+  await testListed();
+  const db = household.as(TODD);
+  await assertFails(getDoc(doc(db, 'testHousehold', 'members')));
+  await assertFails(getDocs(collection(db, 'testShopping')));
+  await assertFails(getDocs(collection(db, 'testRecipes')));
+  await assertFails(setDoc(doc(db, 'testShopping', 'i1'), item('i1')));
 });

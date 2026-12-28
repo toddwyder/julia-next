@@ -16,7 +16,17 @@ const NEWS = '<!doctype html><title>Kitchen</title><h1>News</h1>';
 test.beforeEach(emptyLibrary);
 
 /** The reports about the button and the Import screen, as they were sent. */
-const about = (events: { action: string }[]) => () => events.filter(event => ['clip', 'import'].includes(event.action));
+const about = (events: { action: string; page?: number }[]) => () => events.filter(event => ['clip', 'import'].includes(event.action))
+  // A page's length is not the test's to say, only whether one came across.
+  .map(event => (event.page ? { ...event, page: 'sent' } : event));
+/** What a press reports about what it brought. */
+const PAGE_SENT = { page: 'sent', jsonld: 0, found: 'yes' };
+
+// As a site that keeps the tabs apart: the page cannot be handed over, only what is in the address.
+const DATA_ONLY = `<!doctype html><title>Kitchen</title><h1>Severed Soup</h1><script type="application/ld+json">${JSON.stringify([{
+  '@context': 'http://schema.org', '@type': ['Recipe'], name: 'Severed Soup', review: [{ reviewBody: 'Lovely.' }],
+  recipeIngredient: ['3 cups water', '1 teaspoon salt'], recipeInstructions: [{ '@type': 'HowToStep', text: 'Boil the water with the salt.' }],
+}])}</script>`;
 
 /** Signs in, makes this browser's button and serves the site it is pressed on. */
 async function withButton(app, browser) {
@@ -54,11 +64,26 @@ test('The browser button sends the open page to Julia to check and keep, and say
   await screen.getByRole('button', { name: 'Read the link again anyway' }).click();
   await expect(screen.getByLabel('Title')).toHaveValue('Button Broth');
   await expect.poll(about(events)).toEqual([
-    { action: 'clip', outcome: 'ok', code: 'page-received' },
+    { action: 'clip', outcome: 'ok', code: 'page-received', ...PAGE_SENT },
     { action: 'import', outcome: 'ok' },
-    { action: 'clip', outcome: 'ok', code: 'already-kept' },
-    { action: 'clip', outcome: 'ok', code: 'page-received' },
+    { action: 'clip', outcome: 'ok', code: 'already-kept', ...PAGE_SENT },
+    { action: 'clip', outcome: 'ok', code: 'page-received', ...PAGE_SENT },
   ]);
+});
+
+test('A site that keeps the two tabs apart still has its recipe brought by the button.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const { julia, press } = await withButton(app, browser);
+  await browser.route(/^https:\/\/kitchen\.example\/apart$/, route => route.fulfill({
+    status: 200, contentType: 'text/html', headers: { 'Cross-Origin-Opener-Policy': 'same-origin' }, body: DATA_ONLY,
+  }));
+
+  await browser.goto(`${SITE}/apart`);
+  await press();
+  await expect(browser).toHaveURL(`${julia}/recipes/import`);
+  await expect(screen.getByLabel('Title')).toHaveValue('Severed Soup');
+  await expect(screen.getByLabel('Ingredients, one on each line')).toHaveValue('3 cups water\n1 teaspoon salt');
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'ok', code: 'page-not-received', page: 0, jsonld: 1, found: 'yes' }]);
 });
 
 test('A site that opens Julia without the button from this browser is not heard, and is not told she is there.', { tags: ['household'] }, async ({ app, browser, screen }) => {
@@ -90,9 +115,9 @@ test('A press that brings no recipe, a fault in the server and a crash of the sc
     await press();
   };
 
-  // No recipe on the page, so the link is read, and there is none to find at this one.
+  // No recipe on the page, and none to find at its link, so Julia says what she got.
   await pressOn('/news');
-  await expect(screen.getByText('Julia found no page at that link', { exact: false })).toBeVisible();
+  await expect(screen.getByText('Julia got the page from your browser, but could not pick out a recipe on it.', { exact: false })).toBeVisible();
 
   await browser.route(/\/api\/recipe-import$/, route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"status":"failed"}' }));
   await pressOn('/broth');
@@ -105,9 +130,9 @@ test('A press that brings no recipe, a fault in the server and a crash of the sc
   await expect(screen.getByText('This screen stopped working', { exact: false })).toBeVisible();
 
   await expect.poll(about(events)).toEqual([
-    { action: 'clip', outcome: 'turned-away', code: 'not-found' },
-    { action: 'clip', outcome: 'failed', code: 'failed' },
-    { action: 'clip', outcome: 'ok', code: 'page-received' },
+    { action: 'clip', outcome: 'turned-away', code: 'no-recipe', ...PAGE_SENT, found: 'no' },
+    { action: 'clip', outcome: 'failed', code: 'failed', ...PAGE_SENT, found: 'no' },
+    { action: 'clip', outcome: 'ok', code: 'page-received', ...PAGE_SENT },
     { action: 'import', outcome: 'failed', code: 'screen-crashed' },
   ]);
 });

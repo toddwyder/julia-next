@@ -145,15 +145,18 @@ export async function writeReport(path: string, report: RunReport): Promise<stri
   }
 }
 
-export type Command = { cleanup: true } | { cleanup: false; links: string[]; from: string; report?: string };
+/** `button` holds the links that are driven with the bookmark button instead of pasted. */
+export type Command = { cleanup: true } | { cleanup: false; links: string[]; button: string[]; from: string; report?: string };
 
 export function parseArgs(args: string[]): Command {
-  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] <recipe-link>...  |  pnpm live-check --cleanup';
+  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] [--button] <recipe-link>...  |  pnpm live-check --cleanup';
   const rest = args.filter(arg => arg !== '--');
   if (rest.length === 1 && rest[0] === '--cleanup') return { cleanup: true };
   let from = 'origin/main';
   let report: string | undefined;
   const links: string[] = [];
+  const button: string[] = [];
+  let pressed = false;
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
     if (arg === '--from') {
@@ -163,11 +166,16 @@ export function parseArgs(args: string[]): Command {
     } else if (arg === '--report') {
       report = rest[index += 1];
       if (!report || report.startsWith('-')) throw new Error(usage);
-    } else if (/^https?:\/\/\S+$/.test(arg)) links.push(arg);
-    else throw new Error(`Not a recipe link: ${arg}\n${usage}`);
+    } else if (arg === '--button') pressed = true;
+    else if (/^https?:\/\/\S+$/.test(arg)) {
+      links.push(arg);
+      // It marks the one link after it.
+      if (pressed) button.push(arg);
+      pressed = false;
+    } else throw new Error(`Not a recipe link: ${arg}\n${usage}`);
   }
   if (!links.length) throw new Error(usage);
-  return { cleanup: false, links, from, ...(report ? { report } : {}) };
+  return { cleanup: false, links, button, from, ...(report ? { report } : {}) };
 }
 
 export function redact(text: string, secrets: string[]): string {
