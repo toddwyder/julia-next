@@ -1,0 +1,169 @@
+// The last test scans this repository's tracked files: the `package-tests` CI job runs every
+// test file, so a committed secret turns it red. The fake secrets below are joined up at run
+// time, so that no line of this file looks like one.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { ALLOWLIST, findSecrets } from './secret-scan.ts';
+
+const root = join(import.meta.dirname, '..');
+const script = join(import.meta.dirname, 'secret-scan.ts');
+
+/** Random-looking, repeatable, and with both letters and digits. */
+const noise = (length: number, alphabet = 'base64url') =>
+  Array.from({ length: 8 }, (_, part) => createHash('sha512').update(`fake ${part}`).digest(alphabet as 'base64url'))
+    .join('').replace(/[-_]/g, '7').slice(0, length);
+const upper = (length: number) => noise(length).toUpperCase();
+const hex = (length: number) => noise(length, 'hex');
+const uuid = () => [8, 4, 4, 4, 12].map(hex).join('-');
+const joined = (...parts: string[]) => parts.join('');
+
+const marker = (kind: string) => joined('-----BEGIN ', kind, 'PRIVATE', ' KEY-----');
+
+const BARE: [rule: string, secret: string][] = [
+  ['google-api-key', joined('AI', 'za', noise(35))],
+  ['gemini-api-key', joined('AQ', '.', noise(40))],
+  ['google-oauth-secret', joined('GOC', 'SPX-', noise(28))],
+  ['google-oauth-token', joined('1/', '/0', noise(60))],
+  ['google-play-token', joined('aas_', 'et/', noise(80))],
+  ['model-provider-key', joined('s', 'k-proj-', noise(40))],
+  ['github-token', joined('gh', 'p_', noise(36))],
+  ['github-token', joined('github_', 'pat_', noise(70))],
+  ['slack-token', joined('xo', 'xb-', noise(30))],
+  ['aws-access-key', joined('AK', 'IA', upper(16))],
+  ['vercel-token', joined('vc', 'p_', noise(40))],
+  ['sentry-token', joined('sntr', 'ys_', noise(60))],
+  ['sentry-token', joined('sntr', 'yu_', hex(64))],
+  ['linear-token', joined('li', 'n_api_', noise(40))],
+  ['axiom-token', joined('xa', 'at-', uuid())],
+  ['1password-token', joined('op', 's_ey', 'J', noise(80))],
+  ['jwt', joined('ey', 'J', noise(20), '.ey', 'J', noise(30), '.', noise(40))],
+];
+const FAKES: [rule: string, line: string, secret: string][] = BARE.map(([rule, secret]) => [rule, `value ${secret} end`, secret]);
+
+const inContext = (rule: string, secret: string, before: string, after = ''): [string, string, string] => [rule, `${before}${secret}${after}`, secret];
+FAKES.push(
+  inContext('slack-webhook', joined('T0', upper(8), '/B0', upper(8), '/', noise(24)), 'https://hooks.slack.com/services/'),
+  inContext('ifttt-key', noise(22), 'https://maker.ifttt.com/trigger/dinner/with/key/'),
+  inContext('password-in-url', noise(20), 'postgres://julia:', '@db.example.com/recipes'),
+  inContext('assigned-secret', noise(24), 'VERCEL_TOKEN='),
+  inContext('assigned-secret', noise(24), '{ "client_secret": "', '" }'),
+  inContext('private-key', noise(64), `${marker('RSA ')}\n`),
+  inContext('private-key', noise(64), `"private_key": "${marker('')}\\n`),
+);
+
+for (const [rule, text, secret] of FAKES) {
+  test(`${rule} is found and never printed: ${text.slice(0, 12).replace(/\s+/g, ' ')}`, () => {
+    const findings = findSecrets(`first line\n${text}`, 'file.txt');
+    assert.deepEqual(findings.map(finding => finding.rule), [rule]);
+    assert.ok(!JSON.stringify(findings).includes(secret.slice(0, 8)), 'the finding holds more than a masked prefix');
+  });
+}
+
+test('names, code and prose about secrets are not secrets', () => {
+  const harmless = [
+    'const token = process.env.SENTRY_AUTH_TOKEN;',
+    'inputTokens: v2Usage.inputTokens,',
+    'API_KEY=your-api-key-goes-here',
+    `a key begins with ${marker('')} and ends with a footer`,
+    'https://user:password@example.com',
+    `https://github.com/o/r/commit/${hex(40)}`,
+    'run the task-runner-with-a-very-long-name-2 now',
+  ];
+  assert.deepEqual(findSecrets(harmless.join('\n'), 'file.txt'), []);
+});
+
+function repository(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), 'secret-scan-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: directory, stdio: 'pipe' });
+  git('init', '--quiet', '--initial-branch=main');
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(directory, path)), { recursive: true });
+    writeFileSync(join(directory, path), text);
+    git('add', path);
+  };
+  const scan = (...args: string[]) => {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const name of Object.keys(env)) if (name.startsWith('GIT_')) delete env[name];
+    const result = spawnSync(process.execPath, [script, ...args], { cwd: directory, env, encoding: 'utf8' });
+    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  };
+  return { git, write, scan };
+}
+
+const key = joined('AI', 'za', noise(35));
+
+test('the tracked, staged and history scans each look in their own place', t => {
+  const { git, write, scan } = repository(t);
+  write('config.ts', 'const ok = 1;\n');
+  git('commit', '--quiet', '-m', 'start');
+  assert.equal(scan().status, 0);
+
+  write('config.ts', `const ok = 1;\nconst key = "${key}";\n`);
+  for (const args of [[], ['--staged']]) {
+    const { status, output } = scan(...args);
+    assert.equal(status, 1);
+    assert.match(output, /config\.ts:2: google-api-key AIza…/);
+    assert.ok(!output.includes(key));
+  }
+  assert.equal(scan('--history').status, 0, 'nothing is committed yet');
+
+  git('commit', '--quiet', '-m', 'add key');
+  write('config.ts', 'const ok = 1;\n');
+  git('commit', '--quiet', '-m', 'remove key');
+  assert.equal(scan().status, 0);
+  assert.equal(scan('--staged').status, 0);
+  const { status, output } = scan('--history');
+  assert.equal(status, 1);
+  assert.match(output, /[0-9a-f]{12} config\.ts:2: google-api-key AIza…/);
+  assert.ok(!output.includes(key));
+});
+
+test('history includes other branches, merge results and commit messages', t => {
+  const { git, write, scan } = repository(t);
+  write('a.txt', 'a\n');
+  git('commit', '--quiet', '-m', 'start');
+  git('switch', '--quiet', '-c', 'side');
+  write('b.txt', 'b\n');
+  git('commit', '--quiet', '-m', `message holding ${joined('gh', 'p_', noise(36))}`);
+  git('switch', '--quiet', 'main');
+  git('merge', '--quiet', '--no-ff', '--no-commit', 'side');
+  write('merged.txt', `${key}\n`);
+  git('commit', '--quiet', '-m', 'merge');
+  git('rm', '--quiet', 'merged.txt');
+  git('commit', '--quiet', '-m', 'remove');
+  const { output } = scan('--history');
+  assert.match(output, /\(commit message\):\d+: github-token/);
+  assert.match(output, /merged\.txt:1: google-api-key/);
+});
+
+test('an allowlist entry needs a reason and covers one value in one file', t => {
+  const { write, scan } = repository(t);
+  const [{ fingerprint }] = findSecrets(key, 'x');
+  write('a.txt', `${key}\n`);
+  write(ALLOWLIST, `${fingerprint} a.txt a public key\n`);
+  assert.equal(scan().status, 0);
+
+  write('b.txt', `${key}\n`);
+  assert.match(scan().output, /b\.txt:1: google-api-key/);
+
+  write(ALLOWLIST, `${fingerprint} a.txt\n${fingerprint} b.txt a public key\n`);
+  const { status, output } = scan();
+  assert.equal(status, 1);
+  assert.match(output, /has no reason/);
+  assert.match(output, /a\.txt:1: google-api-key/);
+});
+
+test('an unknown option is not a clean scan', t => {
+  assert.equal(repository(t).scan('--stagd').status, 2);
+});
+
+test('no tracked file in this repository holds a secret', () => {
+  const result = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+});
