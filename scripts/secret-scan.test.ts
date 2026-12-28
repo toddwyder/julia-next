@@ -1,4 +1,4 @@
-// The last test scans this repository's tracked files: the `package-tests` CI job runs every
+// The last test scans this repository's tracked files and the history of HEAD: the `package-tests` CI job runs every
 // test file, so a committed secret turns it red. The fake secrets below are joined up at run
 // time, so that no line of this file looks like one.
 import assert from 'node:assert/strict';
@@ -77,6 +77,13 @@ test('names, code and prose about secrets are not secrets', () => {
   assert.deepEqual(findSecrets(harmless.join('\n'), 'file.txt'), []);
 });
 
+function run(directory: string, ...args: string[]) {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith('GIT_')) delete env[name];
+  const result = spawnSync(process.execPath, [script, ...args], { cwd: directory, env, encoding: 'utf8' });
+  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
 function repository(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'secret-scan-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -87,13 +94,8 @@ function repository(t: TestContext) {
     writeFileSync(join(directory, path), text);
     git('add', path);
   };
-  const scan = (...args: string[]) => {
-    const env: NodeJS.ProcessEnv = { ...process.env };
-    for (const name of Object.keys(env)) if (name.startsWith('GIT_')) delete env[name];
-    const result = spawnSync(process.execPath, [script, ...args], { cwd: directory, env, encoding: 'utf8' });
-    return { status: result.status, output: `${result.stdout}${result.stderr}` };
-  };
-  return { git, write, scan };
+  const scan = (...args: string[]) => run(directory, ...args);
+  return { directory, git, write, scan };
 }
 
 const key = joined('AI', 'za', noise(35));
@@ -116,12 +118,28 @@ test('the tracked, staged and history scans each look in their own place', t => 
   git('commit', '--quiet', '-m', 'add key');
   write('config.ts', 'const ok = 1;\n');
   git('commit', '--quiet', '-m', 'remove key');
-  assert.equal(scan().status, 0);
   assert.equal(scan('--staged').status, 0);
-  const { status, output } = scan('--history');
+  for (const args of [[], ['--history']]) {
+    const { status, output } = scan(...args);
+    assert.equal(status, 1);
+    assert.match(output, /[0-9a-f]{12} config\.ts:2: google-api-key AIza…/);
+    assert.ok(!output.includes(key));
+  }
+});
+
+test('a one-commit clone, as CI makes, still finds a secret removed by a later commit', t => {
+  const { directory, git, write } = repository(t);
+  write('config.ts', `const key = "${key}";\n`);
+  git('commit', '--quiet', '-m', 'add key');
+  write('config.ts', 'const ok = 1;\n');
+  git('commit', '--quiet', '-m', 'remove key');
+  const parent = mkdtempSync(join(tmpdir(), 'secret-scan-clone-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  git('clone', '--quiet', '--depth', '1', `file://${directory}`, join(parent, 'clone'));
+
+  const { status, output } = run(join(parent, 'clone'));
   assert.equal(status, 1);
-  assert.match(output, /[0-9a-f]{12} config\.ts:2: google-api-key AIza…/);
-  assert.ok(!output.includes(key));
+  assert.match(output, /config\.ts:1: google-api-key/);
 });
 
 test('history includes other branches, merge results and commit messages', t => {
@@ -155,15 +173,25 @@ test('an allowlist entry needs a reason and covers one value in one file', t => 
   write(ALLOWLIST, `${fingerprint} a.txt\n${fingerprint} b.txt a public key\n`);
   const { status, output } = scan();
   assert.equal(status, 1);
-  assert.match(output, /has no reason/);
+  assert.match(output, /allowlist\.txt:1: an entry needs/);
   assert.match(output, /a\.txt:1: google-api-key/);
+});
+
+test('a malformed allowlist line is named by number and never echoed', t => {
+  const { write, scan } = repository(t);
+  write(ALLOWLIST, `# pasted by mistake\n${key}\n${key} a.txt\n`);
+  const { status, output } = scan();
+  assert.equal(status, 1);
+  assert.match(output, /secret-scan-allowlist\.txt:2: an entry needs/);
+  assert.match(output, /secret-scan-allowlist\.txt:3: an entry needs/);
+  assert.ok(!output.includes(key));
 });
 
 test('an unknown option is not a clean scan', t => {
   assert.equal(repository(t).scan('--stagd').status, 2);
 });
 
-test('no tracked file in this repository holds a secret', () => {
+test('this repository holds no secret, in its files or in the commits HEAD reaches', () => {
   const result = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
 });

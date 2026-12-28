@@ -1,13 +1,14 @@
 // Fails when a secret is committed or about to be. Output never holds a secret: each finding is
 // a file, a line, a rule, the first four characters and a fingerprint.
 //
-//   pnpm secret-scan            every tracked file, as it is in the working tree
+//   pnpm secret-scan            every tracked file, and every line any commit HEAD reaches added
 //   pnpm secret-scan --staged   what is staged for the next commit
 //   pnpm secret-scan --history  every line any commit on any local ref ever added
 //
 // Exit 0 is clean, 1 found something, 2 could not scan. A real secret has to be revoked where it
 // was issued: deleting the line leaves it in history. A false positive goes in the allowlist.
-// CI runs the tracked-file scan through secret-scan.test.ts.
+// CI runs the scan with no option through secret-scan.test.ts, so a secret committed and then
+// removed inside one push or pull request still fails it.
 //
 // Why not gitleaks or trufflehog (both free): CI would have to download their binary on every
 // run, and a workflow step needs an edit this repository's builders cannot make. Their rule
@@ -104,16 +105,21 @@ export function findSecrets(text: string, file: string, firstLine = 1): Finding[
   return findings;
 }
 
-/** Each line is a fingerprint, a path, and why that value is not a secret. */
+/**
+ * Each line is a fingerprint, a path, and why that value is not a secret. A malformed line is
+ * named by number only: whatever was pasted there may be the secret itself.
+ */
 function readAllowlist(root: string): { allows: (finding: Finding) => boolean; problems: string[] } {
   const allowed = new Set<string>();
   const problems: string[] = [];
   const file = join(root, ALLOWLIST);
   const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : [];
-  for (const line of lines.map(text => text.trim()).filter(text => text && !text.startsWith('#'))) {
-    const [fingerprint, path, ...reason] = line.split(/\s+/);
+  for (const [index, line] of lines.entries()) {
+    const entry = line.trim();
+    if (!entry || entry.startsWith('#')) continue;
+    const [fingerprint, path, ...reason] = entry.split(/\s+/);
     if (reason.length) allowed.add(`${fingerprint} ${path}`);
-    else problems.push(`${ALLOWLIST}: the entry ${fingerprint} has no reason on its line`);
+    else problems.push(`${ALLOWLIST}:${index + 1}: an entry needs a fingerprint, a path and a reason`);
   }
   return { allows: finding => allowed.has(`${finding.fingerprint} ${finding.file}`), problems };
 }
@@ -140,9 +146,13 @@ export function scanStaged(root: string): Finding[] {
 }
 
 /** Scans commit messages and added lines. A finding names the oldest commit that added it. */
-export async function scanHistory(root: string): Promise<{ findings: Finding[]; commits: number }> {
+export async function scanHistory(root: string, revisions = '--all'): Promise<{ findings: Finding[]; commits: number }> {
+  // CI clones one commit deep, which would leave out the other commits of a push.
+  if (git(root, 'rev-parse', '--is-shallow-repository').trim() === 'true') {
+    git(root, 'fetch', '--quiet', '--no-tags', '--unshallow', 'origin', git(root, 'rev-parse', 'HEAD').trim());
+  }
   const child = spawn('git', [
-    '-c', 'core.quotePath=false', 'log', '--all', '--reverse', '--date-order', '-p', '-m', '--unified=0',
+    '-c', 'core.quotePath=false', 'log', '--ignore-missing', revisions, '--reverse', '--date-order', '-p', '-m', '--unified=0',
     '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/',
     '--format=%x01%H%n%B',
   ], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -202,9 +212,12 @@ export async function main(args: string[], root: string): Promise<number> {
     console.error('usage: pnpm secret-scan [--staged | --history]');
     return 2;
   }
-  const history = mode === '--history' ? await scanHistory(root) : undefined;
-  const all = history?.findings ?? (mode === '--staged' ? scanStaged(root) : scanTracked(root));
-  const scanned = history ? `${history.commits} commits` : mode === '--staged' ? 'the staged changes' : 'the tracked files';
+  const history = mode === '--staged' ? undefined : await scanHistory(root, mode ? '--all' : 'HEAD');
+  const current = mode === '--staged' ? scanStaged(root) : mode ? [] : scanTracked(root);
+  // A value still in a tracked file is reported there, not again at the commit that added it.
+  const listed = new Set(current.map(finding => `${finding.fingerprint} ${finding.file}`));
+  const all = [...current, ...(history?.findings ?? []).filter(finding => !listed.has(`${finding.fingerprint} ${finding.file}`))];
+  const scanned = !history ? 'the staged changes' : `${mode ? '' : 'the tracked files and '}${history.commits} commits`;
   const { allows, problems } = readAllowlist(root);
   const findings = all.filter(finding => !allows(finding));
   if (!findings.length && !problems.length) {
