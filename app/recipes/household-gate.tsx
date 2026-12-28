@@ -11,6 +11,7 @@ import { errorCode, reportRecipeEvent, sendHeldReports } from '../../lib/report-
 import { checkUnsent } from '../../lib/shopping/household';
 import type { ShoppingFailure } from '../../lib/shopping/source';
 import { discardUnsent } from '../../lib/shopping/unsent';
+import { libraryFor } from '../../lib/test-household';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
 import dialogStyles from '../shopping/shopping.module.css';
@@ -125,14 +126,15 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       let opened = false;
       let confirmed = false;
       let moveError = '';
+      const library = libraryFor(user.email);
       const open = () => {
         opened = true;
         inside.current = true;
         sendHeldReports(user);
-        checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user));
+        checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user), library.shopping);
         setState({ status: 'member', db, user, moveError });
       };
-      const stop = onSnapshot(doc(db, 'household', 'members'), { includeMetadataChanges: true }, async snapshot => {
+      const stop = onSnapshot(doc(db, library.members, 'members'), { includeMetadataChanges: true }, async snapshot => {
         const listed = snapshot.data()?.emails?.includes(user.email);
         const { fromCache } = snapshot.metadata;
         if (fromCache) {
@@ -186,7 +188,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     const { db, user } = state;
     const again = () => {
       sendHeldReports(user);
-      checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user));
+      checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user), libraryFor(user.email).shopping);
     };
     window.addEventListener('online', again);
     const unheard = onMemoryFallback(() => shoppingFailed(user)('shopping-offline', { code: 'memory-cache' }));

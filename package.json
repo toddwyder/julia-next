@@ -19,6 +19,7 @@
     "triage": "bun scripts/triage.ts",
     "vercel-cap": "bun scripts/vercel-cap.ts",
     "uptime": "node scripts/uptime-check.ts",
+    "smoke": "node scripts/smoke.ts",
     "backup": "bun scripts/backup.ts",
     "restore": "bun scripts/restore.ts",
     "guard:boundaries": "depcruise --config .dependency-cruiser.mjs app lib",
