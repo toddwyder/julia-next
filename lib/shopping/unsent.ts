@@ -70,3 +70,48 @@ export function refusedChanges(changes: Pick<Unsent, 'id' | 'op'>[], item: (id: 
     return held.done === (last === 'tick') ? [] : [last];
   });
 }
+
+/**
+ * Runs a write under its note. `refused` hears of a failure, also one thrown at once, as a
+ * database that has stopped working does where a refused write would reject.
+ */
+export function tracked(store: Store, uid: string, id: string, op: Op, write: () => Promise<void>, refused: (thrown: unknown) => void): Promise<void> {
+  const settled = noteChange(store, uid, id, op);
+  let written: Promise<void>;
+  try {
+    written = write();
+  } catch (thrown) {
+    written = Promise.reject(thrown);
+  }
+  return written.then(settled, thrown => {
+    settled();
+    refused(thrown);
+    throw thrown;
+  });
+}
+
+/** Hands out, for each change to an item, a question: has this page changed that item again since? */
+export function latestChanges(): (id: string) => () => boolean {
+  const latest = new Map<string, number>();
+  return id => {
+    const mine = (latest.get(id) ?? 0) + 1;
+    latest.set(id, mine);
+    return () => latest.get(id) !== mine;
+  };
+}
+
+/**
+ * What to make of a refused tick. Nothing was lost if the item has been un-ticked here since, or
+ * the other phone has cleared it; the refusal alone does not say which (firestore.rules judges a
+ * write to a missing item as a new one).
+ */
+export async function tickRefused(thrown: unknown, superseded: () => boolean, exists: () => Promise<boolean>): Promise<void> {
+  if (superseded()) return;
+  let there: boolean;
+  try {
+    there = await exists();
+  } catch {
+    there = true;
+  }
+  if (there && !superseded()) throw thrown;
+}

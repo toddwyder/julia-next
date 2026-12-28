@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseRecipeEvent, recordRecipeEvent } from './recipe-events.ts';
+import { parseRecipeEvent, recordRecipeEvent, undelivered } from './recipe-events.ts';
 
 test('only known actions, outcomes, Firebase codes and counts are accepted', () => {
   assert.deepEqual(parseRecipeEvent({ action: 'save', outcome: 'failed', code: 'unavailable' }), { action: 'save', outcome: 'failed', code: 'unavailable' });
@@ -44,4 +44,11 @@ test('each way the shopping list can fail has its own action', () => {
   for (const action of ['shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'sign-out']) {
     assert.deepEqual(parseRecipeEvent({ action, outcome: 'failed', code: 'permission-denied', name: 'Milk' }), { action, outcome: 'failed', code: 'permission-denied' });
   }
+});
+
+test('an event either place refused is undelivered, so the browser keeps it', () => {
+  assert.equal(undelivered({ axiom: { status: 'failed' }, sentry: { status: 'sent' } }), true);
+  assert.equal(undelivered({ axiom: { status: 'sent' }, sentry: { status: 'failed' } }), true);
+  assert.equal(undelivered({ axiom: { status: 'sent' }, sentry: { status: 'sent' } }), false);
+  assert.equal(undelivered({ axiom: { status: 'unconfigured' } }), false);
 });

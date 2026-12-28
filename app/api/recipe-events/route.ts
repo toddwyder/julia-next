@@ -1,4 +1,4 @@
-import { parseRecipeEvent, recordRecipeEvent } from '../../../lib/recipe-events.ts';
+import { parseRecipeEvent, recordRecipeEvent, undelivered } from '../../../lib/recipe-events.ts';
 import { isSignedInToken } from '../../../lib/signed-in-token.ts';
 
 // Only a browser signed in to Julia's Firebase project can report, and only
@@ -11,6 +11,5 @@ export async function POST(request: Request) {
   const result = await recordRecipeEvent(event);
   console.info(JSON.stringify({ event: 'julia-next.recipe-event', ...event, axiom: result.axiom.status, sentry: result.sentry?.status }));
   // The browser keeps a failure it is not told was delivered, and sends it again.
-  const undelivered = result.axiom.status === 'failed' || result.sentry?.status === 'failed';
-  return new Response(null, { status: undelivered ? 502 : 204 });
+  return new Response(null, { status: undelivered(result) ? 502 : 204 });
 }

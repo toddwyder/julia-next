@@ -65,7 +65,7 @@ async function keep(addresses) {
     const url = new URL(address, self.location.origin);
     if (!keeps(url)) return;
     const key = keyOf(url);
-    if (!isPage(url) && await cache.match(key, { ignoreVary: true })) return;
+    if (!isPage(url) && await cache.match(key, { ignoreVary: true }).catch(tell)) return;
     // With no signal the next visit keeps it.
     const response = await fetch(key).catch(() => null);
     if (response && storable(response)) await cache.put(key, response).catch(tell);

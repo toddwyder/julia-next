@@ -55,3 +55,9 @@ for (const refuses of ['open', 'put'] as const) {
     assert.deepEqual(told[0], failed);
   });
 }
+
+test('the app is told when reading the cache fails while the list is being kept, and the file is still kept', async () => {
+  const { told, send } = worker('match');
+  await send('message', { data: { type: 'keep', urls: ['/assets/aisles.js'] } });
+  assert.deepEqual(told, [failed]);
+});

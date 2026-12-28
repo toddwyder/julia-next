@@ -1,6 +1,6 @@
 import { after } from 'next/server';
 
-import { captureApplicationError, sendAxiomEvent } from '../../../lib/delivery-events.js';
+import { captureApplicationError, sendAxiomEvent } from '../../../lib/delivery-events.ts';
 import { EMULATED } from '../../../lib/firebase-project.ts';
 import { householdMemberStatus } from '../../../lib/household-member.ts';
 import { importDeadline } from '../../../lib/import-deadline.ts';

@@ -4,7 +4,7 @@ import { collection, deleteDoc, doc, getDocFromServer, onSnapshot, setDoc, updat
 
 import { isShoppingItem } from './list.ts';
 import type { ShoppingFailure, ShoppingSource } from './source.ts';
-import { forgetChanges, leftovers, noteChange, refusedChanges, type Op } from './unsent.ts';
+import { forgetChanges, latestChanges, leftovers, refusedChanges, tickRefused, tracked, type Op } from './unsent.ts';
 
 const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear' };
 let checking = false;
@@ -38,21 +38,9 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
 export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report']): ShoppingSource {
   const at = (id: string) => doc(db, 'shopping', id);
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
-  const told = (op: Op, id: string, write: () => Promise<void>) => {
-    const settled = noteChange(window.localStorage, uid, id, op);
-    let written: Promise<void>;
-    try {
-      written = write();
-    } catch (thrown) {
-      // A database that has stopped working throws at once, where a refused write rejects.
-      written = Promise.reject(thrown);
-    }
-    return written.then(settled, thrown => {
-      settled();
-      report(REPORTED[op], thrown);
-      throw thrown;
-    });
-  };
+  const told = (op: Op, id: string, write: () => Promise<void>) =>
+    tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown));
+  const changing = latestChanges();
   return {
     shared: true,
     report,
@@ -67,14 +55,12 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
     ),
     add: item => told('add', item.id, () => setDoc(at(item.id), item)),
     setDone: (item, done) => {
+      const superseded = changing(item.id);
       // Un-ticking writes the whole item, so one the other phone has cleared meanwhile comes back,
       // even if this page is gone before the write is sent.
       if (!done) return told('undo', item.id, () => setDoc(at(item.id), { ...item, done }));
-      return told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(async thrown => {
-        // Ticked here after the other phone cleared it: nothing is lost. The refusal does not say
-        // that (firestore.rules judges a write to a missing item as a new one), so ask.
-        if ((await getDocFromServer(at(item.id))).exists()) throw thrown;
-      }));
+      return told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(thrown =>
+        tickRefused(thrown, superseded, async () => (await getDocFromServer(at(item.id))).exists())));
     },
     remove: id => told('clear', id, () => deleteDoc(at(id)).catch(async thrown => {
       // Un-ticked on the other phone meanwhile: keeping it is what the rules are for.

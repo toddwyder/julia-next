@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
@@ -533,4 +535,37 @@ test('a removed member whose phone held changes not yet sent has that reported',
   await removeTodd();
   await expect.poll(() => events.map(event => JSON.stringify(event)), { timeout: 60_000 })
     .toContain(JSON.stringify({ action: 'shopping-sync', outcome: 'failed', code: 'discarded', count: 1 }));
+});
+
+test('ticking then undoing with no signal an item the other phone clears says nothing went wrong', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+
+  await browser.setNetwork('offline');
+  await box(screen, 'Milk').click();
+  await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+  await otherPhoneClears('Milk');
+  await browser.setNetwork('online');
+  await expect.poll(stored, { timeout: 60_000 }).toEqual([{ name: 'Milk', aisle: 'dairy', done: false }]);
+  // The refused tick is answered a moment after the Undo arrives; give it time to be shown and sent.
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toHaveCount(0);
+  expect(actions(events)()).not.toContain('shopping-tick');
+});
+
+const WORKER = new URL('../../../../../public/sw.js', import.meta.url);
+
+test('a cache the offline worker cannot write is reported to the server, through the page', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const original = readFileSync(WORKER, 'utf8');
+  try {
+    // The app's own worker, on a device whose cache takes nothing.
+    writeFileSync(WORKER, `Cache.prototype.put = () => Promise.reject(new DOMException('full', 'QuotaExceededError'));\n${original}`);
+    await open(app, browser, screen);
+    await reported(events, 'shopping-offline', 'cache/quotaexceedederror');
+  } finally {
+    writeFileSync(WORKER, original);
+  }
 });

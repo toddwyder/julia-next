@@ -52,15 +52,28 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
   const signingIn = useRef(false);
   const leaving = useRef(false);
   const inside = useRef(false);
+  // The database has been closed, and only a reload brings it back.
+  const forgotten = useRef(false);
   const asking = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const [allSent, setAllSent] = useState(false);
 
   /** Signs out and removes this device's copy. `removed` when they are no longer in the household. */
-  async function leave(removed = false) {
+  async function leave(removed?: { email: string | null }) {
     leaving.current = true;
-    window.localStorage.removeItem(MEMBER_KEY);
-    setState({ status: 'checking' });
+    // On screen before anything that can fail: the open page, and any draft on it, goes with it.
+    setState(removed ? { status: 'turned-away', email: removed.email } : { status: 'checking' });
+    let noticeKept = true;
+    try {
+      if (removed) window.sessionStorage.setItem(TURNED_AWAY_KEY, removed.email ?? '');
+    } catch {
+      noticeKept = false;
+    }
+    try {
+      window.localStorage.removeItem(MEMBER_KEY);
+    } catch {
+      // The copy it would let in is removed below.
+    }
     const { auth } = household();
     const user = auth.currentUser;
     // Changes a removed member had not sent are lost, which nobody chose.
@@ -72,7 +85,9 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     await signOut(auth).catch(failed);
     const left = await forgetDevice().catch(thrown => thrown);
     if (left) failed(left);
-    window.location.reload();
+    forgotten.current = true;
+    // Without the stored notice a reload would lose the refusal, so it waits for the next press.
+    if (noticeKept) window.location.reload();
   }
 
   async function askToLeave() {
@@ -144,9 +159,8 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
         if (errorCode(thrown) === 'permission-denied') {
           reportRecipeEvent(user, { action: 'sign-in', outcome: 'turned-away' });
           // Removed since this device last let them in: their copy goes too.
-          if (window.localStorage.getItem(MEMBER_KEY) === user.uid) {
-            window.sessionStorage.setItem(TURNED_AWAY_KEY, user.email ?? '');
-            await leave(true);
+          if (opened || window.localStorage.getItem(MEMBER_KEY) === user.uid) {
+            await leave({ email: user.email });
             return;
           }
           setState({ status: 'turned-away', email: user.email });
@@ -183,6 +197,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
   }, [state]);
 
   async function signIn() {
+    if (forgotten.current) return window.location.reload();
     signingIn.current = true;
     setState({ status: 'checking' });
     try {

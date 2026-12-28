@@ -45,15 +45,14 @@ test('a report is taken only from a signed-in browser, and only with allowed fie
 test('a failure that could not be delivered is answered so the browser keeps the report and sends it again', async t => {
   const token = await issuedToken('second@household.test');
   const logged = t.mock.method(console, 'info', () => {});
-  // Refused with this token, and unreachable without a connection: undelivered either way.
-  Object.assign(process.env, { AXIOM_TOKEN: 'not-a-token', AXIOM_DATASET: 'julia-next-test' });
-  t.after(() => {
-    delete process.env.AXIOM_TOKEN;
-    delete process.env.AXIOM_DATASET;
-  });
-  assert.equal((await report(`Bearer ${token}`, '{"action":"shopping-add","outcome":"failed","code":"not-applied"}')).status, 502);
+  // Nothing listens on this port, so the report cannot be delivered and nothing leaves this machine.
+  process.env.NEXT_PUBLIC_SENTRY_DSN = 'http://key@127.0.0.1:9/1';
+  t.after(() => { delete process.env.NEXT_PUBLIC_SENTRY_DSN; });
+  for (const attempt of [1, 2]) {
+    assert.equal((await report(`Bearer ${token}`, '{"action":"shopping-add","outcome":"failed","code":"not-applied"}')).status, 502, `attempt ${attempt}`);
+  }
   const [line] = logged.mock.calls[0].arguments;
-  assert.equal(JSON.parse(String(line)).axiom, 'failed');
+  assert.equal(JSON.parse(String(line)).sentry, 'failed');
 });
 
 // Vercel's runtime cannot require() an ES module, which some server packages still try.

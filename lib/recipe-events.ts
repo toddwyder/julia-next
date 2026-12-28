@@ -1,4 +1,4 @@
-import { captureApplicationError, sendAxiomEvent } from './delivery-events.js';
+import { captureApplicationError, sendAxiomEvent } from './delivery-events.ts';
 
 export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'failed'; code?: string; count?: number };
 // The delivery helpers are JavaScript; a test hands them its own env, fetch and Sentry.
@@ -28,3 +28,7 @@ export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
   const sentry = await captureApplicationError(error, { routePath: '/api/recipe-events', routeType: 'route' }, options);
   return { axiom, sentry };
 }
+
+/** Whether either place that should have the event did not take it, so the browser must keep it. */
+export const undelivered = (result: { axiom: { status: string }; sentry?: { status: string } }) =>
+  result.axiom.status === 'failed' || result.sentry?.status === 'failed';
