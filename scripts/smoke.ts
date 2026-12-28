@@ -19,6 +19,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
+// A recipe the local stand-in reader knows too, so a local run needs no AI.
+import { SAMPLE_RECIPE } from '../lib/recipe-reading/stand-in.js';
 import { TEST_EMAIL } from '../lib/test-household.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { axiomReader, onePassword, secrets } from './observe-read.ts';
@@ -97,7 +99,7 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
   const local = /^https?:\/\/(127\.0\.0\.1|localhost)(:|$)/.test(base);
   const commit = process.env.JULIA_SMOKE_COMMIT || execFileSync('git', ['rev-parse', 'origin/main'], { encoding: 'utf8' }).trim();
   const started = Date.now();
-  const title = `Smoke stew ${commit.slice(0, 8)} ${started}`;
+  const title = `Smoke shortbread ${commit.slice(0, 8)} ${started}`;
   say(`address ${base}\ncommit  ${commit}\nproject ${PROJECT}`);
 
   const { chromium } = await import('playwright');
@@ -179,7 +181,7 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
         name: 'import a pasted recipe and keep it',
         async run() {
           await open('/recipes/import');
-          await page.getByLabel('Paste a link, or the recipe’s text').fill(`${title}\nIngredients\n2 cups stock\n1 leek\nMethod\nSlice the leek.\nSimmer the leek in the stock.`);
+          await page.getByLabel('Paste a link, or the recipe’s text').fill(`${title}\nIngredients\n${SAMPLE_RECIPE.ingredients}\nMethod\n${SAMPLE_RECIPE.steps}`);
           await page.getByRole('button', { name: 'Read recipe' }).click();
           await shown(page.locator('[data-testid="reading"], [data-testid="reading-problem"]'));
           if (await page.getByTestId('reading-problem').count()) throw new Error(`the AI reading failed: ${await page.getByTestId('reading-problem').innerText()}`);
