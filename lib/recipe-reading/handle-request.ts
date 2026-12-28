@@ -1,4 +1,4 @@
-import { sendAxiomEvent } from '../delivery-events.js';
+import { sendAxiomEvent } from '../delivery-events.ts';
 import { householdMemberStatus } from '../household-member.ts';
 import { recipePreviewEnabled } from '../recipe-preview-mode.js';
 import { countRead, readsPerDay } from './daily-cap.ts';

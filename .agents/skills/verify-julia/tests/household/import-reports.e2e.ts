@@ -60,7 +60,7 @@ test('every pasted link that gives no recipe says why and is reported', { tags: 
   await browser.setNetwork('offline');
   await screen.getByRole('button', { name: 'Read recipe' }).click();
   await expect(screen.getByRole('alert').filter({ hasText: 'Reading a link needs a connection.' })).toBeVisible();
-  const waiting = () => browser.evaluate(() => (JSON.parse(localStorage.getItem('julia:unsent-reports') ?? '[]') as { event: { code?: string } }[]).map(one => one.event.code));
+  const waiting = () => browser.evaluate(() => (JSON.parse(localStorage.getItem('julia.unsent-reports.v1') ?? '[]') as { event: { code?: string } }[]).map(one => one.event.code));
   await expect.poll(waiting).toEqual(['offline']);
   await browser.setNetwork('online');
   await expect.poll(waiting).toEqual([]);

@@ -1,6 +1,6 @@
 // What the server records when an import ends. Apart from `import-events.ts`, which the Import
 // screen also loads, because the Sentry library cannot be built for a browser.
-import { sendAxiomEvent } from './delivery-events.js';
+import { sendAxiomEvent } from './delivery-events.ts';
 import type { PageResult } from './fetch-recipe-page.ts';
 import { importLog, type Ended } from './import-events.ts';
 

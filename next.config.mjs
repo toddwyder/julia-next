@@ -1,6 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.JULIA_VERIFY_DIST_DIR ?? '.next',
+  // Development only. With it on, a page reloaded with no signal waits for the development server's
+  // socket and never starts, so the shopping list's offline tests could not run.
+  experimental: { reactDebugChannel: false },
   cacheComponents: true,
   partialPrefetching: true,
 };

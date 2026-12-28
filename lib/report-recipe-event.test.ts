@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { reportRecipeEvent, sendUnsentReports, UNSENT_KEY, type Browser } from './report-recipe-event.ts';
+import { errorCode, reportRecipeEvent, sendHeldReports, type Browser } from './report-recipe-event.ts';
 
 const user = { getIdToken: async () => 'token' };
 const offline = { action: 'import', outcome: 'turned-away', code: 'offline' } as const;
@@ -21,7 +21,7 @@ function browser(...answers: (number | null)[]) {
       return { ok: status < 300, status };
     },
   };
-  return { value, sent, waiting: () => (JSON.parse(kept.get(UNSENT_KEY) ?? '[]') as { event: unknown }[]).map(one => one.event) };
+  return { value, sent, waiting: () => (JSON.parse(kept.get('julia.unsent-reports.v1') ?? '[]') as { event: unknown }[]).map(one => one.event) };
 }
 
 test('a report that could not be sent waits, and goes the next time', async () => {
@@ -29,7 +29,7 @@ test('a report that could not be sent waits, and goes the next time', async () =
   await reportRecipeEvent(user, offline, at.value);
   assert.deepEqual(at.waiting(), [offline]);
   // What a reload or the connection returning does.
-  await sendUnsentReports(user, at.value);
+  await sendHeldReports(user, at.value);
   assert.deepEqual(at.sent, [offline]);
   assert.deepEqual(at.waiting(), []);
 });
@@ -50,4 +50,10 @@ test('a browser that keeps nothing still sends the report', async () => {
   at.value.store = () => { throw new Error('storage is off'); };
   await reportRecipeEvent(user, offline, at.value);
   assert.deepEqual(at.sent, [offline]);
+});
+
+test('a failure is named by its code, or by its name where the code is no word', () => {
+  assert.equal(errorCode({ code: 'permission-denied', name: 'FirebaseError' }), 'permission-denied');
+  assert.equal(errorCode(new DOMException('refused', 'QuotaExceededError')), 'quotaexceedederror');
+  for (const thrown of [null, undefined, 'refused', {}, { name: 'a name with free text' }]) assert.equal(errorCode(thrown), 'unknown');
 });

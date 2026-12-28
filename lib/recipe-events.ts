@@ -1,13 +1,15 @@
-import { captureApplicationError, sendAxiomEvent } from './delivery-events.js';
+import { captureApplicationError, sendAxiomEvent } from './delivery-events.ts';
 
 /** `page`, `jsonld` and `found` say what a press of the browser button brought. */
 export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'failed'; code?: string; count?: number; page?: number; jsonld?: number; found?: 'yes' | 'no' };
 // The delivery helpers are JavaScript; a test hands them its own env, fetch and Sentry.
 type Options = any;
 
-// What the browser may report about sign-in, saving, importing, the browser button and the move. Nothing else
-// is accepted, so no recipe text or email address can reach Sentry or Axiom.
-const ACTIONS = new Set(['sign-in', 'save', 'import', 'move', 'clip']);
+// What the browser may report about sign-in, saving, importing, the browser button, the move and the
+// shopping list. Nothing else is accepted, so no recipe text, item name or email address can reach
+// Sentry or Axiom.
+const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'import', 'move', 'clip',
+  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
 export function parseRecipeEvent(body: unknown): RecipeEvent | null {
@@ -32,3 +34,7 @@ export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
   const sentry = await captureApplicationError(error, { routePath: '/api/recipe-events', routeType: 'route' }, options);
   return { axiom, sentry };
 }
+
+/** Whether either place that should have the event did not take it, so the browser must keep it. */
+export const undelivered = (result: { axiom: { status: string }; sentry?: { status: string } }) =>
+  result.axiom.status === 'failed' || result.sentry?.status === 'failed';

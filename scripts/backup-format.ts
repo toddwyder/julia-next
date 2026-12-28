@@ -124,7 +124,7 @@ export function parseBackup(text: string): Backup {
 }
 
 /** The top-level collections a backup may hold. A new one is added here, or backups fail. */
-const COLLECTIONS = new Set(['household', 'recipes']);
+const COLLECTIONS = new Set(['household', 'recipes', 'shopping']);
 
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const within = (value: unknown, limit: number) => typeof value === 'number' && Math.abs(value) <= limit;

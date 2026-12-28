@@ -97,4 +97,7 @@ export default defineConfig({
   // compiled, and on a cold, busy server that has taken over 20 s. This is how
   // long a wait may poll; one that is met returns at once.
   assertionTimeout: 60_000,
+  // The first visit to a page waits for that compile, which has taken 113 s on a busy server and
+  // left a test of the default 120 s too little to do anything in.
+  timeout: 300_000,
 });
