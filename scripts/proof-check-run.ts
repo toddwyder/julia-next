@@ -12,6 +12,18 @@ export type CheckResult = { ok: boolean; why: string; base: string; reverted: st
 export const runnable = (path: string) => /\.test\.(ts|mjs|js)$/.test(path);
 const isTest = (path: string) => /\.(test|spec|e2e)\.[cm]?[jt]sx?$/.test(path);
 
+/** Whether a test of that name ran and failed on an assertion, not on loading or a thrown error. */
+export function failedAssertion(tap: string, name: string): boolean {
+  const lines = tap.split('\n');
+  return lines.some((line, index) => {
+    const found = /^(\s*)not ok \d+ - (.*)$/.exec(line);
+    if (!found || !found[2].includes(name)) return false;
+    const end = lines.findIndex((next, at) => at > index && next === `${found[1]}  ...`);
+    const detail = lines.slice(index + 1, end < 0 ? index + 1 : end).join('\n');
+    return /failureType: 'testCodeFailure'/.test(detail) && /code: 'ERR_ASSERTION'/.test(detail);
+  });
+}
+
 function testRun(cwd: string, check: CheckRun): Promise<{ exit: number; passed: number; output: string }> {
   const pattern = check.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new Promise(done => {
@@ -44,9 +56,10 @@ export async function runAtBase(root: string, head: string, against: string, che
     if (!changed.length) return { ok: false, why: 'cannot be shown red: the pull request changed no existing file to put back', base, reverted: [] };
     git(tree, 'checkout', '--quiet', base, '--', ...changed);
     const before = await testRun(tree, check);
-    return before.exit
-      ? { ok: true, why: 'passes at the head and fails with the fix put back', base, reverted: changed }
-      : { ok: false, why: 'still passes with the fix put back, so it would not catch this bug', base, reverted: changed };
+    const why = !before.exit ? 'still passes with the fix put back, so it would not catch this bug'
+      : !failedAssertion(before.output, check.name) ? 'does not fail on its own assertion with the fix put back (it did not load, did not run or threw), so nothing shows it catches this bug'
+      : null;
+    return { ok: !why, why: why ?? 'passes at the head and fails with the fix put back', base, reverted: changed };
   } finally {
     try { git(root, 'worktree', 'remove', '--force', tree); } catch {}
     rmSync(folder, { recursive: true, force: true });

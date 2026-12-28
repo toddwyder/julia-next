@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { awaitRunEvent, emptyTestLibrary, runSteps, stepCode, type Step } from './smoke.ts';
+import { awaitRunEvent, emptyTestLibrary, LIVE, runSteps, smoke, stepCode, wrongTarget, type Step } from './smoke.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
 import { parseRecipeEvent } from '../lib/recipe-events.ts';
 
@@ -72,7 +72,7 @@ test('a failure before sign-in is logged', () => {
     JULIA_TEST_PASSWORD: 'long-enough-password-here', JULIA_SMOKE_COMMIT: 'a'.repeat(40),
   });
   assert.equal(run.status, 2, run.stdout);
-  assert.deepEqual(run.logged.map(entry => [entry.step, entry.exit, entry.reported]), [['sign in to the test household', 2, false]]);
+  assert.deepEqual(run.logged.map(entry => [entry.step, entry.exit, entry.reported]), [['the address serves this commit', 1, false]]);
 });
 
 test('nothing is deleted unless the household is exactly the test household', async () => {
@@ -117,4 +117,54 @@ test('a failed step is told to whoever records it, as a code the site accepts', 
   for (const step of ['the run’s events reached Axiom tagged as tests', 'the wall: the test account cannot read the real household']) {
     assert.ok(parseRecipeEvent({ action: 'smoke', outcome: 'failed', code: stepCode(step) }), stepCode(step));
   }
+});
+
+const COMMIT = 'a'.repeat(40);
+
+/** Runs the whole smoke against the live address, answering and writing down everything it sends. */
+async function watched(answer: (url: string) => Response) {
+  const reports = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  const sent: { url: string; method: string; token: string | undefined; body: string; redirect: string | undefined }[] = [];
+  const send = (async (url: string, options: RequestInit = {}) => {
+    sent.push({ url, method: options.method ?? 'GET', token: (options.headers as Record<string, string> | undefined)?.Authorization, body: String(options.body ?? ''), redirect: options.redirect });
+    return answer(url);
+  }) as typeof fetch;
+  const kept = [process.env.JULIA_SMOKE_REPORTS, process.env.JULIA_SMOKE_COMMIT];
+  process.env.JULIA_SMOKE_REPORTS = reports;
+  process.env.JULIA_SMOKE_COMMIT = COMMIT;
+  try {
+    const said: string[] = [];
+    const exit = await smoke(line => said.push(line), reports, { address: LIVE, send, secret: async () => 'a-password-that-is-long' });
+    return { exit, sent, text: said.join('\n') };
+  } finally {
+    [process.env.JULIA_SMOKE_REPORTS, process.env.JULIA_SMOKE_COMMIT] = kept;
+    if (kept[0] === undefined) delete process.env.JULIA_SMOKE_REPORTS;
+    if (kept[1] === undefined) delete process.env.JULIA_SMOKE_COMMIT;
+    rmSync(reports, { recursive: true, force: true });
+  }
+}
+
+const health = (commit = COMMIT) => Response.json({ status: 'ok', commit });
+
+test('nothing is signed in, and no token leaves, until the address has served this commit', async () => {
+  for (const answer of [() => health('b'.repeat(40)), () => new Response('', { status: 302, headers: { location: 'https://elsewhere.example' } }), () => new Response('down', { status: 503 })]) {
+    const run = await watched(answer);
+    assert.equal(run.exit, 1, run.text);
+    assert.deepEqual(run.sent.map(one => [one.url, one.method, one.token, one.redirect]), [[`${LIVE}/api/health`, 'GET', undefined, 'manual']]);
+  }
+  for (const url of ['https://elsewhere.example', 'https://julia-next-hazel.vercel.app.evil.example', 'http://julia-next-hazel.vercel.app']) {
+    assert.match(wrongTarget(url, false)!, /not the live site/, url);
+    await assert.rejects(smoke(() => {}, tmpdir(), { address: url, send: (async () => assert.fail('asked')) as typeof fetch }), /refused:/);
+  }
+});
+
+test('a failure after sign-in is sent to the site as an event', async () => {
+  const run = await watched(url => url.endsWith('/api/health') ? health()
+    : url.includes('signInWithPassword') ? Response.json({ idToken: 'token-1', email: TEST_EMAIL, localId: 'u', refreshToken: 'r' })
+    : url.endsWith('/api/recipe-events') ? new Response(null, { status: 204 })
+    : new Response('', { status: 403 }));
+  assert.equal(run.exit, 2, run.text);
+  const reports = run.sent.filter(one => one.url === `${LIVE}/api/recipe-events`);
+  assert.deepEqual(reports.map(one => [one.method, one.token, one.redirect, JSON.parse(one.body)]), [['POST', 'Bearer token-1', 'error', { action: 'smoke', outcome: 'failed', code: 'it-is-the-test-household' }]]);
+  assert.match(run.text, /reported to the site/);
 });

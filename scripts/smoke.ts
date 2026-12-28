@@ -33,15 +33,17 @@ import { axiomReader, onePassword, secrets } from './observe-read.ts';
 
 export const EXIT = { passed: 0, failed: 1, couldNotRun: 2 } as const;
 
-export type Step = { name: string; run(): Promise<string | void> };
+/** `exit` overrides what its place in the run would give a failure. */
+export type Step = { name: string; run(): Promise<string | void>; exit?: number };
 
 /**
  * Runs the steps in order and stops at the first that throws. A step before `proving` could not
  * run; from there on it is the live site that failed.
  */
 export async function runSteps(prepare: Step[], proving: Step[], say: (line: string) => void, failed: (step: string, exit: number, why: string) => Promise<void> = async () => {}): Promise<number> {
-  for (const [steps, exit] of [[prepare, EXIT.couldNotRun], [proving, EXIT.failed]] as const) {
+  for (const [steps, usual] of [[prepare, EXIT.couldNotRun], [proving, EXIT.failed]] as const) {
     for (const step of steps) {
+      const exit = step.exit ?? usual;
       try {
         const seen = await step.run();
         say(`ok    ${step.name}${seen ? `: ${seen}` : ''}`);
@@ -64,6 +66,8 @@ const AUTH = EMULATED ? `http://${EMULATOR.authHost}/identitytoolkit.googleapis.
 const FIRESTORE = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
 const DOCUMENTS = `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents`;
 
+export const LIVE = 'https://julia-next-hazel.vercel.app';
+
 const isLocal = (url: string) => /^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])$/i.test(new URL(url).hostname);
 
 /** Why this address and this Firebase target do not belong together, or null. */
@@ -72,6 +76,8 @@ export function wrongTarget(url: string, emulated: boolean): string | null {
   try { local = isLocal(url); } catch { return `${url} is not a web address`; }
   if (local && !emulated) return `${url} is on this machine, but the Firebase target is the real project ${PROJECT}. A local run needs the emulators (NEXT_PUBLIC_FIREBASE_EMULATOR=1 and their addresses).`;
   if (!local && emulated) return `${url} is not on this machine, but the Firebase target is the emulators.`;
+  // A signed-in token is only ever taken to the live site or this machine.
+  if (!local && new URL(url).origin !== LIVE) return `${url} is not the live site ${LIVE}.`;
   return null;
 }
 
@@ -132,8 +138,8 @@ async function password(): Promise<string> {
   return value;
 }
 
-async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}) {
-  const response = await fetch(url, {
+async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}, send: typeof fetch = fetch) {
+  const response = await send(url, {
     method, signal: AbortSignal.timeout(30_000),
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}`, ...(EMULATED ? {} : { 'x-goog-user-project': PROJECT }) } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -142,10 +148,10 @@ async function call(url: string, { method = 'GET', token, body }: { method?: str
 }
 
 type Session = { idToken: string; refreshToken: string; localId: string; email: string };
-async function signIn(secret: string): Promise<Session> {
+async function signIn(secret: string, send: typeof fetch = fetch): Promise<Session> {
   const { status, answer } = await call(`${AUTH}/v1/accounts:signInWithPassword?key=${API_KEY}`, {
     method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true },
-  });
+  }, send);
   if (status !== 200) throw new Error(`the test account could not sign in (${answer.error?.message ?? status}); set it up with: pnpm smoke --setup`);
   return answer;
 }
@@ -161,9 +167,13 @@ const stored = (session: Session) => ({
   },
 });
 
-async function smoke(say: (line: string) => void, shots: string): Promise<number> {
-  const base = process.env.JULIA_VERIFY_URL!.replace(/\/$/, '');
+/** `send` and `secret` are how a test watches what leaves this machine. */
+export async function smoke(say: (line: string) => void, shots: string, { address = process.env.JULIA_VERIFY_URL!, send = fetch, secret = password } = {}): Promise<number> {
+  const base = address.replace(/\/$/, '');
+  const wrong = wrongTarget(base, EMULATED);
+  if (wrong) throw new Error(`refused: ${wrong}`);
   const local = isLocal(base);
+  const ask: Call = (url, options) => call(url, options, send);
   const commit = process.env.JULIA_SMOKE_COMMIT || execFileSync('git', ['rev-parse', 'origin/main'], { encoding: 'utf8' }).trim();
   const started = Date.now();
   const title = `Smoke shortbread ${commit.slice(0, 8)} ${started}`;
@@ -181,8 +191,8 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
   const failed = async (step: string, exit: number, why: string) => {
     let reported = false;
     if (session) {
-      reported = await fetch(`${base}/api/recipe-events`, {
-        method: 'POST', signal: AbortSignal.timeout(30_000),
+      reported = await send(`${base}/api/recipe-events`, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
         headers: { Authorization: `Bearer ${session.idToken}`, 'Content-Type': 'application/json', 'x-julia-run': run },
         body: JSON.stringify({ action: 'smoke', outcome: 'failed', code: stepCode(step) }),
       }).then(response => response.ok, () => false);
@@ -192,8 +202,21 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
   };
   try {
     return await runSteps([
-      { name: 'sign in to the test household', async run() { session = await signIn(await password()); return TEST_EMAIL; } },
-      { name: 'it is the test household', async run() { await verifyTestHousehold(call, session!); } },
+      // Before any sign-in: nothing signed in goes to an address that has not answered for itself.
+      {
+        name: 'the address serves this commit',
+        exit: EXIT.failed,
+        async run() {
+          const response = await send(`${base}/api/health`, { redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+          const answer = await response.json().catch(() => ({})) as { status?: string; commit?: string };
+          // A local server may name no commit; one it does name has to be this one.
+          const other = local && !answer.commit ? false : answer.commit !== commit;
+          if (response.status !== 200 || answer.status !== 'ok' || other) throw new Error(`/api/health answered ${response.status} with commit ${answer.commit}`);
+          return String(answer.commit ?? 'local, no commit');
+        },
+      },
+      { name: 'sign in to the test household', async run() { session = await signIn(await secret(), send); return TEST_EMAIL; } },
+      { name: 'it is the test household', async run() { await verifyTestHousehold(ask, session!); } },
       {
         name: 'start a browser',
         async run() {
@@ -206,27 +229,18 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
         },
       },
     ], [
-      {
-        name: 'the address serves this commit',
-        async run() {
-          const { status, answer } = await call(`${base}/api/health`);
-          // A local server names no commit.
-          if (status !== 200 || answer.status !== 'ok' || (!local && answer.commit !== commit)) throw new Error(`/api/health answered ${status} with commit ${answer.commit}`);
-          return String(answer.commit ?? 'local, no commit');
-        },
-      },
       { name: 'the home page loads', async run() { await open('/'); await shown(page.getByText('what are we cooking today?')); if (errors.length) throw new Error(`browser errors: ${errors[0]}`); } },
       {
         name: 'the wall: the test account cannot read the real household',
         async run() {
           for (const path of ['recipes?pageSize=1', 'household/members']) {
-            const { status } = await call(`${DOCUMENTS}/${path}`, { token: session!.idToken });
+            const { status } = await ask(`${DOCUMENTS}/${path}`, { token: session!.idToken });
             if (status !== 403) throw new Error(`reading ${path.split('?')[0]} answered ${status}, not 403`);
           }
           return 'recipes and household/members answer 403';
         },
       },
-      { name: 'empty the test library', async run() { return `${await emptyTestLibrary(call, session!)} removed`; } },
+      { name: 'empty the test library', async run() { return `${await emptyTestLibrary(ask, session!)} removed`; } },
       {
         name: 'the site opens the test household',
         async run() {
@@ -256,7 +270,7 @@ async function smoke(say: (line: string) => void, shots: string): Promise<number
           if (await page.getByTestId('reading-problem').count()) throw new Error(`the AI reading failed: ${await page.getByTestId('reading-problem').innerText()}`);
           await page.getByRole('button', { name: 'Keep', exact: true }).click();
           await page.waitForURL(/\/recipes\/(?!new$|import$)[^/]+$/, { timeout: 60_000 });
-          const kept = (await testRecipes(call, session!.idToken)).map(doc => doc.fields.title?.stringValue);
+          const kept = (await testRecipes(ask, session!.idToken)).map(doc => doc.fields.title?.stringValue);
           if (!kept.includes(title)) throw new Error('the recipe was not stored in the test library');
           return title;
         },

@@ -8,11 +8,15 @@
 //   pnpm close-card --audit --reopen --cards JUL-1,JUL-2
 //                                      move those of them back to started
 //
-// What it checks: every part of the Proof section is there; the evidence is run records made by
-// `pnpm proof-run` at the merged head (and files they list, unchanged); no link or file is dead; a
-// bug fix's test passes at the head and fails with the fix put back, which the gate runs itself;
-// and a passing review by another GitHub account. It cannot show that a run record was not
-// written by hand, or that the evidence proves what the words say: that is the reviewer's job.
+// What it checks: every part of the Proof section is there; no link or file is dead; a bug fix's
+// test passes at the head and fails its own assertion with the fix put back, which the gate runs
+// itself; and a passing review by another GitHub account.
+//
+// A run record is only a pointer: anybody can write one. For what it names, the gate gets its own
+// answer: `node --test` and `pnpm test:e2e` from GitHub's check runs at the merged head, and
+// `pnpm smoke` by running the smoke against the live site now. Any other command is refused.
+// Files a record lists are attached as the builder's; the gate did not make them, and whether
+// they show what the words say is the reviewer's job.
 //
 // Exit 0: proven (and closed, unless --check). 1: refused. 2: could not check or could not write,
 // which is not a pass. Every verdict is also appended to JULIA_CLOSE_CARD_LOG
@@ -20,14 +24,15 @@
 //
 // Evidence files are read on the machine this runs on. Linear is reached with LINEAR_API_KEY, or
 // the 1Password item "Julia Linear".
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { LIVE } from './smoke.ts';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { CARD, isCheck, isUrl, parseProof, proofLinks, reviewProblems, sameCommit, type Problem, type Proof, type Review } from './proof-plan.ts';
+import { CARD, isCheck, isUrl, outsideReviews, parseProof, proofLinks, reviewProblems, sameCommit, type Problem, type Proof, type Review } from './proof-plan.ts';
 import { redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
 import { runAtBase, runnable, type CheckResult, type CheckRun } from './proof-check-run.ts';
@@ -61,6 +66,10 @@ export type Deps = {
   /** Runs a test at the head and again with the pull request's changes put back. */
   runCheck(pull: PullRequest, check: CheckRun): Promise<CheckResult>;
   linear(): Promise<Linear>;
+  /** GitHub Actions' own check runs on a commit. */
+  ciChecks(commit: string): Promise<{ name: string; status: string; conclusion: string | null }[]>;
+  /** Runs the smoke against the live site, which has to be serving this pull request's merge. */
+  liveSmoke(pull: PullRequest): Promise<{ exit: number; detail: string }>;
   say(line: string): void;
   log(entry: Record<string, unknown>): Promise<void>;
   now(): number;
@@ -117,7 +126,40 @@ export type Verdict = {
   unsure: Problem[];
   /** The gate's own runs of a bug fix's tests. */
   runs?: ({ check: string } & CheckResult)[];
+  /** What the gate found out for itself about the recorded commands. */
+  verified?: string[];
 };
+
+/** Where the gate gets its own answer for a recorded command; null when it has no way to. */
+export function answeredBy(command: string[]): 'package-tests' | 'browser-tests' | 'smoke' | null {
+  const [program, ...rest] = command;
+  const [first] = rest.filter(arg => arg !== '-s' && arg !== '--silent');
+  if (program === 'node') return first === '--test' ? 'package-tests' : first === 'scripts/smoke.ts' && rest.length === 1 ? 'smoke' : null;
+  if (program !== 'pnpm') return null;
+  return first === 'smoke' ? 'smoke' : first === 'test:e2e' ? 'browser-tests' : null;
+}
+
+async function verify(kind: 'package-tests' | 'browser-tests' | 'smoke', pull: PullRequest, deps: Deps, problems: Problem[], unsure: Problem[], verified: string[]) {
+  const refuse = (message: string) => problems.push({ rule: 'unverified', message });
+  const cannot = (message: string) => unsure.push({ rule: 'unverified', message });
+  try {
+    if (kind === 'smoke') {
+      const { exit, detail } = await deps.liveSmoke(pull);
+      if (exit === 0) verified.push(`the gate ran the smoke against the live site and it passed: ${detail}`);
+      else if (exit === 1) refuse(`The gate ran the smoke against the live site and it failed: ${detail}`);
+      else cannot(`The gate could not run the smoke against the live site: ${detail}`);
+      return;
+    }
+    const found = (await deps.ciChecks(pull.headRefOid)).filter(one => one.name === kind);
+    const head = pull.headRefOid.slice(0, 8);
+    if (!found.length) refuse(`GitHub has no "${kind}" check at ${head}, so the recorded run stands on its own word.`);
+    else if (found.some(one => one.status !== 'completed')) cannot(`GitHub's "${kind}" check at ${head} has not finished.`);
+    else if (found.some(one => one.conclusion !== 'success')) refuse(`GitHub's "${kind}" check at ${head} did not succeed (${found.map(one => one.conclusion).join(', ')}).`);
+    else verified.push(`GitHub's "${kind}" check succeeded at ${head}`);
+  } catch (error) {
+    cannot(`The ${kind === 'smoke' ? 'live smoke' : `"${kind}" check`} could not be had: ${(error as Error).message}`);
+  }
+}
 
 /** A record counts when the run it describes was of this head, of this repository's own code, and ended well. */
 async function recordProblems(run: RunRecord, head: string, deps: Deps, unsure: Problem[]): Promise<string[]> {
@@ -155,13 +197,18 @@ export async function judge(pull: PullRequest, card: string | null, deps: Deps):
   const listed = new Map<string, string>();
   const records = new Set<string>();
   let read = true;
+  const needed = new Set<'package-tests' | 'browser-tests' | 'smoke'>();
   for (const target of proof.evidence.filter(one => one.endsWith(RECORD_SUFFIX) && !isUrl(one))) {
     const got = found.get(target)!;
     if (got.state !== 'alive') { read = false; continue; }
     records.add(target);
     const run = parseRecord(got.bytes.toString('utf8'));
     if (typeof run === 'string') { problems.push({ rule: 'record', message: `${target} ${run}.` }); continue; }
-    for (const problem of await recordProblems(run, head, deps, unsure)) problems.push({ rule: 'record', message: `${target} ${problem}.` });
+    const wrong = await recordProblems(run, head, deps, unsure);
+    for (const problem of wrong) problems.push({ rule: 'record', message: `${target} ${problem}.` });
+    const kind = answeredBy(run.command);
+    if (!wrong.length && !kind) problems.push({ rule: 'unverified', message: `${target} records "${run.command.join(' ')}", which the gate has no way to check. It can check node --test, pnpm test:e2e and pnpm smoke.` });
+    else if (!wrong.length && kind) needed.add(kind);
     for (const file of run.files) listed.set(file.path, file.sha256);
   }
   for (const target of proof.evidence) {
@@ -174,6 +221,9 @@ export async function judge(pull: PullRequest, card: string | null, deps: Deps):
   }
   if (proof.evidence.length && !records.size && read) problems.push({ rule: 'no-record', message: `The evidence names no run record (a ${RECORD_SUFFIX} file from \`pnpm proof-run\`).` });
 
+  const verified: string[] = [];
+  // The smoke signs in to the live site, so it is not run for a pull request that is not merged.
+  for (const kind of needed) if (kind !== 'smoke' || pull.mergedAt) await verify(kind, pull, deps, problems, unsure, verified);
   for (const check of proof.checks.filter(one => isCheck(one.path))) {
     try {
       const source = await deps.repoFile(head, check.path);
@@ -190,7 +240,7 @@ export async function judge(pull: PullRequest, card: string | null, deps: Deps):
   }
   problems.push(...reviewProblems(pull.comments, head, pull.author?.login ?? ''));
   const exit = problems.length ? EXIT.refused : unsure.length ? EXIT.couldNotCheck : EXIT.proven;
-  return { exit, card: card ?? proof.card, pull, proof, problems, unsure, runs: verdictRuns };
+  return { exit, card: card ?? proof.card, pull, proof, problems, unsure, runs: verdictRuns, verified };
 }
 
 const pacific = (at: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', dateStyle: 'medium', timeStyle: 'short' }).format(at) + ' Pacific';
@@ -201,9 +251,10 @@ async function record(verdict: Verdict, deps: Deps) {
   deps.say(`${word}  ${card || '(no card)'}${pull ? `  pull request #${pull.number}, merged head ${pull.headRefOid.slice(0, 8)}` : ''}`);
   for (const problem of problems) deps.say(`  refused [${problem.rule}] ${problem.message}`);
   for (const problem of unsure) deps.say(`  unsure  [${problem.rule}] ${problem.message}`);
+  for (const line of verdict.verified ?? []) deps.say(`  checked ${line}`);
   await deps.log({
     at: pacific(deps.now()), card, pr: pull?.number ?? null, head: pull?.headRefOid ?? null, verdict: word,
-    rules: problems.map(problem => problem.rule), unsure: unsure.map(problem => problem.rule), evidence: proof?.evidence ?? [], runs: verdict.runs ?? [],
+    rules: problems.map(problem => problem.rule), unsure: unsure.map(problem => problem.rule), evidence: proof?.evidence ?? [], runs: verdict.runs ?? [], verified: verdict.verified ?? [],
   });
 }
 
@@ -222,13 +273,14 @@ const marker = (head: string) => `close-card proof ${head}`;
 
 export function proofComment(verdict: Verdict): string {
   const { pull, proof } = verdict;
-  const review = [...pull!.comments].filter(comment => /^## +Proof review/im.test(comment.body)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+  const review = outsideReviews(pull!.comments, pull!.author?.login ?? '').at(-1)!;
   return [
     `**Proof that this card is done** (${marker(pull!.headRefOid)})`,
     `Pull request: ${pull!.url}`,
     `### Why this proves it is done\n${proof!.why}`,
     `### What was really done\n${proof!.action}`,
-    `### Evidence\n${proof!.evidence.map(found => `- ${found}`).join('\n')}\n\nMade by: \`${proof!.madeBy}\``,
+    `### Checked by the gate itself\n${(verdict.verified ?? []).map(line => `- ${line}`).join('\n') || 'Nothing beyond the parts below.'}`,
+    `### Attached by the builder (the gate did not make these)\n${proof!.evidence.map(found => `- ${found}`).join('\n')}\n\nMade by: \`${proof!.madeBy}\``,
     `### Not proven\n${proof!.notProven}`,
     `### Observability\n${proof!.observability}`,
     `### Recurrence check\n${proof!.checks.length ? `${proof!.checks.map(check => `- ${check.path}${check.name ? ` :: ${check.name}` : ''}`).join('\n')}\n\n${(verdict.runs ?? []).map(run => `- the gate ran ${run.check}: ${run.why}`).join('\n')}` : 'Not a bug fix'}`,
@@ -346,6 +398,37 @@ async function repoFile(commit: string, path: string): Promise<string | null> {
   }
 }
 
+async function ciChecks(commit: string) {
+  const { check_runs } = await gh(['api', `repos/{owner}/{repo}/commits/${commit}/check-runs?per_page=100`]) as { check_runs: { name: string; status: string; conclusion: string | null; app?: { slug?: string } }[] };
+  // Only the Actions runner's own: another app's check of the same name says nothing.
+  return check_runs.filter(one => one.app?.slug === 'github-actions');
+}
+
+async function liveSmoke(pull: PullRequest): Promise<{ exit: number; detail: string }> {
+  const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const response = await fetch(`${LIVE}/api/health`, { redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+  const { commit } = await response.json().catch(() => ({})) as { commit?: string };
+  if (!/^[0-9a-f]{40}$/.test(commit ?? '')) return { exit: 2, detail: `${LIVE}/api/health names no commit` };
+  git('fetch', '--quiet', 'origin', 'main');
+  try {
+    git('merge-base', '--is-ancestor', commit!, 'origin/main');
+    git('merge-base', '--is-ancestor', pull.mergeCommit!.oid, commit!);
+  } catch {
+    return { exit: 2, detail: `the live site serves ${commit!.slice(0, 8)}, which is not main with this pull request's merge in it` };
+  }
+  const env: NodeJS.ProcessEnv = { ...process.env, JULIA_VERIFY_URL: LIVE, JULIA_SMOKE_COMMIT: commit };
+  delete env.NEXT_PUBLIC_FIREBASE_EMULATOR;
+  const smoke = fileURLToPath(new URL('./smoke.ts', import.meta.url));
+  return new Promise(done => {
+    execFile(process.execPath, [smoke], { env, timeout: 900_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
+      const lines = stdout.trim().split('\n');
+      const exit = !error ? 0 : typeof error.code === 'number' ? error.code : 2;
+      const report = lines.find(line => line.startsWith('report: '));
+      done({ exit, detail: exit ? lines.filter(line => /^(FAIL|STOP|SMOKE)/.test(line)).join(' ') || 'it did not finish' : `commit ${commit!.slice(0, 8)}, ${report}` });
+    });
+  });
+}
+
 const FIELDS = 'number,title,url,body,headRefName,headRefOid,mergedAt,comments,author,mergeCommit';
 
 async function gh(args: string[]) {
@@ -401,6 +484,8 @@ export function realDeps(env = process.env): Deps {
     repoFile,
     runCheck: (pull, check) => runAtBase(process.cwd(), pull.headRefOid, pull.mergeCommit?.oid ? `${pull.mergeCommit.oid}^1` : 'origin/main', check),
     linear: linearClient,
+    ciChecks,
+    liveSmoke,
     say: line => console.log(redact(line, secrets)),
     async log(entry) {
       await mkdir(dirname(logFile), { recursive: true });

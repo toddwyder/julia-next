@@ -157,12 +157,18 @@ export type Review = { body: string; createdAt: string; author?: { login?: strin
  * The newest "## Proof review" comment by someone other than the pull request's author decides: a
  * later fail takes back an earlier pass, and nobody passes their own work.
  */
+const proofReviews = (comments: Review[]) => comments
+  .map(comment => ({ ...comment, section: headed(uncommented(comment.body).split('\n'), 2).get('proof review') }))
+  .filter(comment => comment.section)
+  .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+/** The reviews that count, oldest first: an author's own, or nobody's, never do. */
+export const outsideReviews = (comments: Review[], author: string) => proofReviews(comments)
+  .filter(comment => author && comment.author?.login && comment.author.login !== author);
+
 export function reviewProblems(comments: Review[], head: string, author: string): Problem[] {
-  const all = comments
-    .map(comment => ({ ...comment, section: headed(uncommented(comment.body).split('\n'), 2).get('proof review') }))
-    .filter(comment => comment.section)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const reviews = all.filter(comment => author && comment.author?.login && comment.author.login !== author);
+  const all = proofReviews(comments);
+  const reviews = outsideReviews(comments, author);
   if (all.length && !reviews.length) return [{ rule: 'review-author', message: `The only proof review is by the pull request's own author (${author || 'unknown'}), or by nobody GitHub names. It has to come from another account.` }];
   const last = reviews.at(-1)?.section;
   if (!last) return [{ rule: 'review', message: 'No proof review: a reviewer other than the builder must comment "## Proof review" with "Verdict:" and "Head:" lines.' }];
