@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, resetHousehold, signIn, signOut } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, reloadOf, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -273,7 +273,9 @@ test('a member removed while signed in is turned away, and the phone lets go of 
   await expect.poll(async () => (await stored()).length).toBe(1);
 
   // The open list hears of it and the app reloads itself; a reload from here would race that one.
+  const reloaded = await reloadOf(browser);
   await removeTodd();
+  await reloaded();
   await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await expect.poll(() => phoneHolds(browser, 'Milk')).toBe(false);

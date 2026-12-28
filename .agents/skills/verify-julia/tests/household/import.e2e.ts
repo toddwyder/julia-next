@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, RULES, TODD, firestoreOrigin, publishRules, readingSettled, recordRecipeEvents, resetHousehold, rows, setMembers, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, RULES, TODD, firestoreOrigin, publishRules, readingSettled, recordRecipeEvents, reloadOf, resetHousehold, rows, setMembers, signIn, signOut, storedRecipeCount } from './household';
 
 const BOX = 'Paste a link, or the recipe’s text';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -187,7 +187,10 @@ for (const [when, refused] of [['', false], [', also when the browser refuses to
         };
       });
     }
+    const reloaded = await reloadOf(browser);
     await setMembers(KATINA);
+    // With the notice stored the app reloads; without it the refusal stays on this page.
+    if (!refused) await reloaded();
     await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
     await expect(screen.getByRole('button', { name: 'Keep' })).toHaveCount(0);
     await expect.poll(draft).not.toContain('Lantern Loaf');

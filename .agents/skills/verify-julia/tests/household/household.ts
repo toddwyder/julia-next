@@ -135,3 +135,12 @@ export async function signOut(browser) {
   await browser.locator('button:text-is("Sign out")').tap();
   await expect(browser.locator('button:text-is("Sign in with Google")')).toBeVisible();
 }
+
+/**
+ * Marks this page, and returns what waits until the app has reloaded it. The refusal is on the
+ * screen before the reload, so what is read after it must wait for the new page.
+ */
+export async function reloadOf(browser) {
+  await browser.evaluate(() => { (window as { beforeReload?: boolean }).beforeReload = true; });
+  return () => expect.poll(() => browser.evaluate(() => (window as { beforeReload?: boolean }).beforeReload ?? false).catch(() => true), { timeout: 60_000 }).toBe(false);
+}
