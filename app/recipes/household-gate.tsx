@@ -159,7 +159,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
         if (errorCode(thrown) === 'permission-denied') {
           reportRecipeEvent(user, { action: 'sign-in', outcome: 'turned-away' });
           // Removed since this device last let them in: their copy goes too.
-          if (opened || window.localStorage.getItem(MEMBER_KEY) === user.uid) {
+          if (window.localStorage.getItem(MEMBER_KEY) === user.uid) {
             await leave({ email: user.email });
             return;
           }
