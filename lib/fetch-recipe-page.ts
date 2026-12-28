@@ -79,12 +79,20 @@ function pageAddress(address: string, base: URL | undefined, allowLocalPages: bo
   return url;
 }
 
+/**
+ * Jina's reader refuses anonymous callers from many networks, so its requests carry Julia's key. The key
+ * goes to r.jina.ai only: never to a recipe site, and never along a redirect to anywhere else.
+ */
+export function readerAuthorization(url: URL, env: Record<string, string | undefined> = process.env): Record<string, string> {
+  return url.protocol === 'https:' && url.hostname === 'r.jina.ai' && env.JINA_API_KEY ? { Authorization: `Bearer ${env.JINA_API_KEY}` } : {};
+}
+
 function request(url: URL, signal: AbortSignal, extraHeaders: Record<string, string>): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const get = url.protocol === 'https:' ? getHttps : getHttp;
     get(url, {
       agent: false, lookup: publicLookup, signal, maxHeaderSize: 64 * 1024,
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en', 'Accept-Encoding': 'gzip, deflate, br', ...extraHeaders },
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en', 'Accept-Encoding': 'gzip, deflate, br', ...extraHeaders, ...readerAuthorization(url) },
     }, resolve).on('error', reject);
   });
 }
