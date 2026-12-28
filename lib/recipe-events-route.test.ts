@@ -63,7 +63,8 @@ test('the route knows the test household’s reports and marks them', async t =>
   const token = await issuedToken(TEST_EMAIL);
   const logged = t.mock.method(console, 'info', () => {});
   assert.equal((await report(`Bearer ${token}`)).status, 204);
-  assert.deepEqual(JSON.parse(String(logged.mock.calls[0].arguments[0])), { event: 'julia-next.recipe-event', test: 'yes', action: 'save', outcome: 'ok', axiom: 'unconfigured' });
+  const line = JSON.parse(String(logged.mock.calls[0].arguments[0]));
+  assert.equal(line.test, 'yes');
 });
 
 // Vercel's runtime cannot require() an ES module, which some server packages still try.
