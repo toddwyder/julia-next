@@ -112,3 +112,49 @@ test('a change cannot touch the source, yield or total time of a kept recipe', a
   await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { yield: facts.yield, totalMinutes: facts.totalMinutes })));
   await assertSucceeds(updateDoc(doc(db, 'recipes', 'r1'), { title: 'Stew' }));
 });
+
+const item = (id: string, extra = {}) => ({ id, name: 'Milk', aisle: 'dairy', done: false, createdAt: '2026-12-28T00:00:00.000Z', ...extra });
+const listed = (id: string, extra = {}) => household.admin(db => setDoc(doc(db, 'shopping', id), item(id, extra)));
+
+test('either member can add to the shopping list, read it, and tick an item the other added', async () => {
+  await assertSucceeds(setDoc(doc(household.as(TODD), 'shopping', 's1'), item('s1')));
+  await assertSucceeds(getDocs(collection(household.as(KATINA), 'shopping')));
+  await assertSucceeds(updateDoc(doc(household.as(KATINA), 'shopping', 's1'), { done: true }));
+  await assertSucceeds(updateDoc(doc(household.as(TODD), 'shopping', 's1'), { done: false }));
+});
+
+test('nobody outside the household can touch the shopping list', async () => {
+  await listed('s1', { done: true });
+  for (const db of [household.as(STRANGER), household.as(TODD, { verified: false }), household.signedOut()]) {
+    await assertFails(getDocs(collection(db, 'shopping')));
+    await assertFails(setDoc(doc(db, 'shopping', 's2'), item('s2')));
+    await assertFails(updateDoc(doc(db, 'shopping', 's1'), { done: false }));
+    await assertFails(deleteDoc(doc(db, 'shopping', 's1')));
+  }
+});
+
+test('only a whole shopping item under its own id can be added', async () => {
+  const db = household.as(TODD);
+  const { aisle, ...without } = item('s1');
+  for (const bad of [without, item('other'), item('s1', { name: '   ' }), item('s1', { name: 'x'.repeat(201) }), item('s1', { name: 4 }),
+    item('s1', { aisle: 'garage' }), item('s1', { done: 'no' }), item('s1', { quantity: 2 }), item('s1', { createdAt: 1 })]) {
+    await assertFails(setDoc(doc(db, 'shopping', 's1'), bad));
+  }
+  await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1', { aisle, name: 'x'.repeat(200) })));
+});
+
+test('a change to a shopping item may change only whether it is done', async () => {
+  await listed('s1');
+  const db = household.as(TODD);
+  await assertFails(updateDoc(doc(db, 'shopping', 's1'), { name: 'Beer' }));
+  await assertFails(updateDoc(doc(db, 'shopping', 's1'), { done: true, aisle: 'misc' }));
+  await assertFails(updateDoc(doc(db, 'shopping', 's1'), { done: 'yes' }));
+});
+
+test('only a ticked shopping item can be deleted, and deleting one already gone is not an error', async () => {
+  await listed('open');
+  await listed('ticked', { done: true });
+  await assertFails(deleteDoc(doc(household.as(TODD), 'shopping', 'open')));
+  await assertSucceeds(deleteDoc(doc(household.as(TODD), 'shopping', 'ticked')));
+  await assertSucceeds(deleteDoc(doc(household.as(KATINA), 'shopping', 'ticked')));
+});

@@ -1,0 +1,50 @@
+// A preview's shopping list, kept in this browser and nowhere else.
+import { isShoppingItem, type ShoppingItem } from './list.ts';
+import type { ShoppingListener, ShoppingSource } from './source.ts';
+
+export const PRACTICE_SHOPPING_KEY = 'julia.practice-shopping.v1';
+const VERSION = 1;
+
+type Kept = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void };
+
+export function practiceShopping(storage: Kept) {
+  const listeners = new Set<ShoppingListener>();
+  /** Data this cannot read throws, so it is never written over. */
+  function read(): ShoppingItem[] {
+    const stored = storage.getItem(PRACTICE_SHOPPING_KEY);
+    if (stored === null) return [];
+    const kept = JSON.parse(stored);
+    if (kept?.version !== VERSION || !Array.isArray(kept.items) || !kept.items.every(isShoppingItem)) {
+      throw new Error(`${PRACTICE_SHOPPING_KEY} does not hold a version ${VERSION} list, so it was left untouched.`);
+    }
+    return kept.items;
+  }
+  function tell(listener: ShoppingListener) {
+    let items: ShoppingItem[];
+    try {
+      items = read();
+    } catch {
+      return listener.error();
+    }
+    listener.items(items, false);
+  }
+  const changed = () => listeners.forEach(tell);
+  async function write(change: (items: ShoppingItem[]) => ShoppingItem[]) {
+    storage.setItem(PRACTICE_SHOPPING_KEY, JSON.stringify({ version: VERSION, items: change(read()) }));
+    changed();
+  }
+  return {
+    shared: false,
+    read,
+    /** Tells every listener again, for a change another tab made. */
+    changed,
+    subscribe(listener: ShoppingListener) {
+      listeners.add(listener);
+      tell(listener);
+      return () => { listeners.delete(listener); };
+    },
+    add: (item: ShoppingItem) => write(items => [...items, item]),
+    setDone: (id: string, done: boolean) => write(items => items.map(item => (item.id === id ? { ...item, done } : item))),
+    remove: (id: string) => write(items => items.filter(item => item.id !== id)),
+  } satisfies ShoppingSource & Record<string, unknown>;
+}

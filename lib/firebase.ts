@@ -1,6 +1,6 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from './firebase-project.ts';
 
@@ -10,7 +10,9 @@ export function household() {
   if (!FIREBASE_WEB_CONFIG) throw new Error('The household library is not set up yet.');
   const app = initializeApp(FIREBASE_WEB_CONFIG);
   const auth = getAuth(app);
-  const db = getFirestore(app);
+  // Kept on the device, so the shopping list is readable with no signal and what is written there
+  // is still sent after a reload.
+  const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
   if (EMULATED) {
     connectAuthEmulator(auth, `http://${EMULATOR.authHost}`, { disableWarnings: true });
     const [host, port] = EMULATOR.firestoreHost.split(':');
