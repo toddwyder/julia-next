@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { TODD, firestoreDocuments, resetHousehold, signIn, signOut } from './household';
+import { TODD, firestoreDocuments, firestoreOrigin, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -136,6 +136,25 @@ test('with no signal, adding and ticking still work, and reach the household onc
   await browser.setNetwork('online');
   await expect.poll(stored, { timeout: 60_000 }).toEqual([{ name: 'Bananas', aisle: 'produce', done: false }, { name: 'Milk', aisle: 'dairy', done: true }]);
   await expect(screen.getByText('No signal; changes will sync')).toHaveCount(0);
+});
+
+test('ticking with no signal an item the other phone has cleared reports no problem', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await add(screen, 'Bananas');
+  await expect.poll(async () => (await stored()).length).toBe(2);
+
+  await browser.setNetwork('offline');
+  await box(screen, 'Milk').click();
+  const response = await fetch(`${firestoreDocuments()}/shopping?pageSize=100`, { headers: OWNER });
+  const milk = (await response.json()).documents.find(({ fields }) => fields.name.stringValue === 'Milk');
+  await fetch(`${firestoreOrigin()}/v1/${milk.name}`, { method: 'DELETE', headers: OWNER });
+
+  await browser.setNetwork('online');
+  await expect(box(screen, 'Milk')).toHaveCount(0, { timeout: 60_000 });
+  // The refusal follows the list's own update by a moment; give it time to be shown.
+  await browser.evaluate(() => new Promise(resolve => setTimeout(resolve, 3000)));
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toHaveCount(0);
 });
 
 /** Waits until the service worker holds the page and everything it is built from. */

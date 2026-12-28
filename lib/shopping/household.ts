@@ -1,6 +1,6 @@
 // The household's shopping list: one Firestore document per item at shopping/{id}. Plain writes,
 // never transactions, which fail offline; Firestore queues these and sends them later.
-import { collection, deleteDoc, doc, onSnapshot, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
 
 import { isShoppingItem } from './list.ts';
 import type { ShoppingSource } from './source.ts';
@@ -16,7 +16,11 @@ export function householdShopping(db: Firestore): ShoppingSource {
       () => listener.error(),
     ),
     add: item => setDoc(at(item.id), item),
-    setDone: (id, done) => updateDoc(at(id), { done }),
+    setDone: (id, done) => updateDoc(at(id), { done }).catch(async thrown => {
+      // Ticked here after the other phone cleared it: nothing is lost. The refusal does not say
+      // that (firestore.rules judges a write to a missing item as a new one), so ask.
+      if ((await getDocFromServer(at(id))).exists()) throw thrown;
+    }),
     remove: id => deleteDoc(at(id)),
   };
 }

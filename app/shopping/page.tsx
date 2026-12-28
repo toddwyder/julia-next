@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import KeepOffline from '../keep-offline';
 import { newRecipeId as newId } from '../../lib/recipe-record.js';
 import { groupList, MAX_NAME, newItem, type ShoppingItem } from '../../lib/shopping/list';
-import { errorCode } from '../../lib/report-recipe-event';
 import { useShoppingSource } from './shopping-provider';
 import styles from './shopping.module.css';
 
@@ -65,12 +64,10 @@ export default function ShoppingPage() {
     setLingering(current => new Set([...current].filter(other => other !== id)));
   }, []);
 
-  /** Sends a write without waiting for it. An item the other phone has meanwhile cleared is no error. */
+  /** Sends a write without waiting for it. */
   const send = (write: Promise<void>) => {
     setProblem('');
-    write.catch(thrown => {
-      if (errorCode(thrown) !== 'not-found') setProblem('Julia could not save that change.');
-    });
+    write.catch(() => setProblem('Julia could not save that change.'));
   };
 
   function add(event: FormEvent) {
