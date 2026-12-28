@@ -8,7 +8,7 @@ import { errorCode } from '../../lib/report-recipe-event';
 import { useShoppingSource } from './shopping-provider';
 import styles from './shopping.module.css';
 
-export const UNDO_MILLISECONDS = 2500;
+const UNDO_MILLISECONDS = 2500;
 // A fresh page is unconfirmed for a moment even with a good signal, so only a lasting wait is said.
 const PATIENCE = 4000;
 

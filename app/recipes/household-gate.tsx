@@ -63,7 +63,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
           if (opened) return;
           // Recipes still in this browser join the library before it is read, unless there is no signal.
           if (listed && !(navigator.onLine && window.localStorage.getItem(LIBRARY_KEY) !== null)) open();
-          else if (!listed) setState({ status: 'waiting' });
+          else if (!snapshot.exists()) setState({ status: 'waiting' });
           return;
         }
         if (confirmed || !listed) return;

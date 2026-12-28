@@ -6,7 +6,7 @@ The recipe pages carry the locked Apothecary 1750 look: sage masthead, parchment
 
 ## Sub-features
 
-- **apothecary-shell**: on `/recipes*` the sage masthead is 112px tall on desktop and 76px on phone, with a 4px madder rule under it, the cream-on-sage Julia logo, and the five menu destinations. Library is the active tab; the others announce they are not available yet.
+- **apothecary-shell**: on `/recipes*` the sage masthead is 112px tall on desktop and 76px on phone, with a 4px madder rule under it, the cream-on-sage Julia logo, and the five menu destinations. Library is the active tab; Lab, Menus and Prep List announce they are not available yet.
 - **library-list**: one centred column of pasted jar labels, each with the title, `N min · serves N`, and up to four key ingredients. Letter heads are madder italic IM Fell English with a sage rule.
 - **library-search**: typing narrows the list across title, ingredients and source. "Under 30 minutes" narrows further.
 - **library-alphabet**: the A–Z strip jumps to a letter head. Letters with nothing under them are disabled.
