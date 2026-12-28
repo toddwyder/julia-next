@@ -35,6 +35,8 @@ export const HANDLED: Handled[] = [
   { event: READING, action: 'count', outcome: 'uncounted', reason: 'The day’s count could not be kept, so the recipe was read without it.' },
   { event: READING, action: 'refused', outcome: 'turned-away', reason: 'A reading was asked for that Julia refuses (not signed in, not the household, too much text, or one already running).' },
   { event: REPORTS, action: 'sign-in', outcome: 'turned-away', reason: 'Someone outside the household signed in and was turned away.' },
+  { event: REPORTS, action: 'import', outcome: 'turned-away', reason: 'A link was pasted, or Keep pressed, with no connection; the report was held until it came back.' },
+  { event: REPORTS, action: 'save', outcome: 'turned-away', reason: 'Save was pressed on an edit with no connection; the report was held until it came back.' },
   { event: REPORTS, action: 'clip', outcome: 'turned-away', reason: 'The browser button’s page or link gave no recipe, or the button was not this browser’s; the screen says so.' },
   { title: /julia-next: controlled application error proof/, reason: 'Thrown on purpose by app/api/observability-proof.' },
 ];

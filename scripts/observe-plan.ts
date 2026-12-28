@@ -1,6 +1,8 @@
 // The parts of `pnpm observe` that need no network: what to ask Sentry and Axiom for, which
 // answers count as errors, and what may be printed.
 
+import { REAL_ONLY } from './test-events.ts';
+
 export const SENTRY_ORG = 'tntworx';
 // The `Julia Sentry` item's SENTRY_PROJECT names the old app's project; this app reports here.
 export const SENTRY_PROJECT = 'julia-next';
@@ -14,9 +16,11 @@ export type Command = {
   issue?: string;
   axiomOnly: boolean;
   failOnErrors: boolean;
+  /** Show test events too, which are left out otherwise. */
+  tests?: boolean;
 };
 
-export const USAGE = 'usage: pnpm observe [--since 24h] [--issue <id>] [--axiom]  |  pnpm observe --since 1h --fail-on-errors';
+export const USAGE = 'usage: pnpm observe [--since 24h] [--issue <id>] [--axiom] [--tests]  |  pnpm observe --since 1h --fail-on-errors';
 
 const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
 
@@ -33,6 +37,7 @@ export function parseArgs(args: string[]): Command {
     const arg = rest[index];
     if (arg === '--axiom') command.axiomOnly = true;
     else if (arg === '--fail-on-errors') command.failOnErrors = true;
+    else if (arg === '--tests') command.tests = true;
     else if (arg === '--since') command.since = parseSince(rest[index += 1] ?? '');
     else if (arg === '--issue' && /^\d+$/.test(rest[index + 1] ?? '')) command.issue = rest[index += 1];
     else throw new Error(USAGE);
@@ -145,9 +150,9 @@ export function axiomRequest(apl: string, since: number) {
   };
 }
 
-export const COUNTS_APL = `['${AXIOM_DATASET}'] | summarize n=count(), last=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", "") | order by event asc, n desc`;
+export const countsApl = (tests = false) => `['${AXIOM_DATASET}'] ${tests ? '' : REAL_ONLY} | summarize n=count(), last=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", "") | order by event asc, n desc`;
 /** Boot events are frequent and say nothing beyond their count. */
-export const LATEST_APL = `['${AXIOM_DATASET}'] | where event != "julia-next.boot" | order by _time desc | limit 200`;
+export const latestApl = (tests = false) => `['${AXIOM_DATASET}'] ${tests ? '' : REAL_ONLY} | where event != "julia-next.boot" | order by _time desc | limit 200`;
 
 export type Row = Record<string, unknown>;
 
@@ -166,7 +171,7 @@ export function formatCounts(counts: Row[]): string {
   ).join('\n');
 }
 
-const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'ms', 'ingredients', 'steps', 'flags', 'stage', 'status', 'commit'];
+const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'ms', 'ingredients', 'steps', 'flags', 'stage', 'status', 'commit', 'test'];
 
 /** The newest `each` events of every event name, with the named fields only. */
 export function formatLatest(events: Row[], each = 3): string {
@@ -188,9 +193,7 @@ export function formatLatest(events: Row[], each = 3): string {
 export function previewSignals(envs: { key: string; target?: string | string[]; gitBranch?: string | null }[], branch: string): string[] {
   const set = (key: string) => envs.some(env => env.key === key && [env.target ?? []].flat().includes('preview') && (!env.gitBranch || env.gitBranch === branch));
   return [
-    set('NEXT_PUBLIC_SENTRY_DSN')
-      ? 'Preview errors go to Sentry.'
-      : 'Preview errors do NOT go to Sentry (no DSN for preview): an error in this run’s journeys is not seen there.',
+    'Preview errors do NOT go to Sentry (only production sends them): an error in this run’s journeys is not seen there.',
     set('AXIOM_TOKEN') && set('AXIOM_DATASET')
       ? 'Preview events go to Axiom; this check does not read them.'
       : 'Preview events do NOT go to Axiom (AXIOM_TOKEN and AXIOM_DATASET are not set for preview).',

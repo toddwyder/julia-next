@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  countsApl, latestApl,
   axiomRequest, classify, formatEvent, formatIssue, formatLatest, issuesUrl, nextPage, parseArgs,
   previewSignals, redact, rows, seenSince, type Issue,
 } from './observe-plan.ts';
+import { isTestRow, REAL_ONLY, UNTAGGED_TEST_ROWS } from './test-events.ts';
+import { FAILURES_APL } from './triage-plan.ts';
 
 const issue = (id: string, level: string, lastSeen = '2026-01-02T00:00:00Z'): Issue =>
   ({ id, level, count: '1', firstSeen: '2026-01-01T00:00:00Z', lastSeen, title: 't', culprit: '' });
@@ -79,5 +82,35 @@ test('a preview with no settings of its own reports to neither service', () => {
   const production = [{ key: 'NEXT_PUBLIC_SENTRY_DSN', target: ['production'] }, { key: 'AXIOM_TOKEN', target: ['production'] }];
   assert.match(previewSignals(production, 'b').join(' '), /do NOT go to Sentry.*do NOT go to Axiom/);
   const preview = ['NEXT_PUBLIC_SENTRY_DSN', 'AXIOM_TOKEN', 'AXIOM_DATASET'].map(key => ({ key, target: 'preview' }));
-  assert.doesNotMatch(previewSignals(preview, 'b').join(' '), /NOT/);
+  assert.match(previewSignals(preview, 'b').join(' '), /do NOT go to Sentry.*go to Axiom/);
+  assert.doesNotMatch(previewSignals(preview, 'b')[1], /NOT/);
+});
+
+test('observe and triage read production without the test events, unless observe is asked for them', () => {
+  for (const query of [countsApl(), latestApl(), FAILURES_APL]) assert.ok(query.includes(`'] ${REAL_ONLY} |`), query);
+  for (const query of [countsApl(true), latestApl(true)]) assert.ok(!query.includes('is_test'), query);
+});
+
+test('a tagged row and each named proof row are tests, and a real event beside one is not', () => {
+  const clip = { _time: '2026-12-28T03:32:14.69Z', event: 'julia-next.recipes', action: 'clip' };
+  assert.equal(isTestRow(clip), true);
+  assert.equal(isTestRow({ _time: '2027-01-02T10:00:00Z', event: 'julia-next.recipes', action: 'clip', test: 'yes' }), true);
+  for (const real of [
+    { ...clip, test: '', _time: '2026-12-28T03:32:15.000Z' },
+    { ...clip, action: 'save' },
+    { ...clip, event: 'julia-next.recipe-reading', action: undefined },
+    { _time: '2027-01-02T10:00:00Z', event: 'julia-next.recipes', action: 'clip', test: null },
+  ]) assert.equal(isTestRow(real), false, JSON.stringify(real));
+  for (const [_time, event, action] of UNTAGGED_TEST_ROWS) assert.equal(isTestRow({ _time, event, action }), true, _time);
+  assert.equal(UNTAGGED_TEST_ROWS.length, 8);
+});
+
+test('the query says every way a row can be a test', () => {
+  assert.ok(REAL_ONLY.startsWith('| extend is_test = isnotempty(column_ifexists("test", "")) or '));
+  assert.ok(REAL_ONLY.endsWith('| where not(is_test)'));
+  for (const [at, event, action] of UNTAGGED_TEST_ROWS) {
+    // Axiom reads a row without an action as null, which `== ""` does not match.
+    const asked = action ? `column_ifexists("action", "") == "${action}"` : 'isempty(column_ifexists("action", ""))';
+    assert.ok(REAL_ONLY.includes(`(_time == datetime(${at}) and event == "${event}" and ${asked})`), at);
+  }
 });

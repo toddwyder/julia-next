@@ -161,6 +161,8 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     }
     busy.current = true;
     setKeeping(true);
+    // With no connection the store may not answer for a long time, or at all, so say it now.
+    if (!navigator.onLine) library.report({ action: 'import', outcome: 'turned-away', code: 'offline' });
     const fields = checked.fields!;
     let reading: Reading | undefined;
     try {
