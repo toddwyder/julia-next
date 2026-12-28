@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test, { after, before, beforeEach, type TestContext } from 'node:test';
 
 import { startEmulators } from '../lib/firebase-emulators.ts';
+import { libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
 import { connect, readDatabase, writeDocuments, type Database } from './backup-firestore.ts';
 import { backupText, buildBackup, canonical, documentsRoot, prune, type Fields, type StoredDocument, type Value } from './backup-format.ts';
 import { scratchDir } from './scratch-dir.mjs';
@@ -58,6 +59,30 @@ test('only recipes count as recipes, and the last line says how many for a progr
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Backed up 3 recipes/);
   assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, documents: 5, file: day(1) });
+});
+
+test("the test household's collections are not the household's data: never saved, counted or restored", async () => {
+  await library(3);
+  const theirs = Object.values(libraryFor(TEST_EMAIL));
+  await writeDocuments(database, [...theirs.map(name => `${name}/x`), 'testRecipes/x/notes/first'].map(path => ({ path, fields: {} })));
+  const run = backup(day(1));
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, documents: 4, file: day(1) });
+  await fetch(`http://${host}/emulator/v1/${documentsRoot(project)}`, { method: 'DELETE' });
+  const back = command('restore.ts', [day(1), '--emulator', host, '--project', project]);
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), ['household/members', 'recipes/r0', 'recipes/r1', 'recipes/r2']);
+});
+
+test('any other collection Julia does not know still stops the backup, one that only looks like a test one too', async () => {
+  for (const path of ['pantry/p1', 'testimonials/t1']) {
+    await library(3);
+    await writeDocuments(database, [{ path, fields: {} }]);
+    const run = backup(day(1));
+    assert.equal(run.status, 2, `${path}: ${run.stdout}`);
+    assert.match(run.stderr, /a collection Julia does not keep/);
+    assert.equal(existsSync(day(1)), false);
+  }
 });
 
 test('a library with no member list was not read whole, so nothing is written', async () => {
