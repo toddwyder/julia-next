@@ -235,7 +235,9 @@ test('after sign-out, someone since removed cannot reopen the list from what the
   await openSignInPopup(browser);
   await browser.locator('#email-input').fill(TODD);
   await browser.locator('#sign-in').tap();
-  await pause(browser, 20_000);
+  // Long enough for Firestore to give up on the server and fall back to what the device holds.
+  await new Promise(resolve => setTimeout(resolve, 20_000));
+  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(0);
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await expect(screen.getByLabel('Add an item')).toHaveCount(0);
 });
