@@ -70,7 +70,7 @@ test('the session is not written after any redirect, even one that stays on the 
 });
 
 test('the session is not written when the page has left the origin without a redirect', async t => {
-  const { page, origin, stored } = await served(t);
+  const { page, origin } = await served(t);
   // The answer came from the verified address; the page then moved on by itself.
   const moved = {
     goto: async () => { await page.goto(`${origin.replace('127.0.0.1', 'localhost')}/page`); return { request: () => ({ redirectedFrom: () => null }) }; },
