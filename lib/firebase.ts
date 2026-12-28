@@ -1,6 +1,6 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { clearIndexedDbPersistence, connectFirestoreEmulator, getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, terminate } from 'firebase/firestore';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from './firebase-project.ts';
 
@@ -19,4 +19,15 @@ export function household() {
     connectFirestoreEmulator(db, host, Number(port));
   }
   return { auth, db };
+}
+
+/**
+ * Removes the copy of the household's data this device kept, along with anything not yet sent.
+ * The database is unusable afterwards, so the caller reloads the page.
+ */
+export async function forgetDevice() {
+  const { db } = household();
+  await terminate(db);
+  // Refused while another tab still holds the copy. The gate does not rely on this to keep anyone out.
+  await clearIndexedDbPersistence(db).catch(() => {});
 }

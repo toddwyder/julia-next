@@ -16,11 +16,16 @@ export function householdShopping(db: Firestore): ShoppingSource {
       () => listener.error(),
     ),
     add: item => setDoc(at(item.id), item),
-    setDone: (id, done) => updateDoc(at(id), { done }).catch(async thrown => {
-      // Ticked here after the other phone cleared it: nothing is lost. The refusal does not say
-      // that (firestore.rules judges a write to a missing item as a new one), so ask.
-      if ((await getDocFromServer(at(id))).exists()) throw thrown;
-    }),
+    setDone: (item, done) => {
+      // Un-ticking writes the whole item, so one the other phone has cleared meanwhile comes back,
+      // even if this page is gone before the write is sent.
+      if (!done) return setDoc(at(item.id), { ...item, done });
+      return updateDoc(at(item.id), { done }).catch(async thrown => {
+        // Ticked here after the other phone cleared it: nothing is lost. The refusal does not say
+        // that (firestore.rules judges a write to a missing item as a new one), so ask.
+        if ((await getDocFromServer(at(item.id))).exists()) throw thrown;
+      });
+    },
     remove: id => deleteDoc(at(id)),
   };
 }

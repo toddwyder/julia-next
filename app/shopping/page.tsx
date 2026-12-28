@@ -38,8 +38,9 @@ export default function ShoppingPage() {
   const [stale, setStale] = useState(false);
   const [problem, setProblem] = useState('');
   const [typed, setTyped] = useState('');
-  // Just ticked here: each stays in its aisle, with its own Undo, until its time is up.
-  const [lingering, setLingering] = useState<ReadonlySet<string>>(new Set());
+  // Just ticked here: each stays in its aisle, with its own Undo, until its time is up, even if
+  // the other phone clears it meanwhile.
+  const [lingering, setLingering] = useState<ReadonlyMap<string, ShoppingItem>>(new Map());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const field = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -61,7 +62,7 @@ export default function ShoppingPage() {
   const settle = useCallback((id: string) => {
     clearTimeout(timers.current.get(id));
     timers.current.delete(id);
-    setLingering(current => new Set([...current].filter(other => other !== id)));
+    setLingering(current => new Map([...current].filter(([other]) => other !== id)));
   }, []);
 
   /** Sends a write without waiting for it. */
@@ -82,17 +83,19 @@ export default function ShoppingPage() {
   function tick(item: ShoppingItem) {
     if (!source) return;
     // Written at once, so a phone locked in the next moment still has it.
-    send(source.setDone(item.id, !item.done));
+    send(source.setDone(item, !item.done));
     settle(item.id);
     if (item.done) return;
-    setLingering(current => new Set(current).add(item.id));
+    setLingering(current => new Map(current).set(item.id, { ...item, done: true }));
     timers.current.set(item.id, setTimeout(() => settle(item.id), UNDO_MILLISECONDS));
   }
 
   const list = items ?? [];
-  const { aisles, done } = groupList(list, lingering);
+  const clearedElsewhere = [...lingering.values()].filter(item => !list.some(held => held.id === item.id));
+  const shown = [...list, ...clearedElsewhere];
+  const { aisles, done } = groupList(shown, new Set(lingering.keys()));
   const ticked = list.filter(item => item.done);
-  const undoable = ticked.filter(item => lingering.has(item.id));
+  const undoable = shown.filter(item => item.done && lingering.has(item.id));
 
   function clearCompleted() {
     dialog.current?.close();

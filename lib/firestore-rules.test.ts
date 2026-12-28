@@ -158,3 +158,10 @@ test('only a ticked shopping item can be deleted, and deleting one already gone 
   await assertSucceeds(deleteDoc(doc(household.as(TODD), 'shopping', 'ticked')));
   await assertSucceeds(deleteDoc(doc(household.as(KATINA), 'shopping', 'ticked')));
 });
+
+test('writing the whole item un-ticked passes whether it is still there or has been cleared', async () => {
+  await listed('s1', { done: true });
+  const db = household.as(TODD);
+  await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1')));
+  await assertSucceeds(setDoc(doc(db, 'shopping', 'gone'), item('gone')));
+});

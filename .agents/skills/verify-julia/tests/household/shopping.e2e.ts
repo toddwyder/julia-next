@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { TODD, firestoreDocuments, firestoreOrigin, resetHousehold, signIn, signOut } from './household';
+import { KATINA, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -199,4 +199,108 @@ test('signing out leaves no list on the screen, with or without a reload', { tag
   await browser.reload();
   await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
   await expect(box(screen, 'Milk')).toHaveCount(0);
+});
+
+/** The other phone clears an item. */
+async function otherPhoneClears(name: string) {
+  const response = await fetch(`${firestoreDocuments()}/shopping?pageSize=100`, { headers: OWNER });
+  const found = (await response.json()).documents.find(({ fields }) => fields.name.stringValue === name);
+  const deleted = await fetch(`${firestoreOrigin()}/v1/${found.name}`, { method: 'DELETE', headers: OWNER });
+  if (!deleted.ok) throw new Error(`Firestore answered ${deleted.status}`);
+}
+
+/** Takes Todd off the household list, which only the Firebase console can do. */
+async function removeTodd() {
+  const body = { fields: { emails: { arrayValue: { values: [{ stringValue: KATINA }] } } } };
+  const response = await fetch(`${firestoreDocuments()}/household/members`, { method: 'PATCH', headers: OWNER, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+}
+
+/** The databases this browser holds for Firestore. */
+const keptCopies = browser => browser.evaluate(async () => (await indexedDB.databases()).map(held => held.name).filter(name => name?.startsWith('firestore/')));
+const pause = (browser, milliseconds: number) => browser.evaluate(wait => new Promise(resolve => setTimeout(resolve, wait)), milliseconds);
+const signOutButton = screen => screen.getByRole('button', { name: 'Sign out', exact: true });
+
+test('after sign-out, someone since removed cannot reopen the list from what the phone kept', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await signOut(browser);
+  expect(await keptCopies(browser)).toEqual([]);
+
+  await removeTodd();
+  // Signing in works, and the household database does not answer yet.
+  const database = new RegExp(`^${firestoreOrigin().replaceAll('.', '\\.')}`);
+  await browser.route(database, route => route.abort());
+  await openSignInPopup(browser);
+  await browser.locator('#email-input').fill(TODD);
+  await browser.locator('#sign-in').tap();
+  await pause(browser, 20_000);
+  await expect(box(screen, 'Milk')).toHaveCount(0);
+  await expect(screen.getByLabel('Add an item')).toHaveCount(0);
+});
+
+test('a member removed while signed in is turned away, and the phone lets go of its copy', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+
+  await removeTodd();
+  await browser.reload();
+  await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
+  await expect(box(screen, 'Milk')).toHaveCount(0);
+  await expect.poll(() => keptCopies(browser).then(copies => copies.length)).toBeLessThanOrEqual(1);
+});
+
+test('Undo puts back an item the other phone cleared in the meantime', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await box(screen, 'Milk').click();
+  await expect.poll(async () => (await stored())[0].done).toBe(true);
+  await otherPhoneClears('Milk');
+  await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+  await expect(box(screen, 'Milk')).not.toBeChecked();
+  await expect.poll(stored).toEqual([{ name: 'Milk', aisle: 'dairy', done: false }]);
+});
+
+test('Undo with no signal puts back an item the other phone cleared, even after a reload', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+
+  await browser.setNetwork('offline');
+  await box(screen, 'Milk').click();
+  await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+  await otherPhoneClears('Milk');
+  await browser.reload();
+  await expect(box(screen, 'Milk')).toBeVisible({ timeout: 60_000 });
+
+  await browser.setNetwork('online');
+  await expect.poll(stored, { timeout: 60_000 }).toEqual([{ name: 'Milk', aisle: 'dairy', done: false }]);
+  await expect(box(screen, 'Milk')).toBeVisible();
+});
+
+test('signing out with changes not yet sent warns, and can be cancelled or waited out', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+
+  await browser.setNetwork('offline');
+  await add(screen, 'Bananas');
+  await signOutButton(screen).click();
+  await expect(browser.locator('dialog[open]')).toContainText('Changes not sent yet');
+  await app.screenshot('shopping-sign-out-warning');
+  await screen.getByRole('button', { name: 'Stay signed in' }).click();
+  await expect(browser.locator('dialog[open]')).toHaveCount(0);
+  await expect(box(screen, 'Bananas')).toBeVisible();
+
+  await signOutButton(screen).click();
+  await expect(browser.locator('dialog[open]')).toContainText('Changes not sent yet');
+  await browser.setNetwork('online');
+  await expect(browser.locator('dialog[open]')).toContainText('Everything has been sent', { timeout: 60_000 });
+  await expect.poll(async () => (await stored()).length).toBe(2);
+  await browser.locator('dialog[open] button:text-is("Sign out")').click();
+  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
 });

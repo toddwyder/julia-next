@@ -44,7 +44,10 @@ export function practiceShopping(storage: Kept) {
       return () => { listeners.delete(listener); };
     },
     add: (item: ShoppingItem) => write(items => [...items, item]),
-    setDone: (id: string, done: boolean) => write(items => items.map(item => (item.id === id ? { ...item, done } : item))),
+    setDone: (item: ShoppingItem, done: boolean) => write(items => {
+      if (items.some(held => held.id === item.id)) return items.map(held => (held.id === item.id ? { ...held, done } : held));
+      return done ? items : [...items, { ...item, done }];
+    }),
     remove: (id: string) => write(items => items.filter(item => item.id !== id)),
   } satisfies ShoppingSource & Record<string, unknown>;
 }

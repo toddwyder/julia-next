@@ -17,7 +17,7 @@ test('a practice list is added to, ticked and cleared, and every change is told 
   const seen: unknown[] = [];
   const stop = source.subscribe({ items: items => seen.push(items.map(i => [i.name, i.done])), error: () => assert.fail('error') });
   await source.add(milk);
-  await source.setDone('milk', true);
+  await source.setDone(milk, true);
   await source.remove('milk');
   stop();
   await source.add(milk);
@@ -33,4 +33,12 @@ test('data it cannot read is reported and never written over', async () => {
   assert.equal(failed, true);
   await assert.rejects(source.add(milk));
   assert.equal(kept.getItem(PRACTICE_SHOPPING_KEY), '{"version":2}');
+});
+
+test('un-ticking an item another tab has cleared puts it back, and ticking it does not', async () => {
+  const source = practiceShopping(storage());
+  await source.setDone(milk, true);
+  assert.deepEqual(source.read(), []);
+  await source.setDone({ ...milk, done: true }, false);
+  assert.deepEqual(source.read(), [milk]);
 });

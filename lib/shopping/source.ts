@@ -9,13 +9,14 @@ export type ShoppingListener = {
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows
  * in `subscribe` at once. Its promise settles only when the list's keeper has it, which offline is
- * much later, so the screen never waits for it. `setDone` on an item already cleared is not a failure.
+ * much later, so the screen never waits for it. `setDone` on an item already cleared is not a
+ * failure: un-ticking puts it back, ticking leaves it gone.
  */
 export type ShoppingSource = {
   /** False for a preview's practice list, which has nobody to sync with. */
   shared: boolean;
   subscribe: (listener: ShoppingListener) => () => void;
   add: (item: ShoppingItem) => Promise<void>;
-  setDone: (id: string, done: boolean) => Promise<void>;
+  setDone: (item: ShoppingItem, done: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
 };

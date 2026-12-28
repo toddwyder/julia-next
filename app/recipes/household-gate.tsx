@@ -2,14 +2,23 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { doc, onSnapshot, type Firestore } from 'firebase/firestore';
+import { doc, onSnapshot, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
-import { household } from '../../lib/firebase';
+import { forgetDevice, household } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
 import { LIBRARY_KEY, moveBrowserRecipes } from '../../lib/recipes';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
+import dialogStyles from '../shopping/shopping.module.css';
+
+// Whose membership the server last confirmed to this device. Only that person is let in from the
+// copy the device keeps, before the server answers.
+const MEMBER_KEY = 'julia.household-member.v1';
+// Carries the refusal over the reload that follows forgetting a removed member's copy.
+const TURNED_AWAY_KEY = 'julia.turned-away.v1';
+// How long a write may take to reach the server before signing out is worth a warning.
+const SENDING = 1500;
 
 const Household = createContext<{ db: Firestore; user: User } | null>(null);
 
@@ -34,14 +43,47 @@ type GateState =
 export default function HouseholdGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GateState>({ status: 'loading' });
   const signingIn = useRef(false);
+  const leaving = useRef(false);
+  const inside = useRef(false);
+  const asking = useRef(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [allSent, setAllSent] = useState(false);
+
+  /** Signs out and removes this device's copy. */
+  async function leave() {
+    leaving.current = true;
+    window.localStorage.removeItem(MEMBER_KEY);
+    setState({ status: 'checking' });
+    await signOut(household().auth);
+    await forgetDevice();
+    window.location.reload();
+  }
+
+  async function askToLeave() {
+    const asked = ++asking.current;
+    const sent = waitForPendingWrites(household().db).then(() => true, () => false);
+    const late = new Promise<false>(resolve => setTimeout(() => resolve(false), SENDING));
+    if (await Promise.race([sent, late])) return leave();
+    setAllSent(false);
+    dialog.current?.showModal();
+    if (await sent && asked === asking.current) setAllSent(true);
+  }
 
   useEffect(() => {
     if (!FIREBASE_WEB_CONFIG) return;
     const { auth, db } = household();
+    const refused = window.sessionStorage.getItem(TURNED_AWAY_KEY);
+    if (refused !== null) {
+      window.sessionStorage.removeItem(TURNED_AWAY_KEY);
+      setState({ status: 'turned-away', email: refused });
+    }
     let stopMembers = () => {};
     const stopAuth = onAuthStateChanged(auth, user => {
       stopMembers();
+      if (leaving.current) return;
       if (!user) {
+        // Signed out in another tab: start again, letting go of the copy this tab holds open.
+        if (inside.current) return window.location.reload();
         setState(current => (current.status === 'turned-away' ? current : { status: 'signed-out' }));
         return;
       }
@@ -54,6 +96,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       let moveError = '';
       const open = () => {
         opened = true;
+        inside.current = true;
         setState({ status: 'member', db, user, moveError });
       };
       const stop = onSnapshot(doc(db, 'household', 'members'), { includeMetadataChanges: true }, async snapshot => {
@@ -62,12 +105,14 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
         if (fromCache) {
           if (opened) return;
           // Recipes still in this browser join the library before it is read, unless there is no signal.
-          if (listed && !(navigator.onLine && window.localStorage.getItem(LIBRARY_KEY) !== null)) open();
-          else if (!snapshot.exists()) setState({ status: 'waiting' });
+          const trusted = listed && window.localStorage.getItem(MEMBER_KEY) === user.uid;
+          if (trusted && !(navigator.onLine && window.localStorage.getItem(LIBRARY_KEY) !== null)) open();
+          else if (!snapshot.exists() || !navigator.onLine) setState({ status: 'waiting' });
           return;
         }
         if (confirmed || !listed) return;
         confirmed = true;
+        window.localStorage.setItem(MEMBER_KEY, user.uid);
         if (freshSignIn) reportRecipeEvent(user, { action: 'sign-in', outcome: 'ok' });
         try {
           const count = await moveBrowserRecipes(db, window.localStorage);
@@ -80,6 +125,12 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       }, async thrown => {
         if (errorCode(thrown) === 'permission-denied') {
           reportRecipeEvent(user, { action: 'sign-in', outcome: 'turned-away' });
+          // Removed since this device last let them in: their copy goes too.
+          if (window.localStorage.getItem(MEMBER_KEY) === user.uid) {
+            window.sessionStorage.setItem(TURNED_AWAY_KEY, user.email ?? '');
+            await leave();
+            return;
+          }
           setState({ status: 'turned-away', email: user.email });
           await signOut(auth);
           return;
@@ -120,6 +171,21 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     }
   }
 
+  const warning = (
+    <dialog ref={dialog} className={dialogStyles.dialog} aria-labelledby="leave-title">
+      <h2 id="leave-title">{allSent ? 'Everything has been sent' : 'Changes not sent yet'}</h2>
+      <p role="status">
+        {allSent
+          ? 'It is safe to sign out now.'
+          : 'Some changes on this phone have not reached the household. Signing out now loses them. Stay signed in and they send when there is a signal.'}
+      </p>
+      <div className={dialogStyles.choices}>
+        <button type="button" onClick={() => dialog.current?.close()} autoFocus>Stay signed in</button>
+        <button type="button" className={dialogStyles.confirm} onClick={leave}>{allSent ? 'Sign out' : 'Sign out and lose them'}</button>
+      </div>
+    </dialog>
+  );
+
   if (state.status === 'member') {
     return (
       <Household.Provider value={{ db: state.db, user: state.user }}>
@@ -127,8 +193,9 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
         {children}
         <p className={`vintage-column ${styles.notice}`}>
           ❧ Signed in as {state.user.email}.{' '}
-          <button type="button" className={styles.typewriter} onClick={() => signOut(household().auth)}>Sign out</button>
+          <button type="button" className={styles.typewriter} onClick={askToLeave}>Sign out</button>
         </p>
+        {warning}
       </Household.Provider>
     );
   }
@@ -157,7 +224,8 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
               ? 'No signal. Julia opens on this phone once it has been online here.'
               : state.error}
           </p>
-          <div><button type="button" className={styles.typewriter} onClick={() => signOut(household().auth)}>Sign out</button></div>
+          <div><button type="button" className={styles.typewriter} onClick={askToLeave}>Sign out</button></div>
+          {warning}
         </div>
       </main>
     );
