@@ -34,12 +34,32 @@ test('a page too big to send leaves the link to be read instead', () => {
   assert.deepEqual(JSON.parse(importBody(url, { url, html: '<h1>Stew</h1>' })), { url, html: '<h1>Stew</h1>' });
   assert.deepEqual(JSON.parse(importBody(url, { url, html: 'x'.repeat(MAX_REQUEST_BYTES) })), { url });
   assert.deepEqual(JSON.parse(importBody(url)), { url });
+  assert.deepEqual(JSON.parse(importBody(url, { url, html: 'x'.repeat(MAX_REQUEST_BYTES), jsonLd: [{}] })), { url, jsonLd: [{}] });
 });
 
 test('every way a press can end is an event the server takes, and only Julia’s own fault is a failure', () => {
   const ends = ['review', 'already-kept', 'other-button', 'no-recipe', 'blocked', 'unreachable', 'timeout', 'not-found', 'not-a-page', 'bad-address', 'too-big', 'failed'];
   for (const end of ends) assert.deepEqual(parseRecipeEvent(clipEvent(end)), clipEvent(end), end);
   assert.deepEqual(ends.filter(end => clipEvent(end).outcome === 'failed'), ['failed']);
-  assert.equal(clipEvent('review', true).code, 'page-received');
-  assert.equal(clipEvent('review').code, 'page-not-received');
+  const url = 'https://food.example/stew';
+  assert.deepEqual(clipEvent('review', { url, html: '<h1>Stew</h1>', jsonLd: [{}] }), { action: 'clip', outcome: 'ok', code: 'page-received', page: 13, jsonld: 1, found: 'yes' });
+  assert.deepEqual(clipEvent('review', { url, jsonLd: [{}] }), { action: 'clip', outcome: 'ok', code: 'page-not-received', page: 0, jsonld: 1, found: 'yes' });
+  const lost = clipEvent('blocked', 'nothing');
+  assert.deepEqual(lost, { action: 'clip', outcome: 'turned-away', code: 'blocked', page: 0, jsonld: 0, found: 'no' });
+  assert.deepEqual(parseRecipeEvent(lost), lost);
+});
+
+test('the recipe data in the address arrives though the two tabs cannot talk', t => {
+  const link = 'https://food.example/stew';
+  const jsonLd = [{ '@type': ['Recipe'], name: 'Stew & “dumplings” #2' }];
+  const clip = clippedFrom(`#clip=${encodeURIComponent(link)}&key=abc&recipe=${encodeURIComponent(JSON.stringify(jsonLd))}`);
+  assert.deepEqual(clip, { link, key: 'abc', jsonLd });
+  // As a site that cuts the tabs apart leaves it: nothing opened Julia.
+  Object.assign(globalThis, { window: Object.assign(new EventTarget(), { opener: null }) });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const got: unknown[] = [];
+  askForPage(clip!, page => got.push(page));
+  t.mock.timers.tick(0);
+  assert.deepEqual(got, [{ url: link, jsonLd }]);
+  for (const broken of ['&recipe=%', '&recipe=%7B', '&recipe=%5B%5D']) assert.deepEqual(clippedFrom(`#clip=${encodeURIComponent(link)}${broken}`), { link, key: '' }, broken);
 });

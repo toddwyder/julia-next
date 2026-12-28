@@ -1,6 +1,7 @@
 import { captureApplicationError, sendAxiomEvent } from './delivery-events.js';
 
-export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'failed'; code?: string; count?: number };
+/** `page`, `jsonld` and `found` say what a press of the browser button brought. */
+export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'failed'; code?: string; count?: number; page?: number; jsonld?: number; found?: 'yes' | 'no' };
 // The delivery helpers are JavaScript; a test hands them its own env, fetch and Sentry.
 type Options = any;
 
@@ -11,16 +12,21 @@ const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
 export function parseRecipeEvent(body: unknown): RecipeEvent | null {
   if (!body || typeof body !== 'object') return null;
-  const { action, outcome, code, count } = body as Record<string, unknown>;
+  const { action, outcome, code, count, page, jsonld, found } = body as Record<string, unknown>;
   if (typeof action !== 'string' || typeof outcome !== 'string' || !ACTIONS.has(action) || !OUTCOMES.has(outcome)) return null;
   if (code !== undefined && !(typeof code === 'string' && /^[a-z][a-z/-]{0,59}$/.test(code))) return null;
   if (count !== undefined && !(typeof count === 'number' && Number.isInteger(count) && count >= 0 && count <= 100000)) return null;
-  return { action, outcome: outcome as RecipeEvent['outcome'], ...(code === undefined ? {} : { code }), ...(count === undefined ? {} : { count }) };
+  const size = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100_000_000;
+  if ((page !== undefined && !size(page)) || (jsonld !== undefined && !size(jsonld)) || (found !== undefined && found !== 'yes' && found !== 'no')) return null;
+  return {
+    action, outcome: outcome as RecipeEvent['outcome'], ...(code === undefined ? {} : { code }), ...(count === undefined ? {} : { count }),
+    ...(size(page) ? { page } : {}), ...(size(jsonld) ? { jsonld } : {}), ...(found === 'yes' || found === 'no' ? { found } : {}),
+  };
 }
 
 /** Every event goes to Axiom; a failure also goes to Sentry. */
 export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
-  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'commit'], { ...event, commit: (options?.env ?? process.env).VERCEL_GIT_COMMIT_SHA }, options);
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'page', 'jsonld', 'found', 'commit'], { ...event, commit: (options?.env ?? process.env).VERCEL_GIT_COMMIT_SHA }, options);
   if (event.outcome !== 'failed') return { axiom };
   const error = new Error(`julia-next: recipe ${event.action} failed (${event.code ?? 'unknown'})`);
   const sentry = await captureApplicationError(error, { routePath: '/api/recipe-events', routeType: 'route' }, options);

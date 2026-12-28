@@ -77,8 +77,8 @@ test('a link is read, kept and seen by the other member, and the same link opens
 test('a site that refuses the link leads to pasting, and the pasted recipe keeps the link', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await read(app, screen, `${site}/refused`);
-  const alert = screen.getByRole('alert').filter({ hasText: 'This site does not let Julia read its recipes.' });
-  await expect(alert).toContainText('Open the recipe, select the whole page, copy it, and paste it here.');
+  const alert = screen.getByRole('alert').filter({ hasText: 'This site blocks links.' });
+  await expect(alert).toContainText('Open the recipe in Chrome and press the Send to Julia bookmark button.');
   await expect(screen.getByLabel(BOX)).toHaveValue('');
   await expect(screen.getByLabel(BOX)).toBeFocused();
   await expect(screen.getByText(/Link kept for this recipe/)).toContainText(`${site}/refused`);

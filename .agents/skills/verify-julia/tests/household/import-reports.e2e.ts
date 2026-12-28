@@ -42,17 +42,12 @@ test('every pasted link that gives no recipe says why and is reported', { tags: 
     await expect.poll(reported).toEqual(expected);
   }
 
-  await fails(`${site}/refused`, 'This site does not let Julia read its recipes.', 'turned-away blocked');
+  await fails(`${site}/refused`, 'This site blocks links.', 'turned-away blocked');
+  await expect(screen.getByRole('alert').filter({ hasText: 'This site blocks links.' })).toContainText('Open the recipe in Chrome and press the Send to Julia bookmark button.');
   await fails(`${site}/gone`, 'Julia found no page at that link.', 'turned-away not-found');
   await fails(`${site}/slow`, 'That site took too long to answer.', 'turned-away timeout');
   await fails(`${site}/plain`, 'could not pick out a recipe.', 'turned-away no-recipe');
   await fails('http://10.0.0.1/recipe', 'Julia cannot open that link.', 'turned-away bad-address');
-
-  // The answer the route gives when the reader refuses Julia's key, written out here.
-  await browser.route(/\/api\/recipe-import$/, route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":"reader-refused"}' }));
-  await fails(`${site}/refused`, 'the service she uses for some sites is turning her away.', 'turned-away reader-refused');
-  await expect(screen.getByText(/does not let Julia read/)).toBeHidden();
-  await browser.unroute(/\/api\/recipe-import$/);
 
   // The request never reaches the server.
   await browser.route(/\/api\/recipe-import$/, route => route.abort());

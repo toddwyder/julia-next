@@ -1,5 +1,11 @@
 // `pnpm live-check <recipe-link>...` drives import, Keep and cook mode with the real AI.
 //
+// A link after `--button` is opened on its own site and sent with the Send to Julia bookmark, as a
+// person does it. `CHROME_PATH` names a Chrome to use, and with a display it is shown there.
+// Where a site refuses this server, `LIVE_CHECK_SAVED_PAGE` names a saved copy of the `--button`
+// page: the browser is given that copy at the site's address, with none of the site's scripts, and
+// the run says so.
+//
 // Run it before telling the owner to look at a change touching import, review or cook mode,
 // with `--from HEAD` while the change is not on `main`.
 //
@@ -21,7 +27,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
 import {
   addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER,
@@ -178,26 +184,65 @@ async function deploy(api: Vercel, sha: string): Promise<string> {
 const alerts = async (page: Page) => (await page.getByRole('alert').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
 
 /** Returns the review's line saying where the recipe came from. */
-async function journey(browser: Browser, base: string, gate: string, link: string, shots: string): Promise<string | null> {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
+/** Opens the recipe on its own site and presses the bookmark there. Returns Julia's tab. */
+async function pressButton(context: BrowserContext, base: string, link: string, shoot: (on: Page, name: string) => Promise<void>): Promise<Page> {
+  const settings = await context.newPage();
+  await settings.goto(`${base}/settings/browser-button`);
+  const bookmark = await settings.locator('main a[href^="javascript:"]').getAttribute('href');
+  if (!bookmark) throw new Error('Settings has no Send to Julia button');
+  await settings.close();
+  const site = await context.newPage();
+  const saved = process.env.LIVE_CHECK_SAVED_PAGE;
+  if (saved) {
+    const body = await readFile(saved, 'utf8');
+    await site.route('**/*', route => route.request().url() === link
+      // The one header that decides whether the two tabs can talk, as Serious Eats sent it.
+      ? route.fulfill({ body, contentType: 'text/html; charset=utf-8', headers: { 'Cross-Origin-Opener-Policy': process.env.LIVE_CHECK_SAVED_COOP || 'same-origin-allow-popups' } })
+      : route.abort());
+    say(`  NOT the live site: a saved copy of the page is served at its address (${saved}), with no scripts run from elsewhere`);
+  }
+  const answer = await site.goto(link, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await site.locator('script[type="application/ld+json"]').first().waitFor({ state: 'attached', timeout: 30_000 }).catch(() => {});
+  say(`  the site answered ${answer?.status()}: "${await site.title()}"`);
+  await shoot(site, '0-site');
+  const code = decodeURIComponent(bookmark.slice('javascript:'.length));
+  const [julia] = await Promise.all([context.waitForEvent('page'), site.evaluate(run => { setTimeout(run); }, code)]);
+  return julia;
+}
+
+async function journey(browser: Browser, base: string, gate: string, link: string, shots: string, button: boolean): Promise<string | null> {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
   // The secret goes to the reading route and nowhere else, not to every host the page calls.
-  await page.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
+  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
+  // What the Import screen sent the server, and how it reported a press of the button.
+  context.on('request', request => {
+    if (request.url() === `${base}/api/recipe-import`) {
+      const sent = JSON.parse(request.postData() ?? '{}') as { url?: string; html?: string };
+      say(`  Julia sent the server ${sent.html ? `the page from the browser (${sent.html.length} characters)` : 'the link alone'}: ${sent.url}`);
+    }
+    if (request.url() === `${base}/api/recipe-events`) say(`  report: ${request.postData()}`);
+  });
   await mkdir(shots, { recursive: true });
-  const shot = async (name: string) => {
+  let opened: Page | undefined;
+  const shoot = async (on: Page, name: string) => {
     const path = join(shots, `${name}.png`);
-    await page.screenshot({ path, fullPage: true });
+    await on.screenshot({ path, fullPage: true });
     say(`  screenshot ${path}`);
   };
+  const shot = (name: string) => shoot(opened!, name);
   try {
-    await page.goto(`${base}/recipes/import`);
-    // The box is emptied once the page has loaded, so a link typed before that is lost.
-    await page.waitForLoadState('networkidle');
-    await page.getByLabel('Paste a link, or the recipe’s text').fill(link);
-    await page.getByRole('button', { name: 'Read recipe' }).click();
+    const page = opened = button ? await pressButton(context, base, link, shoot) : await context.newPage();
+    if (!button) {
+      await page.goto(`${base}/recipes/import`);
+      // The box is emptied once the page has loaded, so a link typed before that is lost.
+      await page.waitForLoadState('networkidle');
+      await page.getByLabel('Paste a link, or the recipe’s text').fill(link);
+      await page.getByRole('button', { name: 'Read recipe' }).click();
+    }
     const reading = page.getByRole('heading', { name: 'How Julia read it' });
     await reading.or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
     if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
-    say(`  review: ${await page.getByTestId('reading').locator('img[src^="/icons/"]').count()} icons`);
+    say(`  review of "${await page.getByLabel('Title').inputValue()}": ${await page.getByTestId('reading').locator('img[src^="/icons/"]').count()} icons`);
     const [line] = await page.locator('form p', { hasText: /^From / }).allInnerTexts();
     const from = line?.replace('(opens in a new tab)', '').replace(/\s+/g, ' ').trim() ?? null;
     if (from) say(`  ${from}`);
@@ -226,10 +271,10 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
     }
     return from;
   } catch (error) {
-    await shot('failure').catch(() => {});
+    if (opened) await shot('failure').catch(() => {});
     throw error;
   } finally {
-    await page.close().catch(() => {});
+    await context.close().catch(() => {});
   }
 }
 
@@ -252,7 +297,7 @@ async function productionIsQuiet(started: number): Promise<boolean> {
 }
 
 /** Returns the links whose journey failed. */
-async function check(api: Vercel, links: string[], from: string): Promise<string[]> {
+async function check(api: Vercel, links: string[], button: string[], from: string): Promise<string[]> {
   const aiKey = await onePassword('gemini-api');
   const gate = randomBytes(24).toString('hex');
   secrets.push(gate);
@@ -272,7 +317,11 @@ async function check(api: Vercel, links: string[], from: string): Promise<string
 
   const shots = join(work, new Date().toISOString().replace(/[:.]/g, '-'));
   // Ctrl-C is ours to handle: Playwright's own handler would exit before anything is deleted.
-  const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  const browser = await chromium.launch({
+    handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
+    executablePath: process.env.CHROME_PATH || undefined, headless: !process.env.DISPLAY,
+  });
+  say(`Browser: ${process.env.CHROME_PATH ? 'Google Chrome' : 'Chromium'} ${browser.version()}`);
   const close = () => void browser.close().catch(() => {});
   stop.signal.addEventListener('abort', close);
   const failed: string[] = [];
@@ -282,7 +331,7 @@ async function check(api: Vercel, links: string[], from: string): Promise<string
       say(`\n${link}`);
       const folder = join(shots, String(index + 1));
       try {
-        const source = await journey(browser, base, gate, link, folder);
+        const source = await journey(browser, base, gate, link, folder, button.includes(link));
         outcome.journeys.push({ link, failure: null, from: source, shots: folder });
       } catch (error) {
         stopIfAsked();
@@ -321,7 +370,7 @@ async function main(args: Command): Promise<boolean> {
 
   let passed = false;
   try {
-    const failed = await check(api, args.links, args.from);
+    const failed = await check(api, args.links, args.button, args.from);
     passed = !failed.length;
     say(passed ? '\nEvery journey finished.' : `\nFailed: ${failed.join(', ')}`);
   } catch (error) {

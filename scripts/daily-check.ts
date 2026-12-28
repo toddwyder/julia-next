@@ -3,9 +3,9 @@
 //
 // Run it once a day. It checks `origin/main`. Before anything is deployed it asks each link for its
 // page: a link whose page is not found fails the run as a dead link and is not driven.
-// A reader that refuses Julia’s key fails the run too. `pnpm daily-check --links-only` asks only for
-// the pages: it ends 0 when every one answered, 1 for a dead link or a refused key, and 2 when a
-// page could not be verified, because no source answered or only a saved copy did.
+// `pnpm daily-check --links-only` asks only for the pages: it ends 0 when every one answered, 1 for
+// a dead link, and 2 when a page could not be verified, because it did not answer or only a saved
+// copy did.
 //
 // All links share one preview; a run adds two to Vercel's daily deployment count (the push and the preview).
 //
@@ -17,14 +17,14 @@
 //   4  skipped, nothing was made: `pnpm vercel-cap` says the deployment limit is nearly full
 //
 // It deletes what `live-check` makes, and the screenshots of the links that passed. Those of a
-// failed link stay, at the path the report names. It reads one secret itself, the reader's key.
+// failed link stay, at the path the report names. It reads no secret itself.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { askLinks, useReaderKey } from './daily-check-links.ts';
-import { afterCap, EXIT, foundBefore, KEY_REFUSED, linksExit, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { askLinks } from './daily-check-links.ts';
+import { afterCap, EXIT, foundBefore, linksExit, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -67,25 +67,24 @@ export type Steps = {
 };
 
 const real: Steps = {
-  askLinks: async urls => { await useReaderKey(); return askLinks(urls); },
+  askLinks: urls => askLinks(urls),
   cap: () => run(['scripts/vercel-cap.ts']),
   drive,
   say: line => console.log(line),
 };
 
 export async function dailyCheck(args: string[], steps: Steps = real): Promise<Exit> {
-  const urls = LINKS.map(link => link.url);
-  const { dead, unverified, keyRefused } = await steps.askLinks(urls);
+  const urls = [...LINKS];
+  const { dead, unverified } = await steps.askLinks(urls);
   for (const { url, why } of dead) steps.say(`DEAD LINK  ${url} (${why})`);
   if (args.includes('--links-only')) {
     for (const { url, why } of unverified) steps.say(`NOT VERIFIED  ${url} (${why})`);
     steps.say(`${urls.length - dead.length - unverified.length} of ${urls.length} links confirmed live, ${dead.length} dead, ${unverified.length} could not be verified.`);
-    if (keyRefused) steps.say(KEY_REFUSED);
-    return linksExit({ dead: dead.length, unverified: unverified.length, keyRefused });
+    return linksExit({ dead: dead.length, unverified: unverified.length });
   }
   /** Ends without driving, still failing for what asking the links already found. */
   const end = (why: string, otherwise: Exit) => {
-    const { lines, exit } = foundBefore(dead, keyRefused, otherwise);
+    const { lines, exit } = foundBefore(dead, otherwise);
     [why, ...lines].forEach(steps.say);
     return exit;
   };
@@ -95,7 +94,7 @@ export async function dailyCheck(args: string[], steps: Steps = real): Promise<E
   if (stopped) return end('Stopped before any link was driven.', EXIT.couldNotRun);
   if (!cap.run) return end(cap.why, cap.exit);
 
-  const { lines, exit } = summarize(LINKS, await steps.drive(alive), dead, keyRefused);
+  const { lines, exit } = summarize(LINKS, await steps.drive(alive), dead);
   steps.say(`\nDaily check\n${lines.join('\n')}`);
   return exit;
 }

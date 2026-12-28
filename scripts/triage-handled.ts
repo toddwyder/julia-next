@@ -22,7 +22,6 @@ const REPORTS = 'julia-next.recipes';
 
 export const HANDLED: Handled[] = [
   { event: SITE, outcome: 'blocked', reason: 'The recipe site blocks Julia and no other source had the recipe; the screen says so.' },
-  { event: SITE, outcome: 'reader-refused', reason: 'The reader refused Julia’s key. The server sends that to Sentry, which triage reads.' },
   { event: SITE, outcome: 'timeout', reason: 'The recipe site took too long.' },
   { event: SITE, outcome: 'unreachable', reason: 'The recipe site did not answer.' },
   { event: SITE, outcome: 'not-found', reason: 'The pasted address has no page.' },

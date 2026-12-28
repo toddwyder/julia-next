@@ -117,8 +117,8 @@ export default function ImportPage() {
     setReview({ id: newRecipeId(), draft, copyAllowed });
   }
 
-  function fail(status: string, link: string) {
-    const found = problemFor(status);
+  function fail(status: string, link: string, button?: Button) {
+    const found = problemFor(status, button && (button.page?.html ? 'page' : 'no-page'));
     if (found.paste) {
       // A site's front page is nobody's recipe, so it is not worth keeping.
       if (new URL(link).pathname !== '/') setFailedLink(link);
@@ -128,10 +128,10 @@ export default function ImportPage() {
   }
 
   async function readLink(link: string, copyAllowed = false, button?: Button) {
-    const report = (ended: string) => library.report(button ? clipEvent(ended, Boolean(button.page)) : importEvent(ended));
+    const report = (ended: string) => library.report(button ? clipEvent(ended, button.page ?? 'nothing') : importEvent(ended));
     if (!navigator.onLine) {
       report('offline');
-      return fail('offline', link);
+      return fail('offline', link, button);
     }
     read.current?.abort();
     const { signal } = read.current = new AbortController();
@@ -160,7 +160,7 @@ export default function ImportPage() {
     if (button || !(same || draft)) report(same ? 'already-kept' : draft ? 'review' : status);
     if (same) setAlready({ recipe: same, link, button });
     else if (draft) openReview(draft, copyAllowed);
-    else fail(status, link);
+    else fail(status, link, button);
   }
 
   function handleSubmit(event: FormEvent) {

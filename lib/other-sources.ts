@@ -1,5 +1,5 @@
-// What may be asked of the free services that keep or fetch other people's pages,
-// what of theirs may be believed, and how often. No network here.
+// What may be asked of the Internet Archive, what of its answers may be believed,
+// and how often. No network here.
 
 /**
  * Sites whose pages are never asked of another source, subdomains included.
@@ -8,7 +8,6 @@
 // Owner's decision: the Internet Archive is used for the People Inc sites (Serious Eats, Allrecipes and the rest), so this stays empty.
 export const HOSTS_NEVER_ASKED_ELSEWHERE: readonly string[] = [];
 
-const READER = 'https://r.jina.ai/';
 const ARCHIVE_INDEX = 'https://archive.org/wayback/available';
 const ARCHIVE_COPIES = 'https://web.archive.org';
 
@@ -90,13 +89,13 @@ function mayBeShown(address: string): boolean {
  * fragment. `null` when the page may not be asked about: its host is skipped, or
  * the link as pasted or the page it led to is not plainly a public page's.
  */
-export function requestsFor(pasted: string, page?: URL, skip = HOSTS_NEVER_ASKED_ELSEWHERE): { address: string; reader: string; listing: string } | null {
+export function requestsFor(pasted: string, page?: URL, skip = HOSTS_NEVER_ASKED_ELSEWHERE): { address: string; listing: string } | null {
   if (!mayBeShown(pasted) || (page && !mayBeShown(page.href))) return null;
   const url = page ?? new URL(pasted.trim());
   const host = bare(url.hostname);
   if (skip.some(skipped => host === skipped || host.endsWith(`.${skipped}`))) return null;
   const address = `https://${url.host}${url.pathname}`;
-  return { address, reader: `${READER}${address}`, listing: `${ARCHIVE_INDEX}?url=${encodeURIComponent(address)}` };
+  return { address, listing: `${ARCHIVE_INDEX}?url=${encodeURIComponent(address)}` };
 }
 
 /** One page, however it was written: scheme, "www.", a last slash and tracking marks aside. */
@@ -106,60 +105,6 @@ function pageKey(address: string): string | null {
   const port = ['', '80', '443'].includes(url.port) ? '' : url.port;
   const query = [...url.searchParams].filter(([name]) => !TRACKING.has(name));
   return `${bare(url.hostname)}:${port}${url.pathname.replace(/\/+$/, '')}?${query.map(String).sort().join('&')}`;
-}
-
-const attribute = (tag: string, name: string) => {
-  const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(tag);
-  return found ? (found[1] ?? found[2] ?? found[3]).replaceAll('&amp;', '&') : null;
-};
-
-/** What a page's address says it is: its host, path and query, "www.", a last slash and tracking marks aside. */
-function identity(address: string): string | null {
-  const parts = written(address);
-  return parts && `${bare(parts.host)}${parts.path.replace(/\/+$/, '')}?${parts.query.filter(pair => !TRACKING.has(key(pair))).join('&')}`;
-}
-
-// One piece of markup at a time, so a "<!--" inside a script, or a "<script>"
-// inside a comment or an attribute, is not taken for one. Every branch can end
-// at the end of the page, so a broken page is still read once through.
-const MARKUP = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?][^>]*(?:>|$)|<(\/?)([a-z][^\s/>]*)(?:=\s*"[^"]*(?:"|$)|=\s*'[^']*(?:'|$)|=(?!\s*["'])|[^>=])*(?:>|$)/gi;
-// What these hold is text, not tags.
-const HOLDS_TEXT = /^(?:script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)$/;
-
-/** The `link` and `meta` tags a browser would act on: none from a comment, a script or a template. */
-function liveTags(html: string): string[] {
-  const markup = new RegExp(MARKUP);
-  const tags: string[] = [];
-  let templates = 0;
-  for (let found = markup.exec(html); found; found = markup.exec(html)) {
-    const [tag, closing, written] = found;
-    const name = written?.toLowerCase();
-    if (!name) continue;
-    if (name === 'template') {
-      templates = Math.max(0, templates + (closing ? -1 : 1));
-    } else if (!closing && HOLDS_TEXT.test(name)) {
-      const end = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
-      end.lastIndex = markup.lastIndex;
-      markup.lastIndex = end.exec(html)?.index ?? html.length;
-    } else if (!closing && !templates && (name === 'link' || name === 'meta')) {
-      tags.push(tag);
-    }
-  }
-  return tags;
-}
-
-/**
- * Whether a fetched page says it is the page that was asked for: its canonical
- * link, or failing that its `og:url`, is that address written in full. A page
- * that declares neither, a relative one or two that disagree is not believed.
- */
-export function namesPage(html: string, address: string): boolean {
-  const tags = liveTags(html);
-  const declared = (kind: string, is: string, holds: string) => tags
-    .filter(tag => attribute(tag, kind)?.toLowerCase() === is).map(tag => attribute(tag, holds) ?? '');
-  const canonical = declared('rel', 'canonical', 'href');
-  const named = canonical.length ? canonical : declared('property', 'og:url', 'content');
-  return named.length > 0 && named.every(value => identity(value) !== null && identity(value) === identity(address));
 }
 
 /** When the archive captured what it served, and `null` unless that is a copy of this very page. */
@@ -179,33 +124,31 @@ export function listedCopy(listing: string, address: string): string | null {
   return original && pageKey(original) === pageKey(address) ? `${ARCHIVE_COPIES}/web/${timestamp}id_/${address}` : null;
 }
 
-export type Source = 'reader' | 'archive';
-
-// The reader allows 20 requests a minute without a key. The archive publishes no number.
-const A_MINUTE: Record<Source, number> = { reader: 15, archive: 30 };
+// The archive publishes no number.
+const A_MINUTE = 30;
 const DEFAULT_COOLING_MS = 60_000;
 const LONGEST_COOLING_MS = 3_600_000;
 
 /**
- * Keeps this server from pressing a source: a count for each minute, and a rest
- * when a source asks for one. Held in memory, so each server instance has its own.
+ * Keeps this server from pressing the archive: a count for each minute, and a rest
+ * when it asks for one. Held in memory, so each server instance has its own.
  */
 export function createPacing(now: () => number = Date.now) {
-  const restingUntil: Record<Source, number> = { reader: 0, archive: 0 };
-  const recent: Record<Source, number[]> = { reader: [], archive: [] };
+  let restingUntil = 0;
+  let recent: number[] = [];
   return {
-    /** Whether the source may be asked now. A yes counts as one request. */
-    take(source: Source): boolean {
-      recent[source] = recent[source].filter(at => now() - at < 60_000);
-      if (now() < restingUntil[source] || recent[source].length >= A_MINUTE[source]) return false;
-      recent[source].push(now());
+    /** Whether the archive may be asked now. A yes counts as one request. */
+    take(): boolean {
+      recent = recent.filter(at => now() - at < 60_000);
+      if (now() < restingUntil || recent.length >= A_MINUTE) return false;
+      recent.push(now());
       return true;
     },
-    answered(source: Source, status: number, retryAfter?: string): void {
+    answered(status: number, retryAfter?: string): void {
       if (status !== 429 && !(status === 503 && retryAfter)) return;
       const told = /^\d+$/.test(retryAfter ?? '') ? Number(retryAfter) * 1000 : Date.parse(retryAfter ?? '') - now();
       // A new wait may lengthen the one already running, never shorten it.
-      restingUntil[source] = Math.max(restingUntil[source], now() + Math.min(LONGEST_COOLING_MS, told > 0 ? told : DEFAULT_COOLING_MS));
+      restingUntil = Math.max(restingUntil, now() + Math.min(LONGEST_COOLING_MS, told > 0 ? told : DEFAULT_COOLING_MS));
     },
   };
 }

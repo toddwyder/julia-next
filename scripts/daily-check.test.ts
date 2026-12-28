@@ -8,18 +8,16 @@ import test from 'node:test';
 
 import { askLinks } from './daily-check-links.ts';
 import { dailyCheck, type Steps } from './daily-check.ts';
-import { afterCap, EXIT, isGone, judge, linksExit, LINKS, summarize, type Link } from './daily-check-plan.ts';
+import { afterCap, EXIT, judge, linksExit, LINKS, summarize } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
-const links: Link[] = [{ url: 'https://a.test/1', refusesJulia: false }, { url: 'https://b.test/2', refusesJulia: true }];
-const passed = (link: string): Journey => ({ link, failure: null, from: 'From b.test, read through the Jina Reader service', shots: '/s/1' });
-const clean: RunReport = { journeys: links.map(link => passed(link.url)), failure: null, cleanup: [], production: 'quiet' };
+const links = ['https://a.test/1', 'https://b.test/2'];
+const passed = (link: string): Journey => ({ link, failure: null, from: 'From b.test', shots: '/s/1' });
+const clean: RunReport = { journeys: links.map(passed), failure: null, cleanup: [], production: 'quiet' };
 
-test('the list has ordinary sites and some that refuse Julia, all links live-check takes', () => {
-  const refusing = LINKS.filter(link => link.refusesJulia).length;
-  assert.ok(refusing >= 1);
-  assert.ok(LINKS.length - refusing >= 3);
-  assert.doesNotThrow(() => parseArgs(['--report', '/r.json', ...LINKS.map(link => link.url)]));
+test('the list has links live-check takes', () => {
+  assert.ok(LINKS.length >= 3);
+  assert.doesNotThrow(() => parseArgs(['--report', '/r.json', ...LINKS]));
 });
 
 test('a run is skipped on a nearly full deployment count and not started on an unread one', () => {
@@ -35,7 +33,7 @@ test('a run is skipped on a nearly full deployment count and not started on an u
 test('every link passing ends 0 and says where each recipe came from', () => {
   const { lines, exit } = summarize(links, clean);
   assert.equal(exit, EXIT.passed);
-  assert.match(lines.join('\n'), /PASSED {2}https:\/\/b\.test\/2 \(a site that refuses Julia\)\n\s+From b\.test, read through/);
+  assert.match(lines.join('\n'), /PASSED {2}https:\/\/b\.test\/2\n\s+From b\.test/);
   assert.match(lines.join('\n'), /2 of 2 links passed/);
 });
 
@@ -61,7 +59,7 @@ test('an incomplete cleanup, or no report at all, ends 3 whatever the links did'
 });
 
 test('live-check takes a report file, and not another option in its place', () => {
-  assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], from: 'origin/main', report: '/r.json' });
+  assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], button: [], from: 'origin/main', report: '/r.json' });
   assert.throws(() => parseArgs(['--report', '--from', 'https://a.test/1']), /usage/);
 });
 
@@ -79,39 +77,27 @@ test('a link whose page is not found is dead, and a page that answers is not', a
   assert.deepEqual(unverified.map(one => one.url), [`${site}/here`]);
 });
 
-test('the reader\'s "not found" counts even when a saved copy gave the recipe', () => {
-  assert.ok(isGone({ status: 'recipe', tried: 'reader=page-404 archive=ok' }));
-  assert.ok(!isGone({ status: 'blocked', tried: 'reader=refused-401 archive=no-copy' }));
-});
-
 test('a dead link ends 1 and says to replace it, though it was never driven', () => {
-  const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1')] }, [{ url: 'https://b.test/2', why: 'reader=page-404 archive=no-copy' }]);
+  const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1')] }, [{ url: 'https://b.test/2', why: 'gone' }]);
   assert.equal(exit, EXIT.failed);
-  assert.match(lines.join('\n'), /FAILED {2}https:\/\/b\.test\/2.*\n\s+why: DEAD LINK.*page-404/);
-});
-
-test('a reader that refuses the key fails a run whose links all passed', () => {
-  const { lines, exit } = summarize(links, clean, [], true);
-  assert.equal(exit, EXIT.failed);
-  assert.match(lines.join('\n'), /refused Julia’s key/);
+  assert.match(lines.join('\n'), /FAILED {2}https:\/\/b\.test\/2.*\n\s+why: DEAD LINK.*gone/);
 });
 
 test('links nobody could verify do not pass', () => {
-  const blocked = judge({ status: 'blocked', tried: 'reader=no-answer archive=index-no-answer' });
-  assert.equal(blocked, 'unverified');
-  assert.equal(judge({ status: 'recipe', via: 'archive', tried: 'reader=no-answer archive=ok' }), 'unverified');
-  assert.equal(judge({ status: 'recipe', via: 'reader' }), 'live');
-  assert.equal(linksExit({ dead: 0, unverified: 8, keyRefused: false }), EXIT.couldNotRun);
-  assert.equal(linksExit({ dead: 0, unverified: 0, keyRefused: false }), EXIT.passed);
-  assert.equal(linksExit({ dead: 1, unverified: 1, keyRefused: false }), EXIT.failed);
-  assert.equal(linksExit({ dead: 0, unverified: 2, keyRefused: true }), EXIT.failed);
+  assert.equal(judge({ status: 'blocked' }), 'unverified');
+  assert.equal(judge({ status: 'recipe', via: 'archive' }), 'unverified');
+  assert.equal(judge({ status: 'recipe', via: 'site' }), 'live');
+  assert.equal(judge({ status: 'not-found' }), 'dead');
+  assert.equal(linksExit({ dead: 0, unverified: 6 }), EXIT.couldNotRun);
+  assert.equal(linksExit({ dead: 0, unverified: 0 }), EXIT.passed);
+  assert.equal(linksExit({ dead: 1, unverified: 1 }), EXIT.failed);
 });
 
 /** The check run on what asking the links found, a deployment count and a finished run, all given as values. */
 async function checked(args: string[], found: Partial<Awaited<ReturnType<Steps['askLinks']>>>, cap: number) {
   const said: string[] = [];
   const exit = await dailyCheck(args, {
-    askLinks: async () => ({ dead: [], unverified: [], keyRefused: false, ...found }),
+    askLinks: async () => ({ dead: [], unverified: [], ...found }),
     cap: async () => cap,
     drive: async () => null,
     say: line => void said.push(line),
@@ -119,25 +105,25 @@ async function checked(args: string[], found: Partial<Awaited<ReturnType<Steps['
   return { exit, said: said.join('\n') };
 }
 
-test('a skipped run still fails for a dead link and a refused key, and says both', async () => {
-  const gone = { url: LINKS[0].url, why: 'reader=page-404 archive=no-copy' };
+test('a skipped run still fails for a dead link, and says it', async () => {
+  const gone = { url: LINKS[0], why: 'gone' };
   for (const cap of [4, 2]) {
-    const { exit, said } = await checked([], { dead: [gone], keyRefused: true }, cap);
+    const { exit, said } = await checked([], { dead: [gone] }, cap);
     assert.equal(exit, EXIT.failed);
-    assert.match(said, /No link was driven[\s\S]*DEAD LINK[\s\S]*refused Julia’s key/);
+    assert.match(said, /No link was driven[\s\S]*DEAD LINK/);
   }
   assert.equal((await checked([], {}, 4)).exit, EXIT.skipped);
 });
 
 test('the command asked for the links alone ends as what it found says', async () => {
-  const one = { url: LINKS[0].url, why: 'the site answered "blocked"' };
+  const one = { url: LINKS[0], why: 'the site answered "blocked"' };
   assert.equal((await checked(['--links-only'], {}, 0)).exit, EXIT.passed);
   assert.equal((await checked(['--links-only'], { unverified: [one] }, 0)).exit, EXIT.couldNotRun);
-  assert.equal((await checked(['--links-only'], { keyRefused: true }, 0)).exit, EXIT.failed);
+  assert.equal((await checked(['--links-only'], { dead: [one] }, 0)).exit, EXIT.failed);
 });
 
 test('a run that wrote no report still says what was found before it', () => {
-  const { lines, exit } = summarize(links, null, [{ url: 'https://b.test/2', why: 'gone' }], true);
+  const { lines, exit } = summarize(links, null, [{ url: 'https://b.test/2', why: 'gone' }]);
   assert.equal(exit, EXIT.notCleanedUp);
-  assert.match(lines.join('\n'), /DEAD LINK[\s\S]*refused Julia’s key/);
+  assert.match(lines.join('\n'), /DEAD LINK/);
 });

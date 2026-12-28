@@ -2,15 +2,15 @@
 // Import screen for every pasted link that gave no recipe, whether or not the server was reached.
 import type { PageResult } from './fetch-recipe-page.ts';
 import { importProblem } from './import-review.js';
-import { readerKeyRefused } from './reader-key.ts';
 import type { RecipeEvent } from './recipe-events.ts';
 
 /** What the screen says for an import's answer. */
-export function problemFor(status: string) {
-  if (status !== 'reader-refused') return importProblem(status);
-  // The reader turned Julia down, so whether the site would have been read is not known. The way
-  // forward is the same as for a site that blocks her: paste the recipe.
-  return { ...importProblem('blocked'), text: 'Julia could not read this recipe just now, because the service she uses for some sites is turning her away.' };
+export function problemFor(status: string, pressed?: 'page' | 'no-page') {
+  if (pressed === 'page' && status === 'no-recipe') return { ...importProblem('no-recipe'), text: 'Julia got the page from your browser, but could not pick out a recipe on it.' };
+  if (status !== 'blocked') return importProblem(status);
+  // Whoever pressed the button is not told to press it: what went wrong is that the page did not arrive.
+  if (pressed) return { ...importProblem('blocked'), text: 'The page did not come across from your browser, and this site blocks links.', how: 'Make the button again in Settings, under Browser button, then press it once the recipe has finished loading.' };
+  return { ...importProblem('blocked'), text: 'This site blocks links.', how: 'Open the recipe in Chrome and press the Send to Julia bookmark button.' };
 }
 
 /**
@@ -20,16 +20,15 @@ export function problemFor(status: string) {
 export const importEvent = (ended: string): RecipeEvent =>
   ({ action: 'import', outcome: ended === 'failed' ? 'failed' : 'turned-away', code: ended });
 
-export type Ended = { status: string; via?: string; tried?: string; draft?: { ingredients?: string; steps?: string } };
+export type Ended = { status: string; via?: string; tried?: string; sent?: { page: number; jsonld: number }; draft?: { ingredients?: string; steps?: string } };
 
 const countLines = (text = '') => text.split('\n').filter(line => line.trim() !== '').length;
 
-/** The server's event: the outcome, which source had the recipe, what the others said, the time and two counts. */
-export const importLog = ({ status, via, tried, draft }: Ended | PageResult, ms: number) => ({
-  outcome: status, ...(via ? { via } : {}), ...(tried ? { tried } : {}), ms,
+/** The server's event: the outcome, which source had the recipe, what the archive said, what a browser sent, the time and two counts. */
+export const importLog = (ended: Ended | PageResult, ms: number) => {
+  const { status, via, tried, draft, sent } = ended as Ended;
+  return {
+  outcome: status, ...(via ? { via } : {}), ...(tried ? { tried } : {}), ...sent, ms,
   ...(draft ? { ingredients: countLines(draft.ingredients), steps: countLines(draft.steps) } : {}),
-});
-
-/** A key the reader no longer takes is ours to fix, so it is sent to Sentry. */
-export const importAlert = (tried: string | undefined): Error | null =>
-  readerKeyRefused(tried) ? new Error('julia-next: the reader service refused Julia’s key') : null;
+  };
+};

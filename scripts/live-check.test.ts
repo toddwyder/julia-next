@@ -107,10 +107,16 @@ test('finds the worktree that holds the temporary branch', () => {
   assert.equal(worktreeOfTempBranch('worktree /repo\nHEAD a\nbranch refs/heads/main\n'), null);
 });
 
+test('--button marks the one link after it for the bookmark button', () => {
+  const args = parseArgs(['--button', 'https://a.test/1', 'https://a.test/2']);
+  assert.ok(!args.cleanup);
+  assert.deepEqual([args.links, args.button], [['https://a.test/1', 'https://a.test/2'], ['https://a.test/1']]);
+});
+
 test('arguments: links, an optional base, or cleanup alone', () => {
   assert.deepEqual(parseArgs(['--cleanup']), { cleanup: true });
-  assert.deepEqual(parseArgs(['https://a.test/1', 'https://a.test/2']), { cleanup: false, links: ['https://a.test/1', 'https://a.test/2'], from: 'origin/main' });
-  assert.deepEqual(parseArgs(['--from', 'HEAD', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], from: 'HEAD' });
+  assert.deepEqual(parseArgs(['https://a.test/1', 'https://a.test/2']), { cleanup: false, links: ['https://a.test/1', 'https://a.test/2'], button: [], from: 'origin/main' });
+  assert.deepEqual(parseArgs(['--from', 'HEAD', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], button: [], from: 'HEAD' });
   for (const args of [[], ['--from', 'HEAD'], ['not-a-link'], ['--cleanup', 'https://a.test/1']]) assert.throws(() => parseArgs(args), /usage/);
 });
 
