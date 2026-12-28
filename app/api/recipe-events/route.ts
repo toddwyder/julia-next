@@ -1,4 +1,4 @@
-import { parseRecipeEvent, recordRecipeEvent } from '../../../lib/recipe-events.ts';
+import { parseRecipeEvent, recordRecipeEvent, undelivered } from '../../../lib/recipe-events.ts';
 import { signedInEmail } from '../../../lib/signed-in-token.ts';
 import { isTestEmail } from '../../../lib/test-household.ts';
 
@@ -15,5 +15,6 @@ export async function POST(request: Request) {
   const run = isTestEmail(email) && /^smoke-[a-z0-9-]{1,60}$/.test(named) ? named : undefined;
   const result = await recordRecipeEvent(event, undefined, email, run);
   console.info(JSON.stringify({ event: 'julia-next.recipe-event', ...event, ...(isTestEmail(email) ? { test: 'yes' } : {}), ...(run ? { run } : {}), axiom: result.axiom.status, sentry: result.sentry?.status }));
-  return new Response(null, { status: 204 });
+  // The browser keeps a failure it is not told was delivered, and sends it again.
+  return new Response(null, { status: undelivered(result) ? 502 : 204 });
 }

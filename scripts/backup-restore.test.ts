@@ -304,3 +304,29 @@ test('the test household, which every smoke run empties, is not kept', async () 
   assert.deepEqual([lastLine(run.stdout).recipes, lastLine(run.stdout).documents], [2, 3]);
   assert.doesNotMatch(readFileSync(day(1), 'utf8'), /testRecipes|testHousehold|testUsage/);
 });
+
+const shopping: StoredDocument = {
+  path: 'shopping/s1',
+  fields: { id: text('s1'), name: text('Milk'), aisle: text('dairy'), done: { booleanValue: false }, createdAt: text(AT) },
+};
+
+test('the shopping list is backed up and put back, and does not count as recipes', async () => {
+  await library(3);
+  await writeDocuments(database, [shopping]);
+  const run = backup(day(1));
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(lastLine(run.stdout).recipes, 3);
+  await fetch(`http://${host}/emulator/v1/${documentsRoot(project)}`, { method: 'DELETE' });
+  const back = command('restore.ts', [day(1), '--emulator', host, '--project', project]);
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual((await readDatabase(database)).find(document => document.path === 'shopping/s1'), shopping);
+});
+
+test('a backup made before there was a shopping list still restores, and leaves the list alone', async () => {
+  const file = join(folder, 'old.json');
+  writeFileSync(file, backupText(buildBackup(project, AT, [members, ...recipes(2)])));
+  await writeDocuments(database, [shopping]);
+  const run = command('restore.ts', [file, '--emulator', host, '--project', project]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal((await readDatabase(database)).length, 4);
+});

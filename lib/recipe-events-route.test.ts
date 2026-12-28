@@ -70,6 +70,19 @@ test('the route knows the test household’s reports and marks them', async t =>
   assert.equal(JSON.parse(String(logged.mock.calls[1].arguments[0])).run, undefined);
 });
 
+test('a failure that could not be delivered is answered so the browser keeps the report and sends it again', async t => {
+  const token = await issuedToken('second@household.test');
+  const logged = t.mock.method(console, 'info', () => {});
+  // Nothing listens on this port, so the report cannot be delivered and nothing leaves this machine.
+  process.env.NEXT_PUBLIC_SENTRY_DSN = 'http://key@127.0.0.1:9/1';
+  t.after(() => { delete process.env.NEXT_PUBLIC_SENTRY_DSN; });
+  for (const attempt of [1, 2]) {
+    assert.equal((await report(`Bearer ${token}`, '{"action":"shopping-add","outcome":"failed","code":"not-applied"}')).status, 502, `attempt ${attempt}`);
+  }
+  const [line] = logged.mock.calls[0].arguments;
+  assert.equal(JSON.parse(String(line)).sentry, 'failed');
+});
+
 // Vercel's runtime cannot require() an ES module, which some server packages still try.
 test('the route loads where require() of an ES module is not allowed', () => {
   const loaded = spawnSync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '--eval', `await import(${JSON.stringify(route)})`], { encoding: 'utf8' });

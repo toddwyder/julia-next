@@ -1,5 +1,5 @@
 import { emitBootEvents } from './lib/boot-events.ts';
-import { captureApplicationError } from './lib/delivery-events.js';
+import { captureApplicationError } from './lib/delivery-events.ts';
 
 // Next.js calls `register()` once per server runtime at startup. Only the
 // Node.js runtime has the environment this module reads, and only there is it
