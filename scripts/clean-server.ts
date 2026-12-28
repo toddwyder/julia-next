@@ -25,12 +25,10 @@ import { join } from 'node:path';
 import { disk, exitFor, ghCommand, ghEnvironment, parseArgs, parsePulls, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { logEvent, readJson, stateDir, writeJson, type CleanerRun } from './disk-state.ts';
-import { scratchDir } from './scratch-dir.mjs';
+import { homeScratchDir, scratchDir, SHARED_DISK } from './scratch-dir.mjs';
 
 /** The alert's timer runs every 15 minutes, so three missed runs mean it has stopped. */
 const ALERT_STALE_AFTER = 45 * 60_000;
-const SHARED_DISK = '/srv/agent';
-const sharedScratch = join(SHARED_DISK, 'work', 'julia-scratch');
 
 const gh = (args: string[], env: Record<string, string | undefined>) =>
   execFileSync('gh', args, { env: env as NodeJS.ProcessEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
@@ -49,9 +47,9 @@ const config: Config = {
   worktreeHome: join(homedir(), '.t3', 'worktrees', 'julia-next'),
   tmp: '/tmp',
   sessions: `/tmp/claude-${process.getuid!()}`,
-  sessionPrefixes: [...new Set([scratchDir, sharedScratch].flatMap(scratch => sessionPrefixes(homedir(), scratch)))],
+  sessionPrefixes: [...new Set([scratchDir, homeScratchDir].flatMap(scratch => sessionPrefixes(homedir(), scratch)))],
   scratch: scratchDir,
-  sharedScratch,
+  oldScratch: homeScratchDir,
   disks: [SHARED_DISK],
   extras: {
     sharedTmp: [join(SHARED_DISK, 'tmp')],
@@ -60,7 +58,7 @@ const config: Config = {
     session: process.env.CLAUDE_CODE_SESSION_ID,
     store: {
       // Each disk has its own store.
-      folders: [process.cwd(), sharedScratch],
+      folders: [process.cwd(), scratchDir],
       lastPruned: () => readJson<{ at: number }>(pruneFile)?.at,
       pruned: at => writeJson(pruneFile, { at }),
       prune: folder => { execFileSync('pnpm', ['store', 'prune'], { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000 }); },

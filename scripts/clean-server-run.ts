@@ -29,8 +29,8 @@ export type Config = {
   sessions: string;
   sessionPrefixes: string[];
   scratch: string;
-  /** The scratch folder on the second disk, cleaned like `scratch`. */
-  sharedScratch?: string;
+  /** Where scratch used to be kept. It is cleaned like `scratch` until it is empty. */
+  oldScratch?: string;
   /** Mount points that may sit above a cleanup folder: the disk it is on. */
   disks?: string[];
   /** Temp, logs, builds and the store. Without it only runs and worktrees are cleaned. */
@@ -382,7 +382,7 @@ export function entries(config: Config, folder: string, result: Plan): string[] 
   }
 }
 
-export const scratchRoots = (config: Config) => [config.scratch, ...(config.sharedScratch ? [config.sharedScratch] : [])];
+export const scratchRoots = (config: Config) => [config.scratch, ...(config.oldScratch && config.oldScratch !== config.scratch ? [config.oldScratch] : [])];
 const runsOf = (config: Config) => scratchRoots(config).map(scratch => join(scratch, 'verify-julia'));
 const runsHolding = (config: Config, path: string) => runsOf(config).find(runs => within(path, runs)) ?? runsOf(config)[0];
 

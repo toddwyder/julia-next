@@ -14,7 +14,7 @@ import test, { type TestContext } from 'node:test';
 import { encodePath, exitFor, parseArgs, sessionPrefixes, type Pull } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { markDisposable } from './julia-tmp.ts';
-import { scratchDir } from './scratch-dir.mjs';
+import { scratchDir, SHARED_DISK } from './scratch-dir.mjs';
 
 const identity = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), ...identity } as unknown as NodeJS.ProcessEnv;
@@ -78,7 +78,7 @@ function fixture(t: TestContext) {
   };
   const config: Config = {
     origin: [origin], pulls: () => pulls, ask, pids: () => pids, repo: main, worktreeHome, tmp, sessions,
-    sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch,
+    sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch, disks: [SHARED_DISK],
   };
 
   /** A worktree on a branch whose one commit ends a merged pull request. */
