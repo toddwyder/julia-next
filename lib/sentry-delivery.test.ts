@@ -15,7 +15,7 @@ const transport = (options: Parameters<typeof Sentry.createTransport>[0]) => Sen
   tags.push(JSON.parse(event).tags);
   return { statusCode: answers.shift() };
 });
-const env = { NEXT_PUBLIC_SENTRY_DSN: 'http://key@localhost:9/1', NEXT_PUBLIC_FIREBASE_EMULATOR: '1' };
+const env = { NEXT_PUBLIC_SENTRY_DSN: 'http://key@localhost:9/1', NEXT_PUBLIC_FIREBASE_EMULATOR: '1', VERCEL_ENV: 'production' };
 const send = () => captureApplicationError(new Error('julia-next: the same report each time'), { routePath: '/api/recipe-events', routeType: 'route' }, { env });
 
 test('an event is sent only when it is accepted, and the same one is tried again after a refusal', async () => {

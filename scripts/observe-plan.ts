@@ -195,9 +195,7 @@ export function formatLatest(events: Row[], each = 3): string {
 export function previewSignals(envs: { key: string; target?: string | string[]; gitBranch?: string | null }[], branch: string): string[] {
   const set = (key: string) => envs.some(env => env.key === key && [env.target ?? []].flat().includes('preview') && (!env.gitBranch || env.gitBranch === branch));
   return [
-    set('NEXT_PUBLIC_SENTRY_DSN')
-      ? 'Preview errors go to Sentry.'
-      : 'Preview errors do NOT go to Sentry (no DSN for preview): an error in this run’s journeys is not seen there.',
+    'Preview errors do NOT go to Sentry (only production sends them): an error in this run’s journeys is not seen there.',
     set('AXIOM_TOKEN') && set('AXIOM_DATASET')
       ? 'Preview events go to Axiom; this check does not read them.'
       : 'Preview events do NOT go to Axiom (AXIOM_TOKEN and AXIOM_DATASET are not set for preview).',

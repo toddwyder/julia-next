@@ -74,8 +74,10 @@ test('a failure that could not be delivered is answered so the browser keeps the
   const token = await issuedToken('second@household.test');
   const logged = t.mock.method(console, 'info', () => {});
   // Nothing listens on this port, so the report cannot be delivered and nothing leaves this machine.
+  // Only production sends to Sentry.
   process.env.NEXT_PUBLIC_SENTRY_DSN = 'http://key@127.0.0.1:9/1';
-  t.after(() => { delete process.env.NEXT_PUBLIC_SENTRY_DSN; });
+  process.env.VERCEL_ENV = 'production';
+  t.after(() => { delete process.env.NEXT_PUBLIC_SENTRY_DSN; delete process.env.VERCEL_ENV; });
   for (const attempt of [1, 2]) {
     assert.equal((await report(`Bearer ${token}`, '{"action":"shopping-add","outcome":"failed","code":"not-applied"}')).status, 502, `attempt ${attempt}`);
   }

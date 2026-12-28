@@ -1,8 +1,9 @@
 // Selected delivery facts only: never worker streams, prompts or credentials.
 import { SENTRY_PRIVACY_OPTIONS } from './sentry-privacy.js';
+import { inProduction, testTag } from './test-events.ts';
 
 type Env = Record<string, string | undefined>;
-export type Delivery = { status: 'sent' | 'failed' | 'unconfigured'; eventId?: string; httpStatus?: number; reason?: string };
+export type Delivery = { status: 'sent' | 'failed' | 'unconfigured' | 'test-not-sent'; eventId?: string; httpStatus?: number; reason?: string };
 // A test hands in its own env, fetch, Sentry module or Sentry transport.
 type Options = { env?: Env; fetchImpl?: any; sentryImpl?: any; transport?: unknown };
 
@@ -10,7 +11,7 @@ type Options = { env?: Env; fetchImpl?: any; sentryImpl?: any; transport?: unkno
 const ANSWER = 1000;
 
 /** Marks everything sent while the app runs on emulators, so that no test event passes for the household's. */
-const testTag = (env: Env): { test?: string } => (env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1' ? { test: 'emulator' } : {});
+const emulatorTag = (env: Env): { test?: string } => (env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1' ? { test: 'emulator' } : {});
 
 /**
  * How every server process starts Sentry, at boot (boot-events.ts) or on its first report. A report
@@ -28,7 +29,7 @@ export function emitOperationalEvent(fields: Record<string, unknown>, options?: 
 // Sends only the named `keys` of `fields`, and only string or number values.
 export async function sendAxiomEvent(name: string, keys: string[], fields: Record<string, unknown>, { env = process.env, fetchImpl = fetch }: Options = {}): Promise<Delivery> {
   if (!env.AXIOM_TOKEN || !env.AXIOM_DATASET) return { status: 'unconfigured' };
-  const event: Record<string, unknown> = { event: name, _time: new Date().toISOString(), ...testTag(env) };
+  const event: Record<string, unknown> = { event: name, _time: new Date().toISOString(), ...emulatorTag(env) };
   for (const key of keys) {
     if (['string', 'number'].includes(typeof fields[key])) event[key] = fields[key];
   }
@@ -48,6 +49,8 @@ export async function sendAxiomEvent(name: string, keys: string[], fields: Recor
  */
 export async function captureApplicationError(error: unknown, context: { routePath?: string; routeType?: string }, { env = process.env, sentryImpl, transport }: Options = {}): Promise<Delivery> {
   if (!env.NEXT_PUBLIC_SENTRY_DSN) return { status: 'unconfigured' };
+  // Every Sentry issue counts in `pnpm observe` and `pnpm triage`, so only production sends one.
+  if (!inProduction(env)) return { status: 'test-not-sent' };
   let stopListening: (() => void) | undefined;
   try {
     const sentry = sentryImpl ?? await import('@sentry/node');
