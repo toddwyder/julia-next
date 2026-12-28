@@ -44,7 +44,12 @@ function send(user: Reporter, event: Report, id?: string) {
 
 /** Returns nothing so no caller can make the screen wait on reporting. */
 export function reportRecipeEvent(user: Reporter, event: Report) {
-  if (event.outcome !== 'failed') return send(user, event);
+  if (event.outcome !== 'failed') {
+    // A failure is kept below. Anything else made with no connection waits here for it.
+    if (navigator.onLine) send(user, event);
+    else window.addEventListener('online', () => send(user, event), { once: true });
+    return;
+  }
   const id = crypto.randomUUID();
   keep([...held(), { id, event }]);
   send(user, event, id);

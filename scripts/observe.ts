@@ -3,13 +3,14 @@
 // Run it before fixing a bug in production behaviour and after a merge:
 //   pnpm observe                                 unresolved Sentry issues (14d) and Axiom events (24h)
 //   pnpm observe --issue <id>                    the latest event of one issue
+//   pnpm observe --axiom --tests                 test events too, to see what a proof run sent
 //   pnpm observe --since 1h --fail-on-errors     ends 1 if production logged an error in the last hour
 //
 // It reads its own tokens from 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
 import {
-  AXIOM_DATASET, classify, COUNTS_APL, formatCounts, formatEvent, formatIssue, formatLatest,
-  LATEST_APL, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue,
+  AXIOM_DATASET, classify, countsApl, formatCounts, formatEvent, formatIssue, formatLatest,
+  latestApl, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue,
 } from './observe-plan.ts';
 import { axiomReader, issues, latestEvent, secrets, sentryToken } from './observe-read.ts';
 
@@ -51,10 +52,10 @@ async function errorCheck(since: number): Promise<boolean> {
   return !errors.length;
 }
 
-async function axiomListing(since: number) {
+async function axiomListing(since: number, tests?: boolean) {
   const query = await axiomReader(since);
-  const [counts, latest] = [await query(COUNTS_APL), await query(LATEST_APL)];
-  say(`Axiom ${AXIOM_DATASET}: events in the last ${span(since)}`);
+  const [counts, latest] = [await query(countsApl(tests)), await query(latestApl(tests))];
+  say(`Axiom ${AXIOM_DATASET}: events in the last ${span(since)}${tests ? ', test events included' : ', test events left out (--tests shows them)'}`);
   say(counts.length ? formatCounts(counts) : 'none');
   if (latest.length) say(`\nlatest of each (boot left out)\n${formatLatest(latest)}`);
 }
@@ -78,7 +79,7 @@ async function main(command: Command): Promise<number> {
   let code = 0;
   const sources = [
     ...(command.axiomOnly ? [] : [() => sentryListing(command.since)]),
-    () => axiomListing(command.since ?? DAY),
+    () => axiomListing(command.since ?? DAY, command.tests),
   ];
   for (const [index, source] of sources.entries()) {
     if (index) say('');

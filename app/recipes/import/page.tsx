@@ -29,12 +29,14 @@ export default function ImportPage() {
   const router = useRouter();
   const [input, setInput] = useState('');
   const [failedLink, setFailedLink] = useState('');
-  const [reading, setReading] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [already, setAlready] = useState<{ recipe: Recipe; link: string; button?: Button } | null>(null);
   const [review, setReview] = useState<Open | null>(null);
   // The page the bookmark button was pressed on, until that browser has handed it over.
   const [clip, setClip] = useState<Clip | null>(null);
+  // Worked out, not stored, so that no way of ending either one can leave the screen reading.
+  const reading = fetching || clip !== null;
   // Until the page has loaded, what is typed is lost: the box is emptied or put back,
   // and the button sends a bare form. So neither takes anything before then.
   const [ready, setReady] = useState(false);
@@ -42,6 +44,8 @@ export default function ImportPage() {
   const read = useRef<AbortController>(null);
   const onScreen = useRef(false);
   const restored = useRef(false);
+  // Whether a press of the button has yet to report how it ended.
+  const pressed = useRef(false);
   const savedReview = useRef<Open | null>(null);
 
   function startOver() {
@@ -54,6 +58,11 @@ export default function ImportPage() {
     setClip(null);
   }
 
+  function reportPress(ended: string, received = false) {
+    pressed.current = false;
+    library.report(clipEvent(ended, received));
+  }
+
   // Next keeps a page's state while another page is on screen. Leaving ends this
   // import, so that opening Import again starts with an empty box. Development
   // takes a new screen down and puts it straight back, so wait a tick to be sure.
@@ -62,8 +71,12 @@ export default function ImportPage() {
     return () => {
       onScreen.current = false;
       read.current?.abort();
-      setReading(false);
-      queueMicrotask(() => { if (!onScreen.current) startOver(); });
+      setFetching(false);
+      queueMicrotask(() => {
+        if (onScreen.current) return;
+        if (pressed.current) reportPress('left');
+        startOver();
+      });
     };
   }, []);
 
@@ -83,6 +96,10 @@ export default function ImportPage() {
     restored.current = true;
     setReady(true);
     const sent = clippedFrom(window.location.hash);
+    if (!sent && window.location.hash.startsWith('#clip=')) {
+      window.history.replaceState(null, '', window.location.pathname);
+      library.report(clipEvent('bad-link'));
+    }
     if (sent) {
       // Taken off the address, so that a reload does not ask for the page again.
       window.history.replaceState(null, '', window.location.pathname);
@@ -93,7 +110,7 @@ export default function ImportPage() {
         library.report(clipEvent('other-button'));
         return setProblem({ paste: false, how: '', text: OTHER_BUTTON });
       }
-      setReading(true);
+      pressed.current = true;
       return setClip(sent);
     }
     const progress = cameBack() ? loadProgress(library.scope) : null;
@@ -128,11 +145,17 @@ export default function ImportPage() {
   }
 
   async function readLink(link: string, copyAllowed = false, button?: Button) {
-    if (!navigator.onLine) return fail('offline', link);
+    if (!navigator.onLine) {
+      if (button) reportPress('offline', Boolean(button.page));
+      else library.report({ action: 'import', outcome: 'turned-away', code: 'offline' });
+      return fail('offline', link);
+    }
     read.current?.abort();
     const { signal } = read.current = new AbortController();
-    setReading(true);
+    setFetching(true);
+    if (button) pressed.current = true;
     let status = 'failed';
+    let unanswered = false;
     let draft: Draft | undefined;
     let same: Recipe | undefined;
     try {
@@ -149,10 +172,13 @@ export default function ImportPage() {
       }
     } catch {
       status = navigator.onLine ? 'failed' : 'offline';
+      unanswered = true;
     }
     if (signal.aborted) return;
-    setReading(false);
-    if (button) library.report(clipEvent(same ? 'already-kept' : draft ? 'review' : status, Boolean(button.page)));
+    setFetching(false);
+    if (button) reportPress(same ? 'already-kept' : draft ? 'review' : status, Boolean(button.page));
+    // The server logs what it answers. A pasted link it never answered is only known here.
+    else if (unanswered) library.report(status === 'offline' ? { action: 'import', outcome: 'turned-away', code: status } : { action: 'import', outcome: 'failed', code: 'request-failed' });
     if (same) setAlready({ recipe: same, link, button });
     else if (draft) openReview(draft, copyAllowed);
     else fail(status, link);
@@ -178,8 +204,9 @@ export default function ImportPage() {
 
   function stopReading() {
     read.current?.abort();
+    if (pressed.current) reportPress('stopped');
     setClip(null);
-    setReading(false);
+    setFetching(false);
     box.current?.focus();
   }
 
