@@ -181,8 +181,8 @@ test('a failure report the site answers with 500 is not counted as taken', async
 test('an emulator host that is not on this machine is refused before anything is read or sent', () => {
   const base = { NEXT_PUBLIC_FIREBASE_EMULATOR: '1', JULIA_VERIFY_URL: 'http://127.0.0.1:9', JULIA_SMOKE_COMMIT: COMMIT };
   const hosts = [
-    { NEXT_PUBLIC_AUTH_EMULATOR_HOST: 'emulator.example:9099', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '127.0.0.1:9' },
-    { NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '10.0.0.5:8080' },
+    { NEXT_PUBLIC_AUTH_EMULATOR_HOST: 'emulator.example:9', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '127.0.0.1:9' },
+    { NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '10.0.0.5:9' },
     { NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1@emulator.example', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '127.0.0.1:9' },
   ];
   for (const args of [[], ['--setup']]) {
@@ -193,7 +193,7 @@ test('an emulator host that is not on this machine is refused before anything is
       assert.doesNotMatch(run.stdout, /^(ok|STOP|FAIL)/m);
     }
   }
-  const emulated = { authHost: 'emulator.example:9099', firestoreHost: '127.0.0.1:8080' };
+  const emulated = { authHost: 'emulator.example:9', firestoreHost: '127.0.0.1:9' };
   assert.match(wrongTarget('http://127.0.0.1:3000', true, emulated)!, /not on this machine/);
 });
 
