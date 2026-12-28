@@ -82,6 +82,8 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
     if ('problem' in checked) return setProblem(checked.problem);
     busy.current = true;
     setSaving(true);
+    // With no connection the store may not answer for a long time, or at all, so say it now.
+    if (!navigator.onLine) library.report({ action: 'save', outcome: 'turned-away', code: 'offline' });
     setProblem(null);
     try {
       await library.updateRecipe(id, kept, draft);

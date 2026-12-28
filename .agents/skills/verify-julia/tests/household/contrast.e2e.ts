@@ -134,6 +134,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await screen.getByLabel('Search your collection').fill('nothing matches this');
     await expect(screen.getByText("I couldn't find that in my library.")).toBeVisible();
     await check('library-no-match');
+    await app.open('/shopping');
+    await expect(screen.getByText('Nothing on the list yet.')).toBeVisible();
+    await check('shopping-empty');
+    for (const name of ['Milk', 'Bananas']) {
+      await screen.getByLabel('Add an item').fill(name);
+      await screen.getByLabel('Add an item').press('Enter');
+    }
+    await screen.getByRole('checkbox', { name: 'Milk' }).tap();
+    await expect(screen.getByRole('button', { name: 'Undo ticking Milk' })).toBeVisible();
+    await check('shopping-undo');
+    await expect(screen.getByRole('button', { name: 'Undo ticking Milk' })).toHaveCount(0);
+    await browser.locator('main details summary').tap();
+    await expect(screen.getByRole('checkbox', { name: 'Milk' })).toBeVisible();
+    await check('shopping-done-open');
+    await screen.getByRole('button', { name: 'Clear completed' }).tap();
+    await expect(browser.locator('dialog[open]')).toBeVisible();
+    await check('shopping-clear-dialog');
+    await screen.getByRole('button', { name: 'Cancel' }).tap();
     await app.open('/settings');
     await expect(screen.getByRole('heading', { name: 'Settings' })).toBeVisible();
     await check('settings');

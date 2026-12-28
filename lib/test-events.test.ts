@@ -22,3 +22,10 @@ test('every sender of a recipe event tags it, so that no local or preview run is
   assert.equal(sends.length, 3);
   assert.deepEqual(sends.filter(send => !send.tagged), []);
 });
+
+test('only the two places that hold test errors back may load Sentry', () => {
+  const loaders = execFileSync('git', ['ls-files', 'app', 'lib', 'instrumentation.js'], { cwd: root, encoding: 'utf8' })
+    .split('\n').filter(path => /\.(ts|tsx|js|jsx|mjs)$/.test(path) && !/\.test\./.test(path))
+    .filter(path => /(from\s+|import\()['"]@sentry\//.test(readFileSync(resolve(root, path), 'utf8')));
+  assert.deepEqual(loaders.sort(), ['lib/boot-events.ts', 'lib/delivery-events.ts']);
+});

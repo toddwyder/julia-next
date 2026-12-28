@@ -1,0 +1,179 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import KeepOffline from '../keep-offline';
+import { newRecipeId as newId } from '../../lib/recipe-record.js';
+import { groupList, MAX_NAME, newItem, type ShoppingItem } from '../../lib/shopping/list';
+import { useShoppingSource } from './shopping-provider';
+import styles from './shopping.module.css';
+
+const UNDO_MILLISECONDS = 2500;
+// A fresh page is unconfirmed for a moment even with a good signal, so only a lasting wait is said.
+const PATIENCE = 4000;
+
+function useNoSignal(stale: boolean) {
+  const [offline, setOffline] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  useEffect(() => {
+    const look = () => setOffline(!navigator.onLine);
+    look();
+    window.addEventListener('online', look);
+    window.addEventListener('offline', look);
+    return () => {
+      window.removeEventListener('online', look);
+      window.removeEventListener('offline', look);
+    };
+  }, []);
+  useEffect(() => {
+    if (!stale) return setUnconfirmed(false);
+    const timer = setTimeout(() => setUnconfirmed(true), PATIENCE);
+    return () => clearTimeout(timer);
+  }, [stale]);
+  return offline || unconfirmed;
+}
+
+export default function ShoppingPage() {
+  const source = useShoppingSource();
+  const [items, setItems] = useState<ShoppingItem[] | null>(null);
+  const [stale, setStale] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [typed, setTyped] = useState('');
+  // Just ticked here: each stays in its aisle, with its own Undo, until its time is up, even if
+  // the other phone clears it meanwhile.
+  const [lingering, setLingering] = useState<ReadonlyMap<string, ShoppingItem>>(new Map());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const field = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const noSignal = useNoSignal(stale);
+
+  useEffect(() => source?.subscribe({
+    items: (next, unconfirmed) => {
+      setItems(next);
+      setStale(unconfirmed);
+    },
+    error: () => setProblem('Julia could not open the shopping list.'),
+  }), [source]);
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+
+  const settle = useCallback((id: string) => {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    setLingering(current => new Map([...current].filter(([other]) => other !== id)));
+  }, []);
+
+  /** Sends a write without waiting for it. */
+  const send = (write: Promise<void>) => {
+    setProblem('');
+    write.catch(() => setProblem('Julia could not save that change.'));
+  };
+
+  function add(event: FormEvent) {
+    event.preventDefault();
+    const item = newItem(newId(), typed);
+    field.current?.focus();
+    if (!source || !item) return;
+    send(source.add(item));
+    setTyped('');
+  }
+
+  function tick(item: ShoppingItem) {
+    if (!source) return;
+    // Written at once, so a phone locked in the next moment still has it.
+    send(source.setDone(item, !item.done));
+    settle(item.id);
+    if (item.done) return;
+    setLingering(current => new Map(current).set(item.id, { ...item, done: true }));
+    timers.current.set(item.id, setTimeout(() => settle(item.id), UNDO_MILLISECONDS));
+  }
+
+  const list = items ?? [];
+  const clearedElsewhere = [...lingering.values()].filter(item => !list.some(held => held.id === item.id));
+  const shown = [...list, ...clearedElsewhere];
+  const { aisles, done } = groupList(shown, new Set(lingering.keys()));
+  const ticked = list.filter(item => item.done);
+  const undoable = shown.filter(item => item.done && lingering.has(item.id));
+
+  function clearCompleted() {
+    dialog.current?.close();
+    for (const item of ticked) {
+      settle(item.id);
+      // Each on its own: one refused delete does not stop the rest.
+      if (source) send(source.remove(item.id));
+    }
+    field.current?.focus();
+  }
+
+  const row = (item: ShoppingItem) => (
+    <li key={item.id}>
+      <label className={item.done ? `${styles.row} ${styles.ticked}` : styles.row}>
+        <input type="checkbox" checked={item.done} onChange={() => tick(item)} />
+        <span>{item.name}</span>
+      </label>
+    </li>
+  );
+
+  return (
+    <main className={styles.page}>
+      <KeepOffline onFailed={source ? thrown => source.report('shopping-offline', thrown) : undefined} />
+      <h1 className={styles.heading}>Shopping List</h1>
+      {noSignal ? (
+        <p className={styles.signal} role="status">
+          {source?.shared === false ? 'No signal; this practice list is kept on this phone' : 'No signal; changes will sync'}
+        </p>
+      ) : null}
+      <form className={styles.add} onSubmit={add}>
+        <input
+          ref={field}
+          aria-label="Add an item"
+          placeholder="Add an item"
+          value={typed}
+          onChange={event => setTyped(event.target.value)}
+          maxLength={MAX_NAME}
+          autoComplete="off"
+          enterKeyHint="enter"
+          disabled={!source}
+        />
+        <button type="submit" disabled={!source}>Add</button>
+      </form>
+      {problem ? <p className={styles.problem} role="alert">{problem}</p> : null}
+      {items === null && !problem ? <p className={styles.quiet} role="status">Opening the shopping list...</p> : null}
+      {items?.length === 0 ? <p className={styles.quiet}>Nothing on the list yet.</p> : null}
+      {items?.length && !aisles.length ? <p className={styles.quiet}>Everything is ticked off.</p> : null}
+      {aisles.map(aisle => (
+        <section key={aisle.id} className={styles.aisle} aria-labelledby={`aisle-${aisle.id}`}>
+          <h2 id={`aisle-${aisle.id}`}>{aisle.label}</h2>
+          <ul>{aisle.items.map(row)}</ul>
+        </section>
+      ))}
+      {done.length ? (
+        <details className={styles.done}>
+          <summary>Done ({done.length})</summary>
+          <ul>{done.map(row)}</ul>
+        </details>
+      ) : null}
+      {ticked.length ? (
+        <button type="button" className={styles.clear} onClick={() => dialog.current?.showModal()}>Clear completed</button>
+      ) : null}
+      <dialog ref={dialog} className={styles.dialog} aria-labelledby="clear-title">
+        <h2 id="clear-title">Clear completed items?</h2>
+        <p>{ticked.length === 1 ? '1 ticked item' : `${ticked.length} ticked items`} will be removed from the list.</p>
+        <div className={styles.choices}>
+          <button type="button" onClick={() => dialog.current?.close()} autoFocus>Cancel</button>
+          <button type="button" className={styles.confirm} onClick={clearCompleted}>Clear</button>
+        </div>
+      </dialog>
+      <div className={styles.toasts} role="status">
+        {undoable.map(item => (
+          <div key={item.id} className={styles.toast}>
+            <span>Ticked off {item.name}</span>
+            <button type="button" aria-label={`Undo ticking ${item.name}`} onClick={() => tick(item)}>Undo</button>
+          </div>
+        ))}
+      </div>
+    </main>
+  );
+}

@@ -1,5 +1,5 @@
-import { SENTRY_PRIVACY_OPTIONS } from './sentry-privacy.js';
-import { testTag } from './test-events.ts';
+import { SENTRY_OPTIONS } from './delivery-events.ts';
+import { inProduction, testTag } from './test-events.ts';
 
 // Boot telemetry for the minimal Julia web app.
 //
@@ -27,11 +27,12 @@ export async function emitBootEvents({ env = process.env, fetchImpl = fetch, sen
 } = {}): Promise<{ sentry: boolean; axiom: boolean }> {
   const attempted = { sentry: false, axiom: false };
 
-  if (env.NEXT_PUBLIC_SENTRY_DSN) {
+  // Once readied, Sentry catches every error by itself, so a preview or a local run never is.
+  if (env.NEXT_PUBLIC_SENTRY_DSN && inProduction(env)) {
     attempted.sentry = true;
     try {
       const sentry: SentryClient = sentryImpl ?? (await import('@sentry/node'));
-      sentry.init({ dsn: env.NEXT_PUBLIC_SENTRY_DSN, ...SENTRY_PRIVACY_OPTIONS });
+      sentry.init({ dsn: env.NEXT_PUBLIC_SENTRY_DSN, ...SENTRY_OPTIONS });
     } catch (err) {
       console.warn('julia-next: sentry init failed:', err instanceof Error ? err.message : err);
     }

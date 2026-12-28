@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect } from 'e2e';
 
 // Household specs run against the local Auth and Firestore emulators the config
@@ -50,6 +52,17 @@ export async function resetHousehold() {
 }
 
 /** Makes these, and nobody else, the household. */
+export const RULES = readFileSync(new URL('../../../../../firestore.rules', import.meta.url), 'utf8');
+
+/** Publishes rules to this run's emulator, as `pnpm run provision:firebase` does to the household. Put RULES back after. */
+export async function publishRules(rules: string) {
+  const project = firestoreDocuments().split('/projects/')[1].split('/')[0];
+  const response = await fetch(`${firestoreOrigin()}/emulator/v1/projects/${project}:securityRules`, {
+    method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: rules }] } }),
+  });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}: ${await response.text()}`);
+}
+
 export async function setMembers(...emails: string[]) {
   await ok(await fetch(`${firestoreDocuments()}/household/members`, {
     method: 'PATCH',
@@ -121,4 +134,13 @@ export async function signIn(browser, email) {
 export async function signOut(browser) {
   await browser.locator('button:text-is("Sign out")').tap();
   await expect(browser.locator('button:text-is("Sign in with Google")')).toBeVisible();
+}
+
+/**
+ * Marks this page, and returns what waits until the app has reloaded it. The refusal is on the
+ * screen before the reload, so what is read after it must wait for the new page.
+ */
+export async function reloadOf(browser) {
+  await browser.evaluate(() => { (window as { beforeReload?: boolean }).beforeReload = true; });
+  return () => expect.poll(() => browser.evaluate(() => (window as { beforeReload?: boolean }).beforeReload ?? false).catch(() => true), { timeout: 60_000 }).toBe(false);
 }

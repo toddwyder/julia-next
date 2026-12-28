@@ -2,7 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { BOX, emptyLibrary, enter, keep, keptCount } from '../decisions/library';
-import { recordRecipeEvents } from './household';
+import { recordRecipeEvents, readingSettled } from './household';
 
 // A site on another origin than Julia. The browser answers for it, so nothing is
 // there for Julia's server to fetch: a recipe on screen came from the page sent.
@@ -137,4 +137,93 @@ test('A connection lost before the sent page is read says so, stops reading and 
   expect(about(events)()).toEqual([]);
   await browser.setNetwork('online');
   await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'turned-away', code: 'offline' }]);
+});
+
+test('A button link that makes no sense, a Stop and a walk away are each reported.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await withButton(app, browser);
+
+  await app.open('/recipes/import#clip=javascript%3Aalert(1)');
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'turned-away', code: 'bad-link' }]);
+
+  // No answer until the test is over, so that Julia is still reading when the person gives up.
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await browser.route(/\/api\/recipe-import$/, async route => { await held; await route.abort().catch(() => {}); });
+  const bookmark = await (async () => {
+    await app.open('/settings/browser-button');
+    return decodeURIComponent((await browser.locator('main a[href^="javascript:"]').getAttribute('href'))!);
+  })();
+  const sent = `/recipes/import#clip=${encodeURIComponent(`${SITE}/broth`)}&key=${bookmark.match(/"([0-9a-f]{32})"/)![1]}`;
+
+  events.length = 0;
+  await app.open(sent);
+  await screen.getByRole('button', { name: 'Stop' }).click();
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'turned-away', code: 'stopped' }]);
+
+  events.length = 0;
+  await app.open('/settings');
+  await app.open(sent);
+  await expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await screen.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'turned-away', code: 'left' }]);
+  release();
+});
+
+test('A pasted link that never reaches the server is reported, with or without a connection.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await enter(browser);
+  await app.open('/recipes/import');
+  await screen.getByLabel(BOX).fill(`${SITE}/broth`);
+
+  await browser.setNetwork('offline');
+  await screen.getByRole('button', { name: 'Read recipe' }).click();
+  await expect(screen.getByRole('alert').filter({ hasText: 'Reading a link needs a connection.' })).toBeVisible();
+  expect(about(events)()).toEqual([]);
+  await browser.setNetwork('online');
+  await expect.poll(about(events)).toEqual([{ action: 'import', outcome: 'turned-away', code: 'offline' }]);
+
+  events.length = 0;
+  await browser.route(/\/api\/recipe-import$/, route => route.abort());
+  await screen.getByRole('button', { name: 'Read recipe' }).click();
+  await expect.poll(about(events)).toEqual([{ action: 'import', outcome: 'failed', code: 'request-failed' }]);
+});
+
+// The store may leave a Keep or a Save waiting long after the connection is back, so the press
+// itself is reported.
+test('A Keep pressed with no connection is reported once the connection is back.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await enter(browser);
+  await app.open('/recipes/import');
+  await screen.getByLabel(BOX).fill('Offline Broth\n\nIngredients\n3 cups water\n\nMethod\nBoil the water.');
+  await screen.getByRole('button', { name: 'Read recipe' }).click();
+  // Keep is not taken while Julia is still reading.
+  await readingSettled(browser);
+
+  await browser.setNetwork('offline');
+  await screen.getByRole('button', { name: 'Keep', exact: true }).click();
+  expect(about(events)()).toEqual([]);
+  await browser.setNetwork('online');
+  await expect.poll(() => about(events)()[0]).toEqual({ action: 'import', outcome: 'turned-away', code: 'offline' });
+});
+
+test('A Save of an edit pressed with no connection is reported once the connection is back.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await enter(browser);
+  await app.open('/recipes/new');
+  await screen.getByLabel('Recipe Title').fill('Offline Toast');
+  await browser.locator('textarea[name="ingredients"]').fill('2 slices bread');
+  await browser.locator('textarea[name="steps"]').fill('Toast the bread.');
+  await screen.getByRole('button', { name: 'Save Recipe' }).click();
+  await expect(screen.getByTestId('recipe-title')).toContainText('Offline Toast');
+  await screen.getByRole('link', { name: 'Edit' }).click();
+  await screen.getByLabel('Title').fill('Buttered Toast');
+  const saves = () => events.filter((event: { action: string }) => event.action === 'save');
+  events.length = 0;
+
+  await browser.setNetwork('offline');
+  await screen.getByRole('button', { name: 'Save' }).click();
+  expect(saves()).toEqual([]);
+  await browser.setNetwork('online');
+  await expect.poll(() => saves()[0]).toEqual({ action: 'save', outcome: 'turned-away', code: 'offline' });
 });
