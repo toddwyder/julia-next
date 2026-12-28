@@ -492,3 +492,45 @@ test('a phone whose database stops working reports the change it could not keep,
   await screen.getByRole('button', { name: 'Sign out and lose them' }).click();
   await expect.poll(() => actions(events)().includes('sign-out'), { timeout: 60_000 }).toBe(true);
 });
+
+test('clearing an item the other phone has un-ticked keeps it and reports no problem', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await otherPhone('theirs', 'Bagels', true);
+  await expect(doneSummary(browser)).toHaveText('Done (1)');
+  await browser.setNetwork('offline');
+  await screen.getByRole('button', { name: 'Clear completed' }).click();
+  await screen.getByRole('button', { name: 'Clear', exact: true }).click();
+  await otherPhone('theirs', 'Bagels', false);
+  await browser.setNetwork('online');
+  await expect(box(screen, 'Bagels')).not.toBeChecked({ timeout: 60_000 });
+  // The refusal follows the list's own update by a moment; give it time to be shown and sent.
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toHaveCount(0);
+  expect(actions(events)()).not.toContain('shopping-clear');
+});
+
+test("what the list's offline worker says it could not keep is reported", { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await keptForOffline(browser);
+  // The message public/sw.js posts; lib/service-worker.test.ts holds the worker to it.
+  await browser.evaluate(() => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-failed', code: 'cache/quotaexceedederror' } }));
+  });
+  await reported(events, 'shopping-offline', 'cache/quotaexceedederror');
+});
+
+test('a removed member whose phone held changes not yet sent has that reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await browser.evaluate(() => {
+    const uid = localStorage.getItem('julia.household-member.v1');
+    localStorage.setItem('julia.unsent-shopping.v1', JSON.stringify([{ key: 'k', uid, page: 'earlier', id: 'x', op: 'add' }]));
+  });
+  await removeTodd();
+  await expect.poll(() => events.map(event => JSON.stringify(event)), { timeout: 60_000 })
+    .toContain(JSON.stringify({ action: 'shopping-sync', outcome: 'failed', code: 'discarded', count: 1 }));
+});
