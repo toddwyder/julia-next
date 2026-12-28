@@ -3,6 +3,7 @@ import styles from '../recipes/recipes.module.css';
 
 const entries = [
   { href: '/icons-todo', name: 'Icons to make', description: 'Ingredients that got the basket, so the icons can be made' },
+  { href: '/settings/browser-button', name: 'Browser button', description: 'Send a recipe to Julia from a page on your computer' },
 ];
 
 export default function SettingsPage() {

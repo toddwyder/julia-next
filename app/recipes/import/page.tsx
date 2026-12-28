@@ -7,6 +7,7 @@ import { cameBack, loadProgress, saveProgress, type ImportDraft, type ImportRevi
 import { importProblem } from '../../../lib/import-review';
 import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
+import { askForPage, clippedLink, importBody, type ClippedPage } from '../../../lib/web-clipper';
 import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
 import AlreadyKept, { findSameSource } from './already-kept';
@@ -26,8 +27,10 @@ export default function ImportPage() {
   const [failedLink, setFailedLink] = useState('');
   const [reading, setReading] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [already, setAlready] = useState<{ recipe: Recipe; link: string } | null>(null);
+  const [already, setAlready] = useState<{ recipe: Recipe; link: string; page?: ClippedPage } | null>(null);
   const [review, setReview] = useState<Open | null>(null);
+  // The page the bookmark button was pressed on, until that browser has handed it over.
+  const [clip, setClip] = useState<string | null>(null);
   // Until the page has loaded, what is typed is lost: the box is emptied or put back,
   // and the button sends a bare form. So neither takes anything before then.
   const [ready, setReady] = useState(false);
@@ -44,6 +47,7 @@ export default function ImportPage() {
     setProblem(null);
     setAlready(null);
     setReview(null);
+    setClip(null);
   }
 
   // Next keeps a page's state while another page is on screen. Leaving ends this
@@ -74,12 +78,29 @@ export default function ImportPage() {
     }
     restored.current = true;
     setReady(true);
+    const sent = clippedLink(window.location.hash);
+    if (sent) {
+      // Taken off the address, so that a reload does not ask for the page again.
+      window.history.replaceState(null, '', window.location.pathname);
+      startOver();
+      setInput(sent);
+      setReading(true);
+      return setClip(sent);
+    }
     const progress = cameBack() ? loadProgress(library.scope) : null;
     if (!progress) return startOver();
     setInput(progress.input);
     setFailedLink(progress.failedLink);
     setReview(progress.review);
   }, [library.scope, input, failedLink, review]);
+
+  useEffect(() => {
+    if (!clip) return;
+    return askForPage(clip, page => {
+      setClip(null);
+      readLink(clip, false, page);
+    });
+  }, [clip]);
 
   // The id is made here, once per review, so every press of Keep on this review
   // stores the same one recipe.
@@ -97,7 +118,7 @@ export default function ImportPage() {
     setProblem(found);
   }
 
-  async function readLink(link: string, copyAllowed = false) {
+  async function readLink(link: string, copyAllowed = false, page?: ClippedPage) {
     if (!navigator.onLine) return fail('offline', link);
     read.current?.abort();
     const { signal } = read.current = new AbortController();
@@ -111,7 +132,7 @@ export default function ImportPage() {
       if (!copyAllowed) same = findSameSource(recipes, link);
       if (!same && !signal.aborted) {
         const response = await fetch('/api/recipe-import', {
-          method: 'POST', signal, body: JSON.stringify({ url: link }),
+          method: 'POST', signal, body: importBody(link, page),
           headers: { ...await library.importHeaders(), 'Content-Type': 'application/json' },
         });
         ({ status, draft } = await response.json());
@@ -122,7 +143,7 @@ export default function ImportPage() {
     }
     if (signal.aborted) return;
     setReading(false);
-    if (same) setAlready({ recipe: same, link });
+    if (same) setAlready({ recipe: same, link, page });
     else if (draft) openReview(draft, copyAllowed);
     else fail(status, link);
   }
@@ -147,6 +168,7 @@ export default function ImportPage() {
 
   function stopReading() {
     read.current?.abort();
+    setClip(null);
     setReading(false);
     box.current?.focus();
   }
@@ -178,7 +200,7 @@ export default function ImportPage() {
           <p>{problem.text}</p>
           {problem.how ? <p>{problem.how}</p> : null}
         </div> : null}
-        {already ? <AlreadyKept recipe={already.recipe} again="Read the link again anyway" onAgain={() => { setAlready(null); readLink(already.link, true); }} /> : null}
+        {already ? <AlreadyKept recipe={already.recipe} again="Read the link again anyway" onAgain={() => { setAlready(null); readLink(already.link, true, already.page); }} /> : null}
         <div className={styles.importField}>
           <label htmlFor="import-input">Paste a link, or the recipe&rsquo;s text</label>
           <textarea id="import-input" ref={box} rows={7} value={input} readOnly={reading || !ready} aria-describedby={problem ? 'import-problem import-promise' : 'import-promise'}
