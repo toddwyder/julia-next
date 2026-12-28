@@ -74,6 +74,26 @@ service cloud.firestore {
       allow update: if isDay() && isHousehold() && isCount() && request.resource.data.count == resource.data.count + 1;
     }
 
+    // One item of the shared shopping list. The aisles are those of lib/shopping/aisles.ts.
+    match /shopping/{id} {
+      function isItem() {
+        let item = request.resource.data;
+        return item.keys().hasOnly(['id', 'name', 'aisle', 'done', 'createdAt'])
+          && item.keys().hasAll(['id', 'name', 'aisle', 'done', 'createdAt'])
+          && item.id == id
+          && isText(item.name, 200) && item.name.trim().size() > 0
+          && item.aisle in ['produce', 'meat', 'dairy', 'bakery', 'pantry', 'baking', 'canned', 'condiments', 'frozen', 'beverages', 'snacks', 'household', 'misc']
+          && item.done is bool
+          && isText(item.createdAt, 40);
+      }
+      allow read: if isHousehold();
+      allow create: if isHousehold() && isItem();
+      allow update: if isHousehold() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
+        && request.resource.data.done is bool;
+      // Only what is ticked. Deleting an item already gone passes, so two phones can clear at once.
+      allow delete: if isHousehold() && (resource == null || resource.data.done == true);
+    }
+
     match /recipes/{id} {
       allow read: if isHousehold();
       allow create: if isHousehold() && isCompleteRecipe(id);

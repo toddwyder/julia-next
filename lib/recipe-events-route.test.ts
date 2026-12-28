@@ -15,10 +15,10 @@ const { POST } = await import(route);
 after(() => emulators.stop());
 
 /** An ID token the Auth emulator issues for a new account. */
-async function issuedToken(): Promise<string> {
+async function issuedToken(email = 'reporter@household.test'): Promise<string> {
   const response = await fetch(`http://${emulators.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'reporter@household.test', password: 'household', returnSecureToken: true }),
+    body: JSON.stringify({ email, password: 'household', returnSecureToken: true }),
   });
   assert.equal(response.status, 200);
   return (await response.json()).idToken;
@@ -40,6 +40,19 @@ test('a report is taken only from a signed-in browser, and only with allowed fie
   assert.deepEqual(logged.mock.calls.map(call => JSON.parse(String(call.arguments[0]))), [
     { event: 'julia-next.recipe-event', action: 'save', outcome: 'ok', axiom: 'unconfigured' },
   ]);
+});
+
+test('a failure that could not be delivered is answered so the browser keeps the report and sends it again', async t => {
+  const token = await issuedToken('second@household.test');
+  const logged = t.mock.method(console, 'info', () => {});
+  // Nothing listens on this port, so the report cannot be delivered and nothing leaves this machine.
+  process.env.NEXT_PUBLIC_SENTRY_DSN = 'http://key@127.0.0.1:9/1';
+  t.after(() => { delete process.env.NEXT_PUBLIC_SENTRY_DSN; });
+  for (const attempt of [1, 2]) {
+    assert.equal((await report(`Bearer ${token}`, '{"action":"shopping-add","outcome":"failed","code":"not-applied"}')).status, 502, `attempt ${attempt}`);
+  }
+  const [line] = logged.mock.calls[0].arguments;
+  assert.equal(JSON.parse(String(line)).sentry, 'failed');
 });
 
 // Vercel's runtime cannot require() an ES module, which some server packages still try.

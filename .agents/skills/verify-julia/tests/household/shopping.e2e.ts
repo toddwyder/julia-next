@@ -1,0 +1,573 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+
+import { test } from '@e2e-dev/web';
+import { expect } from 'e2e';
+
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, reloadOf, resetHousehold, signIn, signOut } from './household';
+
+const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+const PHONE = { width: 390, height: 844 };
+
+test.beforeEach(async () => {
+  await resetHousehold();
+});
+
+type Stored = { name: string; aisle: string; done: boolean };
+
+/** The list as the household's database holds it, by name. */
+async function stored(): Promise<Stored[]> {
+  const response = await fetch(`${firestoreDocuments()}/shopping?pageSize=100`, { headers: OWNER });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+  const documents = (await response.json()).documents ?? [];
+  return documents
+    .map(({ fields }) => ({ name: fields.name.stringValue, aisle: fields.aisle.stringValue, done: fields.done.booleanValue }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Writes as the other phone would, past the rules. */
+async function otherPhone(id: string, name: string, done = false) {
+  const fields = {
+    id: { stringValue: id }, name: { stringValue: name }, aisle: { stringValue: 'bakery' },
+    done: { booleanValue: done }, createdAt: { stringValue: '2026-12-28T00:00:00.000Z' },
+  };
+  const response = await fetch(`${firestoreDocuments()}/shopping/${id}`, { method: 'PATCH', headers: OWNER, body: JSON.stringify({ fields }) });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+}
+
+async function open(app, browser, screen) {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  await app.open('/shopping');
+  await expect(screen.getByLabel('Add an item')).toBeVisible();
+}
+
+const add = async (screen, name: string) => {
+  await screen.getByLabel('Add an item').fill(name);
+  await screen.getByRole('button', { name: 'Add', exact: true }).click();
+};
+const box = (screen, name: string) => screen.getByRole('checkbox', { name });
+const boxes = browser => browser.locator('main input[type="checkbox"]');
+const undoButtons = screen => screen.getByRole('button', { name: /^Undo ticking/ });
+const doneSummary = browser => browser.locator('main details summary');
+
+test('an added item lands in the household library, under its aisle, and the field is ready for the next', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await expect(screen.getByText('Nothing on the list yet.')).toBeVisible();
+  const field = screen.getByLabel('Add an item');
+  await field.fill('  Milk  ');
+  await field.press('Enter');
+  await expect(field).toHaveValue('');
+  await expect(field).toBeFocused();
+  await add(screen, 'Bananas');
+  await expect(field).toBeFocused();
+  await field.fill('   ');
+  await field.press('Enter');
+  await expect(boxes(browser)).toHaveCount(2);
+  expect(await browser.evaluate(() => [...document.querySelectorAll('main section h2')].map(h => h.textContent))).toEqual(['Produce', 'Dairy & Eggs']);
+  await expect.poll(stored).toEqual([{ name: 'Bananas', aisle: 'produce', done: false }, { name: 'Milk', aisle: 'dairy', done: false }]);
+  await app.screenshot('shopping-list-phone');
+});
+
+test('a tick is written at once, each can be undone, and later un-ticked from the done list', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  for (const name of ['Milk', 'Bananas']) await add(screen, name);
+  await box(screen, 'Milk').click();
+  await box(screen, 'Bananas').click();
+  await expect(undoButtons(screen)).toHaveCount(2);
+  // Already stored as done while Undo is still offered.
+  await expect.poll(async () => (await stored()).map(item => item.done), { timeout: 2000 }).toEqual([true, true]);
+  await app.screenshot('shopping-undo-phone');
+  await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+  await expect(box(screen, 'Milk')).not.toBeChecked();
+  await expect(undoButtons(screen)).toHaveCount(0);
+  await expect(doneSummary(browser)).toHaveText('Done (1)');
+  await doneSummary(browser).click();
+  await box(screen, 'Bananas').click();
+  await expect(box(screen, 'Bananas')).not.toBeChecked();
+  await expect(browser.locator('main details')).toHaveCount(0);
+  await expect.poll(async () => (await stored()).map(item => item.done)).toEqual([false, false]);
+});
+
+test('clear completed asks first, and then removes only what is ticked', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  for (const name of ['Milk', 'Bananas']) await add(screen, name);
+  await expect(screen.getByRole('button', { name: 'Clear completed' })).toHaveCount(0);
+  await box(screen, 'Milk').click();
+  await screen.getByRole('button', { name: 'Clear completed' }).click();
+  await expect(browser.locator('dialog[open]')).toContainText('1 ticked item will be removed');
+  await app.screenshot('shopping-clear-phone');
+  await screen.getByRole('button', { name: 'Cancel' }).press('Escape');
+  await expect(browser.locator('dialog[open]')).toHaveCount(0);
+  await screen.getByRole('button', { name: 'Clear completed' }).click();
+  await screen.getByRole('button', { name: 'Cancel' }).click();
+  await expect(browser.locator('dialog[open]')).toHaveCount(0);
+  await expect.poll(async () => (await stored()).length).toBe(2);
+
+  await browser.setViewport({ width: 1100, height: 800 });
+  await screen.getByRole('button', { name: 'Clear completed' }).click();
+  await app.screenshot('shopping-clear-wide');
+  await screen.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(boxes(browser)).toHaveCount(1);
+  await expect.poll(stored).toEqual([{ name: 'Bananas', aisle: 'produce', done: false }]);
+  await app.screenshot('shopping-list-wide');
+});
+
+test("the other phone's changes appear without a reload, and its ticks ask for no Undo", { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await otherPhone('theirs', 'Bagels');
+  await expect(box(screen, 'Bagels')).toBeVisible();
+  await otherPhone('theirs', 'Bagels', true);
+  await expect(doneSummary(browser)).toHaveText('Done (1)');
+  await expect(undoButtons(screen)).toHaveCount(0);
+});
+
+test('with no signal, adding and ticking still work, and reach the household once it returns', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+
+  await browser.setNetwork('offline');
+  await expect(screen.getByText('No signal; changes will sync')).toBeVisible();
+  await add(screen, 'Bananas');
+  await box(screen, 'Milk').click();
+  await expect(box(screen, 'Milk')).toBeChecked();
+  await expect(box(screen, 'Bananas')).toBeVisible();
+  await app.screenshot('shopping-offline-phone');
+  expect(await stored()).toEqual([{ name: 'Milk', aisle: 'dairy', done: false }]);
+
+  await browser.setNetwork('online');
+  await expect.poll(stored, { timeout: 60_000 }).toEqual([{ name: 'Bananas', aisle: 'produce', done: false }, { name: 'Milk', aisle: 'dairy', done: true }]);
+  await expect(screen.getByText('No signal; changes will sync')).toHaveCount(0);
+});
+
+test('ticking with no signal an item the other phone has cleared reports no problem', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await add(screen, 'Bananas');
+  await expect.poll(async () => (await stored()).length).toBe(2);
+
+  await browser.setNetwork('offline');
+  await box(screen, 'Milk').click();
+  const response = await fetch(`${firestoreDocuments()}/shopping?pageSize=100`, { headers: OWNER });
+  const milk = (await response.json()).documents.find(({ fields }) => fields.name.stringValue === 'Milk');
+  await fetch(`${firestoreOrigin()}/v1/${milk.name}`, { method: 'DELETE', headers: OWNER });
+
+  await browser.setNetwork('online');
+  await expect(box(screen, 'Milk')).toHaveCount(0, { timeout: 60_000 });
+  // The refusal follows the list's own update by a moment; give it time to be shown.
+  await browser.evaluate(() => new Promise(resolve => setTimeout(resolve, 3000)));
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toHaveCount(0);
+});
+
+/** Waits until the service worker holds the page and everything it is built from. */
+const keptForOffline = browser => expect.poll(() => browser.evaluate(async () => {
+  const wanted = ['/shopping', ...[...document.querySelectorAll('script[src]')].map(script => (script as HTMLScriptElement).src),
+    ...[...document.querySelectorAll('link[rel="stylesheet"]')].map(link => (link as HTMLLinkElement).href)];
+  const held = await Promise.all(wanted.map(address => caches.match(address, { ignoreVary: true })));
+  return Boolean(navigator.serviceWorker.controller) && wanted.filter((_, at) => !held[at]).length === 0;
+}), { timeout: 60_000 }).toBe(true);
+
+test('after one visit the list opens with no signal, and what was done there still arrives', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+
+  await browser.setNetwork('offline');
+  await browser.reload();
+  await expect(box(screen, 'Milk')).toBeVisible({ timeout: 60_000 });
+  await add(screen, 'Bananas');
+  await box(screen, 'Milk').click();
+  // Closed again before any signal: the queued writes are on the device.
+  await browser.reload();
+  await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
+  await expect(doneSummary(browser)).toHaveText('Done (1)');
+  await app.screenshot('shopping-reloaded-offline');
+
+  // The installed app starts at "/", and the list is one tap from there.
+  await app.open('/');
+  await screen.getByRole('link', { name: 'Shopping List' }).click();
+  await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
+
+  await browser.setNetwork('online');
+  await expect.poll(stored, { timeout: 60_000 }).toEqual([{ name: 'Bananas', aisle: 'produce', done: false }, { name: 'Milk', aisle: 'dairy', done: true }]);
+});
+
+test('signing out leaves no list on the screen, with or without a reload', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await signOut(browser);
+  await expect(screen.getByLabel('Add an item')).toHaveCount(0);
+  await browser.reload();
+  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+  await expect(box(screen, 'Milk')).toHaveCount(0);
+});
+
+/** The other phone clears an item. */
+async function otherPhoneClears(name: string) {
+  const response = await fetch(`${firestoreDocuments()}/shopping?pageSize=100`, { headers: OWNER });
+  const found = (await response.json()).documents.find(({ fields }) => fields.name.stringValue === name);
+  const deleted = await fetch(`${firestoreOrigin()}/v1/${found.name}`, { method: 'DELETE', headers: OWNER });
+  if (!deleted.ok) throw new Error(`Firestore answered ${deleted.status}`);
+}
+
+/** Takes Todd off the household list, which only the Firebase console can do. */
+async function removeTodd() {
+  const body = { fields: { emails: { arrayValue: { values: [{ stringValue: KATINA }] } } } };
+  const response = await fetch(`${firestoreDocuments()}/household/members`, { method: 'PATCH', headers: OWNER, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+}
+
+/** Whether any database this browser holds still contains the text. */
+const phoneHolds = (browser, text: string) => browser.evaluate(async wanted => {
+  const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  for (const { name } of await indexedDB.databases()) {
+    if (!name?.startsWith('firestore/')) continue;
+    const database = await done(indexedDB.open(name));
+    for (const store of database.objectStoreNames) {
+      const records = await done(database.transaction(store).objectStore(store).getAll());
+      if (JSON.stringify(records).includes(wanted)) {
+        database.close();
+        return true;
+      }
+    }
+    database.close();
+  }
+  return false;
+}, text);
+/** Whose membership this phone still trusts before the server answers. */
+const trustedMember = browser => browser.evaluate(() => localStorage.getItem('julia.household-member.v1'));
+const signOutButton = screen => screen.getByRole('button', { name: 'Sign out', exact: true });
+
+test('after sign-out, someone since removed cannot reopen the list from what the phone kept', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  expect(await phoneHolds(browser, 'Milk')).toBe(true);
+  expect(await trustedMember(browser)).not.toBeNull();
+  await signOut(browser);
+  expect(await phoneHolds(browser, 'Milk')).toBe(false);
+  // Left behind, this would let the next copy of the list open before the server has answered.
+  expect(await trustedMember(browser)).toBeNull();
+
+  await removeTodd();
+  // Signing in works, and the household database does not answer yet.
+  const database = new RegExp(`^${firestoreOrigin().replaceAll('.', '\\.')}`);
+  await browser.route(database, route => route.abort());
+  await openSignInPopup(browser);
+  await browser.locator('#email-input').fill(TODD);
+  await browser.locator('#sign-in').tap();
+  // Long enough for Firestore to give up on the server and fall back to what the device holds.
+  await new Promise(resolve => setTimeout(resolve, 20_000));
+  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(0);
+  await expect(box(screen, 'Milk')).toHaveCount(0);
+  await expect(screen.getByLabel('Add an item')).toHaveCount(0);
+});
+
+test('a member removed while signed in is turned away, and the phone lets go of its copy', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+
+  // The open list hears of it and the app reloads itself; a reload from here would race that one.
+  const reloaded = await reloadOf(browser);
+  await removeTodd();
+  await reloaded();
+  await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
+  await expect(box(screen, 'Milk')).toHaveCount(0);
+  await expect.poll(() => phoneHolds(browser, 'Milk')).toBe(false);
+  expect(await trustedMember(browser)).toBeNull();
+});
+
+test('Undo puts back an item the other phone cleared in the meantime', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await box(screen, 'Milk').click();
+  await expect.poll(async () => (await stored())[0].done).toBe(true);
+  await otherPhoneClears('Milk');
+  await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+  await expect(box(screen, 'Milk')).not.toBeChecked();
+  await expect.poll(stored).toEqual([{ name: 'Milk', aisle: 'dairy', done: false }]);
+});
+
+test('Undo with no signal puts back an item the other phone cleared, even after a reload', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+
+  await browser.setNetwork('offline');
+  await box(screen, 'Milk').click();
+  await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+  await otherPhoneClears('Milk');
+  await browser.reload();
+  await expect(box(screen, 'Milk')).toBeVisible({ timeout: 60_000 });
+
+  await browser.setNetwork('online');
+  await expect.poll(stored, { timeout: 60_000 }).toEqual([{ name: 'Milk', aisle: 'dairy', done: false }]);
+  await expect(box(screen, 'Milk')).toBeVisible();
+});
+
+test('signing out with changes not yet sent warns, and can be cancelled or waited out', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+
+  await browser.setNetwork('offline');
+  await add(screen, 'Bananas');
+  await signOutButton(screen).click();
+  await expect(browser.locator('dialog[open]')).toContainText('Changes not sent yet');
+  await app.screenshot('shopping-sign-out-warning');
+  await screen.getByRole('button', { name: 'Stay signed in' }).click();
+  await expect(browser.locator('dialog[open]')).toHaveCount(0);
+  await expect(box(screen, 'Bananas')).toBeVisible();
+
+  await signOutButton(screen).click();
+  await expect(browser.locator('dialog[open]')).toContainText('Changes not sent yet');
+  await browser.setNetwork('online');
+  await expect(browser.locator('dialog[open]')).toContainText('Everything has been sent', { timeout: 60_000 });
+  await expect.poll(async () => (await stored()).length).toBe(2);
+  await browser.locator('dialog[open] button:text-is("Sign out")').click();
+  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+});
+
+test('Sign out and lose them signs out, and what was not sent never arrives', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+
+  await browser.setNetwork('offline');
+  await add(screen, 'Bananas');
+  await signOutButton(screen).click();
+  await screen.getByRole('button', { name: 'Sign out and lose them' }).click();
+  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible({ timeout: 60_000 });
+  expect(await phoneHolds(browser, 'Bananas')).toBe(false);
+  expect(await trustedMember(browser)).toBeNull();
+
+  await browser.setNetwork('online');
+  await signIn(browser, TODD);
+  await app.open('/shopping');
+  await expect(box(screen, 'Milk')).toBeVisible();
+  await expect(box(screen, 'Bananas')).toHaveCount(0);
+  expect((await stored()).map(item => item.name)).toEqual(['Milk']);
+});
+
+const shoppingRules = (allow: string) => RULES.replace(/(match \/shopping\/\{id\} \{)[\s\S]*?(\n    \}\n\n    match \/recipes)/, `$1\n      ${allow}$2`);
+/** Waits for the app to report that the database refused this. */
+const reported = (events: unknown[], action: string, code = 'permission-denied') => expect.poll(() => events.map(event => JSON.stringify(event))
+  .includes(JSON.stringify({ action, outcome: 'failed', code })), { timeout: 60_000 }).toBe(true);
+
+test('each change the database refuses is reported, by what was being done', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  for (const name of ['Milk', 'Bread']) await add(screen, name);
+  await expect.poll(async () => (await stored()).length).toBe(2);
+  await box(screen, 'Milk').click();
+  await expect.poll(async () => (await stored()).filter(item => item.done).length).toBe(1);
+  try {
+    await publishRules(shoppingRules('allow read: if isHousehold();'));
+    await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+    await reported(events, 'shopping-undo');
+    await add(screen, 'Eggs');
+    await reported(events, 'shopping-add');
+    await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toBeVisible();
+    await box(screen, 'Bread').click();
+    await reported(events, 'shopping-tick');
+    await screen.getByRole('button', { name: 'Clear completed' }).click();
+    await screen.getByRole('button', { name: 'Clear', exact: true }).click();
+    await reported(events, 'shopping-clear');
+  } finally {
+    await publishRules(RULES);
+  }
+});
+
+test('a list that cannot be read is reported, and a report that could not be sent is sent later', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  const events = [];
+  let reachable = false;
+  let delivered = false;
+  let undelivered = 0;
+  await browser.route(/\/api\/recipe-events$/, async route => {
+    if (!reachable) return route.abort();
+    // The server got it and could not pass it on.
+    if (!delivered) {
+      undelivered += 1;
+      return route.fulfill({ status: 502 });
+    }
+    events.push(JSON.parse(route.request.postData ?? '{}'));
+    await route.fallback();
+  });
+  try {
+    await publishRules(shoppingRules('allow read, write: if false;'));
+    await app.open('/shopping');
+    await expect(screen.getByRole('alert').filter({ hasText: 'could not open' })).toBeVisible();
+    reachable = true;
+    await app.open('/recipes');
+    await expect.poll(() => undelivered).toBeGreaterThan(0);
+    expect(events).toEqual([]);
+    delivered = true;
+    await app.open('/recipes');
+    await reported(events, 'shopping-sync');
+  } finally {
+    await publishRules(RULES);
+  }
+});
+
+test('a change the database refuses after the page was closed is still reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+
+  await browser.setNetwork('offline');
+  await add(screen, 'Bananas');
+  await box(screen, 'Milk').click();
+  // The page that made these changes is gone, so nothing waits on them any more.
+  await browser.reload();
+  await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
+  try {
+    await publishRules(shoppingRules('allow read: if isHousehold();'));
+    await browser.setNetwork('online');
+    await reported(events, 'shopping-add', 'not-applied');
+    await reported(events, 'shopping-tick', 'not-applied');
+  } finally {
+    await publishRules(RULES);
+  }
+});
+
+test('a phone that cannot keep the list, and would lose changes on a reload, reports it', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  // As in a browser that denies the database its storage.
+  await browser.addInitScript(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (name: string, version?: number) => {
+      if (name.startsWith('firestore/')) throw new DOMException('refused', 'InvalidStateError');
+      return open(name, version);
+    };
+  });
+  await open(app, browser, screen);
+  await reported(events, 'shopping-offline', 'memory-cache');
+});
+
+/** Lets the test make one of the device's databases refuse from a chosen moment. */
+const breakable = browser => browser.addInitScript(() => {
+  const transaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...asked: Parameters<typeof transaction>) {
+    if (this.name.startsWith((window as { juliaRefuses?: string }).juliaRefuses ?? '\0')) throw new DOMException('refused', 'UnknownError');
+    return transaction.apply(this, asked);
+  };
+});
+
+/** Makes the named database refuse from now on. */
+const refuse = (browser, database: string) => browser.evaluate(name => { (window as { juliaRefuses?: string }).juliaRefuses = name; }, database);
+const actions = (events: unknown[]) => () => events.map(event => (event as { action: string }).action);
+
+test('a sign-out that cannot remove the sign-in from the phone reports it', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await breakable(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await refuse(browser, 'firebaseLocalStorageDb');
+  await signOutButton(screen).click();
+  await expect.poll(() => actions(events)().includes('sign-out'), { timeout: 60_000 }).toBe(true);
+});
+
+test('a phone whose database stops working reports the change it could not keep, and a sign-out that left the list behind', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await breakable(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await refuse(browser, 'firestore/');
+  await add(screen, 'Eggs');
+  await expect.poll(() => actions(events)().includes('shopping-add'), { timeout: 60_000 }).toBe(true);
+  await add(screen, 'Rice');
+  await expect.poll(() => actions(events)().filter(action => action === 'shopping-add').length, { timeout: 60_000 }).toBe(2);
+  await signOutButton(screen).click();
+  // Nothing can say what was sent, so it asks first.
+  await screen.getByRole('button', { name: 'Sign out and lose them' }).click();
+  await expect.poll(() => actions(events)().includes('sign-out'), { timeout: 60_000 }).toBe(true);
+});
+
+test('clearing an item the other phone has un-ticked keeps it and reports no problem', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await otherPhone('theirs', 'Bagels', true);
+  await expect(doneSummary(browser)).toHaveText('Done (1)');
+  await browser.setNetwork('offline');
+  await screen.getByRole('button', { name: 'Clear completed' }).click();
+  await screen.getByRole('button', { name: 'Clear', exact: true }).click();
+  await otherPhone('theirs', 'Bagels', false);
+  await browser.setNetwork('online');
+  await expect(box(screen, 'Bagels')).not.toBeChecked({ timeout: 60_000 });
+  // The refusal follows the list's own update by a moment; give it time to be shown and sent.
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toHaveCount(0);
+  expect(actions(events)()).not.toContain('shopping-clear');
+});
+
+test("what the list's offline worker says it could not keep is reported", { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await keptForOffline(browser);
+  // The message public/sw.js posts; lib/service-worker.test.ts holds the worker to it.
+  await browser.evaluate(() => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-failed', code: 'cache/quotaexceedederror' } }));
+  });
+  await reported(events, 'shopping-offline', 'cache/quotaexceedederror');
+});
+
+test('a removed member whose phone held changes not yet sent has that reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await browser.evaluate(() => {
+    const uid = localStorage.getItem('julia.household-member.v1');
+    localStorage.setItem('julia.unsent-shopping.v1', JSON.stringify([{ key: 'k', uid, page: 'earlier', id: 'x', op: 'add' }]));
+  });
+  await removeTodd();
+  await expect.poll(() => events.map(event => JSON.stringify(event)), { timeout: 60_000 })
+    .toContain(JSON.stringify({ action: 'shopping-sync', outcome: 'failed', code: 'discarded', count: 1 }));
+});
+
+test('ticking then undoing with no signal an item the other phone clears says nothing went wrong', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+
+  await browser.setNetwork('offline');
+  await box(screen, 'Milk').click();
+  await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+  await otherPhoneClears('Milk');
+  await browser.setNetwork('online');
+  await expect.poll(stored, { timeout: 60_000 }).toEqual([{ name: 'Milk', aisle: 'dairy', done: false }]);
+  // The refused tick is answered a moment after the Undo arrives; give it time to be shown and sent.
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toHaveCount(0);
+  expect(actions(events)()).not.toContain('shopping-tick');
+});
+
+const WORKER = new URL('../../../../../public/sw.js', import.meta.url);
+
+test('a cache the offline worker cannot write is reported to the server, through the page', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const original = readFileSync(WORKER, 'utf8');
+  try {
+    // The app's own worker, on a device whose cache takes nothing.
+    writeFileSync(WORKER, `Cache.prototype.put = () => Promise.reject(new DOMException('full', 'QuotaExceededError'));\n${original}`);
+    await open(app, browser, screen);
+    await reported(events, 'shopping-offline', 'cache/quotaexceedederror');
+  } finally {
+    writeFileSync(WORKER, original);
+  }
+});

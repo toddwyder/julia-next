@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseRecipeEvent, recordRecipeEvent } from './recipe-events.ts';
+import { parseRecipeEvent, recordRecipeEvent, undelivered } from './recipe-events.ts';
 
 test('only known actions, outcomes, Firebase codes and counts are accepted', () => {
   assert.deepEqual(parseRecipeEvent({ action: 'save', outcome: 'failed', code: 'unavailable' }), { action: 'save', outcome: 'failed', code: 'unavailable' });
@@ -38,4 +38,17 @@ test('a failed save goes to Axiom and Sentry; a good one goes only to Axiom', as
   assert.deepEqual(axiom.map(event => event.commit), ['abc123', 'abc123']);
   assert.equal(sentry[0].error.message, 'julia-next: recipe save failed (unavailable)');
   assert.deepEqual(sentry[0].context.tags, { route: '/api/recipe-events', routeType: 'route' });
+});
+
+test('each way the shopping list can fail has its own action', () => {
+  for (const action of ['shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'sign-out']) {
+    assert.deepEqual(parseRecipeEvent({ action, outcome: 'failed', code: 'permission-denied', name: 'Milk' }), { action, outcome: 'failed', code: 'permission-denied' });
+  }
+});
+
+test('an event either place refused is undelivered, so the browser keeps it', () => {
+  assert.equal(undelivered({ axiom: { status: 'failed' }, sentry: { status: 'sent' } }), true);
+  assert.equal(undelivered({ axiom: { status: 'sent' }, sentry: { status: 'failed' } }), true);
+  assert.equal(undelivered({ axiom: { status: 'sent' }, sentry: { status: 'sent' } }), false);
+  assert.equal(undelivered({ axiom: { status: 'unconfigured' } }), false);
 });

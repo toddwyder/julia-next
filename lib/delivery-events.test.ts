@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureApplicationError, emitOperationalEvent } from './delivery-events.js';
+import { captureApplicationError, emitOperationalEvent } from './delivery-events.ts';
 test('application exception is captured and flushed, without request data', async () => {
-  const calls = []; const error = Error('controlled Julia application error');
+  const calls: any[] = []; const error = Error('controlled Julia application error');
   const result = await captureApplicationError(error, { routePath: '/api/health', routeType: 'route' }, {
     env: { NEXT_PUBLIC_SENTRY_DSN: 'fixture' }, sentryImpl: {
-      init: value => calls.push(value), captureException: (value, context) => { calls.push({ value, context }); return 'event-1'; }, flush: async () => true,
+      init: (value: unknown) => calls.push(value), captureException: (value: unknown, context: unknown) => { calls.push({ value, context }); return 'event-1'; }, flush: async () => true,
     },
   });
   assert.deepEqual(result, { status: 'sent', eventId: 'event-1' });
@@ -13,8 +13,8 @@ test('application exception is captured and flushed, without request data', asyn
   assert.deepEqual(calls[1].context.tags, { route: '/api/health', routeType: 'route' });
 });
 test('operational event allows selected fields and checks ingestion response', async () => {
-  let request;
-  const options = { env: { AXIOM_TOKEN: 'private-token', AXIOM_DATASET: 'runner' }, fetchImpl: async (url, value) => { request = { url, value }; return { ok: true, json: async () => ({ ingested: 1, failed: 0 }) }; } };
+  let request: any;
+  const options = { env: { AXIOM_TOKEN: 'private-token', AXIOM_DATASET: 'runner' }, fetchImpl: async (url: string, value: any): Promise<any> => { request = { url, value }; return { ok: true, json: async () => ({ ingested: 1, failed: 0 }) }; } };
   assert.equal((await emitOperationalEvent({ issueId: 'JUL-1', stage: 'review', prompt: 'private source', token: 'private' }, options)).status, 'sent');
   const event = JSON.parse(request.value.body)[0];
   assert.equal(event.issueId, 'JUL-1'); assert.equal(event.stage, 'review'); assert.equal(event.prompt, undefined); assert.equal(event.token, undefined);
