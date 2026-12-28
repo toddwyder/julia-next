@@ -53,8 +53,6 @@ export const isTempName = (name: string) => name.startsWith('julia-');
 /** Scratch folders that another project made. */
 export const isOthersScratch = (name: string) => /moneypenny|^mon-?\d/i.test(name);
 
-export const isProviderLog = (name: string) => /^events\..+\.log(\.\d+)?$/.test(name);
-
 /** Folders of the tests that shut a folder on purpose, which a killed run can leave shut. */
 export const isShutByTests = (name: string) => /^(backup-unit|sealed|hang)-/.test(name);
 
@@ -229,7 +227,8 @@ function offerSealed(config: Config, result: Plan, processes: Holdings, path: st
 
 /** Only the logs of threads in this project. One whose thread cannot be told is not Julia's. */
 function listLogs(config: Config, extras: Extras, trees: Worktree[], result: Plan, processes: Holdings) {
-  const logs = candidates(config, extras.logs, result, isProviderLog);
+  // Whose a file is also says whether it is a log: `logOwners` names no thread for any other file.
+  const logs = candidates(config, extras.logs, result, () => true);
   if (!logs.length) return;
   let owner: (name: string) => string | undefined;
   try {
