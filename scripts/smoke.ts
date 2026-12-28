@@ -148,6 +148,13 @@ async function logFailure(entry: Record<string, unknown>) {
 /** What points a shell at emulators. */
 export const EMULATOR_VARIABLES = ['NEXT_PUBLIC_FIREBASE_EMULATOR', 'NEXT_PUBLIC_EMULATOR_PROJECT_ID', 'NEXT_PUBLIC_AUTH_EMULATOR_HOST', 'NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST', 'FIRESTORE_EMULATOR_HOST'];
 
+/** What a child process needs to start at all. Nothing else a shell holds is passed on. */
+export const CHILD_VARIABLES = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR'];
+
+export function childEnv(more: string[] = [], env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return Object.fromEntries([...CHILD_VARIABLES, ...more].flatMap(name => env[name] === undefined ? [] : [[name, env[name]!]]));
+}
+
 /**
  * The stored password is the live one, so a run against emulators never reads it, and a password
  * from a shell set up for emulators is never sent to the real project.
@@ -244,7 +251,7 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
   if (wrong) throw new Error(`refused: ${wrong}`);
   const local = isLocal(base);
   const ask: Call = (url, options) => call(url, options, send);
-  const commit = process.env.JULIA_SMOKE_COMMIT || execFileSync('git', ['rev-parse', 'origin/main'], { encoding: 'utf8' }).trim();
+  const commit = process.env.JULIA_SMOKE_COMMIT || execFileSync('git', ['rev-parse', 'origin/main'], { encoding: 'utf8', env: childEnv() as NodeJS.ProcessEnv }).trim();
   const started = Date.now();
   const title = `Smoke shortbread ${commit.slice(0, 8)} ${started}`;
   // This run's own name, carried by its events.
@@ -293,7 +300,8 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
       {
         name: 'start a browser',
         async run() {
-          browser = await chromium.launch();
+          // The browser loads whatever the address serves, so it is handed no credential.
+          browser = await chromium.launch({ env: childEnv() });
           const context = await browser.newContext();
           await onContext(context);
           page = await context.newPage();

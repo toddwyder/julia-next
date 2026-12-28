@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { nameTheRun } from './smoke.ts';
+import { LIVE, nameTheRun, smoke } from './smoke.ts';
 
 const listen = async (handler: Parameters<typeof createServer>[1]) => {
   const server = createServer(handler);
@@ -154,4 +154,61 @@ test('every folder and file the smoke writes is for its owner only, under umask 
   const [shots] = readdirSync(ran).filter(name => name !== 'smoke.jsonl');
   assert.ok(existsSync(join(ran, shots, 'report.txt')));
   assert.deepEqual([mode(ran), mode(join(ran, shots)), mode(join(ran, shots, 'report.txt'))], [0o700, 0o700, 0o600]);
+});
+
+test('through pnpm, under Node’s tracing, the password is printed no times at all', t => {
+  const home = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const secret = ['opaque', 'password', 'value', '0002'].join('-');
+  const commands = [['smoke'], ['-s', 'smoke'], ['run', 'smoke'], ['exec', 'node', 'scripts/smoke.ts'], ['proof-run', '--', 'pnpm', 'smoke'], ['close-card', 'JUL-1', '--check']];
+  const runs = [...commands.map(command => ({ command, cwd: root })), { command: ['smoke'], cwd: join(root, 'scripts') }];
+  for (const tracing of [{ NODE_DEBUG: 'child_process' }, { NODE_OPTIONS: '--trace-warnings' }]) {
+    for (const { command, cwd } of runs) {
+      const run = spawnSync('pnpm', command, {
+        cwd, encoding: 'utf8', timeout: 90_000, maxBuffer: 16 * 1024 * 1024,
+        env: { PATH: process.env.PATH, HOME: home, JULIA_TEST_PASSWORD: secret, JULIA_VERIFY_URL: 'http://127.0.0.1:9', JULIA_SMOKE_REPORTS: join(home, 'reports'), JULIA_CLOSE_CARD_LOG: join(home, 'gate.jsonl'), ...tracing } as unknown as NodeJS.ProcessEnv,
+      });
+      const where = `pnpm ${command.join(' ')} ${JSON.stringify(tracing)}`;
+      assert.equal((run.stdout + run.stderr).split(secret).length - 1, 0, `${where} printed the password`);
+      assert.equal(run.status, 2, `${where}: ${run.stdout}`);
+      assert.match(run.stderr, /would print what is passed to other programs/, where);
+    }
+  }
+});
+
+test('the browser the smoke starts holds no token or password of the shell’s', async t => {
+  const reports = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  const held = { LINEAR_API_KEY: 'synthetic-linear-value', JULIA_TEST_PASSWORD: 'synthetic-password-value', GH_TOKEN: 'synthetic-gh-value', JULIA_SMOKE_REPORTS: reports, JULIA_SMOKE_COMMIT: 'a'.repeat(40) };
+  const before = Object.fromEntries(Object.keys(held).map(name => [name, process.env[name]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    rmSync(reports, { recursive: true, force: true });
+  });
+  Object.assign(process.env, held);
+  const send = (async (url: string) => url === `${LIVE}/api/health` ? Response.json({ status: 'ok', commit: 'a'.repeat(40) })
+    : url.includes('signInWithPassword') ? Response.json(SESSION)
+    : url.endsWith('/testHousehold/members') ? Response.json({ fields: { emails: { arrayValue: { values: [{ stringValue: SESSION.email }] } } } })
+    : new Response('{}')) as typeof fetch;
+
+  /** The environment of every browser process under this one, as the system holds it. */
+  const browsers = () => {
+    const parents = new Map(readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(pid => {
+      try { return [[Number(pid), Number(/^\d+ \(.*\) \S (\d+)/s.exec(readFileSync(`/proc/${pid}/stat`, 'utf8'))![1])] as const]; } catch { return []; }
+    }));
+    const under = (pid: number): boolean => { const parent = parents.get(pid); return parent === process.pid || (!!parent && parent > 1 && under(parent)); };
+    return [...parents.keys()].filter(under).flatMap(pid => {
+      try { return /chrom|headless_shell/i.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8')) ? [readFileSync(`/proc/${pid}/environ`, 'utf8')] : []; } catch { return []; }
+    });
+  };
+  let seen: string[] = [];
+  await smoke(() => {}, reports, {
+    address: LIVE, send, secret: async () => 'a-password-that-is-long',
+    onContext: async context => {
+      seen = browsers();
+      await context.route(`${LIVE}/**`, (route: any) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>what are we cooking today?</p>' }));
+    },
+  });
+  assert.ok(seen.some(environment => environment.includes('PATH=')), 'no browser process was read');
+  for (const environment of seen) assert.doesNotMatch(environment, /synthetic-|LINEAR_API_KEY|JULIA_TEST_PASSWORD|GH_TOKEN/);
 });

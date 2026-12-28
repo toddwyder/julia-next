@@ -29,7 +29,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { EMULATOR_VARIABLES, LIVE } from './smoke.ts';
+import { childEnv, LIVE } from './smoke.ts';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -423,6 +423,9 @@ export async function ciChecks(commit: string, api: (args: string[]) => Promise<
   return jobs.map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion, workflow: newest.path.split('@')[0], head: job.head_sha }));
 }
 
+/** Beyond what any child needs: 1Password's own sign-in, the browser's location, the report folder. */
+export const SMOKE_VARIABLES = ['OP_SERVICE_ACCOUNT_TOKEN', 'OP_CONFIG_DIR', 'PLAYWRIGHT_BROWSERS_PATH', 'JULIA_SMOKE_REPORTS'];
+
 const realGit = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 export async function liveSmoke(pull: PullRequest, { send = fetch, git = realGit, execute = execFile as any } = {}): Promise<{ exit: number; detail: string }> {
@@ -436,10 +439,9 @@ export async function liveSmoke(pull: PullRequest, { send = fetch, git = realGit
   } catch {
     return { exit: 2, detail: `the live site serves ${commit!.slice(0, 8)}, which is not main with this pull request's merge in it` };
   }
-  const env: NodeJS.ProcessEnv = { ...process.env, JULIA_VERIFY_URL: LIVE, JULIA_SMOKE_COMMIT: commit };
-  // This is the real project: nothing a shell holds for emulators, the password least of all.
-  // The smoke reads the live one from 1Password.
-  for (const name of [...EMULATOR_VARIABLES, 'JULIA_TEST_PASSWORD']) delete env[name];
+  // A list of what goes in, not of what stays out: no token, emulator setting or password that the
+  // shell holds. The smoke reads the live password from 1Password, which is what `OP_` is for.
+  const env = { ...childEnv(SMOKE_VARIABLES), JULIA_VERIFY_URL: LIVE, JULIA_SMOKE_COMMIT: commit! };
   const smoke = fileURLToPath(new URL('./smoke.ts', import.meta.url));
   return new Promise(done => {
     execute(process.execPath, [smoke], { env, timeout: 900_000, maxBuffer: 8 * 1024 * 1024 }, (error: { code?: unknown } | null, stdout: string) => {
