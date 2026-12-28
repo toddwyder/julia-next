@@ -238,6 +238,8 @@ const phoneHolds = (browser, text: string) => browser.evaluate(async wanted => {
   }
   return false;
 }, text);
+/** Whose membership this phone still trusts before the server answers. */
+const trustedMember = browser => browser.evaluate(() => localStorage.getItem('julia.household-member.v1'));
 const signOutButton = screen => screen.getByRole('button', { name: 'Sign out', exact: true });
 
 test('after sign-out, someone since removed cannot reopen the list from what the phone kept', { tags: ['household'] }, async ({ app, browser, screen }) => {
@@ -245,8 +247,11 @@ test('after sign-out, someone since removed cannot reopen the list from what the
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
   expect(await phoneHolds(browser, 'Milk')).toBe(true);
+  expect(await trustedMember(browser)).not.toBeNull();
   await signOut(browser);
   expect(await phoneHolds(browser, 'Milk')).toBe(false);
+  // Left behind, this would let the next copy of the list open before the server has answered.
+  expect(await trustedMember(browser)).toBeNull();
 
   await removeTodd();
   // Signing in works, and the household database does not answer yet.
@@ -272,6 +277,7 @@ test('a member removed while signed in is turned away, and the phone lets go of 
   await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await expect.poll(() => phoneHolds(browser, 'Milk')).toBe(false);
+  expect(await trustedMember(browser)).toBeNull();
 });
 
 test('Undo puts back an item the other phone cleared in the meantime', { tags: ['household'] }, async ({ app, browser, screen }) => {
@@ -325,6 +331,28 @@ test('signing out with changes not yet sent warns, and can be cancelled or waite
   await expect.poll(async () => (await stored()).length).toBe(2);
   await browser.locator('dialog[open] button:text-is("Sign out")').click();
   await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+});
+
+test('Sign out and lose them signs out, and what was not sent never arrives', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+
+  await browser.setNetwork('offline');
+  await add(screen, 'Bananas');
+  await signOutButton(screen).click();
+  await screen.getByRole('button', { name: 'Sign out and lose them' }).click();
+  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible({ timeout: 60_000 });
+  expect(await phoneHolds(browser, 'Bananas')).toBe(false);
+  expect(await trustedMember(browser)).toBeNull();
+
+  await browser.setNetwork('online');
+  await signIn(browser, TODD);
+  await app.open('/shopping');
+  await expect(box(screen, 'Milk')).toBeVisible();
+  await expect(box(screen, 'Bananas')).toHaveCount(0);
+  expect((await stored()).map(item => item.name)).toEqual(['Milk']);
 });
 
 const RULES = readFileSync(new URL('../../../../../firestore.rules', import.meta.url), 'utf8');
