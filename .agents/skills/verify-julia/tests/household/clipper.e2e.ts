@@ -111,3 +111,30 @@ test('A press that brings no recipe, a fault in the server and a crash of the sc
     { action: 'import', outcome: 'failed', code: 'screen-crashed' },
   ]);
 });
+
+test('A connection lost before the sent page is read says so, stops reading and is reported once the connection is back.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const { julia } = await withButton(app, browser);
+  const bookmark = await browser.locator('main a[href^="javascript:"]').getAttribute('href');
+  const key = decodeURIComponent(bookmark!).match(/"([0-9a-f]{32})"/)![1];
+
+  // A site that hears Julia ask for the page and never hands it over, so she is still
+  // waiting for it when the connection goes.
+  await browser.goto(`${SITE}/broth`);
+  await browser.waitForPopup(() => browser.evaluate(address => {
+    window.addEventListener('message', () => { document.title = 'asked'; });
+    setTimeout(() => window.open(address, '_blank'));
+  }, `${julia}/recipes/import#clip=${encodeURIComponent(`${SITE}/broth`)}&key=${key}`));
+  const [site, tab] = [browser.tabs()[0]!, browser.tabs().at(-1)!];
+  await site.activate();
+  await expect.poll(() => browser.evaluate(() => document.title)).toBe('asked');
+  await browser.setNetwork('offline');
+  await tab.activate();
+
+  await expect(screen.getByRole('alert').filter({ hasText: 'Reading a link needs a connection.' })).toBeVisible();
+  await expect(screen.getByRole('button', { name: 'Stop' })).toBeHidden();
+  await expect(screen.getByRole('button', { name: 'Read recipe' })).toBeEnabled();
+  expect(about(events)()).toEqual([]);
+  await browser.setNetwork('online');
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'turned-away', code: 'offline' }]);
+});
