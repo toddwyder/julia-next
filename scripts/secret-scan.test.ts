@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -78,6 +78,22 @@ test('a password in a connection string is found with or without digits', () => 
 test('a random value given to a database or URL name is found', () => {
   for (const name of ['DATABASE_URL', 'PROD_DATABASE', 'DEPLOY_HOOK_URL']) {
     assert.deepEqual(findSecrets(`${name}=${noise(32)}`, '.env').map(finding => finding.rule), ['assigned-secret'], name);
+  }
+});
+
+test('a password of letters alone is found in an env file or in quotes, and a variable name is not', () => {
+  const letters = joined('qhzKvTmWbXrN', 'pLdGsYfJcAeU');
+  for (const line of [`DB_PASSWORD=${letters}`, `API_TOKEN: ${letters}`, `const password = '${letters}';`]) {
+    assert.deepEqual(findSecrets(line, '.env').map(finding => finding.rule), ['assigned-secret'], line.slice(0, 16));
+  }
+  assert.deepEqual(findSecrets('const apiKey = sessionKeyFromTheVault;', 'a.ts'), []);
+});
+
+test('a short password is never shown whole', () => {
+  for (const password of ['qzv', 'qzvk', 'qzvkjxw']) {
+    const [finding] = findSecrets(`postgres://julia:${password}@db.internal/recipes`, '.env');
+    assert.ok(!finding.masked.includes(password), password);
+    assert.ok(finding.masked.startsWith(password.slice(0, Math.floor(password.length / 4))));
   }
 });
 
@@ -214,6 +230,44 @@ test('a malformed allowlist line is named by number and never echoed', t => {
   assert.match(output, /secret-scan-allowlist\.txt:2: an entry needs/);
   assert.match(output, /secret-scan-allowlist\.txt:3: an entry needs/);
   assert.ok(!output.includes(key));
+});
+
+test('a key in a file name is masked too', t => {
+  const { git, write, scan } = repository(t);
+  write(`backup/${key}.txt`, `${key}\n`);
+  git('commit', '--quiet', '-m', 'add');
+  const { status, output } = scan();
+  assert.equal(status, 1);
+  assert.match(output, /backup\/AIza…\(39 characters\)\.txt:1:/);
+  assert.ok(!output.includes(key));
+});
+
+test('a path with spaces can be allowlisted in double quotes', t => {
+  const { git, write, scan } = repository(t);
+  const [{ fingerprint }] = findSecrets(key, 'x');
+  write('my notes/a key.txt', `${key}\n`);
+  write(ALLOWLIST, `${fingerprint} "my notes/a key.txt" a public key\n`);
+  git('commit', '--quiet', '-m', 'add');
+  assert.equal(scan().status, 0);
+
+  write(ALLOWLIST, `${fingerprint} "my notes/a key.txt"\n`);
+  assert.match(scan().output, /allowlist\.txt:1: an entry needs/);
+});
+
+// The job that runs this command is the only one a documents-only pull request gets.
+test('the branch check command also scans, so a key in a README fails it', t => {
+  const { directory, git, write } = repository(t);
+  write('README.md', `${key}\n`);
+  git('commit', '--quiet', '-m', 'docs only');
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith('GIT')) delete env[name];
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, 'check-branch-pr.mjs')], { cwd: directory, env, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /README\.md:1: google-api-key/);
+  assert.ok(!`${result.stdout}${result.stderr}`.includes(key));
+
+  const hygiene = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').split('\n  repository-hygiene:')[1].split('\n  package-tests:')[0];
+  assert.match(hygiene, /node scripts\/check-branch-pr\.mjs/);
 });
 
 test('an unknown option is not a clean scan', t => {

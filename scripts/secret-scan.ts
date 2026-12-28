@@ -1,5 +1,6 @@
 // Fails when a secret is committed or about to be. Output never holds a secret: each finding is
-// a file, a line, a rule, the first four characters and a fingerprint.
+// a file, a line, a rule, at most the first four characters (a quarter of a short value) and a
+// fingerprint.
 //
 //   pnpm secret-scan            every tracked file, and every line any commit HEAD reaches added
 //   pnpm secret-scan --staged   what is staged for the next commit
@@ -7,8 +8,9 @@
 //
 // Exit 0 is clean, 1 found something, 2 could not scan. A real secret has to be revoked where it
 // was issued: deleting the line leaves it in history. A false positive goes in the allowlist.
-// CI runs the scan with no option through secret-scan.test.ts, so a secret committed and then
-// removed inside one push or pull request still fails it.
+// CI runs the scan with no option through secret-scan.test.ts, and through check-branch-pr.mjs
+// in the one job that also runs when only documents changed. A secret committed and then removed
+// inside one push or pull request still fails it.
 //
 // Why not gitleaks or trufflehog (both free): CI would have to download their binary on every
 // run, and a workflow step needs an edit this repository's builders cannot make. Their rule
@@ -28,7 +30,7 @@ interface Rule {
   id: string;
   /** Global. The first capture group is the secret; with no group, the whole match is. */
   pattern: RegExp;
-  accepts?: (value: string) => boolean;
+  accepts?: (value: string, match: RegExpMatchArray) => boolean;
 }
 
 export interface Finding {
@@ -49,6 +51,10 @@ function entropy(value: string): number {
 
 const mixed = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value);
 const random = (value: string) => mixed(value) && entropy(value) >= 3.5;
+// A value of letters alone is taken for a secret only where it is plainly a literal: in quotes,
+// or given to an ENV_STYLE name. Elsewhere it is nearly always the name of a variable.
+const lettersLiteral = (value: string, [match]: RegExpMatchArray) =>
+  /^[A-Za-z]+$/.test(value) && (/["'`]$/.test(match.slice(0, -value.length)) || /^[A-Z0-9_]+["'`]?\s*[:=]/.test(match));
 // "process.env.API_KEY" and "usage.inputTokens" are code that reads a value, not the value.
 const propertyRead = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\.?$/;
 // The words documentation puts where a password goes.
@@ -84,11 +90,22 @@ export const RULES: Rule[] = [
   {
     id: 'assigned-secret',
     pattern: /(?:secret|token|passwd|password|api[_-]?key|private[_-]?key|access[_-]?key|credential|webhook[_-]?key|ifttt[_-]?key|database|_url)[A-Za-z0-9_-]{0,30}["'`]?\s{0,8}(?::|=|=>)\s{0,8}["'`]?([A-Za-z0-9+/_=.-]{16,200})/gi,
-    accepts: value => random(value) && !propertyRead.test(value),
+    accepts: (value, match) => entropy(value) >= 3.5 && !propertyRead.test(value) && (mixed(value) || lettersLiteral(value, match)),
   },
 ];
 
 const fingerprintOf = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+
+const mask = (value: string) => `${value.slice(0, Math.min(4, Math.floor(value.length / 4)))}…(${value.length} characters)`;
+
+/** Every value found so far, kept only to be blanked out of whatever else gets printed. */
+const found = new Set<string>();
+
+/** A file can be named after a key, so no path or message is printed as it is. */
+function redact(text: string): string {
+  findSecrets(text, '');
+  return [...found].sort((a, b) => b.length - a.length).reduce((out, value) => out.replaceAll(value, mask(value)), text);
+}
 
 export function findSecrets(text: string, file: string, firstLine = 1): Finding[] {
   const findings: Finding[] = [];
@@ -97,19 +114,21 @@ export function findSecrets(text: string, file: string, firstLine = 1): Finding[
   for (const { id, pattern, accepts } of RULES) {
     for (const match of text.matchAll(pattern)) {
       const value = match[1] ?? match[0];
-      if (accepts && !accepts(value)) continue;
+      if (accepts && !accepts(value, match)) continue;
+      found.add(value);
       const line = firstLine + text.slice(0, match.index).split('\n').length - 1;
       const key = `${line} ${value}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      findings.push({ rule: id, file, line, masked: `${value.slice(0, 4)}…(${value.length} characters)`, fingerprint: fingerprintOf(value) });
+      findings.push({ rule: id, file, line, masked: mask(value), fingerprint: fingerprintOf(value) });
     }
   }
   return findings;
 }
 
 /**
- * Each line is a fingerprint, a path, and why that value is not a secret. A malformed line is
+ * Each line is a fingerprint, a path (in double quotes if it has spaces), and why that value is
+ * not a secret. A malformed line is
  * named by number only: whatever was pasted there may be the secret itself.
  */
 function readAllowlist(root: string): { allows: (finding: Finding) => boolean; problems: string[] } {
@@ -120,8 +139,8 @@ function readAllowlist(root: string): { allows: (finding: Finding) => boolean; p
   for (const [index, line] of lines.entries()) {
     const entry = line.trim();
     if (!entry || entry.startsWith('#')) continue;
-    const [fingerprint, path, ...reason] = entry.split(/\s+/);
-    if (reason.length) allowed.add(`${fingerprint} ${path}`);
+    const [, fingerprint, quoted, bare] = /^(\S+)\s+(?:"([^"]+)"|([^"\s]\S*))\s+\S/.exec(entry) ?? [];
+    if (fingerprint) allowed.add(`${fingerprint} ${quoted ?? bare}`);
     else problems.push(`${ALLOWLIST}:${index + 1}: an entry needs a fingerprint, a path and a reason`);
   }
   return { allows: finding => allowed.has(`${finding.fingerprint} ${finding.file}`), problems };
@@ -223,7 +242,7 @@ async function readHistory(root: string, revisions: string): Promise<History> {
 }
 
 export function describe({ rule, file, line, masked, fingerprint, commit }: Finding): string {
-  return `${commit ? `${commit.slice(0, 12)} ` : ''}${file}:${line}: ${rule} ${masked} [${fingerprint}]`;
+  return `${commit ? `${commit.slice(0, 12)} ` : ''}${redact(file)}:${line}: ${rule} ${masked} [${fingerprint}]`;
 }
 
 export async function main(args: string[], root: string): Promise<number> {
@@ -247,18 +266,22 @@ export async function main(args: string[], root: string): Promise<number> {
   console.error([...problems, ...findings.map(describe)].join('\n'));
   if (findings.length) {
     console.error(`\n${findings.length} possible secret(s) in ${scanned}. Revoke a real one where it was issued, then remove it.`
-      + ` For a false positive, add "<fingerprint in brackets> <path> <reason>" to ${ALLOWLIST}.`);
+      + ` For a false positive, add '<fingerprint in brackets> <path> <reason>' to ${ALLOWLIST}, with a path that has spaces in double quotes.`);
   }
   return 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** `main` for the repository `directory` is in, with a failure to scan as exit 2. */
+export async function run(args: string[], directory: string): Promise<number> {
   try {
-    const root = git('.', 'rev-parse', '--show-toplevel').trim();
-    process.exitCode = await main(process.argv.slice(2), root);
+    return await main(args, git(directory, 'rev-parse', '--show-toplevel').trim());
   } catch (error) {
     // The message of a failed git call can quote file contents, so only its first line is shown.
-    console.error(`Could not scan: ${error instanceof Error ? error.message.split('\n')[0] : 'unknown error'}`);
-    process.exitCode = 2;
+    console.error(`Could not scan: ${error instanceof Error ? redact(error.message.split('\n')[0]) : 'unknown error'}`);
+    return 2;
   }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await run(process.argv.slice(2), '.');
 }
