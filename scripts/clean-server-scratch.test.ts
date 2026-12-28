@@ -264,11 +264,12 @@ test('the current session, and one whose checkout or name a live process has, st
   const pids = [await running(t, tree), await running(t, f.base, '--resume=s3-resumed'), await running(t, held)];
   const result = f.run(holding(f.config, ...pids));
   assert.deepEqual(there(current, here, working, named, held), [true, true, true, true, true]);
-  says(result.needsHuman, current, /current session/);
-  says(result.needsHuman, here, /current session/);
-  says(result.needsHuman, working, /session may be running/);
-  says(result.needsHuman, named, /session may be running/);
-  says(result.needsHuman, held, /may be running|using it/);
+  says(result.refused, current, /current session/);
+  says(result.refused, here, /current session/);
+  says(result.refused, working, /session may be running/);
+  says(result.refused, named, /session may be running/);
+  says([...result.refused, ...result.needsHuman], held, /may be running|using it/);
+  assert.deepEqual(result.needsHuman.filter(line => /session/.test(line) && /current|may be running/.test(line)), [], 'nothing here for a person');
 });
 
 test('scratch folders 3 days old go, from the new and the old scratch folder', t => {

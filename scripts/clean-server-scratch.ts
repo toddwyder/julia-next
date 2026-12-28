@@ -102,15 +102,17 @@ type Candidate = {
   idle: number;
   what: string;
   why: string;
-  /** A reason of the rule's own to keep it. */
+  /** A reason of the rule's own to keep it: something live, which is nothing for a person to see to. */
   refuse?: (processes: Holdings) => string | null;
 };
 
 /** Lists one candidate: a target if nothing keeps it, a line for a person if something does. */
 function offer(config: Config, result: Plan, processes: Holdings, { path, root, idle, what, why, refuse }: Candidate) {
   try {
-    const verdict = judge(config, path, root, idle, processes, () => refuse?.(processes) ?? null);
+    let live: string | null = null;
+    const verdict = judge(config, path, root, idle, processes, () => (live = refuse?.(processes) ?? null));
     if (verdict.skip) return;
+    if (live) return void result.refused.push(`${path}: kept, ${live}`);
     if (verdict.doubt) return mention(config, path, `${what}, ${verdict.doubt}`, result);
     result.targets.push({
       path, bytes: verdict.bytes, age: age(Date.now() - verdict.newest), why,
