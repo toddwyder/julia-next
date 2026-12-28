@@ -4,15 +4,108 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync,
+  chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync,
   renameSync, rmSync, symlinkSync, writeFileSync, type Stats,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 
-import { encodePath } from './clean-server-plan.ts';
-import { adminDir, age, fixture, git, head, write, type Fixture } from './clean-server-fixture.ts';
+import { encodePath, exitFor, parseArgs, sessionPrefixes, type Pull } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
+import { markDisposable } from './julia-tmp.ts';
+import { scratchDir, SHARED_DISK } from './scratch-dir.mjs';
+
+const identity = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), ...identity } as unknown as NodeJS.ProcessEnv;
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const head = (cwd: string) => git(cwd, 'rev-parse', 'HEAD').trim();
+const adminDir = (tree: string) => git(tree, 'rev-parse', '--absolute-git-dir').trim();
+
+function write(path: string, text = 'x') {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+/** Makes everything under `path` look untouched for `hours`. Links are not followed. */
+function age(path: string | Buffer, hours = 100) {
+  const at = new Date(Date.now() - hours * 3_600_000);
+  if (lstatSync(path).isDirectory()) {
+    for (const name of readdirSync(path, { encoding: 'buffer' })) age(Buffer.concat([Buffer.from(path), Buffer.from('/'), name]), hours);
+  }
+  lutimesSync(path, at, at);
+}
+
+function fixture(t: TestContext) {
+  mkdirSync(scratchDir, { recursive: true });
+  const base = realpathSync(mkdtempSync(join(scratchDir, 'cs-test-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const main = join(base, 'main');
+  const origin = join(base, 'origin.git');
+  git(base, 'init', '-q', '-b', 'main', main);
+  git(base, 'init', '-q', '--bare', origin);
+  git(main, 'remote', 'add', 'origin', origin);
+  write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n.e2e*\n');
+  // Tracked, so git lists what is ignored beneath each folder and not the folder itself.
+  for (const folder of ['.agents/skills/verify-julia', 'other']) write(join(main, folder, 'tracked'));
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '-m', 'first');
+  git(main, 'push', '-q', 'origin', 'main');
+  const worktreeHome = join(base, 'home', '.t3', 'worktrees', 'julia-next');
+  const tmp = join(base, 'tmp');
+  const sessions = join(tmp, 'claude');
+  const scratch = join(base, 'scratch');
+  const runs = join(scratch, 'verify-julia', '0123456789abcdef');
+  for (const folder of [worktreeHome, sessions, runs]) mkdirSync(folder, { recursive: true });
+
+  const pulls: Pull[] = [];
+  const onMain = new Set([head(main)]);
+  const prHeads = new Set<string>();
+  /** Commits a pull request holds below its head, and the tips of the branches on GitHub. */
+  const inPulls = new Set<string>();
+  const tips = new Set<string>();
+  const asked: string[] = [];
+  const pids: string[] = [];
+  /** What the questions about commits are answered with. An unknown commit is not found. */
+  const ask = (path: string): unknown => {
+    asked.push(path);
+    if (path.includes('/matching-refs/')) return [...tips].map((sha, n) => ({ ref: `refs/heads/b${n}`, object: { sha } }));
+    const sha = /[0-9a-f]{40}/.exec(path)![0];
+    if (![onMain, prHeads, inPulls, tips].some(set => set.has(sha))) throw new Error('HTTP 404');
+    if (path.includes('/compare/')) return { status: onMain.has(sha) ? 'behind' : 'diverged' };
+    if (prHeads.has(sha)) return [{ number: 1, head: { sha } }];
+    return inPulls.has(sha) ? [{ number: 1, head: { sha: 'f'.repeat(40) } }] : [];
+  };
+  const config: Config = {
+    origin: [origin], pulls: () => pulls, ask, pids: () => pids, repo: main, worktreeHome, tmp, sessions,
+    sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch, disks: [SHARED_DISK],
+  };
+
+  /** A worktree on a branch whose one commit ends a merged pull request. */
+  const finished = (name: string, state = 'MERGED') => {
+    const commit = git(main, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', name).trim();
+    git(main, 'branch', name, commit);
+    const path = join(worktreeHome, name);
+    git(main, 'worktree', 'add', '-q', path, name);
+    pulls.push({ number: pulls.length + 1, headRefName: name, headRefOid: commit, state, isCrossRepository: false });
+    prHeads.add(commit);
+    return path;
+  };
+  /** A worktree with a detached HEAD at `commit`, as a review makes. */
+  const review = (name = 'review', commit = 'main') => {
+    const path = join(worktreeHome, name);
+    git(main, 'worktree', 'add', '-q', '--detach', path, commit);
+    return path;
+  };
+  const run = (suffix = 'abc123') => join(runs, `2026-12-01T00-00-00-000Z-${suffix}`);
+  const idle = () => age(base);
+  const clean = (next: Config = config) => {
+    idle();
+    return apply(next, plan(next));
+  };
+  return { base, main, origin, worktreeHome, tmp, sessions, scratch, runs, config, pulls, onMain, prHeads, inPulls, tips, asked, pids, finished, review, run, idle, clean };
+}
+type Fixture = ReturnType<typeof fixture>;
 
 const about = (lines: string[], text: string) => lines.filter(line => line.includes(text));
 const targets = (config: Config) => plan(config).targets.map(target => target.path).sort();
@@ -714,4 +807,83 @@ test('every process that blocks is named, with its user, name and why', { skip: 
   for (const { pid } of sealed) assert.ok(line.includes(`pid ${pid}, user 0, sh: cannot be read`), line);
   for (const pid of ['21', '22']) assert.ok(line.includes(`pid ${pid}, user ${me}, sh: its command line names it`), line);
   assert.equal(about(lines, `pid 23, user ${me}, sh: its command line names it`).length, 1);
+});
+
+/** The fixture with everything `--apply` cleans beyond runs and worktrees. */
+function everything(t: TestContext) {
+  const f = fixture(t);
+  const logs = join(f.base, 'logs');
+  mkdirSync(f.tmp, { recursive: true });
+  const t3State = join(f.base, 't3.sqlite');
+  const db = new DatabaseSync(t3State);
+  db.exec('CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT); CREATE TABLE projection_threads (thread_id TEXT, project_id TEXT)');
+  db.prepare("INSERT INTO projection_projects VALUES ('julia', ?), ('other', '/home/u/Moneypenny')").run(f.main);
+  db.exec("INSERT INTO projection_threads VALUES ('ours', 'julia'), ('theirs', 'other')");
+  db.close();
+  const pruned: string[] = [];
+  const config: Config = {
+    ...f.config,
+    extras: {
+      sharedTmp: [], logs, t3State, session: 'this-session',
+      store: { folders: [f.main], lastPruned: () => undefined, pruned: () => {}, prune: folder => { pruned.push(folder); } },
+    },
+  };
+  /** A folder, marked as one Julia may throw away unless told otherwise. */
+  const folder = (path: string, marked = true) => {
+    write(join(path, 'file'));
+    if (marked) markDisposable(path);
+    return path;
+  };
+  const session = (name: string) => folder(join(f.sessions, encodePath(join(f.worktreeHome, 'gone')), name), false);
+  return { ...f, logs, config, pruned, folder, session };
+}
+
+test('a clean removes what is finished with, and nothing open, unpushed, busy or current', async t => {
+  const f = everything(t);
+  const [done, open, ahead] = ['done', 'open', 'ahead'].map(name => {
+    const tree = f.finished(name);
+    write(join(tree, 'node_modules', 'x'));
+    return tree;
+  });
+  f.pulls.push({ ...f.pulls[1], number: 9, state: 'OPEN' });
+  git(ahead, 'commit', '-q', '--allow-empty', '-m', 'not pushed');
+  const temp = f.folder(join(f.tmp, 'julia-old'));
+  const busy = f.folder(join(f.tmp, 'julia-busy'));
+  const scratch = f.folder(join(f.scratch, 'old'));
+  const [old, current] = [f.session('old'), f.session('this-session')];
+  const log = join(f.logs, 'events.ours.log');
+  write(log);
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setInterval(() => {}, 1000)'], { cwd: busy, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise(ready => child.stdout.once('data', ready));
+  age(f.base, 200);
+  const config = { ...f.config, pids: () => [String(child.pid)] };
+  apply(config, plan(config));
+  const gone = [join(done, 'node_modules'), temp, scratch, old, log];
+  const stays = [join(open, 'node_modules'), join(ahead, 'node_modules'), busy, current];
+  assert.deepEqual(gone.filter(path => existsSync(path)), []);
+  assert.deepEqual(stays.filter(path => !existsSync(path)), []);
+  assert.deepEqual(f.pruned, [f.main]);
+});
+
+test('a temp or scratch folder nothing shows Julia made is kept', t => {
+  const f = everything(t);
+  const paths = [f.folder(join(f.tmp, 'julia-backup'), false), f.folder(join(f.scratch, 'someones'), false)];
+  age(f.base, 200);
+  apply(f.config, plan(f.config));
+  assert.deepEqual(paths.filter(path => !existsSync(path)), []);
+});
+
+test("another project's provider log is kept, and so is one whose thread cannot be told", t => {
+  const f = everything(t);
+  const paths = ['events.theirs.log', 'events.unknown.log', 'server.log'].map(name => join(f.logs, name));
+  paths.forEach(path => write(path));
+  age(f.base, 200);
+  apply(f.config, plan(f.config));
+  assert.deepEqual(paths.filter(path => !existsSync(path)), []);
+});
+
+test('after a merge only a clean that failed ends the command badly', () => {
+  assert.equal(parseArgs(['--apply', '--after-merge']), 'after-merge');
+  assert.deepEqual([0, 1, 2].map(exit => exitFor('after-merge', exit)), [0, 0, 2]);
 });
