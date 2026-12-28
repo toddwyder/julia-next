@@ -15,9 +15,20 @@ import { scratchDir } from './scratch-dir.mjs';
 function folder(t: TestContext): string {
   mkdirSync(scratchDir, { recursive: true });
   const made = mkdtempSync(join(scratchDir, 'backup-unit-'));
-  t.after(() => rmSync(made, { recursive: true, force: true }));
+  // A test may shut its folder; it is opened again before it is removed, or it would stay for good.
+  const open = () => { if (existsSync(made)) chmodSync(made, 0o700); };
+  // A test run that is stopped runs no cleanup of its own.
+  const stopped = (signal: NodeJS.Signals) => { open(); process.kill(process.pid, signal); };
+  for (const signal of STOPS) process.once(signal, stopped);
+  t.after(() => {
+    for (const signal of STOPS) process.removeListener(signal, stopped);
+    open();
+    rmSync(made, { recursive: true, force: true });
+  });
   return made;
 }
+
+const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
 const AT = '2026-12-27T00:00:00.000Z';
 const reference = (project: string): Value => ({ referenceValue: `projects/${project}/databases/(default)/documents/recipes/a` });
@@ -185,8 +196,7 @@ test('a port of 0 is a wrong command, and a folder that cannot be read is a fail
   assert.equal(command('restore.ts', file, '--emulator', '127.0.0.1:0', '--project', 'demo-julia').status, 1);
   const sealed = folder(t);
   chmodSync(sealed, 0o300);
-  // Opened again at once: the folder's own cleanup runs before any added here.
-  const run = await practice(join(sealed, 'b.json')).finally(() => chmodSync(sealed, 0o700));
+  const run = await practice(join(sealed, 'b.json'));
   assert.equal(run.status, 2, run.stderr);
   assert.equal(lastLine(run.stdout).exit, 2);
 });

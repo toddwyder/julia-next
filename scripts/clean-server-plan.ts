@@ -8,13 +8,14 @@ export const OVERDUE_AFTER = 72 * HOUR;
 export const DISK_LIMIT = { percent: 85, freeGb: 10 };
 const GB = 1024 ** 3;
 
-export const USAGE = 'usage: pnpm clean-server [--apply] | pnpm clean-server --check';
-export type Mode = 'dry-run' | 'apply' | 'check';
+export const USAGE = 'usage: pnpm clean-server [--apply [--after-merge]] | pnpm clean-server --check';
+export type Mode = 'dry-run' | 'apply' | 'after-merge' | 'check';
 
 export function parseArgs(args: string[]): Mode {
   const rest = args.filter(arg => arg !== '--');
   if (!rest.length) return 'dry-run';
   if (rest.length === 1 && rest[0] === '--apply') return 'apply';
+  if (rest.length === 2 && rest.includes('--apply') && rest.includes('--after-merge')) return 'after-merge';
   if (rest.length === 1 && rest[0] === '--check') return 'check';
   throw new Error(USAGE);
 }
@@ -34,7 +35,8 @@ export const sessionPrefixes = (home: string, scratch: string) =>
 export const isJuliaSession = (name: string, prefixes: string[]) =>
   prefixes.some(prefix => name.startsWith(prefix)) && !/moneypenny/i.test(name);
 
-export type Worktree = { path: string; head: string; branch?: string; locked: boolean };
+/** `prunable` is that git no longer finds its folder. */
+export type Worktree = { path: string; head: string; branch?: string; locked: boolean; prunable?: boolean };
 export type Pull = { number: number; headRefName: string; headRefOid: string; state: string; isCrossRepository: boolean };
 
 /**
@@ -88,7 +90,8 @@ export function parseWorktrees(porcelain: string): Worktree[] {
     const lines = block.split('\0');
     const value = (key: string) => lines.find(line => line.startsWith(`${key} `))?.slice(key.length + 1);
     const locked = lines.some(line => line === 'locked' || line.startsWith('locked '));
-    return { path: value('worktree')!, head: value('HEAD') ?? '', branch: value('branch')?.replace('refs/heads/', ''), locked };
+    const prunable = lines.some(line => line === 'prunable' || line.startsWith('prunable '));
+    return { path: value('worktree')!, head: value('HEAD') ?? '', branch: value('branch')?.replace('refs/heads/', ''), locked, ...(prunable && { prunable }) };
   });
 }
 

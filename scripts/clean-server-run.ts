@@ -2,7 +2,8 @@
 // look at are passed in.
 //
 // It removes old verify-julia runs, and worktrees whose commit GitHub shows it has and which hold
-// nothing else. Everything else it only reports. Anything it cannot prove keeps the thing.
+// nothing else. `clean-server-scratch.ts` adds temp files, scratch folders, logs and the builds of
+// finished worktrees. Everything else it only reports. Anything it cannot prove keeps the thing.
 // Listing writes nothing and runs nothing a repository is configured to run.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -13,6 +14,7 @@ import {
   age, decodeOctal, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUserService, isUtf8,
   OVERDUE_AFTER, parseMounts, parseWorktrees, pullRefusal, REPOSITORY, size, within, type Pull, type Worktree,
 } from './clean-server-plan.ts';
+import { listExtras, type Extras } from './clean-server-scratch.ts';
 
 export type Config = {
   repo: string;
@@ -27,6 +29,12 @@ export type Config = {
   sessions: string;
   sessionPrefixes: string[];
   scratch: string;
+  /** Where scratch used to be kept. It is cleaned like `scratch` until it is empty. */
+  oldScratch?: string;
+  /** Mount points that may sit above a cleanup folder: the disk it is on. */
+  disks?: string[];
+  /** Temp, logs, builds and the store. Without it only runs and worktrees are cleaned. */
+  extras?: Extras;
   /** The rest are replaced in tests, which cannot mount anything or read every process. */
   lstat?: (path: string | Buffer) => Stats;
   mounts?: () => string[];
@@ -36,22 +44,23 @@ export type Config = {
   rename?: (from: string, to: string) => void;
 };
 
-export type Target = { path: string; bytes: number; age: string; why: string; worktree?: Worktree; state?: string };
+/** `remove` is how a target that is neither a run nor a worktree goes: null, or why it stayed. */
+export type Target = { path: string; bytes: number; age: string; why: string; worktree?: Worktree; state?: string; remove?: () => string | null };
 /** `fresh` holds the `needsHuman` lines too new for `--check` to count. */
-export type Plan = { targets: Target[]; needsHuman: string[]; fresh: string[]; unreadable: string[] };
+export type Plan = { targets: Target[]; needsHuman: string[]; fresh: string[]; unreadable: string[]; refused: string[] };
 
-const QUARANTINE = '.clean-server-quarantine-';
-const message = (error: unknown) => (error instanceof Error ? error.message.split('\n')[0] : String(error));
-const missing = (error: unknown) => ['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '');
-const lstat = (config: Config, path: string | Buffer) => (config.lstat ?? lstatSync)(path);
-const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+export const QUARANTINE = '.clean-server-quarantine-';
+export const message = (error: unknown) => (error instanceof Error ? error.message.split('\n')[0] : String(error));
+export const missing = (error: unknown) => ['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '');
+export const lstat = (config: Config, path: string | Buffer) => (config.lstat ?? lstatSync)(path);
+export const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 const mounts = (config: Config) => (config.mounts ?? (() => parseMounts(readFileSync('/proc/self/mountinfo', 'utf8'))))();
 
 /**
  * Every git call. Nothing the repository configures is run, no replace ref changes what a commit
  * holds, and `GIT_*` variables, which can point git at another repository, are dropped.
  */
-function git(cwd: string, ...args: string[]): string {
+export function git(cwd: string, ...args: string[]): string {
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
     GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0',
@@ -61,7 +70,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /** Names as bytes, since a name need not be valid UTF-8. A missing folder has none. */
-function names(folder: string | Buffer): Buffer[] {
+export function names(folder: string | Buffer): Buffer[] {
   try {
     return readdirSync(folder, { encoding: 'buffer' });
   } catch (error) {
@@ -76,7 +85,7 @@ type Survey = { bytes: number; newest: number; reasons: string[] };
  * Walks everything under `path` without following links: its size, its newest change, and every
  * reason it could be more than disposable output. Throws on anything it cannot read.
  */
-function survey(config: Config, path: string, device: number, checkout = false): Survey {
+export function survey(config: Config, path: string, device: number, checkout = false): Survey {
   const reasons = new Set<string>();
   let bytes = 0;
   let newest = 0;
@@ -180,34 +189,30 @@ function irrelevant(config: Config, proc: string, dir: string, uid: number, path
   }
 }
 
-const IN_USE = 'a process is using it';
+/** What one process holds, read once. `blind` is that some of it could not be read. */
+type Held = { pid: string; dir: string; uid: number | string; blind: boolean; held: [why: string, open: string | undefined][]; command: string };
+export type Holdings = { proc: string; processes: Held[]; ours: string[]; unreadable: string[] };
 
-/**
- * Why `path` cannot be called unused, or null, naming every process that says so. A process counts
- * if its working directory, root, program, an open or mapped file is inside, or its command line
- * names the path. One that cannot be read might be any of those, unless what can be read shows it
- * is not. Paths are compared byte for byte (`latin1`).
- */
-function processUse(config: Config, path: string, worktree: boolean): string | null {
-  const target = Buffer.from(path).toString('latin1');
+const named = (proc: string, pid: string, uid: number | string, why: string) => {
+  let name = '?';
+  try {
+    name = read(`${proc}/${pid}`, 'comm');
+  } catch {
+    // Gone, or unreadable: the number still says which.
+  }
+  return `pid ${pid}, user ${uid}, ${name}: ${why}`;
+};
+
+/** Every process's working folder, root, program, open and mapped files, and command line. */
+export function holdings(config: Config): Holdings {
   const proc = config.proc ?? '/proc';
-  const inUse: string[] = [];
   const unreadable: string[] = [];
-  const named = (pid: string, uid: number | string, why: string) => {
-    let name = '?';
-    try {
-      name = read(`${proc}/${pid}`, 'comm');
-    } catch {
-      // Gone, or unreadable: the number still says which.
-    }
-    return `pid ${pid}, user ${uid}, ${name}: ${why}`;
-  };
   const all = (config.pids ?? (() => allPids(proc)))().flatMap(pid => {
     const dir = `${proc}/${pid}`;
     try {
       return [{ pid, dir, uid: (config.owner ?? owner)(dir) }];
     } catch (error) {
-      if (!missing(error)) unreadable.push(named(pid, '?', 'cannot be read'));
+      if (!missing(error)) unreadable.push(named(proc, pid, '?', 'cannot be read'));
       return [];
     }
   });
@@ -218,7 +223,7 @@ function processUse(config: Config, path: string, worktree: boolean): string | n
       return [];
     }
   });
-  for (const { pid, dir, uid } of all) {
+  const processes = all.map(({ pid, dir, uid }): Held => {
     let blind = false;
     const attempt = <T>(read: () => T): T | undefined => {
       try {
@@ -229,7 +234,7 @@ function processUse(config: Config, path: string, worktree: boolean): string | n
       }
     };
     const link = (name: string) => attempt(() => readlinkSync(`${dir}/${name}`, { encoding: 'buffer' }).toString('latin1'));
-    const held: [why: string, open: string | undefined][] = [
+    const held: Held['held'] = [
       ['its working folder is inside', link('cwd')],
       ['its root is inside', link('root')],
       ['it runs a program inside', link('exe')],
@@ -240,10 +245,29 @@ function processUse(config: Config, path: string, worktree: boolean): string | n
       if (at >= 0) held.push(['it has a file inside mapped', decodeOctal(line.slice(at))]);
     }
     const command = attempt(() => readFileSync(`${dir}/cmdline`, 'latin1')) ?? '';
+    return { pid, dir, uid, blind, held, command };
+  });
+  return { proc, processes, ours, unreadable };
+}
+
+const IN_USE = 'a process is using it';
+
+/**
+ * Why `path` cannot be called unused, or null, naming every process that says so. A process counts
+ * if its working directory, root, program, an open or mapped file is inside, or its command line
+ * names the path. One that cannot be read might be any of those, unless what can be read shows it
+ * is not. Paths are compared byte for byte (`latin1`).
+ */
+export function processUse(config: Config, path: string, worktree: boolean, look: Holdings = holdings(config)): string | null {
+  const target = Buffer.from(path).toString('latin1');
+  const { proc, ours } = look;
+  const inUse: string[] = [];
+  const unreadable = [...look.unreadable];
+  for (const { pid, dir, uid, blind, held, command } of look.processes) {
     const holds = held.find(([, open]) => open !== undefined && within(open, target))?.[0]
       ?? (command.includes(target) ? 'its command line names it' : undefined);
-    if (holds) inUse.push(named(pid, uid, holds));
-    else if (blind && !irrelevant(config, proc, dir, uid, path, ours, worktree)) unreadable.push(named(pid, uid, 'cannot be read'));
+    if (holds) inUse.push(named(proc, pid, uid, holds));
+    else if (blind && !irrelevant(config, proc, dir, uid as number, path, ours, worktree)) unreadable.push(named(proc, pid, uid, 'cannot be read'));
   }
   const reasons = [
     ...(inUse.length ? [`${IN_USE} (${inUse.join('; ')})`] : []),
@@ -253,7 +277,7 @@ function processUse(config: Config, path: string, worktree: boolean): string | n
 }
 
 /** Null if `folder` is a real directory reached through no symlink, or is not there at all. */
-function parentProblem(config: Config, folder: string): string | null {
+export function parentProblem(config: Config, folder: string): string | null {
   try {
     return lstat(config, folder).isDirectory() && realpathSync(folder) === folder ? null : 'it is not a real directory, or is reached through a symlink';
   } catch (error) {
@@ -265,7 +289,7 @@ function parentProblem(config: Config, folder: string): string | null {
  * Why the way from the cleanup folder `root` down to `path` is not plain, or null: each step a real
  * directory on the root's device, and nothing mounted on any of them or anywhere inside `path`.
  */
-function wayProblem(config: Config, path: string, root: string): string | null {
+export function wayProblem(config: Config, path: string, root: string): string | null {
   const unsafe = parentProblem(config, root);
   if (unsafe) return `the cleanup folder: ${unsafe}`;
   if (path === root || !within(path, root)) return 'it is outside the cleanup folder';
@@ -290,7 +314,8 @@ function wayProblem(config: Config, path: string, root: string): string | null {
     // Left empty: a table without `/` was not read.
   }
   if (!points.includes('/')) return 'the mount table cannot be read';
-  if (points.some(point => point !== '/' && (within(point, path) || within(path, point)))) return 'something is mounted there';
+  const theDisk = (point: string) => point === '/' || ((config.disks ?? []).includes(point) && within(root, point));
+  if (points.some(point => !theDisk(point) && (within(point, path) || within(path, point)))) return 'something is mounted there';
   return null;
 }
 
@@ -298,10 +323,7 @@ type Verdict = { skip?: 'recent'; doubt?: string; bytes: number; newest: number;
 
 /** Why verify-julia may still be using a run folder, or null: every checkout's `run.json` is read. */
 function activeRun(config: Config, path: string): string | null {
-  const runs = runsOf(config);
-  for (const checkout of names(runs).map(String)) {
-    if (!isCheckoutName(checkout)) continue;
-    const file = join(runs, checkout, 'run.json');
+  for (const file of runsOf(config).flatMap(runs => names(runs).map(String).filter(isCheckoutName).map(checkout => join(runs, checkout, 'run.json')))) {
     let evidence: unknown;
     try {
       const info = lstatSync(file, { throwIfNoEntry: false });
@@ -334,7 +356,7 @@ function judge(config: Config, path: string, root: string, checkout = false): Ve
 }
 
 /** The entries of a folder that is safe to read, with names that are not UTF-8 reported. */
-function entries(config: Config, folder: string, result: Plan): string[] {
+export function entries(config: Config, folder: string, result: Plan): string[] {
   try {
     const unsafe = parentProblem(config, folder);
     if (unsafe) {
@@ -352,11 +374,12 @@ function entries(config: Config, folder: string, result: Plan): string[] {
   }
 }
 
-const runsOf = (config: Config) => join(config.scratch, 'verify-julia');
+export const scratchRoots = (config: Config) => [config.scratch, ...(config.oldScratch && config.oldScratch !== config.scratch ? [config.oldScratch] : [])];
+const runsOf = (config: Config) => scratchRoots(config).map(scratch => join(scratch, 'verify-julia'));
+const runsHolding = (config: Config, path: string) => runsOf(config).find(runs => within(path, runs)) ?? runsOf(config)[0];
 
 function listTargets(config: Config, result: Plan) {
-  const runs = runsOf(config);
-  for (const checkout of entries(config, runs, result).filter(isCheckoutName)) {
+  for (const [runs, checkout] of runsOf(config).flatMap(runs => entries(config, runs, result).filter(isCheckoutName).map(checkout => [runs, checkout]))) {
     const folder = join(runs, checkout);
     for (const name of entries(config, folder, result)) {
       const path = join(folder, name);
@@ -393,8 +416,7 @@ function filesUnder(folder: string): string[] {
  * Removing a worktree deletes git's own folder for it, and with it the last mention of some commits.
  * Those commits, or why the folder keeps the worktree whatever they are.
  */
-function ownRecord(tree: Worktree): string | { from: string; sha: string }[] {
-  const own = git(tree.path, 'rev-parse', '--absolute-git-dir').trim();
+export function ownRecord(own: string): string | { from: string; sha: string }[] {
   if (UNDER_WAY.some(name => exists(join(own, name)))) return 'a merge, rebase or bisect is half done';
   if (filesUnder(join(own, 'refs')).length || exists(join(own, 'reftable'))) return 'it has refs of its own';
   if (filesUnder(join(own, 'logs')).join() !== 'HEAD') return 'its HEAD reflog is missing, or it has other reflogs';
@@ -425,7 +447,7 @@ function ownRecord(tree: Worktree): string | { from: string; sha: string }[] {
  * local counts. "Not found" is a no, and any other failure is thrown on, which keeps the worktree.
  * Each commit is asked about once.
  */
-function githubProof(config: Config): (sha: string) => boolean {
+export function githubProof(config: Config): (sha: string) => boolean {
   const known = new Map<string, boolean>();
   let tips: Set<unknown> | undefined;
   const ask = (path: string) => config.ask(`repos/${REPOSITORY}/${path}`);
@@ -479,7 +501,7 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
   if (ignored.length) return why(`ignored files would be lost: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`);
   // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
   if (git(tree.path, 'ls-files', '-v', '-z').split('\0').some(line => /^([a-z]|S) /.test(line))) return why('files marked for git to ignore edits to');
-  const named = ownRecord(tree);
+  const named = ownRecord(git(tree.path, 'rev-parse', '--absolute-git-dir').trim());
   if (typeof named === 'string') return why(named);
   if (trees.some(other => other.path.startsWith(tree.path + sep))) return why('another worktree is inside it');
   const verdict = judge(config, tree.path, config.worktreeHome, true);
@@ -499,10 +521,10 @@ function githubReason(tree: Worktree, named: { from: string; sha: string }[], pu
 }
 
 /** One line for something only a person removes, with its size and age. */
-function mention(config: Config, path: string, what: string, result: Plan) {
+export function mention(config: Config, path: string, what: string, result: Plan) {
   try {
     const info = lstat(config, path);
-    if (!info.isDirectory()) return;
+    if (!info.isDirectory() && !info.isFile()) return;
     const found = survey(config, path, info.dev);
     const idle = Date.now() - found.newest;
     const line = `${path}: ${what}, ${size(found.bytes)}, ${age(idle)}`;
@@ -513,7 +535,7 @@ function mention(config: Config, path: string, what: string, result: Plan) {
   }
 }
 
-function listWorktrees(config: Config, result: Plan): Worktree[] {
+function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls: Pull[] | null } {
   let trees: Worktree[] = [];
   try {
     trees = listTrees(config);
@@ -528,6 +550,8 @@ function listWorktrees(config: Config, result: Plan): Worktree[] {
   }
   const onGitHub = githubProof(config);
   for (const tree of trees.slice(1)) {
+    // Its folder is gone, so there is only git's record of it: `clean-server-scratch.ts` sees to that.
+    if (tree.prunable && config.extras) continue;
     const what = `worktree (${tree.branch ?? 'detached'})`;
     try {
       // A name that is not valid UTF-8 arrives with this mark in place of its bytes.
@@ -543,11 +567,11 @@ function listWorktrees(config: Config, result: Plan): Worktree[] {
       mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);
     }
   }
-  return trees;
+  return { trees, pulls };
 }
 
 function listReports(config: Config, result: Plan) {
-  const trees = listWorktrees(config, result);
+  const { trees, pulls } = listWorktrees(config, result);
   const loose = (folder: string, what: string, wanted: (name: string) => boolean) => {
     for (const name of entries(config, folder, result).filter(wanted)) {
       const path = join(folder, name);
@@ -555,33 +579,31 @@ function listReports(config: Config, result: Plan) {
     }
   };
   loose(config.worktreeHome, 'folder that is not a worktree', () => true);
+  if (config.extras) return listExtras(config, config.extras, trees, pulls, result);
   loose(config.sessions, 'session folder', name => isJuliaSession(name, config.sessionPrefixes));
   // verify-julia is cleaned above, and emulator-runs is the emulators' own record.
-  loose(config.scratch, 'scratch folder', name => name !== 'verify-julia' && name !== 'emulator-runs');
+  for (const scratch of scratchRoots(config)) loose(scratch, 'scratch folder', name => name !== 'verify-julia' && name !== 'emulator-runs');
   loose(config.tmp, 'temp folder', name => name.startsWith('julia-'));
 }
 
 export function plan(config: Config): Plan {
-  const result: Plan = { targets: [], needsHuman: [], fresh: [], unreadable: [] };
+  const result: Plan = { targets: [], needsHuman: [], fresh: [], unreadable: [], refused: [] };
   listTargets(config, result);
   listReports(config, result);
   return result;
 }
 
 /**
- * A run folder is renamed aside before it is deleted. `rename` moves a symlink rather than
- * following it, so what was swapped in at the last moment is seen, moved back and left.
+ * An entry is renamed aside before it is deleted. `rename` moves a symlink rather than following
+ * it, so what was swapped in at the last moment is seen, moved back and left.
  */
-function remove(config: Config, path: string): string | null {
-  const verdict = judge(config, path, runsOf(config));
-  if (verdict.skip) return 'it changed since it was listed';
-  if (verdict.doubt) return verdict.doubt;
+export function removeAside(config: Config, path: string, identity: string): string | null {
   const rename = config.rename ?? renameSync;
   const aside = join(dirname(path), `${QUARANTINE}${randomBytes(8).toString('hex')}`);
   rename(path, aside);
   try {
     const info = lstat(config, aside);
-    if (!info.isDirectory() || info.uid !== process.getuid!() || `${info.dev}:${info.ino}` !== verdict.identity) {
+    if (!(info.isDirectory() || info.isFile()) || info.uid !== process.getuid!() || `${info.dev}:${info.ino}` !== identity) {
       if (exists(path)) return `it was replaced while being checked; what was moved aside is at ${aside}`;
       renameSync(aside, path);
       return 'it was replaced while being checked';
@@ -591,6 +613,13 @@ function remove(config: Config, path: string): string | null {
     return `only partly removed, what is left is at ${aside} (${message(error)})`;
   }
   return null;
+}
+
+function remove(config: Config, path: string): string | null {
+  const verdict = judge(config, path, runsHolding(config, path));
+  if (verdict.skip) return 'it changed since it was listed';
+  if (verdict.doubt) return verdict.doubt;
+  return removeAside(config, path, verdict.identity);
 }
 
 /**
@@ -623,13 +652,17 @@ function removeWorktree(config: Config, planned: Worktree, state: string): strin
   return null;
 }
 
-export function apply(config: Config, planned: Plan): Plan {
+/** `removed` is what went; a target that stayed is in `needsHuman`, with why. */
+export function apply(config: Config, planned: Plan): Plan & { removed: Target[] } {
   const needsHuman = [...planned.needsHuman];
-  for (const { path, worktree, state } of planned.targets) {
+  const removed: Target[] = [];
+  for (const target of planned.targets) {
+    const { path, worktree, state } = target;
     try {
-      const why = worktree ? removeWorktree(config, worktree, state!) : remove(config, path);
+      const why = target.remove ? target.remove() : worktree ? removeWorktree(config, worktree, state!) : remove(config, path);
+      if (!why) removed.push(target);
       if (why) needsHuman.push(`${path}: not removed, ${why}`);
-      else if (dirname(dirname(path)) === runsOf(config) && !parentProblem(config, dirname(path))) {
+      else if (runsOf(config).includes(dirname(dirname(path))) && !parentProblem(config, dirname(path))) {
         // A checkout's folder, once its last run is gone. `rmdir` refuses one with anything in it.
         if (!names(dirname(path)).length) rmdirSync(dirname(path));
       }
@@ -637,5 +670,5 @@ export function apply(config: Config, planned: Plan): Plan {
       needsHuman.push(`${path}: could not remove, ${message(error)}`);
     }
   }
-  return { ...planned, needsHuman };
+  return { ...planned, needsHuman, removed };
 }

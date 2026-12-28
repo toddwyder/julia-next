@@ -1,0 +1,225 @@
+// The disk alert's decisions, its run with a stand-in disk and sender, how it is installed, and what
+// the cleaner writes down for it.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+
+import { parseArgs } from './clean-server-plan.ts';
+import { alertProblem, record, type Recorded } from './clean-server-record.ts';
+import { cleanerProblem, decide, hoursToFull, percentFull, type Sample } from './disk-alert-plan.ts';
+import { ntfy, tick, type Deps } from './disk-alert.ts';
+import { pacific, readJson, writeJson } from './disk-state.ts';
+import { appDir, COPIED, install, outOfDate, UNIT } from './install-disk-alert.ts';
+import { homeScratchDir, scratchDir, scratchIn } from './scratch-dir.mjs';
+
+const GB = 1024 ** 3;
+const HOUR = 3_600_000;
+const NOW = Date.parse('2026-12-28T06:00:00Z');
+
+function folder(t: TestContext) {
+  mkdirSync(scratchDir, { recursive: true });
+  const made = mkdtempSync(join(scratchDir, 'disk-alert-'));
+  t.after(() => rmSync(made, { recursive: true, force: true }));
+  return made;
+}
+
+test('a time is said in Pacific', () => {
+  assert.equal(pacific(NOW), '2026-12-27 22:00 PST');
+});
+
+test('percent full is counted as df counts it', () => {
+  assert.equal(percentFull({ used: 70, free: 30 }), 70);
+  assert.equal(percentFull({ used: 695, free: 305 }), 70);
+});
+
+/** Free space in GB at hours before now. */
+const samples = (...points: [hoursAgo: number, freeGb: number][]): Sample[] => points.map(([hours, free]) => ({ at: NOW - hours * HOUR, free: free * GB }));
+
+test('time to full comes from the rate of the last hours', () => {
+  assert.equal(hoursToFull(samples([2, 30], [1, 25], [0, 20]), NOW), 4);
+  assert.equal(hoursToFull(samples([0, 20]), NOW), undefined);
+  assert.equal(hoursToFull(samples([0.5, 30], [0, 20]), NOW), undefined, 'under an hour is no rate');
+  assert.equal(hoursToFull(samples([2, 20], [0, 20]), NOW), undefined, 'not filling');
+  assert.equal(hoursToFull(samples([2, 20.5], [0, 20]), NOW), undefined, 'under a GB is noise');
+  assert.equal(hoursToFull(samples([9, 90], [0, 20]), NOW), undefined, 'too long ago');
+  assert.equal(hoursToFull(samples([3, 60], [2, 10], [1, 50], [0, 49]), NOW), 49, 'cleaning starts the rate again');
+});
+
+test('each level is told once, only the highest of those newly passed, and again after it clears', () => {
+  const reading = (percent: number) => ({ percent, free: 10 * GB });
+  assert.deepEqual(decide(reading(69), []), { send: [], told: [] });
+  const first = decide(reading(70), []);
+  assert.deepEqual(first.send.map(alert => [alert.key, alert.covers]), [['level-70', ['level-70']]]);
+  assert.match(first.send[0].title, /70% full/);
+  const jumped = decide(reading(92), []);
+  assert.deepEqual(jumped.send.map(alert => [alert.key, alert.covers]), [['level-90', ['level-70', 'level-80', 'level-90']]]);
+  assert.deepEqual(decide(reading(92), jumped.send[0].covers).send, []);
+  assert.deepEqual(decide(reading(68), ['level-70']).told, ['level-70'], 'just under is still told');
+  assert.deepEqual(decide(reading(67), ['level-70']).told, []);
+  assert.deepEqual(decide(reading(81), ['level-70']).send.map(alert => alert.key), ['level-80']);
+});
+
+test('full within 24 hours is told once, and again only after it was well clear', () => {
+  const reading = (hours?: number) => ({ percent: 40, free: 30 * GB, hours });
+  assert.deepEqual(decide(reading(24), []).send, []);
+  assert.deepEqual(decide(reading(23), []).send.map(alert => alert.key), ['full-soon']);
+  assert.deepEqual(decide(reading(10), ['full-soon']).send, []);
+  assert.deepEqual(decide(reading(30), ['full-soon']).told, ['full-soon']);
+  assert.deepEqual(decide(reading(40), ['full-soon']).told, []);
+  assert.deepEqual(decide(reading(undefined), ['full-soon']).told, []);
+});
+
+test('a clean that failed or was killed is told', () => {
+  const run = { startedAt: NOW - 3 * HOUR, mode: 'apply' };
+  assert.equal(cleanerProblem(undefined, NOW), undefined);
+  assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 0 }, NOW), undefined);
+  assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 1 }, NOW), undefined, 'something waiting for a person is not a failure');
+  assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 2, error: 'no gh' }, NOW), 'no gh');
+  assert.match(cleanerProblem(run, NOW)!, /never finished/);
+  assert.equal(cleanerProblem({ ...run, startedAt: NOW - HOUR }, NOW), undefined);
+  assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'no gh' }, []).send.map(alert => alert.key), ['cleaner']);
+  assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'no gh' }, ['cleaner']).send, []);
+  assert.deepEqual(decide({ percent: 1, free: GB }, ['cleaner']).told, []);
+});
+
+/** A run of the alert on a disk that is `percent` full, keeping what it sends. */
+function alert(t: TestContext) {
+  const state = folder(t);
+  const sent: string[] = [];
+  let percent = 50;
+  let fail: string | undefined;
+  let now = NOW;
+  const deps: Deps = {
+    folder: state,
+    disk: () => ({ used: percent * GB, free: (100 - percent) * GB }),
+    now: () => now,
+    send: async (title, message) => {
+      if (fail) throw new Error(fail);
+      sent.push(`${title} | ${message}`);
+      return 'id 1';
+    },
+  };
+  const at = async (full: number, hoursLater = 0.25, refuse?: string) => {
+    percent = full;
+    fail = refuse;
+    now += hoursLater * HOUR;
+    return tick(deps);
+  };
+  const events = () => readFileSync(join(state, 'events.log'), 'utf8');
+  return { state, sent, at, events, deps };
+}
+
+test('the alert writes what it saw, tells a passed level once, and logs it', async t => {
+  const a = alert(t);
+  const quiet = await a.at(50);
+  assert.deepEqual([quiet.percentFull, quiet.freeGB, a.sent.length], [50, 50, 0]);
+  await a.at(75);
+  await a.at(75);
+  assert.equal(a.sent.length, 1);
+  assert.match(a.sent[0], /^Julia server disk is 75% full \| It passed 70%/);
+  assert.match(a.events(), /PST alert-sent "Julia server disk is 75% full" id 1/);
+  const status = readJson<{ percentFull: number; checkedAt: string; lastSent: string }>(join(a.state, 'status.json'))!;
+  assert.equal(status.percentFull, 75);
+  assert.match(status.checkedAt, /PST$/);
+  assert.match(status.lastSent, /75% full/);
+});
+
+test('a send that fails is said, and tried again', async t => {
+  const a = alert(t);
+  const failed = await a.at(85, 0.25, 'ntfy answered 429');
+  assert.equal(failed.sendProblem, 'ntfy answered 429');
+  assert.deepEqual(failed.told, []);
+  assert.match(a.events(), /alert-send-failed ".*": ntfy answered 429/);
+  const sent = await a.at(85);
+  assert.equal(a.sent.length, 1);
+  assert.equal(sent.sendProblem, undefined);
+});
+
+test('filling fast is told before any level, and a test says it is one', async t => {
+  const a = alert(t);
+  await a.at(20);
+  await a.at(40, 1);
+  assert.equal(a.sent.length, 1);
+  assert.match(a.sent[0], /may be full in 3 hours/);
+  writeJson(join(a.state, 'cleaner.json'), { startedAt: NOW, finishedAt: NOW, mode: 'apply', exit: 2, error: 'no gh' });
+  await tick({ ...a.deps, test: true });
+  assert.match(a.sent[1], /^TEST, ignore: Julia server cleaner failed \| The last disk clean did not work: no gh/);
+});
+
+test('without a topic to send to, the send fails out loud', async t => {
+  await assert.rejects(ntfy(join(folder(t), 'none.json'))('a', 'b'), /no ntfy server and topic/);
+});
+
+test('installing writes a timer every 15 minutes and the script it runs, and again only what changed', t => {
+  const home = folder(t);
+  const calls: string[] = [];
+  const options = { home, source: import.meta.dirname, node: '/usr/local/bin/node', systemctl: (...args: string[]) => { calls.push(args.join(' ')); } };
+  const written = install(options);
+  assert.equal(written.length, COPIED.length + 3);
+  assert.deepEqual(calls, ['daemon-reload', `enable --now ${UNIT}.timer`]);
+  const unit = (name: string) => readFileSync(join(home, '.config', 'systemd', 'user', name), 'utf8');
+  assert.match(unit(`${UNIT}.timer`), /OnCalendar=\*:0\/15\nPersistent=true/);
+  assert.match(unit(`${UNIT}.service`), /ExecStart=\/usr\/local\/bin\/node %h\/\.local\/share\/julia-disk-alert\/disk-alert\.ts/);
+  assert.deepEqual(install(options), []);
+  assert.deepEqual(outOfDate(options), []);
+  writeFileSync(join(appDir(home), 'disk-alert.ts'), 'old');
+  assert.deepEqual(install(options), [join(appDir(home), 'disk-alert.ts')]);
+});
+
+const empty: Recorded = { targets: [], needsHuman: [], fresh: [], unreadable: [], refused: [], removed: [], exit: 0 };
+
+test('a clean is written down: what went, what stayed and why, and the bytes freed', t => {
+  const state = folder(t);
+  let free = 10 * GB;
+  record({ folder: state, mode: 'apply', head: 'abc', now: () => NOW, free: () => free }, () => {
+    free += GB;
+    return {
+      ...empty, exit: 1,
+      removed: [{ path: '/tmp/julia-old', bytes: 1, age: '2d old', why: 'temp' }],
+      refused: ['/w/node_modules: kept, PR #9 is open'],
+      needsHuman: ['/w/x: not removed, a process is using it'],
+    };
+  });
+  const events = readFileSync(join(state, 'events.log'), 'utf8');
+  for (const line of [
+    'clean-started mode=apply head=abc', 'removed /tmp/julia-old (temp)', 'kept /w/node_modules: kept, PR #9 is open',
+    'kept /w/x: not removed, a process is using it', `clean-finished exit=1 removed=1 kept=2 freed-bytes=${GB}`,
+  ]) assert.ok(events.includes(`PST ${line}\n`), line);
+  assert.equal(readJson<{ freedBytes: number }>(join(state, 'cleaner.json'))!.freedBytes, GB);
+});
+
+test('a clean that throws, or cannot read something, is written down as failed', t => {
+  const state = folder(t);
+  const run = { folder: state, mode: 'apply', head: 'abc', now: () => NOW, free: () => 0 };
+  assert.throws(() => record(run, () => { throw new Error('gh is not there'); }), /gh is not there/);
+  const failed = readJson<{ exit: number; error: string; startedAt: number; finishedAt: number; mode: string }>(join(state, 'cleaner.json'))!;
+  assert.equal(cleanerProblem(failed, NOW), 'gh is not there');
+  assert.match(readFileSync(join(state, 'events.log'), 'utf8'), /clean-failed: gh is not there/);
+  record(run, () => ({ ...empty, exit: 2, unreadable: ['worktrees: broken'] }));
+  assert.equal(cleanerProblem(readJson(join(state, 'cleaner.json')), NOW), 'could not read worktrees: broken');
+});
+
+test('the check says when the disk alert has stopped, cannot send, or is an old copy', t => {
+  const state = folder(t);
+  const problem = (old: string[] = []) => alertProblem(state, NOW, () => old);
+  assert.match(problem()!, /never run/);
+  writeJson(join(state, 'status.json'), { checkedAtMs: NOW - 46 * 60_000, checkedAt: 'then' });
+  assert.match(problem()!, /not run since then/);
+  writeJson(join(state, 'status.json'), { checkedAtMs: NOW, sendProblem: 'ntfy timed out' });
+  assert.match(problem()!, /could not send/);
+  writeJson(join(state, 'status.json'), { checkedAtMs: NOW });
+  assert.match(problem(['/x/disk-alert.ts'])!, /differs/);
+  assert.equal(problem(), undefined);
+});
+
+test('after a merge is --apply with --after-merge, and nothing else is', () => {
+  assert.equal(parseArgs(['--apply', '--after-merge']), 'after-merge');
+  assert.throws(() => parseArgs(['--after-merge']), /usage/);
+});
+
+test('scratch goes on the second disk where it can be written, else in the home folder', t => {
+  const work = folder(t);
+  assert.equal(scratchIn(work), join(work, 'julia-scratch'));
+  assert.equal(scratchIn(join(work, 'absent')), homeScratchDir);
+});
