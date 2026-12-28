@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     ...(result.draft ? { ingredients: countLines(result.draft.ingredients), steps: countLines(result.draft.steps) } : {}),
   };
   after(async () => {
-    const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'ms', 'ingredients', 'steps'], event);
+    const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'ms', 'ingredients', 'steps', 'commit'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA });
     console.info(JSON.stringify({ event: 'julia-next.recipe-import', ...event, axiom: axiom.status }));
   });
   return Response.json(answer, { status: result.status === 'failed' ? 500 : result.status === 'too-big' ? 413 : 200 });

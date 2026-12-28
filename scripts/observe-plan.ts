@@ -166,7 +166,7 @@ export function formatCounts(counts: Row[]): string {
   ).join('\n');
 }
 
-const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'ms', 'ingredients', 'steps', 'flags', 'stage'];
+const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'ms', 'ingredients', 'steps', 'flags', 'stage', 'status', 'commit'];
 
 /** The newest `each` events of every event name, with the named fields only. */
 export function formatLatest(events: Row[], each = 3): string {
@@ -178,7 +178,7 @@ export function formatLatest(events: Row[], each = 3): string {
     seen.set(event.event, count + 1);
     const fields = SHOWN_FIELDS.filter(key => ['string', 'number'].includes(typeof event[key]) && event[key] !== '')
       // Printed as `why`: `code=` is what an address calls a sign-in code, and `redact` hides it.
-      .map(key => `${key === 'code' ? 'why' : key}=${clean(event[key], 80)}`);
+      .map(key => `${key === 'code' ? 'why' : key}=${clean(event[key], key === 'commit' ? 8 : 80)}`);
     lines.push(`${event._time} ${clean(event.event)} ${fields.join(' ')}`.trimEnd());
   }
   return lines.join('\n');

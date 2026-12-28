@@ -20,7 +20,7 @@ export function parseRecipeEvent(body: unknown): RecipeEvent | null {
 
 /** Every event goes to Axiom; a failure also goes to Sentry. */
 export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
-  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count'], event, options);
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'commit'], { ...event, commit: (options?.env ?? process.env).VERCEL_GIT_COMMIT_SHA }, options);
   if (event.outcome !== 'failed') return { axiom };
   const error = new Error(`julia-next: recipe ${event.action} failed (${event.code ?? 'unknown'})`);
   const sentry = await captureApplicationError(error, { routePath: '/api/recipe-events', routeType: 'route' }, options);

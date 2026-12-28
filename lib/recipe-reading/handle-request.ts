@@ -25,7 +25,7 @@ export type Model = (prompt: string, jsonSchema: object, options?: { timeoutMs?:
 type Options = Timing & { env: Env; standIn?: Model; fetchImpl?: typeof fetch };
 /** What a ModelError from the JavaScript reader may carry. */
 type Facts = { status?: number; blocked?: boolean; noReply?: boolean; timedOut?: boolean; broken?: boolean; cancelled?: boolean };
-type Event = { outcome: string; action?: string; ms?: number; ingredients?: number; steps?: number; flags?: number };
+type Event = { outcome: string; action?: string; ms?: number; ingredients?: number; steps?: number; flags?: number; status?: number };
 /** `uncounted`: the day's count could not be kept, so the recipe was read without it. */
 type Answer = { response: Response; event: Event | null; uncounted?: boolean };
 
@@ -168,6 +168,12 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
   }
 }
 
+/** What to log for an answer: its own event, or that it was refused before the AI was asked. */
+export function loggedEvent({ response, event }: Pick<Answer, 'response' | 'event'>): Event | null {
+  if (event || response.ok) return event;
+  return { action: 'refused', outcome: response.status < 500 ? 'turned-away' : 'failed', status: response.status };
+}
+
 // A log that throws must never change an answer.
 function quietly(log: () => void) {
   try { log(); } catch {}
@@ -176,7 +182,7 @@ function quietly(log: () => void) {
 /** Records one reading's outcome, counts and time. It never throws. */
 export async function logReading(event: Event) {
   try {
-    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'ms', 'ingredients', 'steps', 'flags'], event);
+    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'commit'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA });
     console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...event, axiom: axiom.status }));
   } catch {}
 }

@@ -46,10 +46,15 @@ export async function readingSettled(browser) {
 export async function resetHousehold() {
   await ok(await fetch(`${firestoreOrigin()}/emulator/v1/${database()}`, { method: 'DELETE' }));
   await ok(await fetch(`http://${named('FIREBASE_AUTH_EMULATOR_HOST')}/emulator/v1/projects/${project()}/accounts`, { method: 'DELETE' }));
+  await setMembers(TODD, KATINA);
+}
+
+/** Makes these, and nobody else, the household. */
+export async function setMembers(...emails: string[]) {
   await ok(await fetch(`${firestoreDocuments()}/household/members`, {
     method: 'PATCH',
     headers: { ...OWNER, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields: { emails: { arrayValue: { values: [{ stringValue: TODD }, { stringValue: KATINA }] } } } }),
+    body: JSON.stringify({ fields: { emails: { arrayValue: { values: emails.map(stringValue => ({ stringValue })) } } } }),
   }));
 }
 

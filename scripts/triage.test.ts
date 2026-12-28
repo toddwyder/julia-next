@@ -30,6 +30,7 @@ const HANDLED_KINDS: [string, Row][] = [
   ['AI busy', row('julia-next.recipe-reading', 'busy')],
   ['reading given up', row('julia-next.recipe-reading', 'cancelled')],
   ['daily reading limit reached', row('julia-next.recipe-reading', 'daily-limit')],
+  ['reading refused', row('julia-next.recipe-reading', 'turned-away', 5, 'refused')],
   ['reading that could not be counted', row('julia-next.recipe-reading', 'uncounted', 5, 'count')],
   ['sign-in turned away', row('julia-next.recipes', 'turned-away', 5, 'sign-in')],
   ['browser button turned away', row('julia-next.recipes', 'turned-away', 5, 'clip')],

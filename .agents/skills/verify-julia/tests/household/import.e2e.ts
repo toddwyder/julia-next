@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, TODD, firestoreOrigin, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, TODD, firestoreOrigin, readingSettled, recordRecipeEvents, resetHousehold, rows, setMembers, signIn, signOut, storedRecipeCount } from './household';
 
 const BOX = 'Paste a link, or the recipe’s text';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -109,6 +109,20 @@ test('a recipe that came from a saved copy says so on the review screen', { tags
   await expect(line).toContainText('From a saved copy of kitchen.example');
   await expect(line).toContainText('(captured 12 Mar 2026)');
   await expect(line.getByRole('link')).toHaveAttribute('href', 'https://www.kitchen.example/recipes/moonbean-stew');
+});
+
+test('a Keep after library access is taken away says so and is reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await signIn(browser, TODD);
+  const events = await recordRecipeEvents(browser);
+  await read(app, screen, TEXT);
+  await readingSettled(browser);
+  await setMembers(KATINA);
+  // Keep looks for a copy before it saves, so this fails before anything is written.
+  await screen.getByRole('button', { name: 'Keep' }).click();
+  await expect(screen.getByText(/Julia could not keep this recipe/)).toBeVisible({ timeout: 60_000 });
+  await expect.poll(() => events.filter(event => event.action === 'import'))
+    .toEqual([{ action: 'import', outcome: 'failed', code: 'permission-denied' }]);
+  expect(await storedRecipeCount()).toBe(0);
 });
 
 test('two Keep submissions in one task store one recipe', { tags: ['household'] }, async ({ app, browser, screen }) => {
