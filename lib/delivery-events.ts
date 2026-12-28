@@ -12,6 +12,15 @@ const ANSWER = 1000;
 /** Marks everything sent while the app runs on emulators, so that no test event passes for the household's. */
 const testTag = (env: Env): { test?: string } => (env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1' ? { test: 'emulator' } : {});
 
+/**
+ * How every server process starts Sentry, at boot (boot-events.ts) or on its first report. A report
+ * sent again after a refusal looks like the one before it, so Sentry's de-duplication is off.
+ */
+export const SENTRY_OPTIONS = Object.freeze({
+  ...SENTRY_PRIVACY_OPTIONS,
+  integrations: (defaults: { name: string }[]) => defaults.filter(integration => integration.name !== 'Dedupe'),
+});
+
 export function emitOperationalEvent(fields: Record<string, unknown>, options?: Options) {
   return sendAxiomEvent('julia-next.delivery', ['issueId', 'stage', 'outcome', 'round', 'commit', 'problemId', 'deploymentId'], fields, options);
 }
@@ -43,13 +52,7 @@ export async function captureApplicationError(error: unknown, context: { routePa
   try {
     const sentry = sentryImpl ?? await import('@sentry/node');
     if (!sentry.isInitialized?.()) {
-      sentry.init({
-        dsn: env.NEXT_PUBLIC_SENTRY_DSN,
-        ...SENTRY_PRIVACY_OPTIONS,
-        // A report sent again after a refusal looks like the one before it, and must not be dropped.
-        integrations: (defaults: { name: string }[]) => defaults.filter(integration => integration.name !== 'Dedupe'),
-        ...(transport ? { transport } : {}),
-      });
+      sentry.init({ dsn: env.NEXT_PUBLIC_SENTRY_DSN, ...SENTRY_OPTIONS, ...(transport ? { transport } : {}) });
     }
     const client = sentry.getClient?.();
     let wanted: string | undefined;

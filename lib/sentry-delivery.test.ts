@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Sentry from '@sentry/node';
 
+import { emitBootEvents } from './boot-events.ts';
 import { captureApplicationError } from './delivery-events.ts';
 
 // The real Sentry client, told what its server answered.
@@ -13,9 +14,11 @@ const transport = (options: Parameters<typeof Sentry.createTransport>[0]) => Sen
   return { statusCode: answers.shift() };
 });
 const env = { NEXT_PUBLIC_SENTRY_DSN: 'http://key@localhost:9/1', NEXT_PUBLIC_FIREBASE_EMULATOR: '1' };
-const send = () => captureApplicationError(new Error('julia-next: the same report each time'), { routePath: '/api/recipe-events', routeType: 'route' }, { env, transport });
+const send = () => captureApplicationError(new Error('julia-next: the same report each time'), { routePath: '/api/recipe-events', routeType: 'route' }, { env });
 
 test('an event is sent only when it is accepted, and the same one is tried again after a refusal', async () => {
+  // Started as the server starts it, before any report.
+  await emitBootEvents({ env, sentryImpl: { init: options => Sentry.init({ ...options, transport }) } });
   // From one line, as the route's retries are: Sentry's own de-duplication tells events apart by stack.
   const results = [];
   for (let attempt = 0; attempt < 3; attempt++) results.push(await send());
