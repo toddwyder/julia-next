@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 
 import { LIVE, nameTheRun, smoke } from './smoke.ts';
 
@@ -177,6 +178,25 @@ test('through pnpm, under Node’s tracing, the password is printed no times at 
   }
 });
 
+/** Fails with the names of the variables that leaked and nothing of what they hold: a real leak is a real value. */
+function assertNoLeak(environments: string[]) {
+  const names = environments.flatMap(environment => environment.split('\0'))
+    .filter(entry => /synthetic-|LINEAR_API_KEY|JULIA_TEST_PASSWORD|GH_TOKEN/.test(entry))
+    .map(entry => /^(\w+)=/.exec(entry)?.[1] ?? 'an unnamed entry');
+  assert.deepEqual([...new Set(names)], [], 'the browser holds variables it should not');
+}
+
+test('a leak into the browser is reported by the variable’s name, never its value', () => {
+  const environment = ['PATH=/bin', 'LINEAR_API_KEY=value-of-the-key', 'OTHER=synthetic-value-of-other', ''].join('\0');
+  assert.throws(() => assertNoLeak([environment]), (error: Error) => {
+    const text = inspect(error, { depth: 10 });
+    assert.match(text, /LINEAR_API_KEY/);
+    assert.match(text, /OTHER/);
+    assert.ok(!/value-of-the-key|synthetic-value-of-other|\/bin/.test(text), 'the failure text holds a value');
+    return true;
+  });
+});
+
 test('the browser the smoke starts holds no token or password of the shell’s', async t => {
   const reports = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
   const held = { LINEAR_API_KEY: 'synthetic-linear-value', JULIA_TEST_PASSWORD: 'synthetic-password-value', GH_TOKEN: 'synthetic-gh-value', JULIA_SMOKE_REPORTS: reports, JULIA_SMOKE_COMMIT: 'a'.repeat(40) };
@@ -210,5 +230,5 @@ test('the browser the smoke starts holds no token or password of the shell’s',
     },
   });
   assert.ok(seen.some(environment => environment.includes('PATH=')), 'no browser process was read');
-  for (const environment of seen) assert.doesNotMatch(environment, /synthetic-|LINEAR_API_KEY|JULIA_TEST_PASSWORD|GH_TOKEN/);
+  assertNoLeak(seen);
 });
