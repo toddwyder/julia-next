@@ -1,0 +1,61 @@
+// Tells the server what happened to a sign-in, a save, the move or the shopping list. The body
+// holds only the action, the outcome, a Firebase error code and a count. A failure is kept on
+// the device until the server has it, so one that happens with no signal, or just before the
+// page reloads, is still told.
+type Reporter = { getIdToken: () => Promise<string> };
+type Report = { action: string; outcome: string; code?: string; count?: number };
+
+const HELD_KEY = 'julia.unsent-reports.v1';
+const HELD_MOST = 20;
+const sending = new Set<string>();
+
+function held(): { id: string; event: Report }[] {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(HELD_KEY) ?? '[]');
+    return Array.isArray(kept) ? kept : [];
+  } catch {
+    return [];
+  }
+}
+
+function keep(reports: { id: string; event: Report }[]) {
+  try {
+    window.localStorage.setItem(HELD_KEY, JSON.stringify(reports.slice(-HELD_MOST)));
+  } catch {
+    // A browser that denies storage still sends at once.
+  }
+}
+
+// The token is asked for at once, so a signOut right after still gets reported.
+function send(user: Reporter, event: Report, id?: string) {
+  if (id) sending.add(id);
+  user.getIdToken()
+    .then(token => fetch('/api/recipe-events', {
+      method: 'POST',
+      keepalive: true,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(event),
+    }))
+    // A body the server will never take is dropped, anything else is tried again.
+    .then(response => { if (id && (response.ok || response.status === 400)) keep(held().filter(report => report.id !== id)); })
+    .catch(() => {})
+    .finally(() => { if (id) sending.delete(id); });
+}
+
+/** Returns nothing so no caller can make the screen wait on reporting. */
+export function reportRecipeEvent(user: Reporter, event: Report) {
+  if (event.outcome !== 'failed') return send(user, event);
+  const id = crypto.randomUUID();
+  keep([...held(), { id, event }]);
+  send(user, event, id);
+}
+
+/** Tries again with the failures the server does not have yet. */
+export function sendHeldReports(user: Reporter) {
+  for (const { id, event } of held()) if (!sending.has(id)) send(user, event, id);
+}
+
+export function errorCode(thrown: unknown): string {
+  const code = (thrown as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : 'unknown';
+}

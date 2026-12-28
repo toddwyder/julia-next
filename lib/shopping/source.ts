@@ -6,6 +6,9 @@ export type ShoppingListener = {
   error: () => void;
 };
 
+/** What of the list can fail, as /api/recipe-events names it. */
+export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline';
+
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows
  * in `subscribe` at once. Its promise settles only when the list's keeper has it, which offline is
@@ -15,6 +18,8 @@ export type ShoppingListener = {
 export type ShoppingSource = {
   /** False for a preview's practice list, which has nobody to sync with. */
   shared: boolean;
+  /** Tells the household's server logs. A preview has none to tell. */
+  report: (action: ShoppingFailure, thrown: unknown) => void;
   subscribe: (listener: ShoppingListener) => () => void;
   add: (item: ShoppingItem) => Promise<void>;
   setDone: (item: ShoppingItem, done: boolean) => Promise<void>;

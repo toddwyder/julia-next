@@ -35,6 +35,7 @@ export function practiceShopping(storage: Kept) {
   }
   return {
     shared: false,
+    report: () => {},
     read,
     /** Tells every listener again, for a change another tab made. */
     changed,

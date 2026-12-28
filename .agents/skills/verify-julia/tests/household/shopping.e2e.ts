@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, resetHousehold, signIn, signOut } from './household';
+import { KATINA, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, recordRecipeEvents, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -323,4 +325,66 @@ test('signing out with changes not yet sent warns, and can be cancelled or waite
   await expect.poll(async () => (await stored()).length).toBe(2);
   await browser.locator('dialog[open] button:text-is("Sign out")').click();
   await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+});
+
+const RULES = readFileSync(new URL('../../../../../firestore.rules', import.meta.url), 'utf8');
+
+/** Publishes rules to this run's emulator, as `pnpm run provision:firebase` does to the household. */
+async function publishRules(rules: string) {
+  const project = firestoreDocuments().split('/projects/')[1].split('/')[0];
+  const response = await fetch(`${firestoreOrigin()}/emulator/v1/projects/${project}:securityRules`, {
+    method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: rules }] } }),
+  });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}: ${await response.text()}`);
+}
+
+const shoppingRules = (allow: string) => RULES.replace(/(match \/shopping\/\{id\} \{)[\s\S]*?(\n    \}\n\n    match \/recipes)/, `$1\n      ${allow}$2`);
+/** Waits for the app to report that the database refused this. */
+const reported = (events: unknown[], action: string) => expect.poll(() => events.map(event => JSON.stringify(event))
+  .includes(JSON.stringify({ action, outcome: 'failed', code: 'permission-denied' }))).toBe(true);
+
+test('each change the database refuses is reported, by what was being done', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  for (const name of ['Milk', 'Bread']) await add(screen, name);
+  await expect.poll(async () => (await stored()).length).toBe(2);
+  await box(screen, 'Milk').click();
+  await expect.poll(async () => (await stored()).filter(item => item.done).length).toBe(1);
+  try {
+    await publishRules(shoppingRules('allow read: if isHousehold();'));
+    await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
+    await reported(events, 'shopping-undo');
+    await add(screen, 'Eggs');
+    await reported(events, 'shopping-add');
+    await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toBeVisible();
+    await box(screen, 'Bread').click();
+    await reported(events, 'shopping-tick');
+    await screen.getByRole('button', { name: 'Clear completed' }).click();
+    await screen.getByRole('button', { name: 'Clear', exact: true }).click();
+    await reported(events, 'shopping-clear');
+  } finally {
+    await publishRules(RULES);
+  }
+});
+
+test('a list that cannot be read is reported, and a report that could not be sent is sent later', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  const events = [];
+  let reachable = false;
+  await browser.route(/\/api\/recipe-events$/, async route => {
+    if (!reachable) return route.abort();
+    events.push(JSON.parse(route.request.postData ?? '{}'));
+    await route.fallback();
+  });
+  try {
+    await publishRules(shoppingRules('allow read, write: if false;'));
+    await app.open('/shopping');
+    await expect(screen.getByRole('alert').filter({ hasText: 'could not open' })).toBeVisible();
+    reachable = true;
+    await app.open('/recipes');
+    await reported(events, 'shopping-sync');
+  } finally {
+    await publishRules(RULES);
+  }
 });

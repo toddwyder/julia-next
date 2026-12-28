@@ -39,3 +39,9 @@ test('a failed save goes to Axiom and Sentry; a good one goes only to Axiom', as
   assert.equal(sentry[0].error.message, 'julia-next: recipe save failed (unavailable)');
   assert.deepEqual(sentry[0].context.tags, { route: '/api/recipe-events', routeType: 'route' });
 });
+
+test('each way the shopping list can fail has its own action', () => {
+  for (const action of ['shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'sign-out']) {
+    assert.deepEqual(parseRecipeEvent({ action, outcome: 'failed', code: 'permission-denied', name: 'Milk' }), { action, outcome: 'failed', code: 'permission-denied' });
+  }
+});

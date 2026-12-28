@@ -101,8 +101,8 @@ export default function ShoppingPage() {
     dialog.current?.close();
     for (const item of ticked) {
       settle(item.id);
-      // Each on its own: one refused delete (un-ticked on the other phone) does not stop the rest.
-      source?.remove(item.id).catch(() => {});
+      // Each on its own: one refused delete does not stop the rest.
+      if (source) send(source.remove(item.id));
     }
     field.current?.focus();
   }
@@ -118,7 +118,7 @@ export default function ShoppingPage() {
 
   return (
     <main className={styles.page}>
-      <KeepOffline />
+      <KeepOffline onFailed={source ? thrown => source.report('shopping-offline', thrown) : undefined} />
       <h1 className={styles.heading}>Shopping List</h1>
       {noSignal ? (
         <p className={styles.signal} role="status">

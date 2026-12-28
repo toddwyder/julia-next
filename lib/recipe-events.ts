@@ -4,9 +4,11 @@ export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'fai
 // The delivery helpers are JavaScript; a test hands them its own env, fetch and Sentry.
 type Options = any;
 
-// What the browser may report about sign-in, saving, importing, the browser button and the move. Nothing else
-// is accepted, so no recipe text or email address can reach Sentry or Axiom.
-const ACTIONS = new Set(['sign-in', 'save', 'import', 'move', 'clip']);
+// What the browser may report about sign-in, saving, importing, the browser button, the move and the
+// shopping list. Nothing else is accepted, so no recipe text, item name or email address can reach
+// Sentry or Axiom.
+const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'import', 'move', 'clip',
+  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
 export function parseRecipeEvent(body: unknown): RecipeEvent | null {

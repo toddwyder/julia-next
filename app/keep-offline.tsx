@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 // Installs public/sw.js and hands it what this page has already loaded, which it did not see
 // being fetched, so that the shopping list opens with no signal after one visit.
-export default function KeepOffline() {
+export default function KeepOffline({ onFailed }: { onFailed?: (thrown: unknown) => void }) {
+  const failed = useRef(onFailed);
+  const ready = Boolean(onFailed);
+  useEffect(() => { failed.current = onFailed; });
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     let current = true;
@@ -16,7 +19,7 @@ export default function KeepOffline() {
         .map(element => ('src' in element ? element.src : element.href));
       active?.postMessage({ type: 'keep', urls: ['/', '/shopping', ...linked, ...loaded] });
     };
-    navigator.serviceWorker.register('/sw.js').then(hand).catch(() => {});
+    navigator.serviceWorker.register('/sw.js').then(hand).catch(thrown => failed.current?.(thrown));
     // Again once the page has settled, for what loaded late.
     const later = setTimeout(hand, 3000);
     window.addEventListener('online', hand);
@@ -25,6 +28,7 @@ export default function KeepOffline() {
       clearTimeout(later);
       window.removeEventListener('online', hand);
     };
-  }, []);
+  // Again once there is someone to report to.
+  }, [ready]);
   return null;
 }

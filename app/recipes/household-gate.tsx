@@ -7,7 +7,7 @@ import { doc, onSnapshot, waitForPendingWrites, type Firestore } from 'firebase/
 import { forgetDevice, household } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
 import { LIBRARY_KEY, moveBrowserRecipes } from '../../lib/recipes';
-import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
+import { errorCode, reportRecipeEvent, sendHeldReports } from '../../lib/report-recipe-event';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
 import dialogStyles from '../shopping/shopping.module.css';
@@ -54,8 +54,11 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     leaving.current = true;
     window.localStorage.removeItem(MEMBER_KEY);
     setState({ status: 'checking' });
-    await signOut(household().auth);
-    await forgetDevice();
+    const { auth } = household();
+    const user = auth.currentUser;
+    await signOut(auth);
+    const left = await forgetDevice();
+    if (left && user) reportRecipeEvent(user, { action: 'sign-out', outcome: 'failed', code: errorCode(left) });
     window.location.reload();
   }
 
@@ -97,6 +100,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       const open = () => {
         opened = true;
         inside.current = true;
+        sendHeldReports(user);
         setState({ status: 'member', db, user, moveError });
       };
       const stop = onSnapshot(doc(db, 'household', 'members'), { includeMetadataChanges: true }, async snapshot => {
@@ -148,6 +152,13 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       stopAuth();
     };
   }, []);
+
+  useEffect(() => {
+    if (state.status !== 'member') return;
+    const again = () => sendHeldReports(state.user);
+    window.addEventListener('online', again);
+    return () => window.removeEventListener('online', again);
+  }, [state]);
 
   async function signIn() {
     signingIn.current = true;

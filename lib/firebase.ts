@@ -25,9 +25,9 @@ export function household() {
  * Removes the copy of the household's data this device kept, along with anything not yet sent.
  * The database is unusable afterwards, so the caller reloads the page.
  */
-export async function forgetDevice() {
+export async function forgetDevice(): Promise<unknown> {
   const { db } = household();
   await terminate(db);
   // Refused while another tab still holds the copy. The gate does not rely on this to keep anyone out.
-  await clearIndexedDbPersistence(db).catch(() => {});
+  return clearIndexedDbPersistence(db).then(() => null, thrown => thrown);
 }
