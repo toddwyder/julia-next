@@ -1,12 +1,12 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import type { User } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 import { getRecipe, listRecipes, saveRecipe } from '../../lib/recipes';
 import { fromStoredRecipe } from '../../lib/recipe-display';
 import { updateRecipe } from '../../lib/recipe-update';
-import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
+import { errorCode, reportRecipeEvent, sendUnsentReports } from '../../lib/report-recipe-event';
 import { useHousehold } from './household-gate';
 import { RecipeSource, type RecipeLibrary } from './recipe-provider';
 
@@ -39,11 +39,14 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
       }
     },
     importHeaders: async () => ({ Authorization: `Bearer ${await user.getIdToken()}` }),
-    // A report made with no connection waits for it. A tab closed first loses it.
-    report: event => {
-      if (navigator.onLine) reportRecipeEvent(user, event);
-      else window.addEventListener('online', () => reportRecipeEvent(user, event), { once: true });
-    },
+    report: event => reportRecipeEvent(user, event),
   }), [db, user]);
+  // Reports an earlier load or a lost connection left behind.
+  useEffect(() => {
+    const send = () => { sendUnsentReports(user); };
+    send();
+    window.addEventListener('online', send);
+    return () => window.removeEventListener('online', send);
+  }, [user]);
   return <RecipeSource.Provider value={source}>{children}</RecipeSource.Provider>;
 }

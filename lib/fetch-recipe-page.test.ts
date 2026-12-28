@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 
-import { askingElsewhere, askSite, fetchRecipePage, isPublicAddress, type Ask, type PageResult, type Reply } from './fetch-recipe-page.ts';
+import { askingElsewhere, askSite, fetchRecipePage, isPublicAddress, send as askSource, type Ask, type PageResult, type Reply } from './fetch-recipe-page.ts';
 import { requestsFor } from './other-sources.ts';
 
 // A small recipe site on this machine. The guard refuses it unless a test asks
@@ -227,4 +227,16 @@ test('when neither has it, the site\'s refusal is the answer', () => {
   for (const replies of [[null, null], [null, ['https://archive.org/', '{}']], [null, ['https://archive.org/', LISTING], null]] as const) {
     assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result.status, 'blocked');
   }
+});
+
+test('the headers asked for go out with the request', async t => {
+  let received: Record<string, string | string[] | undefined> = {};
+  const wire = createServer((request, response) => { received = request.headers; response.end('ok'); }).listen(0, '127.0.0.1');
+  await once(wire, 'listening');
+  t.after(() => { wire.closeAllConnections(); wire.close(); });
+  const address = `http://127.0.0.1:${(wire.address() as AddressInfo).port}/`;
+  const reply = await askSource({ source: 'reader', address, headers: { Accept: 'application/json', 'X-Return-Format': 'html' } }, AbortSignal.timeout(5000), { allowLocalPages: true, maxBytes: 100 });
+  assert.equal(reply?.text, 'ok');
+  assert.equal(received.accept, 'application/json');
+  assert.equal(received['x-return-format'], 'html');
 });

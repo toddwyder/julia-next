@@ -8,6 +8,7 @@ import { askingElsewhere, type Ask, type PageResult, type Reply } from './fetch-
 import { importAlert, importEvent, importLog, problemFor } from './import-events.ts';
 import { requestsFor } from './other-sources.ts';
 import { parseRecipeEvent } from './recipe-events.ts';
+import { recordImport } from './record-import.ts';
 
 const PAGE = 'https://kitchen.example/recipes/lantern-bean-stew';
 
@@ -58,4 +59,16 @@ test('every way a pasted link can end is a report the server takes', () => {
     assert.deepEqual(parseRecipeEvent(event), event);
     assert.equal(event.outcome, ended === 'failed' ? 'failed' : 'turned-away');
   }
+});
+
+test('what the server records for a refused key reaches Sentry, and no other ending does', async () => {
+  const captured: string[] = [];
+  const options = {
+    env: { NEXT_PUBLIC_SENTRY_DSN: 'fixture' },
+    sentryImpl: { init() {}, captureException: (error: Error) => { captured.push(error.message); return 'event-1'; }, flush: async () => true },
+  };
+  await recordImport({ status: 'not-found', tried: 'reader=page-404 archive=no-copy' }, 5, options);
+  assert.deepEqual(captured, []);
+  await recordImport({ status: 'reader-refused', tried: 'reader=refused-402 archive=no-copy' }, 5, options);
+  assert.deepEqual(captured, ['julia-next: the reader service refused Julia’s key']);
 });

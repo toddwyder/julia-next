@@ -285,7 +285,8 @@ export function* askingElsewhere(requests: NonNullable<ReturnType<typeof request
 const pacing = createPacing();
 const SOURCE_LIMIT_MS: Record<Source, number> = { reader: READER_LIMIT_MS, archive: TOTAL_LIMIT_MS };
 
-async function send({ source, address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
+/** One request to another source, with the headers asked for. */
+export async function send({ source, address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
   if (signal.aborted || !pacing.take(source)) return null;
   try {
     const opened = await open(new URL(address), { signal, allowLocalPages, headers });

@@ -20,7 +20,7 @@ export function problemFor(status: string) {
 export const importEvent = (ended: string): RecipeEvent =>
   ({ action: 'import', outcome: ended === 'failed' ? 'failed' : 'turned-away', code: ended });
 
-type Ended = { status: string; via?: string; tried?: string; draft?: { ingredients?: string; steps?: string } };
+export type Ended = { status: string; via?: string; tried?: string; draft?: { ingredients?: string; steps?: string } };
 
 const countLines = (text = '') => text.split('\n').filter(line => line.trim() !== '').length;
 

@@ -21,9 +21,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { askLinks, useReaderKey } from './daily-check-links.ts';
-import { afterCap, EXIT, KEY_REFUSED, linksExit, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { afterCap, EXIT, foundBefore, KEY_REFUSED, linksExit, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -40,39 +41,11 @@ function run(args: string[]): Promise<number | null> {
   });
 }
 
-// live-check deletes what it made when it is told to stop, so wait for it.
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-  process.on(signal, () => {
-    stopped = true;
-    child?.kill(signal);
-  });
-}
-
-async function main(): Promise<Exit> {
-  await useReaderKey();
-  const { dead, unverified, keyRefused } = await askLinks(LINKS.map(link => link.url));
-  for (const { url, why } of dead) console.log(`DEAD LINK  ${url} (${why})`);
-  if (process.argv.includes('--links-only')) {
-    for (const { url, why } of unverified) console.log(`NOT VERIFIED  ${url} (${why})`);
-    console.log(`${LINKS.length - dead.length - unverified.length} of ${LINKS.length} links confirmed live, ${dead.length} dead, ${unverified.length} could not be verified.`);
-    if (keyRefused) console.log(KEY_REFUSED);
-    return linksExit({ dead: dead.length, unverified: unverified.length, keyRefused });
-  }
-  const alive = LINKS.map(link => link.url).filter(url => !dead.some(one => one.url === url));
-  if (!alive.length) {
-    console.log('Every link is dead, so nothing was deployed. Put live recipe links in scripts/daily-check-plan.ts.');
-    return EXIT.failed;
-  }
-  const cap = afterCap(await run(['scripts/vercel-cap.ts']));
-  if (stopped) return EXIT.couldNotRun;
-  if (!cap.run) {
-    console.log(cap.why);
-    return cap.exit;
-  }
-
+/** Runs live-check on these links and returns its report, or null when it wrote none. */
+async function drive(links: string[]): Promise<RunReport | null> {
   await mkdir(dirname(reportFile), { recursive: true });
   await rm(reportFile, { force: true });
-  await run(['scripts/live-check.ts', '--report', reportFile, ...alive]);
+  await run(['scripts/live-check.ts', '--report', reportFile, ...links]);
   const report = await readFile(reportFile, 'utf8').then(text => JSON.parse(text) as RunReport, () => null);
   await rm(reportFile, { force: true });
 
@@ -82,15 +55,63 @@ async function main(): Promise<Exit> {
   // The run's own folder goes too once it is empty.
   const first = report?.journeys[0];
   if (first) await rmdir(dirname(first.shots)).catch(() => {});
+  return report;
+}
 
-  const { lines, exit } = summarize(LINKS, report, dead, keyRefused);
-  console.log(`\nDaily check\n${lines.join('\n')}`);
+/** What the check does to the world: asks the pages, asks the deployment count, drives the links. */
+export type Steps = {
+  askLinks: (urls: string[]) => ReturnType<typeof askLinks>;
+  cap: () => Promise<number | null>;
+  drive: (urls: string[]) => Promise<RunReport | null>;
+  say: (line: string) => void;
+};
+
+const real: Steps = {
+  askLinks: async urls => { await useReaderKey(); return askLinks(urls); },
+  cap: () => run(['scripts/vercel-cap.ts']),
+  drive,
+  say: line => console.log(line),
+};
+
+export async function dailyCheck(args: string[], steps: Steps = real): Promise<Exit> {
+  const urls = LINKS.map(link => link.url);
+  const { dead, unverified, keyRefused } = await steps.askLinks(urls);
+  for (const { url, why } of dead) steps.say(`DEAD LINK  ${url} (${why})`);
+  if (args.includes('--links-only')) {
+    for (const { url, why } of unverified) steps.say(`NOT VERIFIED  ${url} (${why})`);
+    steps.say(`${urls.length - dead.length - unverified.length} of ${urls.length} links confirmed live, ${dead.length} dead, ${unverified.length} could not be verified.`);
+    if (keyRefused) steps.say(KEY_REFUSED);
+    return linksExit({ dead: dead.length, unverified: unverified.length, keyRefused });
+  }
+  /** Ends without driving, still failing for what asking the links already found. */
+  const end = (why: string, otherwise: Exit) => {
+    const { lines, exit } = foundBefore(dead, keyRefused, otherwise);
+    [why, ...lines].forEach(steps.say);
+    return exit;
+  };
+  const alive = urls.filter(url => !dead.some(one => one.url === url));
+  if (!alive.length) return end('Every link is dead, so nothing was deployed.', EXIT.failed);
+  const cap = afterCap(await steps.cap());
+  if (stopped) return end('Stopped before any link was driven.', EXIT.couldNotRun);
+  if (!cap.run) return end(cap.why, cap.exit);
+
+  const { lines, exit } = summarize(LINKS, await steps.drive(alive), dead, keyRefused);
+  steps.say(`\nDaily check\n${lines.join('\n')}`);
   return exit;
 }
 
-try {
-  process.exitCode = await main();
-} catch (error) {
-  console.error(`Could not run: ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = EXIT.couldNotRun;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // live-check deletes what it made when it is told to stop, so wait for it.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => {
+      stopped = true;
+      child?.kill(signal);
+    });
+  }
+  try {
+    process.exitCode = await dailyCheck(process.argv.slice(2));
+  } catch (error) {
+    console.error(`Could not run: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = EXIT.couldNotRun;
+  }
 }

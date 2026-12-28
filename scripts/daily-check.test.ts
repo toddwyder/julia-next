@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { askLinks } from './daily-check-links.ts';
+import { dailyCheck, type Steps } from './daily-check.ts';
 import { afterCap, EXIT, isGone, judge, linksExit, LINKS, summarize, type Link } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
@@ -104,4 +105,39 @@ test('links nobody could verify do not pass', () => {
   assert.equal(linksExit({ dead: 0, unverified: 0, keyRefused: false }), EXIT.passed);
   assert.equal(linksExit({ dead: 1, unverified: 1, keyRefused: false }), EXIT.failed);
   assert.equal(linksExit({ dead: 0, unverified: 2, keyRefused: true }), EXIT.failed);
+});
+
+/** The check run on what asking the links found, a deployment count and a finished run, all given as values. */
+async function checked(args: string[], found: Partial<Awaited<ReturnType<Steps['askLinks']>>>, cap: number) {
+  const said: string[] = [];
+  const exit = await dailyCheck(args, {
+    askLinks: async () => ({ dead: [], unverified: [], keyRefused: false, ...found }),
+    cap: async () => cap,
+    drive: async () => null,
+    say: line => void said.push(line),
+  });
+  return { exit, said: said.join('\n') };
+}
+
+test('a skipped run still fails for a dead link and a refused key, and says both', async () => {
+  const gone = { url: LINKS[0].url, why: 'reader=page-404 archive=no-copy' };
+  for (const cap of [4, 2]) {
+    const { exit, said } = await checked([], { dead: [gone], keyRefused: true }, cap);
+    assert.equal(exit, EXIT.failed);
+    assert.match(said, /No link was driven[\s\S]*DEAD LINK[\s\S]*refused Julia’s key/);
+  }
+  assert.equal((await checked([], {}, 4)).exit, EXIT.skipped);
+});
+
+test('the command asked for the links alone ends as what it found says', async () => {
+  const one = { url: LINKS[0].url, why: 'the site answered "blocked"' };
+  assert.equal((await checked(['--links-only'], {}, 0)).exit, EXIT.passed);
+  assert.equal((await checked(['--links-only'], { unverified: [one] }, 0)).exit, EXIT.couldNotRun);
+  assert.equal((await checked(['--links-only'], { keyRefused: true }, 0)).exit, EXIT.failed);
+});
+
+test('a run that wrote no report still says what was found before it', () => {
+  const { lines, exit } = summarize(links, null, [{ url: 'https://b.test/2', why: 'gone' }], true);
+  assert.equal(exit, EXIT.notCleanedUp);
+  assert.match(lines.join('\n'), /DEAD LINK[\s\S]*refused Julia’s key/);
 });

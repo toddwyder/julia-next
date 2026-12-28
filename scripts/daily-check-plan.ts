@@ -22,8 +22,8 @@ export type Exit = (typeof EXIT)[keyof typeof EXIT];
 /** Whether `pnpm vercel-cap`'s exit code allows a run; otherwise what the run ends with. */
 export function afterCap(code: number | null): { run: true } | { run: false; exit: Exit; why: string } {
   if (code === 0 || code === 3) return { run: true };
-  if (code === 4) return { run: false, exit: EXIT.skipped, why: 'Skipped: Vercel’s daily deployment limit is nearly full. No link was checked.' };
-  return { run: false, exit: EXIT.couldNotRun, why: 'Could not run: the Vercel deployment count could not be read. No link was checked.' };
+  if (code === 4) return { run: false, exit: EXIT.skipped, why: 'Skipped: Vercel’s daily deployment limit is nearly full. No link was driven.' };
+  return { run: false, exit: EXIT.couldNotRun, why: 'Could not run: the Vercel deployment count could not be read. No link was driven.' };
 }
 
 /** A link whose page is gone, and what said so. */
@@ -50,11 +50,21 @@ export const linksExit = ({ dead, unverified, keyRefused }: { dead: number; unve
 
 const firstLine = (text: string) => text.split('\n')[0];
 
+const deadLines = (note: string, { url, why }: Dead) =>
+  [`FAILED  ${url}${note}`, `        why: DEAD LINK, the page is not found (${why}). Put a live recipe link in scripts/daily-check-plan.ts.`];
+
+/** What asking the links found wrong, for a run that goes no further: the lines, and the exit it ends with. */
+export function foundBefore(dead: readonly Dead[], keyRefused: boolean, otherwise: Exit): { lines: string[]; exit: Exit } {
+  const lines = [...dead.flatMap(one => deadLines('', one)), ...(keyRefused ? [KEY_REFUSED] : [])];
+  return { lines, exit: lines.length ? EXIT.failed : otherwise };
+}
+
 /** `run` is null when live-check ended without writing what happened. */
 export function summarize(links: readonly Link[], run: RunReport | null, dead: readonly Dead[] = [], keyRefused = false): { lines: string[]; exit: Exit } {
   if (!run) {
     return {
-      lines: ['Could not run: live-check ended without a report; its output above says why.', 'If it was killed, run: pnpm live-check --cleanup'],
+      // Something may be left behind, which matters more than what was found before the run.
+      lines: ['Could not run: live-check ended without a report; its output above says why.', 'If it was killed, run: pnpm live-check --cleanup', ...foundBefore(dead, keyRefused, EXIT.notCleanedUp).lines],
       exit: EXIT.notCleanedUp,
     };
   }
@@ -67,7 +77,7 @@ export function summarize(links: readonly Link[], run: RunReport | null, dead: r
     const gone = dead.find(one => one.url === url);
     if (gone) {
       failed += 1;
-      lines.push(`FAILED  ${url}${note}`, `        why: DEAD LINK, the page is not found (${gone.why}). Put a live recipe link in scripts/daily-check-plan.ts.`);
+      lines.push(...deadLines(note, gone));
     } else if (!journey) {
       unchecked += 1;
       lines.push(`NOT CHECKED  ${url}${note}`);

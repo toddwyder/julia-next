@@ -2,10 +2,15 @@ import { registerHooks } from 'node:module';
 import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { householdEmulator, STRANGER, type Person } from '../../../lib/household-emulator.ts';
+import { householdEmulator, STRANGER, TODD, type Person } from '../../../lib/household-emulator.ts';
 
-// Next's bundler finds this import without its extension; plain Node does not.
-registerHooks({ resolve: (name, context, next) => next(name === 'next/server' ? 'next/server.js' : name, context) });
+// What the route leaves to be done after its answer. Next runs it inside a request of its own
+// server; a route called directly has none, so the work is collected here and run by the test.
+const left: (() => Promise<unknown>)[] = [];
+Object.assign(globalThis, { juliaAfter: left });
+registerHooks({ resolve: (name, context, next) => name === 'next/server'
+  ? { url: 'data:text/javascript,export const after = work => globalThis.juliaAfter.push(work);', shortCircuit: true }
+  : next(name, context) });
 
 // The route reads the emulators' address as it loads, so they start first.
 const household = await householdEmulator();
@@ -34,4 +39,16 @@ test('only a member of the household may have a page read', async t => {
   const send = (headers = {}) => POST(new Request('http://julia.example/api/recipe-import', { method: 'POST', body: JSON.stringify({ url: 'https://kitchen.example/', html: '<h1>Soup</h1>' }), headers }));
   assert.equal((await send()).status, 401);
   assert.equal((await send({ authorization: `Bearer ${signedInAs(STRANGER)}` })).status, 403);
+});
+
+test('every import leaves its record to be made after the answer', async t => {
+  setEnv(t, { JULIA_PREVIEW_DEMO: undefined, VERCEL_ENV: undefined, AXIOM_TOKEN: undefined, AXIOM_DATASET: undefined });
+  const lines: string[] = [];
+  t.mock.method(console, 'info', (line: string) => void lines.push(line));
+  const page = `<script type="application/ld+json">${JSON.stringify({ '@type': 'Recipe', name: 'Lantern Bean Stew', recipeIngredient: ['2 cups beans'], recipeInstructions: ['Simmer.'] })}</script>`;
+  const response = await POST(new Request('http://julia.example/api/recipe-import', { method: 'POST', body: JSON.stringify({ url: 'https://kitchen.example/stew', html: page }), headers: { authorization: `Bearer ${signedInAs(TODD)}` } }));
+  assert.equal(response.status, 200);
+  for (const work of left.splice(0)) await work();
+  const [logged] = lines.filter(line => line.includes('julia-next.recipe-import')).map(line => JSON.parse(line));
+  assert.deepEqual([logged.outcome, logged.via, logged.ingredients], ['recipe', 'browser', 1]);
 });
