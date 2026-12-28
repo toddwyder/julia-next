@@ -126,6 +126,27 @@ for (const [what, reason, spoil] of keptBuilds) {
   });
 }
 
+test('builds of a review worktree are kept while a pull request holding its commit is open', t => {
+  const f = extras(t);
+  const { tree } = built(f);
+  const review = f.review('reviewing', 'done');
+  write(join(review, 'node_modules', 'x'));
+  f.pulls.push({ number: 9, headRefName: 'again', headRefOid: head(tree), state: 'OPEN', isCrossRepository: false });
+  const result = f.run();
+  assert.equal(existsSync(join(review, 'node_modules')), true);
+  says(result.refused, join(review, 'node_modules'), /PR #9 is open/);
+});
+
+test('a temp file with something mounted on it is left alone', t => {
+  const f = extras(t);
+  const file = join(f.tmp, 'julia-mounted.log');
+  write(file);
+  age(file, 100);
+  const result = f.run({ ...f.config, mounts: () => ['/', file] });
+  assert.equal(existsSync(file), true);
+  says(result.needsHuman, file, /mounted/);
+});
+
 test('builds are kept while a process is in the worktree', async t => {
   const f = extras(t);
   const { tree, builds } = built(f);
@@ -309,7 +330,9 @@ test('a sealed folder stays when young, when held, or when it is not that test\'
   const young = sealed(f, t, 71, 'backup-unit-young');
   const held = sealed(f, t, 100, 'backup-unit-held');
   const unknown = sealed(f, t, 100, 'sealed-by-someone');
-  const result = f.run(holding(f.config, await running(t, f.base, held)));
+  const config = holding(f.config, await running(t, f.base, held));
+  assert.deepEqual(plan(config).targets, [], 'none of them is even listed for removal');
+  const result = f.run(config);
   assert.deepEqual(there(young, held, unknown), [true, true, true]);
   assert.equal(statSync(unknown).mode & 0o777, 0o300);
   says(result.needsHuman, held, /command line names it/);
