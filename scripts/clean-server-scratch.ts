@@ -9,7 +9,7 @@
 //   T3 provider logs  after 7 days
 //   git's record of a worktree whose folder is gone
 //   `pnpm store prune`, once a week
-import { chmodSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { age, encodePath, isJuliaSession, isRebuildable, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
@@ -17,6 +17,7 @@ import {
   entries, git, githubProof, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
   QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
+import { openFolders } from './open-folders.ts';
 
 const HOUR = 3_600_000;
 export const TEMP_IDLE = 24 * HOUR;
@@ -49,8 +50,17 @@ export const isOthersScratch = (name: string) => /moneypenny|^mon-?\d/i.test(nam
 
 export const isProviderLog = (name: string) => /^events\..+\.log(\.\d+)?$/.test(name);
 
-/** The test `scripts/backup.test.ts` leaves a folder it has made unreadable when it is killed. */
-export const isSealedLeftover = (name: string) => name.startsWith('backup-unit-');
+/** Folders of the tests that shut a folder on purpose, which a killed run can leave shut. */
+export const isShutByTests = (name: string) => /^(backup-unit|sealed|hang)-/.test(name);
+
+/** Whether a folder at or under `path` cannot be listed. */
+function holdsShut(path: string): boolean {
+  try {
+    return readdirSync(path, { withFileTypes: true }).some(entry => entry.isDirectory() && holdsShut(join(path, entry.name)));
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EACCES';
+  }
+}
 
 /** Whether a command line is pnpm changing what is installed, during which the store must stay. */
 export function isInstalling(command: string): boolean {
@@ -178,7 +188,7 @@ function listScratch(config: Config, result: Plan, processes: Holdings) {
         mention(config, path, 'scratch folder, another project\'s', result);
         continue;
       }
-      if (isSealedLeftover(name) && info.uid === process.getuid!() && (info.mode & 0o700) !== 0o700) {
+      if (isShutByTests(name) && info.uid === process.getuid!() && holdsShut(path)) {
         offerSealed(config, result, processes, path, root);
         continue;
       }
@@ -197,11 +207,11 @@ function offerSealed(config: Config, result: Plan, processes: Holdings, path: st
     return;
   }
   result.targets.push({
-    path, bytes: 0, age: age(idle), why: 'left unreadable by a killed backup test; opened, then removed',
+    path, bytes: 0, age: age(idle), why: 'left unreadable by a killed test run; opened, then removed',
     remove: () => {
       const info = lstat(config, path);
       if (!info.isDirectory() || info.uid !== process.getuid!()) return 'it was replaced while being checked';
-      chmodSync(path, 0o700);
+      openFolders(path);
       const last = judge(config, path, root, SCRATCH_IDLE, holdings(config));
       if (last.skip) return 'it changed since it was listed';
       return last.doubt ?? removeAside(config, path, last.identity);

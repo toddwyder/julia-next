@@ -325,11 +325,23 @@ test('a folder a killed backup test left unreadable is listed without writing, t
   assert.equal(existsSync(path), false);
 });
 
+test('a shut folder further down a test folder is opened and removed too', t => {
+  const f = extras(t);
+  const top = join(f.scratch, 'sealed-nested');
+  const inner = join(top, 'scratch', 'backup-unit-a');
+  mkdirSync(inner, { recursive: true });
+  age(top, 100);
+  chmodSync(inner, 0o300);
+  const result = f.run();
+  assert.deepEqual(result.needsHuman, []);
+  assert.equal(existsSync(top), false);
+});
+
 test('a sealed folder stays when young, when held, or when it is not that test\'s', async t => {
   const f = extras(t);
   const young = sealed(f, t, 71, 'backup-unit-young');
   const held = sealed(f, t, 100, 'backup-unit-held');
-  const unknown = sealed(f, t, 100, 'sealed-by-someone');
+  const unknown = sealed(f, t, 100, 'shut-by-someone');
   const config = holding(f.config, await running(t, f.base, held));
   assert.deepEqual(plan(config).targets, [], 'none of them is even listed for removal');
   const result = f.run(config);

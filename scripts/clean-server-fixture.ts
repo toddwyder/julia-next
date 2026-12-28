@@ -1,12 +1,13 @@
 // Real folders and git repositories for the cleaner's tests. GitHub and the processes to look at are
 // plain data. The one stand-in for a whole disk: everything sits under one folder in the scratch folder.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 
 import { sessionPrefixes, type Pull } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
+import { openFolders } from './open-folders.ts';
 import { scratchDir, SHARED_DISK } from './scratch-dir.mjs';
 
 const identity = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -29,19 +30,11 @@ export function age(path: string | Buffer, hours = 100) {
   lutimesSync(path, at, at);
 }
 
-/** Names as bytes, since a case may make one that is not UTF-8. */
-function openAll(folder: Buffer) {
-  chmodSync(folder, 0o700);
-  for (const entry of readdirSync(folder, { withFileTypes: true, encoding: 'buffer' })) {
-    if (entry.isDirectory()) openAll(Buffer.concat([folder, Buffer.from('/'), entry.name]));
-  }
-}
-
 export function fixture(t: TestContext) {
   mkdirSync(scratchDir, { recursive: true });
   const base = realpathSync(mkdtempSync(join(scratchDir, 'cs-test-')));
   // A case may shut a folder, which would stop the removal and every cleanup registered after it.
-  t.after(() => { openAll(Buffer.from(base)); rmSync(base, { recursive: true, force: true }); });
+  t.after(() => { openFolders(base); rmSync(base, { recursive: true, force: true }); });
   const main = join(base, 'main');
   const origin = join(base, 'origin.git');
   git(base, 'init', '-q', '-b', 'main', main);
