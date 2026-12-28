@@ -3,3 +3,4 @@
 # Only for files a tool requires as JavaScript; not for work that has not been converted yet.
 scripts/check-recipes-model.mjs named by the CI workflow; renaming needs a workflow edit
 scripts/check-branch-pr.mjs the workflow runs this file by name, and builders cannot push a workflow edit to rename it
+scripts/scratch-dir.mjs the owner's decision test backup.test.ts imports it by this name, and a decision test is not changed without them
