@@ -3,7 +3,8 @@
 //
 // Run it once a day. It checks `origin/main`. Before anything is deployed it asks each link for its
 // page: a link whose page is not found fails the run as a dead link and is not driven.
-// `pnpm daily-check --links-only` asks that alone, and ends 0 or 1.
+// A reader that refuses Julia’s key fails the run too. `pnpm daily-check --links-only` asks those two
+// things alone, and ends 0 or 1.
 //
 // All links share one preview; a run adds two to Vercel's daily deployment count (the push and the preview).
 //
@@ -20,8 +21,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { deadLinks, useReaderKey } from './daily-check-links.ts';
-import { afterCap, EXIT, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { askLinks, useReaderKey } from './daily-check-links.ts';
+import { afterCap, EXIT, KEY_REFUSED, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -48,11 +49,12 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
 
 async function main(): Promise<Exit> {
   await useReaderKey();
-  const dead = await deadLinks(LINKS.map(link => link.url));
+  const { dead, keyRefused } = await askLinks(LINKS.map(link => link.url));
   for (const { url, why } of dead) console.log(`DEAD LINK  ${url} (${why})`);
   if (process.argv.includes('--links-only')) {
     console.log(`${dead.length} of ${LINKS.length} links are dead.`);
-    return dead.length ? EXIT.failed : EXIT.passed;
+    if (keyRefused) console.log(KEY_REFUSED);
+    return dead.length || keyRefused ? EXIT.failed : EXIT.passed;
   }
   const alive = LINKS.map(link => link.url).filter(url => !dead.some(one => one.url === url));
   if (!alive.length) {
@@ -79,7 +81,7 @@ async function main(): Promise<Exit> {
   const first = report?.journeys[0];
   if (first) await rmdir(dirname(first.shots)).catch(() => {});
 
-  const { lines, exit } = summarize(LINKS, report, dead);
+  const { lines, exit } = summarize(LINKS, report, dead, keyRefused);
   console.log(`\nDaily check\n${lines.join('\n')}`);
   return exit;
 }

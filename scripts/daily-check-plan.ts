@@ -36,10 +36,12 @@ export type Dead = { url: string; why: string };
 export const isGone = ({ status, tried }: { status: string; tried?: string }) =>
   status === 'not-found' || /\breader=page-4(?:04|10)\b/.test(tried ?? '');
 
+export const KEY_REFUSED = 'The reader service refused Julia’s key (out of credit, or a wrong key), so sites that refuse Julia may not import. Add credit at jina.ai or replace JINA_API_KEY.';
+
 const firstLine = (text: string) => text.split('\n')[0];
 
 /** `run` is null when live-check ended without writing what happened. */
-export function summarize(links: readonly Link[], run: RunReport | null, dead: readonly Dead[] = []): { lines: string[]; exit: Exit } {
+export function summarize(links: readonly Link[], run: RunReport | null, dead: readonly Dead[] = [], keyRefused = false): { lines: string[]; exit: Exit } {
   if (!run) {
     return {
       lines: ['Could not run: live-check ended without a report; its output above says why.', 'If it was killed, run: pnpm live-check --cleanup'],
@@ -72,8 +74,10 @@ export function summarize(links: readonly Link[], run: RunReport | null, dead: r
   if (run.production === 'unchecked' && !run.failure) lines.push('Production’s errors could not be checked.');
   if (run.cleanup.length) lines.push('Cleanup is NOT complete, run: pnpm live-check --cleanup', ...run.cleanup.map(problem => `  ${problem}`));
 
+  if (keyRefused) lines.push(KEY_REFUSED);
+
   const exit = run.cleanup.length ? EXIT.notCleanedUp
-    : failed || run.production === 'errors' ? EXIT.failed
+    : failed || keyRefused || run.production === 'errors' ? EXIT.failed
       : run.failure || unchecked || run.production === 'unchecked' ? EXIT.couldNotRun
         : EXIT.passed;
   return { lines, exit };

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
-import { deadLinks } from './daily-check-links.ts';
+import { askLinks } from './daily-check-links.ts';
 import { afterCap, EXIT, isGone, LINKS, summarize, type Link } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
@@ -72,7 +72,7 @@ test('a link whose page is not found is dead, and a page that answers is not', a
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
   const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const dead = await deadLinks([`${site}/here`, `${site}/gone`], { allowLocalPages: true });
+  const { dead } = await askLinks([`${site}/here`, `${site}/gone`], { allowLocalPages: true });
   assert.deepEqual(dead.map(one => one.url), [`${site}/gone`]);
 });
 
@@ -85,4 +85,10 @@ test('a dead link ends 1 and says to replace it, though it was never driven', ()
   const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1')] }, [{ url: 'https://b.test/2', why: 'reader=page-404 archive=no-copy' }]);
   assert.equal(exit, EXIT.failed);
   assert.match(lines.join('\n'), /FAILED {2}https:\/\/b\.test\/2.*\n\s+why: DEAD LINK.*page-404/);
+});
+
+test('a reader that refuses the key fails a run whose links all passed', () => {
+  const { lines, exit } = summarize(links, clean, [], true);
+  assert.equal(exit, EXIT.failed);
+  assert.match(lines.join('\n'), /refused Julia’s key/);
 });

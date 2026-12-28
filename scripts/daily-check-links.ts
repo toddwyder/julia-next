@@ -1,9 +1,10 @@
-// Asks each of the daily check's links for its page, the way Import does, and names the dead ones.
-// A link whose page is gone would otherwise read as a site that blocks Julia.
+// Asks each of the daily check's links for its page, the way Import does, and names the dead ones,
+// and says when the reader refuses Julia's key. Either would otherwise read as a site blocking Julia.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { fetchRecipePage } from '../lib/fetch-recipe-page.ts';
+import { readerKeyRefused } from '../lib/reader-key.ts';
 import { isGone, type Dead } from './daily-check-plan.ts';
 
 /** Without the key a refused site's "not found" may go unseen; the live run then has to say it. */
@@ -17,11 +18,13 @@ export async function useReaderKey(): Promise<void> {
   }
 }
 
-export async function deadLinks(links: readonly string[], options?: Parameters<typeof fetchRecipePage>[1]): Promise<Dead[]> {
+export async function askLinks(links: readonly string[], options?: Parameters<typeof fetchRecipePage>[1]): Promise<{ dead: Dead[]; keyRefused: boolean }> {
   const dead: Dead[] = [];
+  let keyRefused = false;
   for (const url of links) {
     const result = await fetchRecipePage(url, options);
+    keyRefused ||= readerKeyRefused(result.tried);
     if (isGone(result)) dead.push({ url, why: result.tried ?? 'the site answered "not found"' });
   }
-  return dead;
+  return { dead, keyRefused };
 }
