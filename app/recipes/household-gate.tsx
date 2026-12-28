@@ -1,34 +1,46 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { doc, onSnapshot, type Firestore } from 'firebase/firestore';
 
 import { household } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
-import { moveBrowserRecipes } from '../../lib/recipes';
+import { LIBRARY_KEY, moveBrowserRecipes } from '../../lib/recipes';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
 
-const Household = createContext(null);
+const Household = createContext<{ db: Firestore; user: User } | null>(null);
 
-/** @returns {{ db: import('firebase/firestore').Firestore, user: import('firebase/auth').User }} */
 export function useHousehold() {
-  return useContext(Household);
+  return useContext(Household)!;
 }
 
-// The recipe screens open only for a Google account on the household list.
-// Reading household/members is the check: firestore.rules lets only a member
-// read it, so a refused read means this account is not in the household.
-export default function HouseholdGate({ children }) {
-  const [state, setState] = useState({ status: 'loading' });
+type GateState =
+  | { status: 'loading' }
+  | { status: 'checking' }
+  | { status: 'waiting' }
+  | { status: 'signed-out'; error?: string }
+  | { status: 'turned-away'; email: string | null }
+  | { status: 'unreachable'; error: string }
+  | { status: 'member'; db: Firestore; user: User; moveError: string };
+
+// The recipe and shopping screens open only for a Google account on the household
+// list. Reading household/members is the check: firestore.rules lets only a member
+// read it, so a refused read means this account is not in the household. The copy
+// this device kept opens the screens at once, with no signal too, and the server's
+// answer follows. Only that refusal signs anyone out.
+export default function HouseholdGate({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<GateState>({ status: 'loading' });
   const signingIn = useRef(false);
 
   useEffect(() => {
     if (!FIREBASE_WEB_CONFIG) return;
     const { auth, db } = household();
-    return onAuthStateChanged(auth, async user => {
+    let stopMembers = () => {};
+    const stopAuth = onAuthStateChanged(auth, user => {
+      stopMembers();
       if (!user) {
         setState(current => (current.status === 'turned-away' ? current : { status: 'signed-out' }));
         return;
@@ -36,9 +48,36 @@ export default function HouseholdGate({ children }) {
       const freshSignIn = signingIn.current;
       signingIn.current = false;
       setState({ status: 'checking' });
-      try {
-        await getDoc(doc(db, 'household', 'members'));
-      } catch (thrown) {
+      let current = true;
+      let opened = false;
+      let confirmed = false;
+      let moveError = '';
+      const open = () => {
+        opened = true;
+        setState({ status: 'member', db, user, moveError });
+      };
+      const stop = onSnapshot(doc(db, 'household', 'members'), { includeMetadataChanges: true }, async snapshot => {
+        const listed = snapshot.data()?.emails?.includes(user.email);
+        const { fromCache } = snapshot.metadata;
+        if (fromCache) {
+          if (opened) return;
+          // Recipes still in this browser join the library before it is read, unless there is no signal.
+          if (listed && !(navigator.onLine && window.localStorage.getItem(LIBRARY_KEY) !== null)) open();
+          else if (!listed) setState({ status: 'waiting' });
+          return;
+        }
+        if (confirmed || !listed) return;
+        confirmed = true;
+        if (freshSignIn) reportRecipeEvent(user, { action: 'sign-in', outcome: 'ok' });
+        try {
+          const count = await moveBrowserRecipes(db, window.localStorage);
+          if (count > 0) reportRecipeEvent(user, { action: 'move', outcome: 'ok', count });
+        } catch (thrown) {
+          reportRecipeEvent(user, { action: 'move', outcome: 'failed', code: errorCode(thrown) });
+          moveError = 'Some recipes saved in this browser could not join the library yet. Julia will try again next time.';
+        }
+        if (current) open();
+      }, async thrown => {
         if (errorCode(thrown) === 'permission-denied') {
           reportRecipeEvent(user, { action: 'sign-in', outcome: 'turned-away' });
           setState({ status: 'turned-away', email: user.email });
@@ -46,21 +85,17 @@ export default function HouseholdGate({ children }) {
           return;
         }
         reportRecipeEvent(user, { action: 'sign-in', outcome: 'failed', code: errorCode(thrown) });
-        setState({ status: 'signed-out', error: 'Julia could not reach the recipe library. Check the connection and sign in again.' });
-        await signOut(auth);
-        return;
-      }
-      if (freshSignIn) reportRecipeEvent(user, { action: 'sign-in', outcome: 'ok' });
-      let moveError = '';
-      try {
-        const count = await moveBrowserRecipes(db, window.localStorage);
-        if (count > 0) reportRecipeEvent(user, { action: 'move', outcome: 'ok', count });
-      } catch (thrown) {
-        reportRecipeEvent(user, { action: 'move', outcome: 'failed', code: errorCode(thrown) });
-        moveError = 'Some recipes saved in this browser could not join the library yet. Julia will try again next time.';
-      }
-      setState({ status: 'member', db, user, moveError });
+        if (!opened) setState({ status: 'unreachable', error: 'Julia could not reach the household library. Check the connection and reload.' });
+      });
+      stopMembers = () => {
+        current = false;
+        stop();
+      };
     });
+    return () => {
+      stopMembers();
+      stopAuth();
+    };
   }, []);
 
   async function signIn() {
@@ -74,7 +109,7 @@ export default function HouseholdGate({ children }) {
     }
   }
 
-  async function signInAsTestUser(email, password) {
+  async function signInAsTestUser(email: string, password: string) {
     signingIn.current = true;
     setState({ status: 'checking' });
     try {
@@ -112,6 +147,22 @@ export default function HouseholdGate({ children }) {
     );
   }
 
+  if (state.status === 'waiting' || state.status === 'unreachable') {
+    return (
+      <main className={`vintage-column ${styles.page}`}>
+        <div className={styles.stack}>
+          <h1 className={styles.title}>The Household Library</h1>
+          <p className={styles.error} role="alert">
+            {state.status === 'waiting'
+              ? 'No signal. Julia opens on this phone once it has been online here.'
+              : state.error}
+          </p>
+          <div><button type="button" className={styles.typewriter} onClick={() => signOut(household().auth)}>Sign out</button></div>
+        </div>
+      </main>
+    );
+  }
+
   if (state.status === 'loading' || state.status === 'checking') {
     return (
       <main className={`vintage-column ${styles.page}`}>
@@ -134,7 +185,7 @@ export default function HouseholdGate({ children }) {
             )
             : <p className={styles.emptyHeading}>The recipe library is private to the household.</p>}
         </div>
-        {state.error ? <p className={styles.error} role="alert">{state.error}</p> : null}
+        {state.status === 'signed-out' && state.error ? <p className={styles.error} role="alert">{state.error}</p> : null}
         {ON_PROOF_PROJECT
           ? <ProofSignIn onSignIn={signInAsTestUser} />
           : (

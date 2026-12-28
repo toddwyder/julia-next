@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import KeepOffline from './keep-offline';
 import vintage from './layout.module.css';
 import styles from './apothecary.module.css';
 
@@ -15,7 +16,7 @@ const destinations: Destination[] = [
   { label: 'Lab' },
   { label: 'Menus' },
   { label: 'Prep List' },
-  { label: 'Shopping List' },
+  { label: 'Shopping List', href: '/shopping', covers: path => path === '/shopping' },
   { label: 'Settings', href: '/settings', covers: path => path === '/settings' || path.startsWith('/settings/') || path === '/icons-todo' },
 ];
 
@@ -34,13 +35,14 @@ export default function SiteNav({ children }: { children: ReactNode }) {
   const current = destinations.find(destination => destination.covers?.(pathname));
   if (!current) return (
     <>
+      {pathname === '/' ? <KeepOffline /> : null}
       <header className={`vintage-column ${vintage.masthead}`}>
         <Link href="/" className={vintage.logo}><Image src="/assets/vintage-logo.png" alt="Julia" width={144} height={70} priority /></Link>
         <p className={vintage.cookbook}>❧ The Julia Cookbook ☙</p>
         <p className={vintage.established}>established 1961</p>
         <span className={vintage.flourish} aria-hidden="true" />
       </header>
-      <div className="vintage-column"><nav aria-label="Main" className={vintage.nav}><Link href="/recipes" className={vintage.tab}>Library</Link></nav></div>
+      <div className="vintage-column"><nav aria-label="Main" className={vintage.nav}><Link href="/recipes" className={vintage.tab}>Library</Link><Link href="/shopping" className={vintage.tab}>Shopping List</Link></nav></div>
       {children}
     </>
   );
