@@ -50,6 +50,8 @@ const mixed = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value);
 const random = (value: string) => mixed(value) && entropy(value) >= 3.5;
 // "process.env.API_KEY" and "usage.inputTokens" are code that reads a value, not the value.
 const propertyRead = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+\.?$/;
+// The words documentation puts where a password goes.
+const placeholder = /^(?:(?:your[-_]?)?(?:password|passwd|pass|secret)|x+|\*+|\.+)$/i;
 
 // A prefix only counts at the start of a word, so "task-..." is not an "sk-" key.
 const prefixed = (id: string, body: string, accepts?: Rule['accepts']): Rule =>
@@ -75,12 +77,12 @@ export const RULES: Rule[] = [
   prefixed('1password-token', 'ops_eyJ[A-Za-z0-9+/=_-]{40,}'),
   { id: 'ifttt-key', pattern: /maker\.ifttt\.com\/(?:trigger\/[^/\s"']+\/(?:json\/)?with\/key|use)\/([A-Za-z0-9_-]{16,})/g },
   prefixed('jwt', 'eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{20,}'),
-  { id: 'password-in-url', pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^/\s:@"'`]+:([^/\s:@"'`${}<>]{8,})@/g, accepts: mixed },
+  { id: 'password-in-url', pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^/\s:@"'`]*:([^/\s:@"'`${}<>]{3,})@[A-Za-z0-9[]/g, accepts: value => !placeholder.test(value) },
   // Secrets with no prefix of their own (a Vercel or IFTTT key in an env file): a random-looking
-  // value given to a name that says it is secret.
+  // value given to a name that says it is secret, or that holds a connection string.
   {
     id: 'assigned-secret',
-    pattern: /(?:secret|token|passwd|password|api[_-]?key|private[_-]?key|access[_-]?key|credential|webhook[_-]?key|ifttt[_-]?key)[A-Za-z0-9_-]{0,30}["'`]?\s{0,8}(?::|=|=>)\s{0,8}["'`]?([A-Za-z0-9+/_=.-]{16,200})/gi,
+    pattern: /(?:secret|token|passwd|password|api[_-]?key|private[_-]?key|access[_-]?key|credential|webhook[_-]?key|ifttt[_-]?key|database|_url)[A-Za-z0-9_-]{0,30}["'`]?\s{0,8}(?::|=|=>)\s{0,8}["'`]?([A-Za-z0-9+/_=.-]{16,200})/gi,
     accepts: value => random(value) && !propertyRead.test(value),
   },
 ];

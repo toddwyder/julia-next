@@ -64,6 +64,23 @@ for (const [rule, text, secret] of FAKES) {
   });
 }
 
+test('a password in a connection string is found with or without digits', () => {
+  const letters = joined('correct', 'horsebattery');
+  for (const line of [
+    `DATABASE_URL=postgres://julia:${letters}@db.internal:5432/recipes`,
+    `redis://:${letters}@cache.internal`,
+    `amqp://julia:${letters.slice(0, 6)}@queue.internal`,
+  ]) {
+    assert.deepEqual(findSecrets(line, '.env').map(finding => finding.rule), ['password-in-url'], line.slice(0, 16));
+  }
+});
+
+test('a random value given to a database or URL name is found', () => {
+  for (const name of ['DATABASE_URL', 'PROD_DATABASE', 'DEPLOY_HOOK_URL']) {
+    assert.deepEqual(findSecrets(`${name}=${noise(32)}`, '.env').map(finding => finding.rule), ['assigned-secret'], name);
+  }
+});
+
 test('names, code and prose about secrets are not secrets', () => {
   const harmless = [
     'const token = process.env.SENTRY_AUTH_TOKEN;',
@@ -71,6 +88,9 @@ test('names, code and prose about secrets are not secrets', () => {
     'API_KEY=your-api-key-goes-here',
     `a key begins with ${marker('')} and ends with a footer`,
     'https://user:password@example.com',
+    'postgres://julia:${PASSWORD}@db.internal/recipes',
+    'DATABASE_URL=postgres://localhost:5432/recipes',
+    'BASE_URL=https://julia.example.com/recipes/42',
     `https://github.com/o/r/commit/${hex(40)}`,
     'run the task-runner-with-a-very-long-name-2 now',
   ];
