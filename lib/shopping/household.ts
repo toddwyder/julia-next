@@ -1,4 +1,5 @@
-// The household's shopping list: one Firestore document per item at shopping/{id}. Plain writes,
+// The household's shopping list: one Firestore document per item at shopping/{id} (the test
+// household's at testShopping/{id}). Plain writes,
 // never transactions, which fail offline; Firestore queues these and sends them later.
 import { collection, deleteDoc, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
@@ -13,14 +14,14 @@ let checking = false;
  * Reports the changes of an earlier page that the household refused. Waits, with no signal
  * too, until the queued writes have been answered.
  */
-export async function checkUnsent(db: Firestore, store: Storage, uid: string, report: ShoppingSource['report']) {
+export async function checkUnsent(db: Firestore, store: Storage, uid: string, report: ShoppingSource['report'], from = 'shopping') {
   if (checking || !leftovers(store, uid).length) return;
   checking = true;
   try {
     await waitForPendingWrites(db);
     const changes = leftovers(store, uid);
     const held = new Map(await Promise.all([...new Set(changes.map(change => change.id))].map(async id => {
-      const stored = (await getDocFromServer(doc(db, 'shopping', id))).data();
+      const stored = (await getDocFromServer(doc(db, from, id))).data();
       return [id, stored ? { done: Boolean(stored.done) } : null] as const;
     })));
     forgetChanges(store, changes);
@@ -35,8 +36,8 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
   }
 }
 
-export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report']): ShoppingSource {
-  const at = (id: string) => doc(db, 'shopping', id);
+export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping'): ShoppingSource {
+  const at = (id: string) => doc(db, from, id);
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
   const told = (op: Op, id: string, write: () => Promise<void>) =>
     tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown));
@@ -45,7 +46,7 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
     shared: true,
     report,
     subscribe: listener => onSnapshot(
-      collection(db, 'shopping'),
+      collection(db, from),
       { includeMetadataChanges: true },
       snapshot => listener.items(snapshot.docs.map(stored => stored.data()).filter(isShoppingItem), snapshot.metadata.fromCache),
       thrown => {

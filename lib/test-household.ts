@@ -1,0 +1,8 @@
+// The test household: the one password account `pnpm smoke` signs in as (scripts/smoke.ts), with
+// its own list and recipes. firestore.rules names the same address and keeps the two households apart.
+export const TEST_EMAIL = 'julia-smoke@julia-test.invalid';
+
+/** The collections that hold this account's household list and shopping list. */
+export const libraryFor = (email: unknown) => email === TEST_EMAIL
+  ? { members: 'testHousehold', shopping: 'testShopping' }
+  : { members: 'household', shopping: 'shopping' };
