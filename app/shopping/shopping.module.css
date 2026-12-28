@@ -41,3 +41,21 @@
   .heading { font-size: 34px; margin-top: 8px; }
   .toasts { bottom: calc(85px + env(safe-area-inset-bottom)); }
 }
+
+/* An amount sits at the end of its row. */
+.amount { margin-left: auto; text-align: right; }
+
+/* Which recipes a row came from, opened by its own button so that the row still ticks. */
+.sources { margin: 0 0 0.4rem 2.4rem; font-size: 0.9rem; }
+.sources button { min-height: 2.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.sources ul { margin: 0; padding-left: 1rem; }
+
+/* The checklist shown before a recipe's ingredients go on the list. */
+.checklist { max-height: 85vh; overflow-y: auto; text-align: left; }
+.checklist ul { list-style: none; margin: 0; padding: 0; }
+.checkLine { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.2rem 0; }
+.checkLine input { width: 1.5rem; height: 1.5rem; margin-top: 0.6rem; flex: none; }
+.checkText { flex: 1; min-height: 2.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.6rem; padding: 0.3rem 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.note { display: block; width: 100%; font-size: 0.85rem; }
+.sources li, .checklist li li { border: 0; }
+.remove { min-height: 44px; padding: 4px 16px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }

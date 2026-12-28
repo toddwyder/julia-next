@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import KeepOffline from '../keep-offline';
 import { newRecipeId as newId } from '../../lib/recipe-record.js';
-import { groupList, MAX_NAME, newItem, type ShoppingItem } from '../../lib/shopping/list';
+import { combine, groupList, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
+import Sources from './sources';
 import { useShoppingSource } from './shopping-provider';
 import styles from './shopping.module.css';
 
@@ -80,14 +81,17 @@ export default function ShoppingPage() {
     setTyped('');
   }
 
-  function tick(item: ShoppingItem) {
+  /** Ticks or un-ticks a row, and every item said in it. */
+  function tick(line: Line) {
     if (!source) return;
-    // Written at once, so a phone locked in the next moment still has it.
-    send(source.setDone(item, !item.done));
-    settle(item.id);
-    if (item.done) return;
-    setLingering(current => new Map(current).set(item.id, { ...item, done: true }));
-    timers.current.set(item.id, setTimeout(() => settle(item.id), UNDO_MILLISECONDS));
+    for (const item of line.items) {
+      // Written at once, so a phone locked in the next moment still has it.
+      send(source.setDone(item, !line.done));
+      settle(item.id);
+      if (line.done) continue;
+      setLingering(current => new Map(current).set(item.id, { ...item, done: true }));
+      timers.current.set(item.id, setTimeout(() => settle(item.id), UNDO_MILLISECONDS));
+    }
   }
 
   const list = items ?? [];
@@ -95,7 +99,8 @@ export default function ShoppingPage() {
   const shown = [...list, ...clearedElsewhere];
   const { aisles, done } = groupList(shown, new Set(lingering.keys()));
   const ticked = list.filter(item => item.done);
-  const undoable = shown.filter(item => item.done && lingering.has(item.id));
+  const undoable = combine(shown.filter(item => item.done && lingering.has(item.id)));
+  const tickedRows = combine(ticked).length;
 
   function clearCompleted() {
     dialog.current?.close();
@@ -107,12 +112,14 @@ export default function ShoppingPage() {
     field.current?.focus();
   }
 
-  const row = (item: ShoppingItem) => (
-    <li key={item.id}>
-      <label className={item.done ? `${styles.row} ${styles.ticked}` : styles.row}>
-        <input type="checkbox" checked={item.done} onChange={() => tick(item)} />
-        <span>{item.name}</span>
+  const row = (line: Line) => (
+    <li key={line.key}>
+      <label className={line.done ? `${styles.row} ${styles.ticked}` : styles.row}>
+        <input type="checkbox" checked={line.done} onChange={() => tick(line)} />
+        <span>{line.name}</span>
+        {line.amount ? <strong className={styles.amount}>{line.amount}</strong> : null}
       </label>
+      <Sources items={line.items} name={line.name} />
     </li>
   );
 
@@ -146,7 +153,7 @@ export default function ShoppingPage() {
       {aisles.map(aisle => (
         <section key={aisle.id} className={styles.aisle} aria-labelledby={`aisle-${aisle.id}`}>
           <h2 id={`aisle-${aisle.id}`}>{aisle.label}</h2>
-          <ul>{aisle.items.map(row)}</ul>
+          <ul>{aisle.lines.map(row)}</ul>
         </section>
       ))}
       {done.length ? (
@@ -160,17 +167,17 @@ export default function ShoppingPage() {
       ) : null}
       <dialog ref={dialog} className={styles.dialog} aria-labelledby="clear-title">
         <h2 id="clear-title">Clear completed items?</h2>
-        <p>{ticked.length === 1 ? '1 ticked item' : `${ticked.length} ticked items`} will be removed from the list.</p>
+        <p>{tickedRows === 1 ? '1 ticked item' : `${tickedRows} ticked items`} will be removed from the list.</p>
         <div className={styles.choices}>
           <button type="button" onClick={() => dialog.current?.close()} autoFocus>Cancel</button>
           <button type="button" className={styles.confirm} onClick={clearCompleted}>Clear</button>
         </div>
       </dialog>
       <div className={styles.toasts} role="status">
-        {undoable.map(item => (
-          <div key={item.id} className={styles.toast}>
-            <span>Ticked off {item.name}</span>
-            <button type="button" aria-label={`Undo ticking ${item.name}`} onClick={() => tick(item)}>Undo</button>
+        {undoable.map(line => (
+          <div key={line.key} className={styles.toast}>
+            <span>Ticked off {line.name}</span>
+            <button type="button" aria-label={`Undo ticking ${line.name}`} onClick={() => tick(line)}>Undo</button>
           </div>
         ))}
       </div>

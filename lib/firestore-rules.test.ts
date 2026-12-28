@@ -178,6 +178,9 @@ test('the test account reads and writes its own list and recipes, and can empty 
   await assertSucceeds(setDoc(doc(db, 'testRecipes', 'r1'), recipe('r1')));
   await assertSucceeds(getDocs(collection(db, 'testShopping')));
   await assertSucceeds(deleteDoc(doc(db, 'testShopping', 'i1')));
+  await assertSucceeds(setDoc(doc(db, 'testStaples', 'p1'), { id: 'p1', name: 'Salt', createdAt: '2026-12-28T00:00:00.000Z' }));
+  await assertSucceeds(deleteDoc(doc(db, 'testStaples', 'p1')));
+  await assertFails(getDocs(collection(db, 'staples')));
   await assertSucceeds(deleteDoc(doc(db, 'testRecipes', 'r1')));
   await assertFails(getDocs(collection(household.as(SMOKE, { verified: false }), 'testShopping')));
 });
@@ -204,4 +207,28 @@ test('a household member sees nothing of the test household', async () => {
   await assertFails(getDocs(collection(db, 'testShopping')));
   await assertFails(getDocs(collection(db, 'testRecipes')));
   await assertFails(setDoc(doc(db, 'testShopping', 'i1'), item('i1')));
+});
+
+test('an item from a recipe may say which recipe and how much, and nothing half said', async () => {
+  const db = household.as(TODD);
+  const full = { recipeId: 'r1', recipe: 'Soup', amount: '2 cups', quantity: 2, unit: 'cups' };
+  await assertSucceeds(setDoc(doc(db, 'shopping', 'f'), item('f', full)));
+  await assertSucceeds(setDoc(doc(db, 'shopping', 'n'), item('n', { recipeId: 'r1', recipe: 'Soup' })));
+  for (const bad of [{ recipe: 'Soup' }, { recipeId: 'r1' }, { quantity: 2 }, { unit: 'cup' }, { ...full, quantity: -1 }, { ...full, quantity: '2' }, { ...full, amount: 'x'.repeat(201) }]) {
+    await assertFails(setDoc(doc(db, 'shopping', 'b'), item('b', bad)));
+  }
+  await assertFails(updateDoc(doc(db, 'shopping', 'f'), { amount: '9 cups' }));
+});
+
+test('members add and remove pantry staples, nobody else can, and the two households stay apart', async () => {
+  const staple = (id: string, extra = {}) => ({ id, name: 'Salt', createdAt: '2026-12-28T00:00:00.000Z', ...extra });
+  await assertSucceeds(setDoc(doc(household.as(TODD), 'staples', 's1'), staple('s1')));
+  await assertSucceeds(getDocs(collection(household.as(KATINA), 'staples')));
+  await assertFails(setDoc(doc(household.as(TODD), 'staples', 's2'), staple('s2', { name: '  ' })));
+  await assertFails(setDoc(doc(household.as(TODD), 'staples', 's2'), staple('other')));
+  await assertFails(updateDoc(doc(household.as(TODD), 'staples', 's1'), { name: 'Beer' }));
+  await assertFails(getDocs(collection(household.as(STRANGER), 'staples')));
+  await assertFails(deleteDoc(doc(household.as(STRANGER), 'staples', 's1')));
+  await assertFails(getDocs(collection(household.as(TODD), 'testStaples')));
+  await assertSucceeds(deleteDoc(doc(household.as(KATINA), 'staples', 's1')));
 });

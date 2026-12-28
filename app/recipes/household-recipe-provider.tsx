@@ -2,21 +2,38 @@
 
 import { useMemo, type ReactNode } from 'react';
 import type { User } from 'firebase/auth';
-import type { Firestore } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, orderBy, query, type Firestore } from 'firebase/firestore';
 import { getRecipe, listRecipes, saveRecipe } from '../../lib/recipes';
+import { libraryFor } from '../../lib/test-household';
 import { fromStoredRecipe } from '../../lib/recipe-display';
 import { updateRecipe } from '../../lib/recipe-update';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
+import HouseholdShoppingProvider from '../shopping/household-shopping-provider';
 import { useHousehold } from './household-gate';
 import { RecipeSource, type RecipeLibrary } from './recipe-provider';
+
+// The test household (lib/test-household.ts) reads recipes of its own; firestore.rules refuses it
+// the household's. Reading is all it does with them here: it cannot keep or edit one.
+async function readRecipes(db: Firestore, email: string | null) {
+  const from = libraryFor(email).recipes;
+  if (from === 'recipes') return listRecipes(db);
+  return (await getDocs(query(collection(db, from), orderBy('createdAt', 'desc')))).docs.map(stored => stored.data() as Awaited<ReturnType<typeof listRecipes>>[number]);
+}
+
+async function readRecipe(db: Firestore, email: string | null, id: string) {
+  const from = libraryFor(email).recipes;
+  if (from === 'recipes') return getRecipe(db, id);
+  const stored = await getDoc(doc(db, from, id));
+  return stored.exists() ? stored.data() as Awaited<ReturnType<typeof listRecipes>>[number] : null;
+}
 
 export default function HouseholdRecipeProvider({ children }: { children: ReactNode }) {
   const { db, user } = useHousehold() as unknown as { db: Firestore; user: User };
   const source = useMemo((): RecipeLibrary => ({
     scope: `household:${db.app.options.projectId}:${user.uid}`,
-    loadLibrary: async () => (await listRecipes(db)).map(fromStoredRecipe),
+    loadLibrary: async () => (await readRecipes(db, user.email)).map(fromStoredRecipe),
     loadRecipe: async id => {
-      const stored = await getRecipe(db, id);
+      const stored = await readRecipe(db, user.email, id);
       return stored ? fromStoredRecipe(stored) : null;
     },
     keepRecipe: async (id, fields) => {
@@ -41,5 +58,6 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
     importHeaders: async () => ({ Authorization: `Bearer ${await user.getIdToken()}` }),
     report: event => reportRecipeEvent(user, event),
   }), [db, user]);
-  return <RecipeSource.Provider value={source}>{children}</RecipeSource.Provider>;
+  // The recipe screens add to the shopping list, and Settings edits the pantry staples.
+  return <RecipeSource.Provider value={source}><HouseholdShoppingProvider>{children}</HouseholdShoppingProvider></RecipeSource.Provider>;
 }
