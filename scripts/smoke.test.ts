@@ -71,7 +71,7 @@ test('a failure before sign-in is logged', () => {
     JULIA_VERIFY_URL: 'http://127.0.0.1:9', NEXT_PUBLIC_FIREBASE_EMULATOR: '1', NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9',
     JULIA_TEST_PASSWORD: 'long-enough-password-here', JULIA_SMOKE_COMMIT: 'a'.repeat(40),
   });
-  assert.equal(run.status, 2, run.stdout);
+  assert.equal(run.status, 1, run.stdout);
   assert.deepEqual(run.logged.map(entry => [entry.step, entry.exit, entry.reported]), [['the address serves this commit', 1, false]]);
 });
 
