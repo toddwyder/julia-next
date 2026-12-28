@@ -106,6 +106,7 @@ function draftFrom(html: string, source: string): Draft | null {
 export function readBrowserPage({ url, html, jsonLd }: { url?: unknown; html?: unknown; jsonLd?: unknown }): PageResult {
   const source = webAddress(url);
   if (!source) return { status: 'bad-address' };
-  const draft = typeof html === 'string' ? draftFrom(asScripts(jsonLd) + html, source) : null;
+  // Recipe data alone is enough: a button whose page did not arrive still brings it.
+  const draft = draftFrom(asScripts(jsonLd) + (typeof html === 'string' ? html : ''), source);
   return draft ? { status: 'recipe', draft: { ...draft, source }, via: 'browser' } : { status: 'no-recipe' };
 }

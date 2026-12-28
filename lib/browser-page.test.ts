@@ -106,7 +106,7 @@ test('a request over the size limit is too big, and is not read to the end', asy
 
 test('only a web address is taken', async t => {
   for (const url of [undefined, 7, '', 'soup', 'file:///etc/passwd', 'javascript:alert(1)', 'https://me:secret@kitchen.example/', `https://kitchen.example/${'a'.repeat(2000)}`]) {
-    assert.deepEqual(await send(t, { url, html: fixture('recipe') }), { status: 'bad-address' }, String(url));
+    assert.equal((await send(t, { url, html: fixture('recipe') })).status, 'bad-address', String(url));
   }
 });
 

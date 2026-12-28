@@ -40,6 +40,6 @@ test('every way a press can end is an event the server takes, and only Julia’s
   const ends = ['review', 'already-kept', 'other-button', 'no-recipe', 'blocked', 'unreachable', 'timeout', 'not-found', 'not-a-page', 'bad-address', 'too-big', 'failed'];
   for (const end of ends) assert.deepEqual(parseRecipeEvent(clipEvent(end)), clipEvent(end), end);
   assert.deepEqual(ends.filter(end => clipEvent(end).outcome === 'failed'), ['failed']);
-  assert.equal(clipEvent('review', true).code, 'page-received');
+  assert.equal(clipEvent('review', { url: 'https://food.example/stew', html: '<h1>Stew</h1>' }).code, 'page-received');
   assert.equal(clipEvent('review').code, 'page-not-received');
 });
