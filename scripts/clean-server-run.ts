@@ -103,6 +103,7 @@ export function survey(config: Config, path: string, device: number, checkout = 
       reasons.add('another filesystem is mounted inside it');
       return;
     }
+    if (info.uid !== process.getuid!()) reasons.add('it holds a file of another user');
     if (!info.isDirectory()) return;
     const children = names(entry);
     const has = new Set(children.map(child => child.toString('latin1')));
@@ -190,7 +191,7 @@ function irrelevant(config: Config, proc: string, dir: string, uid: number, path
 }
 
 /** What one process holds, read once. `blind` is that some of it could not be read. */
-type Held = { pid: string; dir: string; uid: number | string; blind: boolean; held: [why: string, open: string | undefined][]; command: string };
+type Held = { pid: string; dir: string; uid: number | string; blind: boolean; held: [why: string, open: string | undefined][]; command: string; environment: string };
 export type Holdings = { proc: string; processes: Held[]; ours: string[]; unreadable: string[] };
 
 const named = (proc: string, pid: string, uid: number | string, why: string) => {
@@ -240,12 +241,19 @@ export function holdings(config: Config): Holdings {
       ['it runs a program inside', link('exe')],
       ...(attempt(() => readdirSync(`${dir}/fd`)) ?? []).map((fd): [string, string | undefined] => ['it has a file inside open', link(`fd/${fd}`)]),
     ];
+    // A folder a process was only told of, as by TMPDIR, is one it may be about to write to.
+    const environment = attempt(() => readFileSync(`${dir}/environ`, 'latin1')) ?? '';
+    for (const variable of environment.split('\0')) {
+      for (const value of variable.slice(variable.indexOf('=') + 1).split(':')) {
+        if (value.startsWith('/')) held.push(['its environment names it', value]);
+      }
+    }
     for (const line of (attempt(() => readFileSync(`${dir}/maps`, 'latin1')) ?? '').split('\n')) {
       const at = line.indexOf('/');
       if (at >= 0) held.push(['it has a file inside mapped', decodeOctal(line.slice(at))]);
     }
     const command = attempt(() => readFileSync(`${dir}/cmdline`, 'latin1')) ?? '';
-    return { pid, dir, uid, blind, held, command };
+    return { pid, dir, uid, blind, held, command, environment };
   });
   return { proc, processes, ours, unreadable };
 }
@@ -445,6 +453,26 @@ export function ownRecord(own: string): string | { from: string; sha: string }[]
 /** GitHub could not be asked, so nothing was proved either way. That is a failed clean. */
 export class Outage extends Error {}
 
+/** Whether something could not be looked at at all, so that the clean failed and did not decide. */
+export const failedToLook = (error: unknown) => error instanceof Outage || ['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
+
+/**
+ * A pull request closed without a merge, whose branch is no longer on GitHub, was given up: the
+ * checkout may be the only place left where anyone keeps that work, so it stays. A merged one's
+ * branch is deleted by GitHub itself, and what was merged is kept by the pull request.
+ */
+export function branchGone(config: Config, tree: Worktree, pulls: Pull[]): string | null {
+  if (!tree.branch || pulls.some(pull => pull.state === 'MERGED' && !pull.isCrossRepository && pull.headRefName === tree.branch && pull.headRefOid === tree.head)) return null;
+  let refs: unknown;
+  try {
+    refs = config.ask(`repos/${REPOSITORY}/git/matching-refs/heads/${tree.branch.split('/').map(encodeURIComponent).join('/')}`);
+  } catch (error) {
+    throw new Outage(`GitHub could not be asked (${message(error)})`);
+  }
+  if (!Array.isArray(refs)) throw new Outage('GitHub did not list its branches');
+  return refs.some(ref => ref?.ref === `refs/heads/${tree.branch}`) ? null : 'its PR was closed unmerged and its branch is gone from GitHub';
+}
+
 /**
  * Whether GitHub has a commit: on its main, in a pull request, or at the tip of a branch. Nothing
  * local counts. "Not found" is a no, and any other failure is thrown on, which keeps the worktree.
@@ -514,9 +542,9 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
 }
 
 /** What GitHub says about a worktree that nothing on this machine keeps, or null if it may go. */
-function githubReason(tree: Worktree, named: { from: string; sha: string }[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
+function githubReason(config: Config, tree: Worktree, named: { from: string; sha: string }[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
   if (tree.branch) {
-    const unfinished = pullRefusal(tree, pulls);
+    const unfinished = pullRefusal(tree, pulls) ?? branchGone(config, tree, pulls);
     if (unfinished) return unfinished;
   } else if (!onGitHub(tree.head)) return 'GitHub does not show its commit on main, in a pull request or at a branch tip';
   const lost = named.find(({ sha }) => !onGitHub(sha));
@@ -559,7 +587,7 @@ function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls
     try {
       // A name that is not valid UTF-8 arrives with this mark in place of its bytes.
       const local: Local = tree.path.includes('\uFFFD') ? { why: 'its path is not valid UTF-8' } : localCheck(config, tree, trees);
-      const why = local.why ?? (pulls ? githubReason(tree, local.named, pulls, onGitHub) : 'pull requests could not be read');
+      const why = local.why ?? (pulls ? githubReason(config, tree, local.named, pulls, onGitHub) : 'pull requests could not be read');
       if (local.why !== null || why) {
         mention(config, tree.path, `${what}, ${why}`, result);
       } else {
@@ -567,7 +595,7 @@ function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls
         result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree, state: local.state });
       }
     } catch (error) {
-      if (error instanceof Outage) result.unreadable.push(`${tree.path}: ${what} is kept, ${message(error)}`);
+      if (failedToLook(error)) result.unreadable.push(`${tree.path}: ${what} is kept, ${message(error)}`);
       mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);
     }
   }
@@ -640,7 +668,7 @@ function removeWorktree(config: Config, planned: Worktree, state: string): strin
   if (!before) return 'its commit or branch changed';
   const first = localCheck(config, before.tree, before.trees);
   if (first.why !== null) return first.why;
-  const why = githubReason(before.tree, first.named, config.pulls(), githubProof(config));
+  const why = githubReason(config, before.tree, first.named, config.pulls(), githubProof(config));
   if (why) return why;
   const now = find();
   if (!now) return 'its commit or branch changed';

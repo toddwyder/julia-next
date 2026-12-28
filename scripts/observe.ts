@@ -5,8 +5,8 @@
 //   pnpm observe --issue <id>                    the latest event of one issue
 //   pnpm observe --since 1h --fail-on-errors     ends 1 if production logged an error in the last hour
 //
-// It also shows the cleans of this server that failed (`pnpm clean-server`), which count as errors
-// for --fail-on-errors.
+// It also shows the cleans of this server that failed (`pnpm clean-server`) and the disk alert's
+// messages that could not be sent, which count as errors for --fail-on-errors.
 //
 // It reads its own tokens from 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
@@ -68,7 +68,7 @@ async function axiomListing(since: number) {
 function cleanerCheck(since: number): boolean {
   const failed = failuresSince(stateDir(), Date.now() - since * 1000, Date.now(), RUN_LOST_AFTER);
   if (failed.length) {
-    say(`Server cleaner: ${failed.length} failed clean(s) in the last ${span(since)}`);
+    say(`Server cleaner: ${failed.length} failure(s) in the last ${span(since)}`);
     for (const { at, error } of failed) say(`${pacific(at)} ${error}`);
     say('');
   }

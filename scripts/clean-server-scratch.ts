@@ -6,7 +6,7 @@
 //   temp folders   in /tmp and the shared temp folder, after 1 day, only a `julia-` folder holding
 //                    the marker of `julia-tmp.ts`: a name alone shows nothing
 //   Claude session folders of Julia's checkouts, after 1 day
-//   scratch folders   after 3 days, only in a folder named `julia-scratch`
+//   scratch folders   after 3 days, only one with the marker, in a folder named `julia-scratch`
 //   T3 provider logs of julia-next threads   after 7 days (`t3-threads.ts` says whose a log is)
 //   git's record of a worktree whose folder is gone
 //   `pnpm store prune`, once a week
@@ -15,8 +15,8 @@ import { dirname, join } from 'node:path';
 
 import { age, encodePath, isDedicatedScratch, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
 import {
-  entries, git, githubProof, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
-  Outage, QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
+  branchGone, entries, git, githubProof, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
+  failedToLook, QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
 import { DISPOSABLE } from './julia-tmp.ts';
 import { openFolders } from './open-folders.ts';
@@ -68,6 +68,35 @@ export function isInstalling(command: string): boolean {
   const args = command.split('\0');
   const at = args.findIndex(arg => /(^|\/)pnpm(\.c?js)?$/.test(arg));
   return at >= 0 && args.slice(at + 1).some(arg => /^(install|i|add|update|up|fetch|dlx|create)$/.test(arg));
+}
+
+const UNMARKED = 'nothing shows Julia made it to be thrown away';
+
+/** Whether this is a folder holding the marker: the only evidence that all in it may go. */
+function marked(config: Config, path: string): boolean {
+  try {
+    return lstat(config, path).isDirectory() && lstat(config, join(path, DISPOSABLE)).isFile();
+  } catch (error) {
+    if (missing(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+/** Offers a folder that has the marker, and only mentions one that has not. */
+function offerMarked(config: Config, result: Plan, processes: Holdings, candidate: Omit<Candidate, 'refuse'>) {
+  const { path, what } = candidate;
+  try {
+    if (!marked(config, path)) return mention(config, path, `${what}, ${UNMARKED}`, result);
+  } catch (error) {
+    return couldNotCheck(config, result, path, what, error);
+  }
+  offer(config, result, processes, { ...candidate, refuse: () => (marked(config, path) ? null : UNMARKED) });
+}
+
+/** Something that cannot be read cannot be cleaned, which is a failed clean and not a thing to decide. */
+function couldNotCheck(config: Config, result: Plan, path: string, what: string, error: unknown) {
+  if (failedToLook(error)) result.unreadable.push(`${path}: ${what} is kept, it could not be read (${message(error)})`);
+  else mention(config, path, `${what}, could not be checked (${message(error)})`, result);
 }
 
 /** A file sitting directly in a cleanup folder: the folder is the whole way down to it. */
@@ -125,7 +154,7 @@ function offer(config: Config, result: Plan, processes: Holdings, { path, root, 
       },
     });
   } catch (error) {
-    if (!missing(error)) mention(config, path, `${what}, could not be checked (${message(error)})`, result);
+    if (!missing(error)) couldNotCheck(config, result, path, what, error);
   }
 }
 
@@ -147,33 +176,22 @@ function listTemp(config: Config, extras: Extras, result: Plan, processes: Holdi
       } catch {
         continue;
       }
-      const marked = () => {
-        try {
-          return lstat(config, path).isDirectory() && lstat(config, join(path, DISPOSABLE)).isFile();
-        } catch (error) {
-          if (missing(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return false;
-          throw error;
-        }
-      };
-      const unmarked = 'nothing shows Julia made it to be thrown away';
-      try {
-        if (!marked()) {
-          mention(config, path, `temp, ${unmarked}`, result);
-          continue;
-        }
-      } catch (error) {
-        mention(config, path, `temp, could not be checked (${message(error)})`, result);
-        continue;
-      }
-      offer(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp', why: 'temp, a day old and unused', refuse: () => (marked() ? null : unmarked) });
+      offerMarked(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp', why: 'temp, a day old and unused' });
     }
   }
 }
 
-/** A process whose working folder is the one a session folder is named after. */
+/** Whether the checkout a session folder is named after is `folder` or one above it. */
+function inCheckout(folder: string, project: string): boolean {
+  for (let at = folder; at !== dirname(at); at = dirname(at)) if (encodePath(at) === project) return true;
+  return false;
+}
+
+/** A process working anywhere in the checkout a session folder is named after, or naming the session. */
 function sessionRunning(processes: Holdings, project: string, session: string): string | null {
-  const live = processes.processes.find(({ held, command }) =>
-    command.includes(session) || held.some(([why, open]) => why === 'its working folder is inside' && open !== undefined && encodePath(open) === project));
+  const live = processes.processes.find(({ held, command, environment }) =>
+    command.includes(session) || environment.includes(session) ||
+    held.some(([why, open]) => why === 'its working folder is inside' && open !== undefined && inCheckout(open, project)));
   return live ? `its session may be running (pid ${live.pid})` : null;
 }
 
@@ -218,7 +236,7 @@ function listScratch(config: Config, result: Plan, processes: Holdings) {
         offerSealed(config, result, processes, path, root);
         continue;
       }
-      offer(config, result, processes, { path, root, idle: SCRATCH_IDLE, what: 'scratch folder', why: 'scratch, 3 days old and unused' });
+      offerMarked(config, result, processes, { path, root, idle: SCRATCH_IDLE, what: 'scratch folder', why: 'scratch, 3 days old and unused' });
     }
   }
 }
@@ -227,7 +245,7 @@ function listScratch(config: Config, result: Plan, processes: Holdings) {
 function offerSealed(config: Config, result: Plan, processes: Holdings, path: string, root: string) {
   const idle = Date.now() - lstat(config, path).mtimeMs;
   if (idle < SCRATCH_IDLE) return;
-  const way = wayProblem(config, path, root) ?? processUse(config, path, true, processes);
+  const way = wayProblem(config, path, root) ?? (marked(config, path) ? null : UNMARKED) ?? processUse(config, path, true, processes);
   if (way) {
     result.needsHuman.push(`${path}: scratch folder, ${way}`);
     return;
@@ -275,7 +293,8 @@ function buildsKept(config: Config, tree: Worktree, pulls: Pull[], processes: Ho
   const finished = tree.branch
     ? pullRefusal(tree, pulls)
     : pulls.some(pull => pull.state !== 'OPEN' && !pull.isCrossRepository && pull.headRefOid === tree.head) ? null : 'no merged or closed PR ends at its commit';
-  if (finished) return finished;
+  const gone = finished ?? branchGone(config, tree, pulls);
+  if (gone) return gone;
   if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return 'uncommitted changes';
   return processUse(config, tree.path, true, processes);
 }
@@ -296,7 +315,7 @@ function listBuilds(config: Config, trees: Worktree[], pulls: Pull[], result: Pl
       }
       for (const name of present) offerBuild(config, result, tree, name);
     } catch (error) {
-      if (error instanceof Outage) result.unreadable.push(`${tree.path}: builds kept, ${message(error)}`);
+      if (failedToLook(error)) result.unreadable.push(`${tree.path}: builds kept, ${message(error)}`);
       else result.refused.push(`${tree.path}: builds kept, could not be checked (${message(error)})`);
     }
   }
@@ -398,7 +417,7 @@ function listEntries(config: Config, trees: Worktree[], pulls: Pull[] | null, re
         },
       });
     } catch (error) {
-      if (error instanceof Outage) result.unreadable.push(`${tree.path}: worktree entry with no folder is kept, ${message(error)}`);
+      if (failedToLook(error)) result.unreadable.push(`${tree.path}: worktree entry with no folder is kept, ${message(error)}`);
       else result.needsHuman.push(`${tree.path}: worktree entry with no folder, could not be checked (${message(error)})`);
     }
   }

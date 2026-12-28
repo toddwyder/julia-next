@@ -10,6 +10,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { adminDir, age, fixture, git, head, write } from './clean-server-fixture.ts';
 import { applyAndRecord } from './clean-server-clean.ts';
+import { RUN_LOST_AFTER } from './disk-alert-plan.ts';
+import { failuresSince } from './disk-state.ts';
+import { testFolder } from './test-folder.ts';
 import { encodePath, sessionPrefixes } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { isInstalling, isTempName, type Extras } from './clean-server-scratch.ts';
@@ -63,8 +66,10 @@ function extras(t: TestContext) {
 }
 
 /** A process working in `folder`, or naming `argument` on its command line, until the test ends. */
-async function running(t: TestContext, folder: string, argument = '') {
-  const child = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setInterval(() => {}, 1000)', '--', argument], { cwd: folder, stdio: ['ignore', 'pipe', 'ignore'] });
+async function running(t: TestContext, folder: string, argument = '', env: Record<string, string> = {}) {
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setInterval(() => {}, 1000)', '--', argument], {
+    cwd: folder, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env },
+  });
   t.after(() => child.kill('SIGKILL'));
   await new Promise((done, fail) => {
     child.stdout.once('data', done);
@@ -176,6 +181,98 @@ test('a log file with something mounted on it is left alone', t => {
   const result = f.run({ ...f.config, mounts: () => ['/', file] });
   assert.equal(existsSync(file), true);
   says(result.needsHuman, file, /mounted/);
+});
+
+test('a temp folder a process only has as its TMPDIR stays', async t => {
+  const f = extras(t);
+  const path = f.temp(join(f.tmp, 'julia-run-held'), 100);
+  const pid = await running(t, f.base, '', { TMPDIR: path });
+  const result = f.run(holding(f.config, pid));
+  assert.equal(existsSync(path), true);
+  says(result.needsHuman, path, /environment names it/);
+});
+
+test('a session stays while a process works further down in its checkout, or has its id', async t => {
+  const f = extras(t);
+  const tree = join(f.worktreeHome, 'live');
+  mkdirSync(join(tree, 'scripts'), { recursive: true });
+  const below = sessionOf(f, tree, 's1');
+  const named = sessionOf(f, join(f.worktreeHome, 'x'), 's2-in-environment');
+  const pids = [await running(t, join(tree, 'scripts')), await running(t, f.base, '', { CLAUDE_CODE_SESSION_ID: 's2-in-environment' })];
+  const result = f.run(holding(f.config, ...pids));
+  assert.deepEqual(there(below, named), [true, true]);
+  says(result.refused, below, /session may be running/);
+  says(result.refused, named, /session may be running/);
+});
+
+test('a disposable folder holding a file of another user stays', t => {
+  const f = extras(t);
+  const paths = [f.temp(join(f.tmp, 'julia-shared'), 100), f.temp(join(f.scratch, 'shared'), 100)];
+  const result = f.run({
+    ...f.config,
+    lstat: path => {
+      const info = lstatSync(path);
+      if (String(path).endsWith('shared/file')) info.uid += 1;
+      return info as Stats;
+    },
+  });
+  assert.deepEqual(there(...paths), [true, true]);
+  for (const path of paths) says(result.needsHuman, path, /file of another user/);
+});
+
+test('an unmarked folder in scratch stays, a marked one beside it goes', t => {
+  const f = extras(t);
+  const theirs = join(f.stale(join(f.scratch, 'some-project'), 100, 'draft.csv'), 'draft.csv');
+  const ours = f.temp(join(f.scratch, 'proof'), 100);
+  const result = f.run();
+  assert.deepEqual(there(theirs, ours), [true, false]);
+  says(result.needsHuman, join(f.scratch, 'some-project'), /nothing shows Julia made it/);
+});
+
+test('a test folder carries the marker, so a killed run leaves one the cleaner may take', t => {
+  assert.equal(existsSync(join(testFolder(t, 'marked-'), DISPOSABLE)), true);
+});
+
+test('a folder that cannot be read fails the after-merge clean, and observe shows it', t => {
+  const f = extras(t);
+  const path = f.temp(join(f.tmp, 'julia-closed'), 100);
+  const inner = join(path, 'inner');
+  mkdirSync(inner);
+  age(path, 100);
+  chmodSync(inner, 0);
+  t.after(() => chmodSync(inner, 0o700));
+  const state = join(f.base, 'state');
+  const done = applyAndRecord(f.config, 'after-merge', { folder: state, head: 'abc', now: Date.now, free: () => 0 });
+  assert.equal(done.exit, 2);
+  assert.equal(existsSync(path), true);
+  const shown = failuresSince(state, Date.now() - 3_600_000, Date.now(), RUN_LOST_AFTER);
+  assert.match(shown[0].error, /julia-closed.*could not be read \(EACCES/);
+});
+
+const givenUp = (f: ReturnType<typeof extras>) => {
+  const made = built(f, 'given-up', 'CLOSED');
+  age(f.base, 100);
+  return made;
+};
+
+test('a checkout and builds of a PR closed unmerged stay once GitHub has no such branch', t => {
+  const f = extras(t);
+  const { tree, builds } = givenUp(f);
+  f.branches.delete('given-up');
+  const result = f.run();
+  assert.deepEqual(there(tree, ...builds), [true, true, true]);
+  says(result.refused, builds[0], /closed unmerged and its branch is gone/);
+  says(result.needsHuman, tree, /closed unmerged and its branch is gone/);
+});
+
+test('the same checkout goes while GitHub has its branch, and a merged one without it', t => {
+  const f = extras(t);
+  const closed = givenUp(f);
+  const merged = built(f, 'landed');
+  age(f.base, 100);
+  assert.equal(f.branches.has('landed'), false);
+  f.run();
+  assert.deepEqual(there(closed.tree, merged.tree), [false, false]);
 });
 
 test('builds are kept while a process is in the worktree', async t => {
@@ -383,8 +480,8 @@ test('the current session, and one whose checkout or name a live process has, st
 
 test('scratch folders 3 days old go, from the new and the old scratch folder', t => {
   const f = extras(t);
-  const gone = [f.stale(join(f.scratch, 'proof'), 73), f.stale(join(f.old, 'proof'), 73)];
-  const kept = [f.stale(join(f.scratch, 'young'), 71), f.stale(join(f.scratch, 'emulator-runs'), 100)];
+  const gone = [f.temp(join(f.scratch, 'proof'), 73), f.temp(join(f.old, 'proof'), 73)];
+  const kept = [f.temp(join(f.scratch, 'young'), 71), f.temp(join(f.scratch, 'emulator-runs'), 100)];
   write(join(f.scratch, 'note.patch'));
   age(join(f.scratch, 'note.patch'), 100);
   f.run();
@@ -403,7 +500,7 @@ test('old verify-julia runs go from the old scratch folder too', t => {
 test("scratch is kept for another project, a checkout or a process", async t => {
   const f = extras(t);
   const [theirs, card, checkout, busy] = ['moneypenny-proof', 'mon73-real', 'clone', 'busy'].map(name => join(f.scratch, name));
-  for (const path of [theirs, card, checkout, busy]) write(join(path, 'file'));
+  for (const path of [theirs, card, checkout, busy]) f.temp(path);
   git(f.base, 'init', '-q', join(checkout, 'repo'));
   const pid = await running(t, busy);
   age(f.scratch, 100);
@@ -419,6 +516,7 @@ test("scratch is kept for another project, a checkout or a process", async t => 
 function sealed(f: ReturnType<typeof extras>, t: TestContext, hours: number, name = 'backup-unit-abc') {
   const path = join(f.scratch, name);
   mkdirSync(path, { recursive: true });
+  markDisposable(path);
   age(path, hours);
   chmodSync(path, 0o300);
   t.after(() => { if (existsSync(path)) chmodSync(path, 0o700); });
@@ -440,6 +538,7 @@ test('a shut folder further down a test folder is opened and removed too', t => 
   const top = join(f.scratch, 'sealed-nested');
   const inner = join(top, 'scratch', 'backup-unit-a');
   mkdirSync(inner, { recursive: true });
+  markDisposable(top);
   age(top, 100);
   chmodSync(inner, 0o300);
   const result = f.run();

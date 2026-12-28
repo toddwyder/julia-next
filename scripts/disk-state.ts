@@ -61,11 +61,23 @@ export function startRun(folder: string, at: number): string {
 export function endRun(folder: string, file: string, startedAt: number, at: number, error?: string) {
   if (error === undefined) return rmSync(file, { force: true });
   writeJson(file, { startedAt, finishedAt: at, error } satisfies Failure);
+  noteFailure(folder, at, error);
+}
+
+/** For `pnpm observe`, which shows it whether or not the phone was told. */
+export function noteFailure(folder: string, at: number, error: string) {
+  mkdirSync(folder, { recursive: true });
   appendFileSync(join(folder, 'failures.jsonl'), `${JSON.stringify({ at, error })}\n`);
 }
 
-/** Runs that failed, or began `lostAfter` ago and never ended, oldest first. */
-export function pendingFailures(folder: string, now: number, lostAfter: number): { file: string; at: number; error: string }[] {
+/** Writes down a run found killed, dated when it was found, so that a look back at the last hour sees it. */
+function settleLost(folder: string, now: number, lostAfter: number) {
+  for (const { file, run } of runs(folder)) {
+    if (run.error === undefined && now - run.startedAt > lostAfter) endRun(folder, file, run.startedAt, now, UNFINISHED);
+  }
+}
+
+function runs(folder: string): { file: string; run: Failure }[] {
   let names: string[];
   try {
     names = readdirSync(join(folder, 'failures')).filter(name => name.endsWith('.json'));
@@ -76,23 +88,29 @@ export function pendingFailures(folder: string, now: number, lostAfter: number):
   return names.flatMap(name => {
     const file = join(folder, 'failures', name);
     const run = readJson<Failure>(file);
-    if (!run) return [];
-    if (run.error !== undefined) return [{ file, at: run.finishedAt ?? run.startedAt, error: run.error }];
-    return now - run.startedAt > lostAfter ? [{ file, at: run.startedAt, error: UNFINISHED }] : [];
-  }).sort((a, b) => a.at - b.at);
+    return run ? [{ file, run }] : [];
+  });
+}
+
+/** Runs that failed, or began `lostAfter` ago and never ended, oldest first. */
+export function pendingFailures(folder: string, now: number, lostAfter: number): { file: string; at: number; error: string }[] {
+  settleLost(folder, now, lostAfter);
+  return runs(folder)
+    .flatMap(({ file, run }) => (run.error === undefined ? [] : [{ file, at: run.finishedAt ?? run.startedAt, error: run.error }]))
+    .sort((a, b) => a.at - b.at);
 }
 
 /** Every failure since `from`, told to the phone or not. */
 export function failuresSince(folder: string, from: number, now: number, lostAfter: number): { at: number; error: string }[] {
+  settleLost(folder, now, lostAfter);
   let text = '';
   try {
     text = readFileSync(join(folder, 'failures.jsonl'), 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  const ended = text.split('\n').filter(Boolean).map(line => JSON.parse(line) as { at: number; error: string });
-  const lost = pendingFailures(folder, now, lostAfter).filter(failure => failure.error === UNFINISHED);
-  return [...ended, ...lost].filter(failure => failure.at >= from).sort((a, b) => a.at - b.at);
+  return text.split('\n').filter(Boolean).map(line => JSON.parse(line) as { at: number; error: string })
+    .filter(failure => failure.at >= from).sort((a, b) => a.at - b.at);
 }
 
 /** A clean that failed before it could write that it had started, so the alert still hears of it. */

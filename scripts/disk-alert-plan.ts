@@ -20,6 +20,8 @@ export const KEEP_SAMPLES = 48 * HOUR;
 export const RUN_LOST_AFTER = 2 * HOUR;
 /** It runs after every merge, so this long without one means that stopped. */
 export const NO_CLEAN_AFTER = 7 * 24 * HOUR;
+/** After the phone is told a clean failed, further failures wait this long and are then told together. */
+export const FAILURE_QUIET = 6 * HOUR;
 
 export type Sample = { at: number; free: number };
 
@@ -47,13 +49,13 @@ export function cleanerProblem(run: CleanerRun | undefined, now: number, watched
 }
 
 /** `disk` names a disk other than `/`. `failures` are the cleans that failed and are not yet told. */
-export type Reading = { percent: number; free: number; hours?: number; cleaner?: string; failures?: string[]; disk?: string };
+export type Reading = { percent: number; free: number; hours?: number; cleaner?: string; failures?: string[]; sinceFailureTold?: number; disk?: string };
 
 /**
  * What to send now, and the keys that count as told. A key stays told until its trouble has clearly
  * passed, so each is sent once. When several levels are newly passed only the highest is sent.
  */
-export function decide({ percent, free, hours, cleaner, failures = [], disk }: Reading, told: string[], levels = LEVELS): { send: (Alert & { covers: string[] })[]; told: string[] } {
+export function decide({ percent, free, hours, cleaner, failures = [], sinceFailureTold = Infinity, disk }: Reading, told: string[], levels = LEVELS): { send: (Alert & { covers: string[] })[]; told: string[] } {
   const still = told.filter(key => {
     if (key.startsWith('level-')) return percent > Number(key.slice(6)) - REARM_POINTS;
     if (key === 'full-soon') return hours !== undefined && hours < FULL_REARM_HOURS;
@@ -73,8 +75,8 @@ export function decide({ percent, free, hours, cleaner, failures = [], disk }: R
   if (cleaner !== undefined && !still.includes('cleaner')) {
     send.push({ key: 'cleaner', covers: ['cleaner'], title: 'Julia server cleaner has stopped', message: `${cleaner}. ${left}` });
   }
-  // Each failed clean is new, so this is not held back by one told before.
-  if (failures.length) {
+  // One outage fails every clean, so a while passes between messages; none is dropped meanwhile.
+  if (failures.length && sinceFailureTold >= FAILURE_QUIET) {
     const more = failures.length > 1 ? ` (${failures.length} cleans failed)` : '';
     send.push({ key: 'failed', covers: [], title: 'Julia server cleaner failed', message: `A disk clean did not work: ${failures.at(-1)}${more}. ${left}` });
   }

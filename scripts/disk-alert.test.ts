@@ -10,9 +10,9 @@ import test, { type TestContext } from 'node:test';
 
 import { parseArgs } from './clean-server-plan.ts';
 import { alertProblem, record, type Recorded } from './clean-server-record.ts';
-import { cleanerProblem, decide, hoursToFull, percentFull, type Sample } from './disk-alert-plan.ts';
+import { cleanerProblem, decide, hoursToFull, percentFull, RUN_LOST_AFTER, type Sample } from './disk-alert-plan.ts';
 import { ntfy, otherDisks, SECOND_DISK, tick, watchdog, type Deps, type Status } from './disk-alert.ts';
-import { pacific, pendingFailures, readJson, startRun, writeJson } from './disk-state.ts';
+import { failuresSince, pacific, pendingFailures, readJson, startRun, writeJson } from './disk-state.ts';
 import { appDir, COPIED, cronLine, crontab, install, outOfDate, UNIT, withWatchdog, type Crontab } from './install-disk-alert.ts';
 import { homeScratchDir, scratchDir, scratchIn } from './scratch-dir.mjs';
 
@@ -105,8 +105,48 @@ test('a failed clean is kept until the phone has it, whatever runs after it', as
   assert.equal(a.sent.length, 1, 'told once');
   cleanedAt(a.state, NOW + HOUR, 'no gh');
   cleanedAt(a.state, NOW + HOUR + 1, 'no disk');
-  await a.at(10);
+  await a.at(10, 6);
   assert.match(a.sent[1], /no disk \(2 cleans failed\)/, 'a later failure is told though one was told before');
+});
+
+test('one outage is one message for a while, and every failure stays in the log', async t => {
+  const a = alert(t);
+  for (let merge = 0; merge < 3; merge++) {
+    cleanedAt(a.state, NOW + merge, 'GitHub could not be asked (HTTP 503)');
+    await a.at(10, 1);
+  }
+  assert.equal(a.sent.length, 1);
+  assert.equal(failuresSince(a.state, 0, NOW, RUN_LOST_AFTER).length, 3);
+  assert.equal(a.events().match(/alert-sent/g)!.length, 1);
+  await a.at(10, 4);
+  assert.equal(a.sent.length, 2, 'those held back are told once the quiet time is over');
+  assert.match(a.sent[1], /2 cleans failed/);
+});
+
+test('pnpm observe still shows a killed clean after the phone was told, and a message that could not be sent', async t => {
+  const state = folder(t);
+  const now = Date.now();
+  startRun(state, now - 5 * HOUR);
+  const disk = () => ({ used: 1, free: 99 });
+  await tick({ folder: state, now: () => now, disk, send: async () => 'id' });
+  const after = failuresSince(state, now - HOUR, now, RUN_LOST_AFTER);
+  assert.deepEqual(after.map(failure => failure.error), ['it started and never finished']);
+  await tick({ folder: state, now: () => now + 1, disk: () => ({ used: 75, free: 25 }), send: async () => { throw new Error('ntfy answered 429'); } });
+  await watchdog({ folder: state, now: () => now + 2 * HOUR, send: async () => 'id' });
+  await watchdog({ folder: state, now: () => now + 2 * HOUR, send: async () => { throw new Error('down'); } });
+  const env = { PATH: '/nonexistent', HOME: folder(t), JULIA_DISK_STATE: state } as unknown as NodeJS.ProcessEnv;
+  const ran = spawnSync(process.execPath, [join(import.meta.dirname, 'observe.ts'), '--since', '1h', '--fail-on-errors'], { env, encoding: 'utf8' });
+  assert.equal(ran.status, 1, ran.stdout + ran.stderr);
+  assert.match(ran.stdout, /never finished/);
+  assert.match(ran.stdout, /could not be sent: ntfy answered 429/);
+  assert.match(ran.stdout, /alert has stopped" could not be sent: down/);
+});
+
+test('a killed clean is dated when it is found, whoever looks first', t => {
+  const state = folder(t);
+  startRun(state, NOW - 5 * HOUR);
+  assert.equal(failuresSince(state, NOW - HOUR, NOW, RUN_LOST_AFTER).length, 1);
+  assert.equal(failuresSince(state, NOW - HOUR, NOW + 1, RUN_LOST_AFTER).length, 1, 'written down once');
 });
 
 test('a clean that was killed is told though a later one ends well', async t => {
@@ -317,7 +357,7 @@ test('pnpm observe shows a failed clean, and --fail-on-errors ends 1 for it', t 
   cleanedAt(state, Date.now());
   const loud = observe();
   assert.equal(loud.status, 1, loud.stdout + loud.stderr);
-  assert.match(loud.stdout, /Server cleaner: 1 failed clean\(s\) in the last 1h\n.*prune failed/);
+  assert.match(loud.stdout, /Server cleaner: 1 failure\(s\) in the last 1h\n.*prune failed/);
 });
 
 /** A crontab kept in a variable. */

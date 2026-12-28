@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { cleanerProblem, decide, hoursToFull, KEEP_SAMPLES, LEVELS, percentFull, RUN_LOST_AFTER, type Alert, type Sample } from './disk-alert-plan.ts';
-import { logEvent, pacific, pendingFailures, readJson, stateDir, writeJson, type CleanerRun } from './disk-state.ts';
+import { logEvent, noteFailure, pacific, pendingFailures, readJson, stateDir, writeJson, type CleanerRun } from './disk-state.ts';
 
 export type Deps = {
   folder: string;
@@ -38,7 +38,7 @@ export type Status = {
   others: { path: string; percentFull: number; freeGB: number }[];
 };
 
-type Memory = { since: number; samples: Sample[]; told: string[]; lastSent?: string; others?: Record<string, Sample[]> };
+type Memory = { since: number; samples: Sample[]; told: string[]; lastSent?: string; others?: Record<string, Sample[]>; failureToldAt?: number };
 
 export async function tick({ folder, disk, others = [], now, send, levels = LEVELS, test }: Deps): Promise<Status> {
   const at = now();
@@ -52,7 +52,7 @@ export async function tick({ folder, disk, others = [], now, send, levels = LEVE
   const failures = pendingFailures(folder, at, RUN_LOST_AFTER);
   // What is told of `/` and the cleaner is kept as it is; another disk's keys start with its path.
   const before = memory?.told ?? [];
-  const decided = decide({ percent, free, hours, cleaner: cleanerProblem(clean, at, since), failures: failures.map(failure => failure.error) }, before.filter(key => !key.startsWith('/')), levels);
+  const decided = decide({ percent, free, hours, cleaner: cleanerProblem(clean, at, since), failures: failures.map(failure => failure.error), sinceFailureTold: memory?.failureToldAt === undefined ? undefined : at - memory.failureToldAt }, before.filter(key => !key.startsWith('/')), levels);
   let { told } = decided;
   const sending: (Alert & { covers: string[] })[] = [...decided.send];
   const otherSamples: Record<string, Sample[]> = {};
@@ -69,6 +69,7 @@ export async function tick({ folder, disk, others = [], now, send, levels = LEVE
   });
   let lastSent = memory?.lastSent;
   let sendProblem: string | undefined;
+  let failureToldAt = memory?.failureToldAt;
   for (const { key, covers, title, message } of sending) {
     const marked = test ? `TEST, ignore: ${title}` : title;
     try {
@@ -77,13 +78,17 @@ export async function tick({ folder, disk, others = [], now, send, levels = LEVE
       lastSent = `${pacific(at)}: ${marked}`;
       logEvent(folder, `alert-sent "${marked}" ${id}`, at);
       // Only now, so that a failure the phone has not heard of stays.
-      if (key === 'failed') for (const failure of failures) rmSync(failure.file, { force: true });
+      if (key === 'failed') {
+        failureToldAt = at;
+        for (const failure of failures) rmSync(failure.file, { force: true });
+      }
     } catch (error) {
       sendProblem = (error as Error).message;
       logEvent(folder, `alert-send-failed "${marked}": ${sendProblem}`, at);
+      noteFailure(folder, at, `the phone alert "${marked}" could not be sent: ${sendProblem}`);
     }
   }
-  writeJson(join(folder, 'alert-memory.json'), { since, samples, told, lastSent, others: otherSamples } satisfies Memory);
+  writeJson(join(folder, 'alert-memory.json'), { since, samples, told, lastSent, others: otherSamples, failureToldAt } satisfies Memory);
   const status: Status = {
     checkedAt: pacific(at), checkedAtMs: at, percentFull: percent, freeGB: Number((free / 1024 ** 3).toFixed(1)),
     hoursToFull: hours === undefined ? null : Number(hours.toFixed(1)), told, lastSent, sendProblem, lastClean: clean, others: otherDisks,
@@ -121,6 +126,7 @@ export async function watchdog({ folder, now, send }: Pick<Deps, 'folder' | 'now
     return 'told';
   } catch (error) {
     logEvent(folder, `alert-send-failed "${title}": ${(error as Error).message}`, at);
+    noteFailure(folder, at, `the phone alert "${title}" could not be sent: ${(error as Error).message}`);
     return 'send-failed';
   }
 }

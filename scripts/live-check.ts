@@ -28,7 +28,7 @@ import {
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
   writeReport, type Action, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
-import { useJuliaTmp } from './julia-tmp.ts';
+import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -315,6 +315,7 @@ async function main(args: Command): Promise<boolean> {
   await git('fetch', '--quiet', 'origin', 'main');
   stopIfAsked();
   await mkdir(work, { recursive: true });
+  markDisposable(work);
   const signals = previewSignals(await listEnvs(api), TEMP_BRANCH);
   signals.forEach(say);
   const started = Date.now();

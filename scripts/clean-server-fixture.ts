@@ -59,11 +59,15 @@ export function fixture(t: TestContext) {
   /** Commits a pull request holds below its head, and the tips of the branches on GitHub. */
   const inPulls = new Set<string>();
   const tips = new Set<string>();
+  /** The branches GitHub still has, by name. */
+  const branches = new Set<string>();
   const asked: string[] = [];
   const pids: string[] = [];
   /** What the questions about commits are answered with. An unknown commit is not found. */
   const ask = (path: string): unknown => {
     asked.push(path);
+    const branch = /\/matching-refs\/heads\/(.+)$/.exec(path)?.[1];
+    if (branch) return branches.has(decodeURIComponent(branch)) ? [{ ref: `refs/heads/${decodeURIComponent(branch)}` }] : [];
     if (path.includes('/matching-refs/')) return [...tips].map((sha, n) => ({ ref: `refs/heads/b${n}`, object: { sha } }));
     const sha = /[0-9a-f]{40}/.exec(path)![0];
     if (![onMain, prHeads, inPulls, tips].some(set => set.has(sha))) throw new Error('HTTP 404');
@@ -84,6 +88,8 @@ export function fixture(t: TestContext) {
     git(main, 'worktree', 'add', '-q', path, name);
     pulls.push({ number: pulls.length + 1, headRefName: name, headRefOid: commit, state, isCrossRepository: false });
     prHeads.add(commit);
+    // GitHub deletes a merged pull request's branch and keeps a closed one's.
+    if (state !== 'MERGED') branches.add(name);
     return path;
   };
   /** A worktree with a detached HEAD at `commit`, as a review makes. */
@@ -98,6 +104,6 @@ export function fixture(t: TestContext) {
     idle();
     return apply(next, plan(next));
   };
-  return { base, main, origin, worktreeHome, tmp, sessions, scratch, runs, config, pulls, onMain, prHeads, inPulls, tips, asked, pids, finished, review, run, idle, clean };
+  return { base, main, origin, worktreeHome, tmp, sessions, scratch, runs, config, pulls, onMain, prHeads, inPulls, tips, branches, asked, pids, finished, review, run, idle, clean };
 }
 export type Fixture = ReturnType<typeof fixture>;
