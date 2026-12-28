@@ -1,4 +1,5 @@
 import { SENTRY_PRIVACY_OPTIONS } from './sentry-privacy.js';
+import { testTag } from './test-events.ts';
 
 // Boot telemetry for the minimal Julia web app.
 //
@@ -42,6 +43,7 @@ export async function emitBootEvents({ env = process.env, fetchImpl = fetch, sen
       const event = {
         event: AXIOM_EVENT_NAME,
         _time: new Date().toISOString(),
+        ...testTag(env),
       };
       await fetchImpl(`${AXIOM_INGEST_BASE}/${env.AXIOM_DATASET}/ingest`, {
         method: 'POST',
