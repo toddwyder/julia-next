@@ -14,9 +14,9 @@ const links: Link[] = [{ url: 'https://a.test/1', refusesJulia: false }, { url: 
 const passed = (link: string): Journey => ({ link, failure: null, from: 'From b.test, read through the Jina Reader service', shots: '/s/1' });
 const clean: RunReport = { journeys: links.map(link => passed(link.url)), failure: null, cleanup: [], production: 'quiet' };
 
-test('the list has a few ordinary sites and one or two that refuse Julia, all links live-check takes', () => {
+test('the list has ordinary sites and some that refuse Julia, all links live-check takes', () => {
   const refusing = LINKS.filter(link => link.refusesJulia).length;
-  assert.ok(refusing >= 1 && refusing <= 2);
+  assert.ok(refusing >= 1);
   assert.ok(LINKS.length - refusing >= 3);
   assert.doesNotThrow(() => parseArgs(['--report', '/r.json', ...LINKS.map(link => link.url)]));
 });

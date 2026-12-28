@@ -12,7 +12,7 @@ export const LINKS: readonly Link[] = [
   { url: 'https://www.kingarthurbaking.com/recipes/banana-bread-recipe', refusesJulia: false },
   { url: 'https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/', refusesJulia: true },
   { url: 'https://www.seriouseats.com/the-food-lab-best-chocolate-chip-cookie-recipe', refusesJulia: true },
-  { url: 'https://cooking.nytimes.com/recipes/1015819-chocolate-chip-cookies', refusesJulia: false },
+  { url: 'https://cooking.nytimes.com/recipes/1015819-chocolate-chip-cookies', refusesJulia: true },
   { url: 'https://www.bonappetit.com/recipe/bas-best-chocolate-chip-cookies', refusesJulia: false },
 ];
 
