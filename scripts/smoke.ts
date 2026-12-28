@@ -5,18 +5,19 @@
 //                        its member list made or reset, the test data emptied
 //   pnpm smoke           each run; JULIA_VERIFY_URL names another address
 //
-// The password is the 1Password item "Julia Test Household". It is never printed. --setup also
-// needs this machine's Firebase CLI session. Exit 0: passed. 1: a step failed.
+// --setup makes the password at random and keeps it in ~/.local/state/julia-secrets/test-household,
+// for its owner only; it is never printed. With that file gone, --setup makes another and resets the
+// account. --setup also needs this machine's Firebase CLI session. Exit 0: passed. 1: a step failed.
 //
 // Against emulators, set the variables the app was started with (NEXT_PUBLIC_FIREBASE_EMULATOR=1
-// among them), JULIA_VERIFY_URL to the local app, and JULIA_TEST_PASSWORD to any password.
-import { mkdir } from 'node:fs/promises';
+// among them) and JULIA_VERIFY_URL to the local app. Their password is kept in a file of its own.
+import { randomBytes } from 'node:crypto';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
-import { onePassword } from './observe-read.ts';
 
 const LIVE = 'https://julia-next-hazel.vercel.app';
 const PROJECT = FIREBASE_WEB_CONFIG!.projectId;
@@ -39,17 +40,27 @@ async function call(url: string, { method = 'GET', token, body }: { method?: str
   return { status: response.status, answer: await response.json().catch(() => ({})) as any };
 }
 
-async function password(): Promise<string> {
-  if (!EMULATED) return onePassword('Julia Test Household', 'password');
-  // The stored password is the live one, so an emulator run never reads it.
-  const given = process.env.JULIA_TEST_PASSWORD;
-  if (!given) throw new Error('a run against emulators needs JULIA_TEST_PASSWORD');
-  return given;
+/** The kept password. Only --setup may make one, when none is kept. */
+async function password(make: boolean): Promise<string> {
+  const folder = join(homedir(), '.local/state/julia-secrets');
+  // An emulator run never reads or replaces the live one.
+  const file = join(folder, EMULATED ? 'test-household-emulator' : 'test-household');
+  const kept = await readFile(file, 'utf8').then(text => text.trim(), error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  if (!make && !kept) throw new Error(`there is no password in ${file}; run: pnpm smoke --setup`);
+  const secret = kept || randomBytes(24).toString('base64url');
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  await chmod(folder, 0o700);
+  // Kept before the account is given it, so the account never has a password nobody holds.
+  if (!kept) await writeFile(file, `${secret}\n`, { mode: 0o600 });
+  await chmod(file, 0o600);
+  return secret;
 }
 
 /** Makes or resets the test account and its member list, with the project owner's session. */
 async function setup(secret: string) {
-  if (secret.length < 20) throw new Error('the password must be at least 20 characters');
   let token = 'owner';
   if (!EMULATED) {
     token = await (await import('./firebase-session.mjs')).accessToken();
@@ -165,7 +176,7 @@ try {
   if (EMULATED ? !isLocal(base) || [EMULATOR.authHost, EMULATOR.firestoreHost].some(host => !isLocal(`http://${host}`)) : base !== LIVE) {
     throw new Error(`refused: ${base} with ${EMULATED ? 'the emulators' : `the real project ${PROJECT}`}`);
   }
-  const secret = await password();
+  const secret = await password(args[0] === '--setup');
   if (args[0] === '--setup') await setup(secret);
   const session = await signIn(secret);
   await empty(session);
