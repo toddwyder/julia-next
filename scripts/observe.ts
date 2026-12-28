@@ -84,15 +84,14 @@ function span(seconds: number): string {
 
 async function main(command: Command): Promise<number> {
   if (command.failOnErrors) {
-    const cleaned = cleanerCheck(command.since!);
+    if (cleanerCheck(command.since!)) return await errorCheck(command.since!) ? 0 : 1;
+    // A failed clean is an error found, whether or not production can be read.
     try {
-      return await errorCheck(command.since!) && cleaned ? 0 : 1;
+      await errorCheck(command.since!);
     } catch (error) {
-      // A failed clean is an error found, whether or not production could be read.
-      if (cleaned) throw error;
       say(`Could not read: ${error instanceof Error ? error.message : String(error)}`);
-      return 1;
     }
+    return 1;
   }
   if (command.issue) {
     const token = await sentryToken();
