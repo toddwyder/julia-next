@@ -2,7 +2,7 @@
 // owner's decision test, .agents/skills/verify-julia/tests/decisions/backup.test.ts.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -10,14 +10,9 @@ import test, { type TestContext } from 'node:test';
 import * as format from './backup-format.ts';
 import { commits } from './backup-firestore.ts';
 import { backupText, buildBackup, canonical, checkDocuments, expired, freeNames, parseBackup, prune, publish, retarget, type Fields, type Value } from './backup-format.ts';
-import { scratchDir } from './scratch-dir.mjs';
+import { testFolder } from './test-folder.ts';
 
-function folder(t: TestContext): string {
-  mkdirSync(scratchDir, { recursive: true });
-  const made = mkdtempSync(join(scratchDir, 'backup-unit-'));
-  t.after(() => rmSync(made, { recursive: true, force: true }));
-  return made;
-}
+const folder = (t: TestContext) => testFolder(t, 'backup-unit-');
 
 const AT = '2026-12-27T00:00:00.000Z';
 const reference = (project: string): Value => ({ referenceValue: `projects/${project}/databases/(default)/documents/recipes/a` });
@@ -185,8 +180,7 @@ test('a port of 0 is a wrong command, and a folder that cannot be read is a fail
   assert.equal(command('restore.ts', file, '--emulator', '127.0.0.1:0', '--project', 'demo-julia').status, 1);
   const sealed = folder(t);
   chmodSync(sealed, 0o300);
-  // Opened again at once: the folder's own cleanup runs before any added here.
-  const run = await practice(join(sealed, 'b.json')).finally(() => chmodSync(sealed, 0o700));
+  const run = await practice(join(sealed, 'b.json'));
   assert.equal(run.status, 2, run.stderr);
   assert.equal(lastLine(run.stdout).exit, 2);
 });

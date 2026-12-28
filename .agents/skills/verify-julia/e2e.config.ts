@@ -3,6 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, defineService } from 'e2e';
 import { web } from '@e2e-dev/web';
 import { emulatorEnv, pickStack, startEmulators, type Stack } from '../../../lib/firebase-emulators.ts';
+import { useJuliaTmp } from '../../../scripts/julia-tmp.ts';
+
+// Browser profiles go where the server's cleaner knows them for Julia's.
+useJuliaTmp();
 
 try {
   process.loadEnvFile?.('.env');

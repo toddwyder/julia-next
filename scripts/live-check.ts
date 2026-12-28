@@ -34,6 +34,7 @@ import {
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
   writeReport, type Action, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
+import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -317,6 +318,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
 
   const shots = join(work, new Date().toISOString().replace(/[:.]/g, '-'));
   // Ctrl-C is ours to handle: Playwright's own handler would exit before anything is deleted.
+  useJuliaTmp();
   const browser = await chromium.launch({
     handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
     executablePath: process.env.CHROME_PATH || undefined, headless: !process.env.DISPLAY,
@@ -362,6 +364,7 @@ async function main(args: Command): Promise<boolean> {
   await git('fetch', '--quiet', 'origin', 'main');
   stopIfAsked();
   await mkdir(work, { recursive: true });
+  markDisposable(work);
   const signals = previewSignals(await listEnvs(api), TEMP_BRANCH);
   signals.forEach(say);
   const started = Date.now();
