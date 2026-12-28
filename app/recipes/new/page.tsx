@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -19,7 +19,7 @@ export default function NewRecipePage() {
 
   // The id is fixed when the page opens, so pressing Save again after a failed
   // or unanswered save finds the recipe already stored instead of adding one.
-  async function handleSubmit(event) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const written = new FormData(event.currentTarget);
     const fields = { title: written.get('title'), ingredients: written.get('ingredients'), steps: written.get('steps') };

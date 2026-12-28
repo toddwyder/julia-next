@@ -1,8 +1,8 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { doc, getDoc, type Firestore } from 'firebase/firestore';
 
 import { household } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
@@ -12,18 +12,25 @@ import { libraryFor } from '../../lib/test-household';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
 
-const Household = createContext(null);
+type Member = { db: Firestore; user: User };
+type State =
+  | { status: 'loading' | 'checking' }
+  | { status: 'signed-out'; error?: string }
+  | { status: 'turned-away'; email: string | null; error?: string }
+  | ({ status: 'member'; moveError: string } & Member);
 
-/** @returns {{ db: import('firebase/firestore').Firestore, user: import('firebase/auth').User }} */
-export function useHousehold() {
-  return useContext(Household);
+const Household = createContext<Member | null>(null);
+
+/** Only used under the gate, which has a member by then. */
+export function useHousehold(): Member {
+  return useContext(Household)!;
 }
 
 // The recipe screens open only for a Google account on the household list.
 // Reading household/members is the check: firestore.rules lets only a member
 // read it, so a refused read means this account is not in the household.
-export default function HouseholdGate({ children }) {
-  const [state, setState] = useState({ status: 'loading' });
+export default function HouseholdGate({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<State>({ status: 'loading' });
   const signingIn = useRef(false);
 
   useEffect(() => {
@@ -39,7 +46,7 @@ export default function HouseholdGate({ children }) {
       setState({ status: 'checking' });
       const library = libraryFor(user.email);
       try {
-        await getDoc(doc(db, ...library.members));
+        await getDoc(doc(db, library.members[0], library.members[1]));
       } catch (thrown) {
         if (errorCode(thrown) === 'permission-denied') {
           reportRecipeEvent(user, { action: 'sign-in', outcome: 'turned-away' });
@@ -76,7 +83,7 @@ export default function HouseholdGate({ children }) {
     }
   }
 
-  async function signInAsTestUser(email, password) {
+  async function signInAsTestUser(email: string, password: string) {
     signingIn.current = true;
     setState({ status: 'checking' });
     try {
@@ -136,7 +143,7 @@ export default function HouseholdGate({ children }) {
             )
             : <p className={styles.emptyHeading}>The recipe library is private to the household.</p>}
         </div>
-        {state.error ? <p className={styles.error} role="alert">{state.error}</p> : null}
+        {'error' in state && state.error ? <p className={styles.error} role="alert">{state.error}</p> : null}
         {ON_PROOF_PROJECT
           ? <ProofSignIn onSignIn={signInAsTestUser} />
           : (

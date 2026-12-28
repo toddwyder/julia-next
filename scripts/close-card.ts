@@ -62,7 +62,7 @@ export function cardPull(card: string, pulls: PullRequest[]): PullRequest | unde
 }
 
 /** `alive` holds the content; `dead` is gone for good; `unsure` could not be asked. */
-type Fetched = { state: 'alive'; bytes: Buffer } | { state: 'dead' | 'unsure'; why: string };
+type Fetched = { state: 'alive'; bytes: Buffer } | { state: 'dead'; why: string } | { state: 'unsure'; why: string };
 
 async function fetchLink(url: string, deps: Deps): Promise<Fetched> {
   try {

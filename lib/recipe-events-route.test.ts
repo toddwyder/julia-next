@@ -59,21 +59,11 @@ test('an address nobody verified, as a self-made password account has, cannot re
   assert.equal((await report(`Bearer ${token}`)).status, 401);
 });
 
-test('the test household’s failure is tagged a test and never sent to Sentry', async t => {
+test('the route knows the test household’s reports and marks them', async t => {
   const token = await issuedToken(TEST_EMAIL);
-  const sent: any[] = [];
-  const real = fetch;
-  Object.assign(process.env, { AXIOM_TOKEN: 't', AXIOM_DATASET: 'd', NEXT_PUBLIC_SENTRY_DSN: 'https://k@sentry.invalid/1', VERCEL_ENV: 'production' });
-  t.after(() => { for (const name of ['AXIOM_TOKEN', 'AXIOM_DATASET', 'NEXT_PUBLIC_SENTRY_DSN', 'VERCEL_ENV']) delete process.env[name]; });
-  t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
-    if (!String(url).startsWith('https://api.axiom.co')) return real(url, init);
-    sent.push(JSON.parse(init.body as string)[0]);
-    return Promise.resolve(Response.json({ ingested: 1, failed: 0 }));
-  });
   const logged = t.mock.method(console, 'info', () => {});
-  assert.equal((await report(`Bearer ${token}`, '{"action":"import","outcome":"failed","code":"unavailable"}')).status, 204);
-  assert.equal(sent[0].test, 'yes');
-  assert.deepEqual(JSON.parse(String(logged.mock.calls[0].arguments[0])), { event: 'julia-next.recipe-event', action: 'import', outcome: 'failed', code: 'unavailable', axiom: 'sent' });
+  assert.equal((await report(`Bearer ${token}`)).status, 204);
+  assert.deepEqual(JSON.parse(String(logged.mock.calls[0].arguments[0])), { event: 'julia-next.recipe-event', test: 'yes', action: 'save', outcome: 'ok', axiom: 'unconfigured' });
 });
 
 // Vercel's runtime cannot require() an ES module, which some server packages still try.

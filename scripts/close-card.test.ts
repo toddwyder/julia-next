@@ -276,7 +276,7 @@ async function ci(description: string | null, { type = 'User', status = 200, eve
   await writeFile(path, JSON.stringify({ pull_request: { number: 7 } }));
   const said: string[] = [];
   const exit = await checkProof({
-    env: { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: path, GITHUB_REPOSITORY: 'a/b', GITHUB_TOKEN: 't' } as NodeJS.ProcessEnv,
+    env: { GITHUB_EVENT_NAME: event, GITHUB_EVENT_PATH: path, GITHUB_REPOSITORY: 'a/b', GITHUB_TOKEN: 't' } as unknown as NodeJS.ProcessEnv,
     fetchImpl: (async () => Response.json({ body: description, title, user: { type } }, { status })) as typeof fetch,
     say: line => said.push(line),
   });

@@ -1,7 +1,7 @@
 ----------------------------- MODULE Recipes -----------------------------
 \* A model of the two promises the household library makes with Firestore.
 \*
-\*   saveRecipe (lib/recipes.js, app/recipes/new/page.jsx) — one form, one
+\*   saveRecipe (lib/recipes.js, app/recipes/new/page.tsx) — one form, one
 \*   recipe. The form's own id is fixed when the page opens, so a save that is
 \*   answered by the library but whose answer never arrives can be tried again
 \*   and still leaves one recipe.
