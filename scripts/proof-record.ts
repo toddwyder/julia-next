@@ -1,12 +1,12 @@
 // A run record says which command ran at which commit, what it printed and which files it wrote.
 // `pnpm proof-run` writes one; `pnpm close-card` takes no other kind of evidence.
-//   pnpm proof-run [--out <folder>] [--file <path written by the command>]... -- <command>
+//   pnpm proof-run [--out <folder>] [--file <file or folder the command writes>]... -- <command>
 // The command is a package.json script (`pnpm smoke`) or a repository script (`node scripts/x.ts`,
 // `node --test lib/x.test.ts`), and the checkout must be clean, so that the commit says what ran.
 // A record shows that nothing was edited afterwards. It cannot show that nobody wrote one by hand.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,10 +65,21 @@ export async function record(command: string[], { out, files, cwd = process.cwd(
     child.on('close', code => done(code ?? 1));
   });
   const written = [];
-  for (const file of files.map(path => resolve(cwd, path))) {
-    // A file left from earlier was not made by this run.
-    if ((await stat(file)).mtimeMs < started - 1000) throw new Error(`${file} was not written by this run`);
-    written.push({ path: file, sha256: sha256(await readFile(file)) });
+  for (const target of files.map(path => resolve(cwd, path))) {
+    // A folder stands for the files this run wrote in it, for a command that names them by time.
+    const folder = (await stat(target)).isDirectory();
+    const found = folder ? (await readdir(target, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)) : [target];
+    let made = 0;
+    for (const file of found) {
+      // A file left from earlier was not made by this run.
+      if ((await stat(file)).mtimeMs < started - 1000) {
+        if (folder) continue;
+        throw new Error(`${file} was not written by this run`);
+      }
+      written.push({ path: file, sha256: sha256(await readFile(file)) });
+      made += 1;
+    }
+    if (!made) throw new Error(`${target} holds no file written by this run`);
   }
   output = redact(output).slice(-2_000_000);
   const made: RunRecord = { record: 'julia-proof-run/1', head, command, startedAt: new Date(started).toISOString(), exit, output, outputSha256: sha256(output), files: written };

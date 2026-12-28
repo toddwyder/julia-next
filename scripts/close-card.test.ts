@@ -370,6 +370,10 @@ test('proof-run records a clean checkout’s run, and refuses anything else', as
   await writeFile(join(out, 'old.txt'), 'earlier');
   await utimes(join(out, 'old.txt'), new Date(0), new Date(0));
   await assert.rejects(record(['node', 'say.mjs', file], { out, files: [join(out, 'old.txt')], cwd: repo }), /was not written by this run/);
+  // A folder: what this run wrote in it, and nothing left from earlier.
+  const listing = await record(['node', 'say.mjs', file], { out, files: [out], cwd: repo });
+  const recorded = JSON.parse(await readFile(listing.path, 'utf8')).files.map((one: { path: string }) => one.path);
+  assert.ok(recorded.includes(file) && !recorded.includes(join(out, 'old.txt')), recorded.join());
   await assert.rejects(record(['cat', file], { out, files: [], cwd: repo }), /repository script/);
   await writeFile(join(repo, 'say.mjs'), 'changed');
   await assert.rejects(record(['node', 'say.mjs', file], { out, files: [], cwd: repo }), /uncommitted changes/);
