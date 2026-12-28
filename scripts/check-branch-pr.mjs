@@ -1,7 +1,7 @@
 // Requires an open pull request to main for every branch. CI asks it, where the branch and the
 // checkout are the same thing. (The scorecard check that lived here was removed on 7 Nov 2026.)
 //
-// Run as a command it also runs the secret scan and the Proof section check. The CI job that runs this is the one that still
+// Run as a command it also runs the secret scan and the Proof check. The CI job that runs this is the one that still
 // runs when only documents changed, and builders cannot add a step of its own to the workflow.
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

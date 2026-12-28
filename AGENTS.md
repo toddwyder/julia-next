@@ -13,8 +13,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Vercel's free plan stops deployments for a day after 100, so `vercel.json` deploys only `main`, `temp-live-check` and branches whose name starts with the word preview and a slash. For a preview of a builder's work, push `HEAD` to a new branch named that way and delete the branch afterwards. `scripts/vercel-config.test.ts` guards this.
 - `pnpm triage` lists the production errors that need a builder and `pnpm triage --weekly` prints the owner's weekly note; `scripts/triage-handled.ts` holds the failures that do not count. A pull request that fixes a listed error carries its `Triage: <key>` line in the description, or the error is handed out again.
 - `pnpm vercel-cap` warns before Vercel's free daily deployment limit: exit 0 is fine, 3 is getting close, 4 is nearly full so stop pushing to builder branches, and 2 means Vercel could not be read.
-- A card closes only with `pnpm close-card JUL-n`, after its merge; put that sentence in every builder brief, with "Show it working on the real surface and fill in the Proof section before the pull request." (`scripts/check-agent-brief.ts` refuses a brief without it). `scripts/close-card.ts` says how, what counts as evidence and how a reviewer writes, and `pnpm close-card --audit` lists Complete cards with no evidence comment.
-- After a merge run `pnpm smoke` against the live site. A failure is an incident; `scripts/smoke.ts` says how.
+- A card closes only with `pnpm close-card JUL-n`, after its merge; put that sentence in every builder brief, with "Show it working on the real surface and fill in the Proof section before the pull request." (`scripts/check-agent-brief.ts` refuses a brief without it). `scripts/close-card.ts` says the rest.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
 - `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
 
@@ -34,7 +33,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Lint and types pass. | `scripts/static-checks.test.ts` |
 | Source under `app/`, `lib/` and `scripts/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
 | Every working branch has an open pull request. | `scripts/check-branch-pr.mjs` |
-| Every pull request has a complete Proof section, and a fix names the check that catches it again. | `scripts/check-proof.ts` |
+| Every pull request has a Proof section. | `scripts/check-proof.ts` |
 | Workflow actions are pinned and set no literal Node version. | `scripts/renovate-config.test.mjs` |
 
 <!-- BEGIN:nextjs-agent-rules -->

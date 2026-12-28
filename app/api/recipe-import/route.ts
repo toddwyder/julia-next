@@ -7,7 +7,6 @@ import { importDeadline } from '../../../lib/import-deadline.ts';
 import { importFromRequest } from '../../../lib/import-request.ts';
 import { recipePreviewEnabled } from '../../../lib/recipe-preview-mode.js';
 import { testTag } from '../../../lib/test-events.ts';
-import { claimedEmail } from '../../../lib/test-household.ts';
 
 // Far above `IMPORT_MS`, so the platform never cuts an import off before Julia has answered it.
 export const maxDuration = 60;
@@ -37,7 +36,7 @@ export async function POST(request: Request) {
     ...(result.draft ? { ingredients: countLines(result.draft.ingredients), steps: countLines(result.draft.steps) } : {}),
   };
   after(async () => {
-    const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'ms', 'ingredients', 'steps', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag(process.env, claimedEmail(request)) });
+    const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'ms', 'ingredients', 'steps', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag() });
     console.info(JSON.stringify({ event: 'julia-next.recipe-import', ...event, axiom: axiom.status }));
   });
   return Response.json(answer, { status: result.status === 'failed' ? 500 : result.status === 'too-big' ? 413 : 200 });

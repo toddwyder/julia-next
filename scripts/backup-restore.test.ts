@@ -296,15 +296,6 @@ test('a document too large to send is named before anything is written', async (
   assert.deepEqual(await readDatabase(database), []);
 });
 
-test('the test household, which every smoke run empties, is not kept', async () => {
-  await library(2);
-  await writeDocuments(database, ['testRecipes/smoke', 'testHousehold/members', 'testUsage/ai-reads-2026-12-28'].map(path => ({ path, fields: {} })));
-  const run = backup(day(1));
-  assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual([lastLine(run.stdout).recipes, lastLine(run.stdout).documents], [2, 3]);
-  assert.doesNotMatch(readFileSync(day(1), 'utf8'), /testRecipes|testHousehold|testUsage/);
-});
-
 const shopping: StoredDocument = {
   path: 'shopping/s1',
   fields: { id: text('s1'), name: text('Milk'), aisle: text('dairy'), done: { booleanValue: false }, createdAt: text(AT) },

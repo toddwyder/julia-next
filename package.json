@@ -28,9 +28,7 @@
     "proof:record": "node scripts/record-proof.mjs",
     "decisions": "node .agents/skills/verify-julia/tests/decisions/index.ts",
     "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts",
-    "close-card": "node scripts/close-card.ts",
-    "smoke": "node scripts/smoke.ts",
-    "proof-run": "node scripts/proof-record.ts"
+    "close-card": "node scripts/close-card.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.20.0",

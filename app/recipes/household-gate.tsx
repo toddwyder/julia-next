@@ -11,7 +11,6 @@ import { errorCode, reportRecipeEvent, sendHeldReports } from '../../lib/report-
 import { checkUnsent } from '../../lib/shopping/household';
 import type { ShoppingFailure } from '../../lib/shopping/source';
 import { discardUnsent } from '../../lib/shopping/unsent';
-import { libraryFor } from '../../lib/test-household';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
 import dialogStyles from '../shopping/shopping.module.css';
@@ -122,7 +121,6 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       const freshSignIn = signingIn.current;
       signingIn.current = false;
       setState({ status: 'checking' });
-      const library = libraryFor(user.email);
       let current = true;
       let opened = false;
       let confirmed = false;
@@ -134,7 +132,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
         checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user));
         setState({ status: 'member', db, user, moveError });
       };
-      const stop = onSnapshot(doc(db, library.members[0], library.members[1]), { includeMetadataChanges: true }, async snapshot => {
+      const stop = onSnapshot(doc(db, 'household', 'members'), { includeMetadataChanges: true }, async snapshot => {
         const listed = snapshot.data()?.emails?.includes(user.email);
         const { fromCache } = snapshot.metadata;
         if (fromCache) {
@@ -150,7 +148,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
         window.localStorage.setItem(MEMBER_KEY, user.uid);
         if (freshSignIn) reportRecipeEvent(user, { action: 'sign-in', outcome: 'ok' });
         try {
-          const count = await moveBrowserRecipes(db, window.localStorage, library.recipes);
+          const count = await moveBrowserRecipes(db, window.localStorage);
           if (count > 0) reportRecipeEvent(user, { action: 'move', outcome: 'ok', count });
         } catch (thrown) {
           reportRecipeEvent(user, { action: 'move', outcome: 'failed', code: errorCode(thrown) });

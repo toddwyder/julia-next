@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { newRecipeId, saveRecipe } from '../../../lib/recipes';
 import { errorCode, reportRecipeEvent } from '../../../lib/report-recipe-event';
-import { libraryFor } from '../../../lib/test-household';
 import { useHousehold } from '../household-gate';
 import styles from '../recipes.module.css';
 
@@ -19,7 +18,7 @@ export default function NewRecipePage() {
 
   // The id is fixed when the page opens, so pressing Save again after a failed
   // or unanswered save finds the recipe already stored instead of adding one.
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event) {
     event.preventDefault();
     const written = new FormData(event.currentTarget);
     const fields = { title: written.get('title'), ingredients: written.get('ingredients'), steps: written.get('steps') };
@@ -30,7 +29,7 @@ export default function NewRecipePage() {
     setSaving(true);
     setError('');
     try {
-      await saveRecipe(db, id, fields, undefined, libraryFor(user.email).recipes);
+      await saveRecipe(db, id, fields);
     } catch (thrown) {
       reportRecipeEvent(user, { action: 'save', outcome: 'failed', code: errorCode(thrown) });
       setError('Julia could not save this recipe. Nothing is lost: check the connection and press Save Recipe again.');

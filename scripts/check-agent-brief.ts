@@ -106,8 +106,7 @@ export function parseCriteria(text: string) {
   return criteria;
 }
 
-// Every builder brief asks for this (AGENTS.md).
-// The sentence itself, which AGENTS.md quotes, so it is not copied text either.
+// Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
 const PROOF_SENTENCE = /Show it working on the real surface and fill in the Proof section before the pull request\.?/gi;
 const PROOF_FIRST = /real surface\b[^.]*\bProof section before the pull request\b/i;
 
