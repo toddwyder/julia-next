@@ -1,9 +1,12 @@
 // A preview's shopping list, kept in this browser and nowhere else.
+import type { AisleId } from './aisles.ts';
 import { isShoppingItem, type ShoppingItem } from './list.ts';
+import { aisleMemory, correction, isCorrection, type AisleMemory, type Correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingListener, type ShoppingSource, type Staple, type StaplesListener } from './source.ts';
 
 export const PRACTICE_SHOPPING_KEY = 'julia.practice-shopping.v1';
 export const PRACTICE_STAPLES_KEY = 'julia.practice-staples.v1';
+export const PRACTICE_AISLES_KEY = 'julia.practice-aisles.v1';
 const VERSION = 1;
 
 type Kept = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void };
@@ -58,6 +61,26 @@ export function practiceShopping(storage: Kept) {
     stapleListeners.forEach(tellStaples);
   }
 
+  const aisleListeners = new Set<(memory: AisleMemory) => void>();
+  function readAisles(): Correction[] {
+    const stored = storage.getItem(PRACTICE_AISLES_KEY);
+    if (stored === null) return [];
+    const kept = JSON.parse(stored);
+    if (kept?.version !== VERSION || !Array.isArray(kept.aisles) || !kept.aisles.every(isCorrection)) {
+      throw new Error(`${PRACTICE_AISLES_KEY} does not hold a version ${VERSION} list, so it was left untouched.`);
+    }
+    return kept.aisles;
+  }
+  function tellAisles(listener: (memory: AisleMemory) => void) {
+    let aisles: Correction[];
+    try {
+      aisles = readAisles();
+    } catch {
+      return;
+    }
+    listener(aisleMemory(aisles));
+  }
+
   return {
     shared: false,
     report: () => {},
@@ -66,6 +89,7 @@ export function practiceShopping(storage: Kept) {
     changed() {
       changed();
       stapleListeners.forEach(tellStaples);
+      aisleListeners.forEach(tellAisles);
     },
     subscribe(listener: ShoppingListener) {
       listeners.add(listener);
@@ -85,5 +109,15 @@ export function practiceShopping(storage: Kept) {
     },
     addStaple: (staple: Staple) => writeStaples(staples => [...staples, staple]),
     removeStaple: (id: string) => writeStaples(staples => staples.filter(staple => staple.id !== id)),
+    subscribeAisles(listener: (memory: AisleMemory) => void) {
+      aisleListeners.add(listener);
+      tellAisles(listener);
+      return () => { aisleListeners.delete(listener); };
+    },
+    async setAisle(name: string, aisle: AisleId) {
+      const kept = correction(name, aisle);
+      storage.setItem(PRACTICE_AISLES_KEY, JSON.stringify({ version: VERSION, aisles: [...readAisles().filter(held => held.id !== kept.id), kept] }));
+      aisleListeners.forEach(tellAisles);
+    },
   } satisfies ShoppingSource & Record<string, unknown>;
 }

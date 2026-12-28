@@ -1,4 +1,6 @@
+import type { AisleId } from './aisles.ts';
 import type { ShoppingItem } from './list.ts';
+import type { AisleMemory } from './memory.ts';
 
 export type ShoppingListener = {
   /** Called with the whole list now and after every change. `stale` when the server has not confirmed it. */
@@ -24,7 +26,7 @@ export const isStapleRecord = (value: unknown): value is Staple => {
 export const oldestStapleFirst = (staples: Staple[]) => [...staples].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
 /** What of the list can fail, as /api/recipe-events names it. */
-export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples';
+export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle';
 
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows
@@ -44,4 +46,7 @@ export type ShoppingSource = {
   subscribeStaples: (listener: StaplesListener) => () => void;
   addStaple: (staple: Staple) => Promise<void>;
   removeStaple: (id: string) => Promise<void>;
+  /** The aisles the household has corrected, now and after every change. Unreadable, the list goes on without. */
+  subscribeAisles: (listener: (memory: AisleMemory) => void) => () => void;
+  setAisle: (name: string, aisle: AisleId) => Promise<void>;
 };
