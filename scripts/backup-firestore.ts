@@ -1,10 +1,14 @@
 // Reading and writing a whole Firestore database over its REST API, for backup and restore.
+import { libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
 import { canonical, documentsRoot, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = 'julia-home-261225';
-/** Counts that start again each day; losing one loses nothing. */
-const NOT_KEPT = new Set(['usage']);
+/**
+ * Never read: the daily counts, which start again each day, and the test household's collections
+ * (`pnpm smoke`), which are not the household's data.
+ */
+const NOT_KEPT = new Set(['usage', ...Object.values(libraryFor(TEST_EMAIL))]);
 const PAGE = 300;
 /** A commit is all or nothing. */
 const BATCH_WRITES = 500;
@@ -92,7 +96,7 @@ async function readCollection(database: Database, parent: string, collection: st
   } while (pageToken);
 }
 
-/** Everything the database holds but the daily counts. Any failed request fails the whole read. */
+/** Everything the database holds but what is not kept. Any failed request fails the whole read. */
 export async function readDatabase(database: Database, pageSize = PAGE): Promise<StoredDocument[]> {
   const root = documentsRoot(database.project);
   const documents: StoredDocument[] = [];
