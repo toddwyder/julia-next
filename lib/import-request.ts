@@ -3,8 +3,6 @@ import { fetchRecipePage, type PageResult } from './fetch-recipe-page.ts';
 import { IMPORT_MS, type importDeadline } from './import-deadline.ts';
 import { MAX_REQUEST_BYTES } from './web-clipper.ts';
 
-export { MAX_REQUEST_BYTES };
-
 const TOO_BIG = Symbol('too big');
 
 type Asked = { url?: unknown; html?: unknown; jsonLd?: unknown };

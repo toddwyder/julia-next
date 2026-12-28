@@ -8,7 +8,8 @@ import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { importDeadline } from './import-deadline.ts';
-import { importFromRequest, MAX_REQUEST_BYTES } from './import-request.ts';
+import { importFromRequest } from './import-request.ts';
+import { MAX_REQUEST_BYTES } from './web-clipper.ts';
 
 // A page that would be asked for if the address were ever fetched.
 let server: Server;
