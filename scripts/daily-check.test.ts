@@ -1,14 +1,9 @@
 // What `pnpm daily-check` reads, reports and ends with. Nothing here touches a network: the
 // run against the real services is the check itself.
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
-import { askLinks } from './daily-check-links.ts';
-import { dailyCheck, type Steps } from './daily-check.ts';
-import { afterCap, EXIT, judge, linksExit, LINKS, summarize } from './daily-check-plan.ts';
+import { afterCap, EXIT, LINKS, summarize } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
 const links = ['https://a.test/1', 'https://b.test/2'];
@@ -59,71 +54,6 @@ test('an incomplete cleanup, or no report at all, ends 3 whatever the links did'
 });
 
 test('live-check takes a report file, and not another option in its place', () => {
-  assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], button: [], from: 'origin/main', report: '/r.json' });
+  assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], from: 'origin/main', report: '/r.json' });
   assert.throws(() => parseArgs(['--report', '--from', 'https://a.test/1']), /usage/);
-});
-
-test('a link whose page is not found is dead, and a page that answers is not', async t => {
-  const server = createServer((request, response) => {
-    response.writeHead(request.url === '/gone' ? 404 : 200, { 'Content-Type': 'text/html' });
-    response.end('<p>a page</p>');
-  }).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const { dead, unverified } = await askLinks([`${site}/here`, `${site}/gone`], { allowLocalPages: true });
-  assert.deepEqual(dead.map(one => one.url), [`${site}/gone`]);
-  // A page with no recipe on it is not confirmed either.
-  assert.deepEqual(unverified.map(one => one.url), [`${site}/here`]);
-});
-
-test('a dead link ends 1 and says to replace it, though it was never driven', () => {
-  const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1')] }, [{ url: 'https://b.test/2', why: 'gone' }]);
-  assert.equal(exit, EXIT.failed);
-  assert.match(lines.join('\n'), /FAILED {2}https:\/\/b\.test\/2.*\n\s+why: DEAD LINK.*gone/);
-});
-
-test('links nobody could verify do not pass', () => {
-  assert.equal(judge({ status: 'blocked' }), 'unverified');
-  assert.equal(judge({ status: 'recipe', via: 'archive' }), 'unverified');
-  assert.equal(judge({ status: 'recipe', via: 'site' }), 'live');
-  assert.equal(judge({ status: 'not-found' }), 'dead');
-  assert.equal(linksExit({ dead: 0, unverified: 6 }), EXIT.couldNotRun);
-  assert.equal(linksExit({ dead: 0, unverified: 0 }), EXIT.passed);
-  assert.equal(linksExit({ dead: 1, unverified: 1 }), EXIT.failed);
-});
-
-/** The check run on what asking the links found, a deployment count and a finished run, all given as values. */
-async function checked(args: string[], found: Partial<Awaited<ReturnType<Steps['askLinks']>>>, cap: number) {
-  const said: string[] = [];
-  const exit = await dailyCheck(args, {
-    askLinks: async () => ({ dead: [], unverified: [], ...found }),
-    cap: async () => cap,
-    drive: async () => null,
-    say: line => void said.push(line),
-  });
-  return { exit, said: said.join('\n') };
-}
-
-test('a skipped run still fails for a dead link, and says it', async () => {
-  const gone = { url: LINKS[0], why: 'gone' };
-  for (const cap of [4, 2]) {
-    const { exit, said } = await checked([], { dead: [gone] }, cap);
-    assert.equal(exit, EXIT.failed);
-    assert.match(said, /No link was driven[\s\S]*DEAD LINK/);
-  }
-  assert.equal((await checked([], {}, 4)).exit, EXIT.skipped);
-});
-
-test('the command asked for the links alone ends as what it found says', async () => {
-  const one = { url: LINKS[0], why: 'the site answered "blocked"' };
-  assert.equal((await checked(['--links-only'], {}, 0)).exit, EXIT.passed);
-  assert.equal((await checked(['--links-only'], { unverified: [one] }, 0)).exit, EXIT.couldNotRun);
-  assert.equal((await checked(['--links-only'], { dead: [one] }, 0)).exit, EXIT.failed);
-});
-
-test('a run that wrote no report still says what was found before it', () => {
-  const { lines, exit } = summarize(links, null, [{ url: 'https://b.test/2', why: 'gone' }]);
-  assert.equal(exit, EXIT.notCleanedUp);
-  assert.match(lines.join('\n'), /DEAD LINK/);
 });

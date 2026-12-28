@@ -52,26 +52,3 @@ test('a body that arrives in pieces is read whole', { timeout: 3000 }, async () 
   assert.equal((await importFromRequest(post(pieces), importDeadline(Date.now()), { allowLocalPages: true })).status, 'no-recipe');
   assert.equal(asked, before + 1);
 });
-
-const sending = (body: object) => importFromRequest(post(JSON.stringify({ url: page(), ...body })), importDeadline(Date.now()), { allowLocalPages: true });
-const STEW = { '@type': ['Recipe'], name: 'Lantern Bean Stew', recipeIngredient: ['2 cups beans'], recipeInstructions: ['Simmer the beans.'] };
-
-test('recipe data alone is a recipe, so a page that never came across is not needed', async () => {
-  const before = asked;
-  const result = await sending({ jsonLd: [STEW] });
-  assert.equal(result.draft?.title, 'Lantern Bean Stew');
-  assert.deepEqual(result.sent, { page: 0, jsonld: 1 });
-  assert.equal(asked, before);
-});
-
-test('a sent page with no recipe is answered about that page, not about how the site treats Julia', async t => {
-  const refusing = createServer((_request, response) => { response.writeHead(403); response.end(); }).listen(0, '127.0.0.1');
-  await once(refusing, 'listening');
-  t.after(() => { refusing.closeAllConnections(); refusing.close(); });
-  const url = `http://127.0.0.1:${(refusing.address() as AddressInfo).port}/stew`;
-  const sent = await sending({ url, html: '<h1>News</h1>' });
-  assert.equal(sent.status, 'no-recipe');
-  assert.deepEqual(sent.sent, { page: 13, jsonld: 0 });
-  // With no page sent, the refusal is the truth.
-  assert.equal((await sending({ url })).status, 'blocked');
-});

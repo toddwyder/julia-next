@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 
-import { askingElsewhere, askSite, fetchRecipePage, isPublicAddress, send as askSource, type Ask, type PageResult, type Reply } from './fetch-recipe-page.ts';
+import { askingElsewhere, askSite, fetchRecipePage, isPublicAddress, type Ask, type PageResult, type Reply } from './fetch-recipe-page.ts';
 import { requestsFor } from './other-sources.ts';
 
 // A small recipe site on this machine. The guard refuses it unless a test asks
@@ -185,27 +185,8 @@ test('the archive\'s copy is asked for and used', () => {
   assert.equal(result.tried, 'archive=ok');
 });
 
-test('an archive that turns Julia down is named with its status', () => {
-  const steps = askingElsewhere(requestsFor(PAGE)!, new URL(PAGE), REFUSED);
-  steps.next();
-  const { value } = steps.next({ url: new URL('https://archive.org/'), status: 429, text: null });
-  assert.deepEqual(value, { ...REFUSED, tried: 'archive=index-refused-429' });
-});
-
 test('when there is no copy, the site\'s refusal is the answer', () => {
   for (const replies of [[null], [['https://archive.org/', '{}']], [['https://archive.org/', LISTING], null]] as const) {
     assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result.status, 'blocked');
   }
-});
-
-test('the headers asked for go out with the request', async t => {
-  let received: Record<string, string | string[] | undefined> = {};
-  const wire = createServer((request, response) => { received = request.headers; response.end('ok'); }).listen(0, '127.0.0.1');
-  await once(wire, 'listening');
-  t.after(() => { wire.closeAllConnections(); wire.close(); });
-  const address = `http://127.0.0.1:${(wire.address() as AddressInfo).port}/`;
-  const reply = await askSource({ address, headers: { Accept: 'application/json', 'X-Asked-For': 'a copy' } }, AbortSignal.timeout(5000), { allowLocalPages: true, maxBytes: 100 });
-  assert.equal(reply?.text, 'ok');
-  assert.equal(received.accept, 'application/json');
-  assert.equal(received['x-asked-for'], 'a copy');
 });

@@ -28,7 +28,7 @@ const countLines = (text = '') => text.split('\n').filter(line => line.trim() !=
 export const importLog = (ended: Ended | PageResult, ms: number) => {
   const { status, via, tried, draft, sent } = ended as Ended;
   return {
-  outcome: status, ...(via ? { via } : {}), ...(tried ? { tried } : {}), ...sent, ms,
-  ...(draft ? { ingredients: countLines(draft.ingredients), steps: countLines(draft.steps) } : {}),
+    outcome: status, ...(via ? { via } : {}), ...(tried ? { tried } : {}), ...sent, ms,
+    ...(draft ? { ingredients: countLines(draft.ingredients), steps: countLines(draft.steps) } : {}),
   };
 };

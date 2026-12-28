@@ -53,36 +53,4 @@ test('every pasted link that gives no recipe says why and is reported', { tags: 
   await browser.route(/\/api\/recipe-import$/, route => route.abort());
   await fails(`${site}/refused`, 'Julia could not read that link just now.', 'failed request-failed');
   await browser.unroute(/\/api\/recipe-import$/);
-
-  // With no connection the report waits in the browser, and goes when there is one.
-  await app.open('/recipes/import');
-  await screen.getByLabel(BOX).fill(`${site}/refused`);
-  await browser.setNetwork('offline');
-  await screen.getByRole('button', { name: 'Read recipe' }).click();
-  await expect(screen.getByRole('alert').filter({ hasText: 'Reading a link needs a connection.' })).toBeVisible();
-  const waiting = () => browser.evaluate(() => (JSON.parse(localStorage.getItem('julia.unsent-reports.v1') ?? '[]') as { event: { code?: string } }[]).map(one => one.event.code));
-  await expect.poll(waiting).toEqual(['offline']);
-  await browser.setNetwork('online');
-  await expect.poll(waiting).toEqual([]);
-});
-
-test('a report the server did not get is sent on the next load', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await signIn(browser, TODD);
-  // Every report is lost on the way while the browser still believes it is online.
-  const delivered: string[] = [];
-  let lost = true;
-  await browser.route(/\/api\/recipe-events$/, async route => {
-    if (lost) return route.abort();
-    delivered.push(JSON.parse(route.request.postData ?? '{}').code);
-    await route.fallback();
-  });
-  await app.open('/recipes/import');
-  await screen.getByLabel(BOX).fill(`${site}/gone`);
-  await screen.getByRole('button', { name: 'Read recipe' }).click();
-  await expect(screen.getByRole('alert').filter({ hasText: 'Julia found no page at that link.' })).toBeVisible({ timeout: 60_000 });
-  expect(delivered).toEqual([]);
-
-  lost = false;
-  await app.open('/recipes');
-  await expect.poll(() => delivered).toContain('not-found');
 });

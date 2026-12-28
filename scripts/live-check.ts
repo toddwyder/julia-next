@@ -183,7 +183,6 @@ async function deploy(api: Vercel, sha: string): Promise<string> {
 
 const alerts = async (page: Page) => (await page.getByRole('alert').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
 
-/** Returns the review's line saying where the recipe came from. */
 /** Opens the recipe on its own site and presses the bookmark there. Returns Julia's tab. */
 async function pressButton(context: BrowserContext, base: string, link: string, shoot: (on: Page, name: string) => Promise<void>): Promise<Page> {
   const settings = await context.newPage();
@@ -197,7 +196,7 @@ async function pressButton(context: BrowserContext, base: string, link: string, 
     const body = await readFile(saved, 'utf8');
     await site.route('**/*', route => route.request().url() === link
       // The one header that decides whether the two tabs can talk, as Serious Eats sent it.
-      ? route.fulfill({ body, contentType: 'text/html; charset=utf-8', headers: { 'Cross-Origin-Opener-Policy': process.env.LIVE_CHECK_SAVED_COOP || 'same-origin-allow-popups' } })
+      ? route.fulfill({ body, contentType: 'text/html; charset=utf-8', headers: { 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups' } })
       : route.abort());
     say(`  NOT the live site: a saved copy of the page is served at its address (${saved}), with no scripts run from elsewhere`);
   }
@@ -210,6 +209,7 @@ async function pressButton(context: BrowserContext, base: string, link: string, 
   return julia;
 }
 
+/** Returns the review's line saying where the recipe came from. */
 async function journey(browser: Browser, base: string, gate: string, link: string, shots: string, button: boolean): Promise<string | null> {
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
   // The secret goes to the reading route and nowhere else, not to every host the page calls.

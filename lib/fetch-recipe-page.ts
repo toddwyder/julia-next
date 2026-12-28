@@ -252,7 +252,7 @@ export function* askingElsewhere(requests: NonNullable<ReturnType<typeof request
 const pacing = createPacing();
 
 /** One request to the archive, with the headers asked for. */
-export async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
+async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
   if (signal.aborted || !pacing.take()) return null;
   try {
     const opened = await open(new URL(address), { signal, allowLocalPages, headers });

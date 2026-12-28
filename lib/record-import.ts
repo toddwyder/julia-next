@@ -6,10 +6,8 @@ import { importLog, type Ended } from './import-events.ts';
 import { testTag } from './test-events.ts';
 
 /** The Axiom event and the log line. Neither holds an address or text from the page. */
-// The delivery helpers are JavaScript; a test hands them its own env and senders.
-export async function recordImport(result: Ended | PageResult, ms: number, options?: any) {
+export async function recordImport(result: Ended | PageResult, ms: number) {
   const event = importLog(result, ms);
-  const env = options?.env ?? process.env;
-  const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'tried', 'page', 'jsonld', 'ms', 'ingredients', 'steps', 'commit', 'test'], { ...event, commit: env.VERCEL_GIT_COMMIT_SHA, ...testTag(env) }, options);
+  const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'tried', 'page', 'jsonld', 'ms', 'ingredients', 'steps', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag(process.env) });
   console.info(JSON.stringify({ event: 'julia-next.recipe-import', ...event, axiom: axiom.status }));
 }

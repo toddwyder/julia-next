@@ -1,13 +1,8 @@
 // `pnpm daily-check` runs `pnpm live-check` once on the fixed links in `daily-check-plan.ts`
 // and ends with a report of which passed, which failed and why.
 //
-// Run it once a day. It checks `origin/main`. Before anything is deployed it asks each link for its
-// page: a link whose page is not found fails the run as a dead link and is not driven.
-// `pnpm daily-check --links-only` asks only for the pages: it ends 0 when every one answered, 1 for
-// a dead link, and 2 when a page could not be verified, because it did not answer or only a saved
-// copy did.
-//
-// All links share one preview; a run adds two to Vercel's daily deployment count (the push and the preview).
+// Run it once a day. It takes no arguments and checks `origin/main`. All links share one
+// preview; a run adds two to Vercel's daily deployment count (the push and the preview).
 //
 // Exit codes:
 //   0  every link passed, production logged no error, and everything was deleted
@@ -21,10 +16,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { askLinks } from './daily-check-links.ts';
-import { afterCap, EXIT, foundBefore, linksExit, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { afterCap, EXIT, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -41,11 +34,25 @@ function run(args: string[]): Promise<number | null> {
   });
 }
 
-/** Runs live-check on these links and returns its report, or null when it wrote none. */
-async function drive(links: string[]): Promise<RunReport | null> {
+// live-check deletes what it made when it is told to stop, so wait for it.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+  process.on(signal, () => {
+    stopped = true;
+    child?.kill(signal);
+  });
+}
+
+async function main(): Promise<Exit> {
+  const cap = afterCap(await run(['scripts/vercel-cap.ts']));
+  if (stopped) return EXIT.couldNotRun;
+  if (!cap.run) {
+    console.log(cap.why);
+    return cap.exit;
+  }
+
   await mkdir(dirname(reportFile), { recursive: true });
   await rm(reportFile, { force: true });
-  await run(['scripts/live-check.ts', '--report', reportFile, ...links]);
+  await run(['scripts/live-check.ts', '--report', reportFile, ...LINKS]);
   const report = await readFile(reportFile, 'utf8').then(text => JSON.parse(text) as RunReport, () => null);
   await rm(reportFile, { force: true });
 
@@ -55,62 +62,15 @@ async function drive(links: string[]): Promise<RunReport | null> {
   // The run's own folder goes too once it is empty.
   const first = report?.journeys[0];
   if (first) await rmdir(dirname(first.shots)).catch(() => {});
-  return report;
-}
 
-/** What the check does to the world: asks the pages, asks the deployment count, drives the links. */
-export type Steps = {
-  askLinks: (urls: string[]) => ReturnType<typeof askLinks>;
-  cap: () => Promise<number | null>;
-  drive: (urls: string[]) => Promise<RunReport | null>;
-  say: (line: string) => void;
-};
-
-const real: Steps = {
-  askLinks: urls => askLinks(urls),
-  cap: () => run(['scripts/vercel-cap.ts']),
-  drive,
-  say: line => console.log(line),
-};
-
-export async function dailyCheck(args: string[], steps: Steps = real): Promise<Exit> {
-  const urls = [...LINKS];
-  const { dead, unverified } = await steps.askLinks(urls);
-  for (const { url, why } of dead) steps.say(`DEAD LINK  ${url} (${why})`);
-  if (args.includes('--links-only')) {
-    for (const { url, why } of unverified) steps.say(`NOT VERIFIED  ${url} (${why})`);
-    steps.say(`${urls.length - dead.length - unverified.length} of ${urls.length} links confirmed live, ${dead.length} dead, ${unverified.length} could not be verified.`);
-    return linksExit({ dead: dead.length, unverified: unverified.length });
-  }
-  /** Ends without driving, still failing for what asking the links already found. */
-  const end = (why: string, otherwise: Exit) => {
-    const { lines, exit } = foundBefore(dead, otherwise);
-    [why, ...lines].forEach(steps.say);
-    return exit;
-  };
-  const alive = urls.filter(url => !dead.some(one => one.url === url));
-  if (!alive.length) return end('Every link is dead, so nothing was deployed.', EXIT.failed);
-  const cap = afterCap(await steps.cap());
-  if (stopped) return end('Stopped before any link was driven.', EXIT.couldNotRun);
-  if (!cap.run) return end(cap.why, cap.exit);
-
-  const { lines, exit } = summarize(LINKS, await steps.drive(alive), dead);
-  steps.say(`\nDaily check\n${lines.join('\n')}`);
+  const { lines, exit } = summarize(LINKS, report);
+  console.log(`\nDaily check\n${lines.join('\n')}`);
   return exit;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // live-check deletes what it made when it is told to stop, so wait for it.
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-    process.on(signal, () => {
-      stopped = true;
-      child?.kill(signal);
-    });
-  }
-  try {
-    process.exitCode = await dailyCheck(process.argv.slice(2));
-  } catch (error) {
-    console.error(`Could not run: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = EXIT.couldNotRun;
-  }
+try {
+  process.exitCode = await main();
+} catch (error) {
+  console.error(`Could not run: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = EXIT.couldNotRun;
 }
