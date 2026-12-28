@@ -124,7 +124,8 @@ test('the required poteto-mode opener is not reported as copied text', () => {
 });
 
 test('refuses a brief that does not require proof on the real surface before the pull request', t => {
-  const directory = root(t, '# Rules\n');
+  // AGENTS.md quotes the sentence, which must not count as copying it.
+  const directory = root(t, `# Rules\n\nPut "${PROOF}" in every builder brief.\n`);
   const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
   const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${without}`, file: 'brief.md', root: directory });
   assert.equal(findings.length, 1);

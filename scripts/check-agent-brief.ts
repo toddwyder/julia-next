@@ -107,6 +107,8 @@ export function parseCriteria(text: string) {
 }
 
 // Every builder brief asks for this (AGENTS.md).
+// The sentence itself, which AGENTS.md quotes, so it is not copied text either.
+const PROOF_SENTENCE = /Show it working on the real surface and fill in the Proof section before the pull request\.?/gi;
 const PROOF_FIRST = /real surface\b[^.]*\bProof section before the pull request\b/i;
 
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
@@ -121,7 +123,7 @@ function shingles(wordsList: string[], size: number) {
 }
 
 export function findCopiedText({ text, docs }: { text: string; docs: Doc[] }) {
-  const brief = String(text ?? '').replace(REQUIRED_OPENER, '');
+  const brief = String(text ?? '').replace(REQUIRED_OPENER, '').replace(PROOF_SENTENCE, '');
   const briefWords = words(brief);
   const briefShingles = shingles(briefWords, SHINGLE);
   const findings: string[] = [];
