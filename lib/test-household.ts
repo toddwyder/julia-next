@@ -2,7 +2,7 @@
 // its own list and recipes. firestore.rules names the same address and keeps the two households apart.
 export const TEST_EMAIL = 'julia-smoke@julia-test.invalid';
 
-/** The collections that hold this account's household list and shopping list. */
+/** The collections that hold this account's household list, shopping list and pantry staples. */
 export const libraryFor = (email: unknown) => email === TEST_EMAIL
-  ? { members: 'testHousehold', shopping: 'testShopping' }
-  : { members: 'household', shopping: 'shopping' };
+  ? { members: 'testHousehold', shopping: 'testShopping', staples: 'testStaples' }
+  : { members: 'household', shopping: 'shopping', staples: 'staples' };

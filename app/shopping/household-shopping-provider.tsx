@@ -11,6 +11,6 @@ export default function HouseholdShoppingProvider({ children }: { children: Reac
   const { db, user } = useHousehold();
   const source = useMemo(() => householdShopping(db, user.uid, (action, thrown) => {
     reportRecipeEvent(user, { action, outcome: 'failed', code: errorCode(thrown) });
-  }, libraryFor(user.email).shopping), [db, user]);
+  }, libraryFor(user.email).shopping, libraryFor(user.email).staples), [db, user]);
   return <ShoppingContext.Provider value={source}>{children}</ShoppingContext.Provider>;
 }

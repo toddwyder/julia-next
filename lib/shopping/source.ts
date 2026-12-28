@@ -6,8 +6,25 @@ export type ShoppingListener = {
   error: () => void;
 };
 
+/** A thing the household always has, so a recipe's list does not tick it. */
+export type Staple = { id: string; name: string; createdAt: string };
+
+export type StaplesListener = {
+  /** Called with every staple, oldest first, now and after every change. `stale` as for items. */
+  staples: (staples: Staple[], stale: boolean) => void;
+  error: () => void;
+};
+
+export const isStapleRecord = (value: unknown): value is Staple => {
+  const staple = value as Partial<Staple> | null;
+  return typeof staple === 'object' && staple !== null && typeof staple.id === 'string' && staple.id !== ''
+    && typeof staple.name === 'string' && staple.name.trim() !== '' && typeof staple.createdAt === 'string';
+};
+
+export const oldestStapleFirst = (staples: Staple[]) => [...staples].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+
 /** What of the list can fail, as /api/recipe-events names it. */
-export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline';
+export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples';
 
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows
@@ -24,4 +41,7 @@ export type ShoppingSource = {
   add: (item: ShoppingItem) => Promise<void>;
   setDone: (item: ShoppingItem, done: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  subscribeStaples: (listener: StaplesListener) => () => void;
+  addStaple: (staple: Staple) => Promise<void>;
+  removeStaple: (id: string) => Promise<void>;
 };

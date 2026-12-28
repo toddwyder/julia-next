@@ -11,6 +11,7 @@ import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-a
 import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { useRecipeSource } from './recipe-provider';
+import AddToList from './add-to-list';
 import ServingsControl from './servings-control';
 import UnitsControl from './units-control';
 import styles from './recipes.module.css';
@@ -203,7 +204,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
       {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
       {recipe.origin === 'household' && !cooking ? <p><Link className={styles.editLink} href={`/recipes/${recipe.id}/edit`}>Edit</Link></p> : null}
       {steps.length > 0 && !cooking && currentIndex > 0 && steps.some(s => s.id === lastStep) ? <p className={styles.shoppingUnavailable}>Julia remembers your place: step {currentIndex + 1} of {steps.length}.</p> : null}
-      <p className={styles.shoppingUnavailable}>Add to shopping list <span>is not available yet.</span></p>
+      {!cooking ? <AddToList recipe={recipe} factor={factor} system={system} /> : null}
 
       {!cooking ? <section aria-labelledby="ingredients-heading">
         <SectionHeading id="ingredients-heading">{linked ? 'Ingredients' : 'The Ingredients'}</SectionHeading>

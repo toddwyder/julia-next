@@ -7,6 +7,7 @@ import { getRecipe, listRecipes, saveRecipe } from '../../lib/recipes';
 import { fromStoredRecipe } from '../../lib/recipe-display';
 import { updateRecipe } from '../../lib/recipe-update';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
+import HouseholdShoppingProvider from '../shopping/household-shopping-provider';
 import { useHousehold } from './household-gate';
 import { RecipeSource, type RecipeLibrary } from './recipe-provider';
 
@@ -41,5 +42,6 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
     importHeaders: async () => ({ Authorization: `Bearer ${await user.getIdToken()}` }),
     report: event => reportRecipeEvent(user, event),
   }), [db, user]);
-  return <RecipeSource.Provider value={source}>{children}</RecipeSource.Provider>;
+  // The recipe screens add to the shopping list, and Settings edits the pantry staples.
+  return <RecipeSource.Provider value={source}><HouseholdShoppingProvider>{children}</HouseholdShoppingProvider></RecipeSource.Provider>;
 }
