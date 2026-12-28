@@ -1,9 +1,13 @@
 // What `pnpm daily-check` reads, reports and ends with. Nothing here touches a network: the
 // run against the real services is the check itself.
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
-import { afterCap, EXIT, LINKS, summarize, type Link } from './daily-check-plan.ts';
+import { deadLinks } from './daily-check-links.ts';
+import { afterCap, EXIT, isGone, LINKS, summarize, type Link } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
 const links: Link[] = [{ url: 'https://a.test/1', refusesJulia: false }, { url: 'https://b.test/2', refusesJulia: true }];
@@ -58,4 +62,27 @@ test('an incomplete cleanup, or no report at all, ends 3 whatever the links did'
 test('live-check takes a report file, and not another option in its place', () => {
   assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], from: 'origin/main', report: '/r.json' });
   assert.throws(() => parseArgs(['--report', '--from', 'https://a.test/1']), /usage/);
+});
+
+test('a link whose page is not found is dead, and a page that answers is not', async t => {
+  const server = createServer((request, response) => {
+    response.writeHead(request.url === '/gone' ? 404 : 200, { 'Content-Type': 'text/html' });
+    response.end('<p>a page</p>');
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const dead = await deadLinks([`${site}/here`, `${site}/gone`], { allowLocalPages: true });
+  assert.deepEqual(dead.map(one => one.url), [`${site}/gone`]);
+});
+
+test('the reader\'s "not found" counts even when a saved copy gave the recipe', () => {
+  assert.ok(isGone({ status: 'recipe', tried: 'reader=page-404 archive=ok' }));
+  assert.ok(!isGone({ status: 'blocked', tried: 'reader=refused-401 archive=no-copy' }));
+});
+
+test('a dead link ends 1 and says to replace it, though it was never driven', () => {
+  const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1')] }, [{ url: 'https://b.test/2', why: 'reader=page-404 archive=no-copy' }]);
+  assert.equal(exit, EXIT.failed);
+  assert.match(lines.join('\n'), /FAILED {2}https:\/\/b\.test\/2.*\n\s+why: DEAD LINK.*page-404/);
 });

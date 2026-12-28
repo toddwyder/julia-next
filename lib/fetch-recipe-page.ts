@@ -172,9 +172,11 @@ function refusal(response: IncomingMessage): Refusal | null {
 export type Method = 'site' | 'refused-page' | 'reader' | 'archive' | 'browser';
 /** Said on the review screen when the recipe did not come from the site itself. */
 export type Copy = { from: 'archive'; captured: string } | { from: 'reader' };
-export type PageResult =
+export type PageResult = (
   | { status: 'recipe'; draft: Draft & { copy?: Copy }; via: Method }
-  | { status: Failure; draft?: undefined; via?: undefined };
+  | { status: Failure; draft?: undefined; via?: undefined }
+  /** What each other source came to, for the log: "reader=page-404 archive=no-copy". */
+) & { tried?: string };
 
 function recipeFrom(html: string, page: URL, via: Method, copy?: Copy): PageResult | null {
   const read = readRecipePage(html, page.href);
@@ -229,8 +231,19 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
 
 /** One request to another source. */
 export type Ask = { source: Source; address: string; headers?: Record<string, string> };
-/** What came back: where from, and the text of a successful answer. `null` when nothing did. */
-export type Reply = { url: URL; text: string | null } | null;
+/** What came back: where from, the status, and the text of a successful answer. `null` when nothing did. */
+export type Reply = { url: URL; status: number; text: string | null } | null;
+
+/** Why a source gave no text: it did not answer, or it refused Julia. */
+const unanswered = (reply: Reply) => reply ? `refused-${reply.status}` : 'no-answer';
+
+/** The reader's answer: the page's HTML, and what the page itself answered the reader with. */
+function readerPage(text: string): { html: string; httpStatus: number } | null {
+  try {
+    const { html, httpStatus } = JSON.parse(text).data;
+    return typeof html === 'string' ? { html, httpStatus: Number(httpStatus) || 200 } : null;
+  } catch { return null; }
+}
 
 /**
  * What to ask the other sources about a refused page, one request at a time, and
@@ -239,20 +252,31 @@ export type Reply = { url: URL; text: string | null } | null;
  */
 export function* askingElsewhere(requests: NonNullable<ReturnType<typeof requestsFor>>, page: URL, refused: PageResult): Generator<Ask, PageResult, Reply> {
   // Quickest first. The page's own HTML, fetched without running it, so the recipe data is still there.
-  const read = yield { source: 'reader', address: requests.reader, headers: { 'X-Return-Format': 'html', 'X-Engine': 'direct' } };
+  // Asked for as JSON, which alone says what the page answered the reader with.
+  const read = yield { source: 'reader', address: requests.reader, headers: { Accept: 'application/json', 'X-Return-Format': 'html', 'X-Engine': 'direct' } };
+  const sent = read?.text ? readerPage(read.text) : null;
+  // A page that is gone is answered with the site's "not found" page, which is not the recipe.
+  const gone = sent?.httpStatus === 404 || sent?.httpStatus === 410;
   // The reader follows redirects out of sight, so its page must say which page it is.
-  const fromReader = read?.text && namesPage(read.text, requests.address) ? recipeFrom(read.text, page, 'reader', { from: 'reader' }) : null;
+  const named = sent && !gone && namesPage(sent.html, requests.address) ? sent.html : null;
+  const fromReader = named ? recipeFrom(named, page, 'reader', { from: 'reader' }) : null;
   if (fromReader) return fromReader;
+  const reader = !read?.text ? unanswered(read) : !sent ? 'unreadable' : gone || sent.httpStatus >= 400 ? `page-${sent.httpStatus}` : named ? 'no-recipe' : 'other-page';
 
   const listing: Ask = { source: 'archive', address: requests.listing, headers: { Accept: 'application/json' } };
-  let listed = (yield listing)?.text ?? '';
+  let listed = yield listing;
   // The index often gives up on its own search and says so; asking again usually works.
-  if (/"error"\s*:/.test(listed)) listed = (yield listing)?.text ?? '';
-  const copy = listedCopy(listed, requests.address);
+  if (/"error"\s*:/.test(listed?.text ?? '')) listed = yield listing;
+  const copy = listedCopy(listed?.text ?? '', requests.address);
   const saved: Reply = copy ? yield { source: 'archive', address: copy } : null;
   // A copy can redirect to whatever the site redirected to on the day it was captured.
   const captured = saved?.text ? capturedAt(saved.url, requests.address) : null;
-  return (saved?.text && captured ? recipeFrom(saved.text, page, 'archive', { from: 'archive', captured }) : null) ?? refused;
+  const fromArchive = saved?.text && captured ? recipeFrom(saved.text, page, 'archive', { from: 'archive', captured }) : null;
+  const archive = !listed?.text ? `index-${unanswered(listed)}` : !copy ? 'no-copy'
+    : !saved?.text ? `copy-${unanswered(saved)}` : !captured ? 'other-page' : fromArchive ? 'ok' : 'no-recipe';
+  const tried = `reader=${reader} archive=${archive}`;
+  if (fromArchive) return { ...fromArchive, tried };
+  return { ...(gone ? { status: 'not-found' as const } : refused), tried };
 }
 
 const pacing = createPacing();
@@ -266,9 +290,10 @@ async function send({ source, address, headers }: Ask, signal: AbortSignal, { al
     const { url, response } = opened;
     const status = response.statusCode!;
     pacing.answered(source, status, response.headers['retry-after']);
-    if (status >= 200 && status < 300) return { url, text: await pageText(response, maxBytes) };
+    // The reader's JSON carries the whole page as one escaped string, so it is longer than the page.
+    if (status >= 200 && status < 300) return { url, status, text: await pageText(response, source === 'reader' ? 3 * maxBytes : maxBytes) };
     response.destroy();
-    return { url, text: null };
+    return { url, status, text: null };
   } catch (error) {
     // This source failed to answer; the next one may not.
     if (!signal.aborted && typeof (error as NodeJS.ErrnoException).code !== 'string') throw error;

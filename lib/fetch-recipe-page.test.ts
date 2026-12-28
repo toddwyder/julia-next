@@ -166,6 +166,9 @@ const recipeAt = (canonical: string, name: string) => `<link rel="canonical" hre
   '@type': 'Recipe', name, recipeIngredient: ['1 cup lantern beans'], recipeInstructions: ['Simmer the beans.'],
 })}</script>`;
 
+/** The reader's answer about a page, as it sends it. */
+const readerSays = (html: string, httpStatus = 200) => JSON.stringify({ code: 200, data: { httpStatus, html } });
+
 function followed(...replies: ([string, string] | null)[]) {
   const steps = askingElsewhere(requestsFor(PAGE)!, new URL(PAGE), REFUSED);
   const asked: Ask[] = [];
@@ -173,22 +176,22 @@ function followed(...replies: ([string, string] | null)[]) {
   while (!step.done) {
     asked.push(step.value);
     const sent = replies[asked.length - 1];
-    step = steps.next(sent ? { url: new URL(sent[0]), text: sent[1] } satisfies Reply : null);
+    step = steps.next(sent ? { url: new URL(sent[0]), status: 200, text: sent[1] } satisfies Reply : null);
   }
   return { sources: asked.map(ask => ask.source), addresses: asked.map(ask => ask.address), result: step.value };
 }
 
 test('a reader page that names the page asked for is used, and nothing else is asked', () => {
-  const { sources, result } = followed(['https://r.jina.ai/', recipeAt(PAGE, 'Lantern Bean Stew')]);
+  const { sources, result } = followed(['https://r.jina.ai/', readerSays(recipeAt(PAGE, 'Lantern Bean Stew'))]);
   assert.deepEqual(sources, ['reader']);
   assert.equal(result.draft?.title, 'Lantern Bean Stew');
 });
 
 test('a reader page that names a different page is turned down, and the archive is asked', () => {
   const substitute = recipeAt('https://kitchen.example/recipes/plum-tart', 'Plum Tart');
-  const { sources, result } = followed(['https://r.jina.ai/', substitute], null);
+  const { sources, result } = followed(['https://r.jina.ai/', readerSays(substitute)], null);
   assert.deepEqual(sources, ['reader', 'archive']);
-  assert.equal(result, REFUSED);
+  assert.deepEqual(result, { ...REFUSED, tried: 'reader=other-page archive=index-no-answer' });
 });
 
 test('when the reader gives nothing, the archive\'s copy is asked for and used', () => {
@@ -198,8 +201,29 @@ test('when the reader gives nothing, the archive\'s copy is asked for and used',
   assert.equal(result.status === 'recipe' && result.via, 'archive');
 });
 
+test('a page the reader finds gone is "not found", not a site that blocks Julia', () => {
+  // As Serious Eats answers: its own "Page Not Found" page, which names itself.
+  const notFound = '<title>Page Not Found</title><link rel="canonical" href="https://kitchen.example/404">';
+  const { result } = followed(['https://r.jina.ai/', readerSays(notFound, 404)], ['https://archive.org/', '{}']);
+  assert.deepEqual(result, { status: 'not-found', tried: 'reader=page-404 archive=no-copy' });
+});
+
+test('a page that is gone is still read from a saved copy', () => {
+  const { result } = followed(['https://r.jina.ai/', readerSays('', 410)], ['https://archive.org/', LISTING], [COPY, recipeAt(PAGE, 'Lantern Bean Stew')]);
+  assert.equal(result.status === 'recipe' && result.via, 'archive');
+  assert.equal(result.tried, 'reader=page-410 archive=ok');
+});
+
+test('a source that turns Julia down is named with its status', () => {
+  const steps = askingElsewhere(requestsFor(PAGE)!, new URL(PAGE), REFUSED);
+  steps.next();
+  steps.next({ url: new URL('https://r.jina.ai/'), status: 401, text: null });
+  const { value } = steps.next({ url: new URL('https://archive.org/'), status: 429, text: null });
+  assert.equal((value as PageResult).tried, 'reader=refused-401 archive=index-refused-429');
+});
+
 test('when neither has it, the site\'s refusal is the answer', () => {
   for (const replies of [[null, null], [null, ['https://archive.org/', '{}']], [null, ['https://archive.org/', LISTING], null]] as const) {
-    assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result, REFUSED);
+    assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result.status, 'blocked');
   }
 });

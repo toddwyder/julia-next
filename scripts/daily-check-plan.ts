@@ -11,7 +11,9 @@ export const LINKS: readonly Link[] = [
   { url: 'https://www.bbcgoodfood.com/recipes/best-spaghetti-bolognese-recipe', refusesJulia: false },
   { url: 'https://www.kingarthurbaking.com/recipes/banana-bread-recipe', refusesJulia: false },
   { url: 'https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/', refusesJulia: true },
-  { url: 'https://www.seriouseats.com/the-best-chocolate-chip-cookies-recipe', refusesJulia: true },
+  { url: 'https://www.seriouseats.com/the-food-lab-best-chocolate-chip-cookie-recipe', refusesJulia: true },
+  { url: 'https://cooking.nytimes.com/recipes/1015819-chocolate-chip-cookies', refusesJulia: false },
+  { url: 'https://www.bonappetit.com/recipe/bas-best-chocolate-chip-cookies', refusesJulia: false },
 ];
 
 export const EXIT = { passed: 0, failed: 1, couldNotRun: 2, notCleanedUp: 3, skipped: 4 } as const;
@@ -24,10 +26,20 @@ export function afterCap(code: number | null): { run: true } | { run: false; exi
   return { run: false, exit: EXIT.couldNotRun, why: 'Could not run: the Vercel deployment count could not be read. No link was checked.' };
 }
 
+/** A link whose page is gone, and what said so. */
+export type Dead = { url: string; why: string };
+
+/**
+ * Whether an import's answer says the page itself is gone. A saved copy may still give the recipe
+ * of a removed page, so the reader's "not found" counts whatever came of the import.
+ */
+export const isGone = ({ status, tried }: { status: string; tried?: string }) =>
+  status === 'not-found' || /\breader=page-4(?:04|10)\b/.test(tried ?? '');
+
 const firstLine = (text: string) => text.split('\n')[0];
 
 /** `run` is null when live-check ended without writing what happened. */
-export function summarize(links: readonly Link[], run: RunReport | null): { lines: string[]; exit: Exit } {
+export function summarize(links: readonly Link[], run: RunReport | null, dead: readonly Dead[] = []): { lines: string[]; exit: Exit } {
   if (!run) {
     return {
       lines: ['Could not run: live-check ended without a report; its output above says why.', 'If it was killed, run: pnpm live-check --cleanup'],
@@ -40,7 +52,11 @@ export function summarize(links: readonly Link[], run: RunReport | null): { line
   for (const { url, refusesJulia } of links) {
     const journey = run.journeys.find(one => one.link === url);
     const note = refusesJulia ? ' (a site that refuses Julia)' : '';
-    if (!journey) {
+    const gone = dead.find(one => one.url === url);
+    if (gone) {
+      failed += 1;
+      lines.push(`FAILED  ${url}${note}`, `        why: DEAD LINK, the page is not found (${gone.why}). Put a live recipe link in scripts/daily-check-plan.ts.`);
+    } else if (!journey) {
       unchecked += 1;
       lines.push(`NOT CHECKED  ${url}${note}`);
     } else if (journey.failure !== null) {

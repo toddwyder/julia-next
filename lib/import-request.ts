@@ -38,7 +38,7 @@ async function readJson(request: Request, signal: AbortSignal): Promise<Asked | 
  * A request that brings the page with it is read as it is, and its address is
  * fetched only if the page holds no recipe, as when it was sent still loading.
  */
-export async function importFromRequest(request: Request, deadline: ReturnType<typeof importDeadline>, { allowLocalPages = false } = {}): Promise<PageResult | { status: 'too-big'; draft?: undefined; via?: undefined }> {
+export async function importFromRequest(request: Request, deadline: ReturnType<typeof importDeadline>, { allowLocalPages = false } = {}): Promise<PageResult | { status: 'too-big'; draft?: undefined; via?: undefined; tried?: undefined }> {
   const timeLeft = deadline.within(IMPORT_MS);
   if (!timeLeft) return { status: 'timeout' };
   // A body can stall on its way in, so reading it counts against the deadline too.
