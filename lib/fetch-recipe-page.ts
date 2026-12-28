@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw } from 'node:zlib';
 
 import { looksLikeBotCheck } from './bot-check.ts';
-import { capturedAt, createPacing, listedCopy, namesPage, requestsFor, type Source } from './other-sources.ts';
+import { capturedAt, createPacing, listedCopy, requestsFor } from './other-sources.ts';
 import { readRecipePage, type Draft } from './recipe-import.js';
 import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 
@@ -17,15 +17,15 @@ import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 // redirect, and nothing from the page leaves here except the recipe draft.
 //
 // A site that will not answer Julia is not the end of it. The refused page is
-// read anyway in case the recipe is still in its code, and then other sources are
-// asked for it. `other-sources.ts` says what they are told and what is believed.
+// read anyway in case the recipe is still in its code, and then the Internet
+// Archive is asked for a saved copy. `other-sources.ts` says what it is told and
+// what is believed.
 
 const USER_AGENT = 'Mozilla/5.0 (compatible; JuliaRecipeImport/1.0)';
 const MAX_REDIRECTS = 5;
 const MAX_PAGE_BYTES = 5 * 1024 * 1024;
 const TIME_LIMIT_MS = 9000;
 const TOTAL_LIMIT_MS = 16_000;
-const READER_LIMIT_MS = 6000;
 // Sent to the site these would answer a sign-in or a legal order, which is not to be gone around.
 const FINAL_REFUSALS = new Set([401, 451]);
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -79,20 +79,12 @@ function pageAddress(address: string, base: URL | undefined, allowLocalPages: bo
   return url;
 }
 
-/**
- * Jina's reader refuses anonymous callers from many networks, so its requests carry Julia's key. The key
- * goes to r.jina.ai only: never to a recipe site, and never along a redirect to anywhere else.
- */
-export function readerAuthorization(url: URL, env: Record<string, string | undefined> = process.env): Record<string, string> {
-  return url.protocol === 'https:' && url.hostname === 'r.jina.ai' && env.JINA_API_KEY ? { Authorization: `Bearer ${env.JINA_API_KEY}` } : {};
-}
-
 function request(url: URL, signal: AbortSignal, extraHeaders: Record<string, string>): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const get = url.protocol === 'https:' ? getHttps : getHttp;
     get(url, {
       agent: false, lookup: publicLookup, signal, maxHeaderSize: 64 * 1024,
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en', 'Accept-Encoding': 'gzip, deflate, br', ...extraHeaders, ...readerAuthorization(url) },
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en', 'Accept-Encoding': 'gzip, deflate, br', ...extraHeaders },
     }, resolve).on('error', reject);
   });
 }
@@ -169,12 +161,14 @@ function refusal(response: IncomingMessage): Refusal | null {
 }
 
 /** How a recipe was come by, for the log. */
-export type Method = 'site' | 'refused-page' | 'reader' | 'archive' | 'browser';
+export type Method = 'site' | 'refused-page' | 'archive' | 'browser';
 /** Said on the review screen when the recipe did not come from the site itself. */
-export type Copy = { from: 'archive'; captured: string } | { from: 'reader' };
-export type PageResult =
+export type Copy = { from: 'archive'; captured: string };
+export type PageResult = (
   | { status: 'recipe'; draft: Draft & { copy?: Copy }; via: Method }
-  | { status: Failure; draft?: undefined; via?: undefined };
+  | { status: Failure; draft?: undefined; via?: undefined }
+  /** What asking for a saved copy came to, for the log: "archive=no-copy". */
+) & { tried?: string };
 
 function recipeFrom(html: string, page: URL, via: Method, copy?: Copy): PageResult | null {
   const read = readRecipePage(html, page.href);
@@ -183,7 +177,7 @@ function recipeFrom(html: string, page: URL, via: Method, copy?: Copy): PageResu
 
 type SiteAnswer = {
   result: PageResult;
-  /** The page's address, when the site would not give the page and another source may. */
+  /** The page's address, when the site would not give the page and a saved copy may. */
   askElsewhere?: URL;
   /** The link exactly as it was given, before any redirect. */
   pasted?: string;
@@ -227,50 +221,50 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
   }
 }
 
-/** One request to another source. */
-export type Ask = { source: Source; address: string; headers?: Record<string, string> };
-/** What came back: where from, and the text of a successful answer. `null` when nothing did. */
-export type Reply = { url: URL; text: string | null } | null;
+/** One request to the archive. */
+export type Ask = { address: string; headers?: Record<string, string> };
+/** What came back: where from, the status, and the text of a successful answer. `null` when nothing did. */
+export type Reply = { url: URL; status: number; text: string | null } | null;
+
+/** Why the archive gave no text: it did not answer, or it refused Julia. */
+const unanswered = (reply: Reply) => reply ? `refused-${reply.status}` : 'no-answer';
 
 /**
- * What to ask the other sources about a refused page, one request at a time, and
- * what to make of each reply. No network here: the caller asks. It ends with the
- * recipe, or with `refused` when nobody has it.
+ * What to ask the Internet Archive about a refused page, one request at a time,
+ * and what to make of each reply. No network here: the caller asks. It ends with
+ * the recipe, or with `refused` when there is no copy of it.
  */
 export function* askingElsewhere(requests: NonNullable<ReturnType<typeof requestsFor>>, page: URL, refused: PageResult): Generator<Ask, PageResult, Reply> {
-  // Quickest first. The page's own HTML, fetched without running it, so the recipe data is still there.
-  const read = yield { source: 'reader', address: requests.reader, headers: { 'X-Return-Format': 'html', 'X-Engine': 'direct' } };
-  // The reader follows redirects out of sight, so its page must say which page it is.
-  const fromReader = read?.text && namesPage(read.text, requests.address) ? recipeFrom(read.text, page, 'reader', { from: 'reader' }) : null;
-  if (fromReader) return fromReader;
-
-  const listing: Ask = { source: 'archive', address: requests.listing, headers: { Accept: 'application/json' } };
-  let listed = (yield listing)?.text ?? '';
+  const listing: Ask = { address: requests.listing, headers: { Accept: 'application/json' } };
+  let listed = yield listing;
   // The index often gives up on its own search and says so; asking again usually works.
-  if (/"error"\s*:/.test(listed)) listed = (yield listing)?.text ?? '';
-  const copy = listedCopy(listed, requests.address);
-  const saved: Reply = copy ? yield { source: 'archive', address: copy } : null;
+  if (/"error"\s*:/.test(listed?.text ?? '')) listed = yield listing;
+  const copy = listedCopy(listed?.text ?? '', requests.address);
+  const saved: Reply = copy ? yield { address: copy } : null;
   // A copy can redirect to whatever the site redirected to on the day it was captured.
   const captured = saved?.text ? capturedAt(saved.url, requests.address) : null;
-  return (saved?.text && captured ? recipeFrom(saved.text, page, 'archive', { from: 'archive', captured }) : null) ?? refused;
+  const fromArchive = saved?.text && captured ? recipeFrom(saved.text, page, 'archive', { from: 'archive', captured }) : null;
+  const archive = !listed?.text ? `index-${unanswered(listed)}` : !copy ? 'no-copy'
+    : !saved?.text ? `copy-${unanswered(saved)}` : !captured ? 'other-page' : fromArchive ? 'ok' : 'no-recipe';
+  return { ...(fromArchive ?? refused), tried: `archive=${archive}` };
 }
 
 const pacing = createPacing();
-const SOURCE_LIMIT_MS: Record<Source, number> = { reader: READER_LIMIT_MS, archive: TOTAL_LIMIT_MS };
 
-async function send({ source, address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
-  if (signal.aborted || !pacing.take(source)) return null;
+/** One request to the archive, with the headers asked for. */
+async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
+  if (signal.aborted || !pacing.take()) return null;
   try {
     const opened = await open(new URL(address), { signal, allowLocalPages, headers });
     if (!opened) return null;
     const { url, response } = opened;
     const status = response.statusCode!;
-    pacing.answered(source, status, response.headers['retry-after']);
-    if (status >= 200 && status < 300) return { url, text: await pageText(response, maxBytes) };
+    pacing.answered(status, response.headers['retry-after']);
+    if (status >= 200 && status < 300) return { url, status, text: await pageText(response, maxBytes) };
     response.destroy();
-    return { url, text: null };
+    return { url, status, text: null };
   } catch (error) {
-    // This source failed to answer; the next one may not.
+    // The archive failed to answer, so the site's refusal stands.
     if (!signal.aborted && typeof (error as NodeJS.ErrnoException).code !== 'string') throw error;
     return null;
   }
@@ -280,14 +274,8 @@ async function askElsewhere(site: SiteAnswer & { askElsewhere: URL }, deadline: 
   const requests = requestsFor(site.pasted!, site.askElsewhere);
   if (!requests) return site.result;
   const steps = askingElsewhere(requests, site.askElsewhere, site.result);
-  // Each source's time starts when it is first asked.
-  const signals: Partial<Record<Source, AbortSignal>> = {};
   let step = steps.next();
-  while (!step.done) {
-    const { source } = step.value;
-    const signal = signals[source] ??= AbortSignal.any([deadline, AbortSignal.timeout(SOURCE_LIMIT_MS[source])]);
-    step = steps.next(await send(step.value, signal, limits));
-  }
+  while (!step.done) step = steps.next(await send(step.value, deadline, limits));
   return step.value;
 }
 
@@ -296,7 +284,7 @@ type Options = {
   allowLocalPages?: boolean;
   /** For the site itself. */
   timeLimitMs?: number;
-  /** For everything, the site and the other sources. */
+  /** For everything, the site and the archive. */
   totalLimitMs?: number;
   maxBytes?: number;
 };

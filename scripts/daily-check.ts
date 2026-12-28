@@ -52,7 +52,7 @@ async function main(): Promise<Exit> {
 
   await mkdir(dirname(reportFile), { recursive: true });
   await rm(reportFile, { force: true });
-  await run(['scripts/live-check.ts', '--report', reportFile, ...LINKS.map(link => link.url)]);
+  await run(['scripts/live-check.ts', '--report', reportFile, ...LINKS]);
   const report = await readFile(reportFile, 'utf8').then(text => JSON.parse(text) as RunReport, () => null);
   await rm(reportFile, { force: true });
 

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { capturedAt, createPacing, listedCopy, namesPage, requestsFor } from './other-sources.ts';
+import { capturedAt, createPacing, listedCopy, requestsFor } from './other-sources.ts';
 
 // Every address, listing and time here is made up.
 const PAGE = 'https://kitchen.example/recipes/lantern-bean-stew';
 const sent = (address: string) => {
   const requests = requestsFor(address);
-  return requests && decodeURIComponent(`${requests.address} ${requests.reader} ${requests.listing}`);
+  return requests && decodeURIComponent(`${requests.address} ${requests.listing}`);
 };
 const refused = (addresses: string[]) => {
   for (const address of addresses) assert.equal(requestsFor(address), null, address);
@@ -87,39 +87,6 @@ test('a host on the skip list is not asked about anywhere else, subdomains inclu
 
 const listing = (original: string) => JSON.stringify({ archived_snapshots: { closest: { timestamp: '20260312090000', url: `http://web.archive.org/web/20260312090000/${original}` } } });
 
-test('a page from the reader is believed only when it declares, in full, that it is the page asked for', () => {
-  const canonical = (href: string) => `<head><link href="${href}" rel="canonical"></head>`;
-  const og = (url: string) => `<head><meta property="og:url" content="${url}" /></head>`;
-  for (const html of [canonical(PAGE), canonical('https://www.kitchen.example/recipes/lantern-bean-stew/'), canonical('https://KITCHEN.example:443/recipes/lantern-bean-stew'), og(PAGE), canonical(`${PAGE}?utm_source=x&amp;fbclid=y`)]) {
-    assert.equal(namesPage(html, PAGE), true, html);
-  }
-  for (const html of [
-    canonical('/recipes/lantern-bean-stew'), og('/recipes/lantern-bean-stew'), canonical('//kitchen.example/recipes/lantern-bean-stew'), canonical('lantern-bean-stew'), canonical(''),
-    canonical('http://kitchen.example/recipes/lantern-bean-stew'), canonical('https://kitchen.example/recipes/Lantern-Bean-Stew'),
-    canonical('https://kitchen.example/recipes/plum-tart/../lantern-bean-stew'), canonical('https://kitchen.example/recipes/lantern%2Dbean-stew'),
-    canonical(`${PAGE}?variant=2`), canonical(`${PAGE}?utm_token=2`), canonical('https://cooking.kitchen.example/recipes/lantern-bean-stew'),
-    canonical('https://kitchen.example/recipes/plum-tart'), canonical('https://elsewhere.example/recipes/lantern-bean-stew'), canonical('https://kitchen.example/'),
-    og('https://kitchen.example/recipes/plum-tart'), canonical('https://kitchen.example/recipes/plum-tart') + og(PAGE), canonical('/recipes/lantern-bean-stew') + og(PAGE),
-    '<head><title>Lantern Bean Stew</title></head>', '', `<a rel="canonical" href="${PAGE}">link</a>`,
-  ]) assert.equal(namesPage(html, PAGE), false, html);
-});
-
-test('only the tags a browser would act on say which page it is', () => {
-  const link = (href: string) => `<link rel="canonical" href="${href}">`;
-  const asked = link(PAGE), other = link('https://kitchen.example/recipes/plum-tart');
-  for (const hidden of [
-    `<!-- ${asked} -->`, `<template>${asked}</template>`, `<template><template></template>${asked}</template>`, `<script>const tag = '${asked}';</script>`,
-    `<style>/* ${asked} */</style>`, `<noscript>${asked}</noscript>`, `<textarea>${asked}</textarea>`, `<div title='${asked}'></div>`, `<!x ${asked}`,
-  ]) {
-    assert.equal(namesPage(`<head>${hidden}${other}</head>`, PAGE), false, hidden);
-    assert.equal(namesPage(`<head>${hidden}</head>`, PAGE), false, `${hidden} alone`);
-    assert.equal(namesPage(`<head>${hidden}${asked}</head>`, PAGE), true, `${hidden} before the real one`);
-  }
-  assert.equal(namesPage(`<script>const open = '<!--';</script>${asked}`, PAGE), true);
-  assert.equal(namesPage(`<!-- <script> -->${asked}`, PAGE), true);
-  assert.equal(namesPage(`${asked}${other}`, PAGE), false, 'two that disagree');
-});
-
 test('a saved copy is taken only when the archive says it is of the same page', () => {
   const copy = `https://web.archive.org/web/20260312090000id_/${PAGE}`;
   for (const same of [PAGE, 'http://www.kitchen.example:80/recipes/lantern-bean-stew/', `${PAGE}?utm_source=feed`]) {
@@ -147,51 +114,50 @@ const clock = () => {
   return { pacing, pass: (seconds: number) => { now += seconds * 1000; }, now: () => now };
 };
 
-test('a source that says to slow down is left alone for as long as it says', () => {
+test('an archive that says to slow down is left alone for as long as it says', () => {
   const { pacing, pass, now } = clock();
-  pacing.answered('archive', 429, '120');
-  assert.equal(pacing.take('archive'), false);
-  assert.equal(pacing.take('reader'), true);
+  pacing.answered(429, '120');
+  assert.equal(pacing.take(), false);
   pass(119);
-  assert.equal(pacing.take('archive'), false);
+  assert.equal(pacing.take(), false);
   pass(2);
-  assert.equal(pacing.take('archive'), true);
-  pacing.answered('archive', 503, new Date(now() + 300_000).toUTCString());
+  assert.equal(pacing.take(), true);
+  pacing.answered(503, new Date(now() + 300_000).toUTCString());
   pass(299);
-  assert.equal(pacing.take('archive'), false);
+  assert.equal(pacing.take(), false);
   pass(2);
-  assert.equal(pacing.take('archive'), true);
+  assert.equal(pacing.take(), true);
 });
 
 test('a later, shorter wait does not cut an earlier one short', () => {
   const { pacing, pass } = clock();
-  pacing.answered('archive', 429, '600');
+  pacing.answered(429, '600');
   pass(10);
-  pacing.answered('archive', 429, '5');
-  pacing.answered('archive', 429);
+  pacing.answered(429, '5');
+  pacing.answered(429);
   pass(580);
-  assert.equal(pacing.take('archive'), false);
+  assert.equal(pacing.take(), false);
   pass(11);
-  assert.equal(pacing.take('archive'), true);
+  assert.equal(pacing.take(), true);
 });
 
 test('a 429 without a time cools for a minute, and other answers cool nothing', () => {
   const { pacing, pass } = clock();
-  for (const status of [200, 403, 404, 500, 503]) pacing.answered('reader', status);
-  assert.equal(pacing.take('reader'), true);
-  pacing.answered('reader', 429);
+  for (const status of [200, 403, 404, 500, 503]) pacing.answered(status);
+  assert.equal(pacing.take(), true);
+  pacing.answered(429);
   pass(59);
-  assert.equal(pacing.take('reader'), false);
+  assert.equal(pacing.take(), false);
   pass(2);
-  assert.equal(pacing.take('reader'), true);
+  assert.equal(pacing.take(), true);
 });
 
-test('the reader is asked well under 20 times a minute', () => {
+test('the archive is asked no more than 30 times a minute', () => {
   const { pacing, pass } = clock();
-  const taken = () => Array.from({ length: 30 }, () => pacing.take('reader')).filter(Boolean).length;
-  assert.equal(taken(), 15);
+  const taken = () => Array.from({ length: 40 }, () => pacing.take()).filter(Boolean).length;
+  assert.equal(taken(), 30);
   pass(30);
   assert.equal(taken(), 0);
   pass(31);
-  assert.equal(taken(), 15);
+  assert.equal(taken(), 30);
 });

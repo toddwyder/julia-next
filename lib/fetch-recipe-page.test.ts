@@ -173,33 +173,20 @@ function followed(...replies: ([string, string] | null)[]) {
   while (!step.done) {
     asked.push(step.value);
     const sent = replies[asked.length - 1];
-    step = steps.next(sent ? { url: new URL(sent[0]), text: sent[1] } satisfies Reply : null);
+    step = steps.next(sent ? { url: new URL(sent[0]), status: 200, text: sent[1] } satisfies Reply : null);
   }
-  return { sources: asked.map(ask => ask.source), addresses: asked.map(ask => ask.address), result: step.value };
+  return { addresses: asked.map(ask => ask.address), result: step.value };
 }
 
-test('a reader page that names the page asked for is used, and nothing else is asked', () => {
-  const { sources, result } = followed(['https://r.jina.ai/', recipeAt(PAGE, 'Lantern Bean Stew')]);
-  assert.deepEqual(sources, ['reader']);
-  assert.equal(result.draft?.title, 'Lantern Bean Stew');
-});
-
-test('a reader page that names a different page is turned down, and the archive is asked', () => {
-  const substitute = recipeAt('https://kitchen.example/recipes/plum-tart', 'Plum Tart');
-  const { sources, result } = followed(['https://r.jina.ai/', substitute], null);
-  assert.deepEqual(sources, ['reader', 'archive']);
-  assert.equal(result, REFUSED);
-});
-
-test('when the reader gives nothing, the archive\'s copy is asked for and used', () => {
-  const { sources, addresses, result } = followed(null, ['https://archive.org/', LISTING], [COPY, recipeAt(PAGE, 'Lantern Bean Stew')]);
-  assert.deepEqual(sources, ['reader', 'archive', 'archive']);
-  assert.equal(addresses[2], COPY);
+test('the archive\'s copy is asked for and used', () => {
+  const { addresses, result } = followed(['https://archive.org/', LISTING], [COPY, recipeAt(PAGE, 'Lantern Bean Stew')]);
+  assert.equal(addresses[1], COPY);
   assert.equal(result.status === 'recipe' && result.via, 'archive');
+  assert.equal(result.tried, 'archive=ok');
 });
 
-test('when neither has it, the site\'s refusal is the answer', () => {
-  for (const replies of [[null, null], [null, ['https://archive.org/', '{}']], [null, ['https://archive.org/', LISTING], null]] as const) {
-    assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result, REFUSED);
+test('when there is no copy, the site\'s refusal is the answer', () => {
+  for (const replies of [[null], [['https://archive.org/', '{}']], [['https://archive.org/', LISTING], null]] as const) {
+    assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result.status, 'blocked');
   }
 });
