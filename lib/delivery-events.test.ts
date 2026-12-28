@@ -5,7 +5,7 @@ test('application exception is captured and flushed, without request data', asyn
   const calls: any[] = []; const error = Error('controlled Julia application error');
   const result = await captureApplicationError(error, { routePath: '/api/health', routeType: 'route' }, {
     env: { NEXT_PUBLIC_SENTRY_DSN: 'fixture' }, sentryImpl: {
-      init: value => calls.push(value), captureException: (value, context) => { calls.push({ value, context }); return 'event-1'; }, flush: async () => true,
+      init: (value: unknown) => calls.push(value), captureException: (value: unknown, context: unknown) => { calls.push({ value, context }); return 'event-1'; }, flush: async () => true,
     },
   });
   assert.deepEqual(result, { status: 'sent', eventId: 'event-1' });
