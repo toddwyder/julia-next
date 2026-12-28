@@ -361,10 +361,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   };
   try {
     const url = process.env.JULIA_VERIFY_URL;
-    const wrong = url ? wrongTarget(url, EMULATED) : null;
     if (args.length === 1 && args[0] === '--setup') process.exitCode = await setup(say);
     else if (args.length || !url) await refuse('usage: JULIA_VERIFY_URL=<address> pnpm smoke  |  pnpm smoke --setup');
-    else if (wrong) await refuse(`refused: ${wrong}`);
     else {
       await mkdir(shots, { recursive: true });
       process.exitCode = await smoke(say, shots);
