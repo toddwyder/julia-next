@@ -151,6 +151,8 @@ test('test output, a green CI run and a local or emulator screen are refused as 
   assert.deepEqual(await rules(`- ${folder}/tests.txt`), ['evidence-kind', 'no-picture', 'no-observe']);
   assert.deepEqual(await rules(`${listed()}\n- ${folder}/tests.txt`), ['evidence-kind']);
   assert.deepEqual(await rules(`${listed()}\n- https://github.com/toddwyder/julia-next/actions/runs/1`), ['evidence-kind']);
+  // A picture hosted somewhere else is not a file the gate holds, whatever it serves.
+  assert.deepEqual((await evidenced(`${listed()}\n- https://pictures.example/a.png`, { web: () => new Response(PNG) })).rules, ['evidence-kind']);
   for (const local of ['http://localhost:3000/recipes', 'http://127.0.0.1:4000/emulator', 'https://julia-next-git-preview-x.vercel.app/recipes']) {
     assert.deepEqual(await rules(listed(`${local} ${SHORT}`)), ['not-live'], local);
   }
