@@ -29,12 +29,14 @@ export default function ImportPage() {
   const router = useRouter();
   const [input, setInput] = useState('');
   const [failedLink, setFailedLink] = useState('');
-  const [reading, setReading] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [already, setAlready] = useState<{ recipe: Recipe; link: string; button?: Button } | null>(null);
   const [review, setReview] = useState<Open | null>(null);
   // The page the bookmark button was pressed on, until that browser has handed it over.
   const [clip, setClip] = useState<Clip | null>(null);
+  // Worked out, not stored, so that no way of ending either one can leave the screen reading.
+  const reading = fetching || clip !== null;
   // Until the page has loaded, what is typed is lost: the box is emptied or put back,
   // and the button sends a bare form. So neither takes anything before then.
   const [ready, setReady] = useState(false);
@@ -62,7 +64,7 @@ export default function ImportPage() {
     return () => {
       onScreen.current = false;
       read.current?.abort();
-      setReading(false);
+      setFetching(false);
       queueMicrotask(() => { if (!onScreen.current) startOver(); });
     };
   }, []);
@@ -93,7 +95,6 @@ export default function ImportPage() {
         library.report(clipEvent('other-button'));
         return setProblem({ paste: false, how: '', text: OTHER_BUTTON });
       }
-      setReading(true);
       return setClip(sent);
     }
     const progress = cameBack() ? loadProgress(library.scope) : null;
@@ -128,10 +129,13 @@ export default function ImportPage() {
   }
 
   async function readLink(link: string, copyAllowed = false, button?: Button) {
-    if (!navigator.onLine) return fail('offline', link);
+    if (!navigator.onLine) {
+      if (button) library.report(clipEvent('offline', Boolean(button.page)));
+      return fail('offline', link);
+    }
     read.current?.abort();
     const { signal } = read.current = new AbortController();
-    setReading(true);
+    setFetching(true);
     let status = 'failed';
     let draft: Draft | undefined;
     let same: Recipe | undefined;
@@ -151,7 +155,7 @@ export default function ImportPage() {
       status = navigator.onLine ? 'failed' : 'offline';
     }
     if (signal.aborted) return;
-    setReading(false);
+    setFetching(false);
     if (button) library.report(clipEvent(same ? 'already-kept' : draft ? 'review' : status, Boolean(button.page)));
     if (same) setAlready({ recipe: same, link, button });
     else if (draft) openReview(draft, copyAllowed);
@@ -179,7 +183,7 @@ export default function ImportPage() {
   function stopReading() {
     read.current?.abort();
     setClip(null);
-    setReading(false);
+    setFetching(false);
     box.current?.focus();
   }
 
