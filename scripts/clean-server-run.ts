@@ -442,6 +442,9 @@ export function ownRecord(own: string): string | { from: string; sha: string }[]
   return named;
 }
 
+/** GitHub could not be asked, so nothing was proved either way. That is a failed clean. */
+export class Outage extends Error {}
+
 /**
  * Whether GitHub has a commit: on its main, in a pull request, or at the tip of a branch. Nothing
  * local counts. "Not found" is a no, and any other failure is thrown on, which keeps the worktree.
@@ -471,7 +474,7 @@ export function githubProof(config: Config): (sha: string) => boolean {
       try {
         found = /^[0-9a-f]{40}$/.test(sha) && look(sha);
       } catch (error) {
-        if (!/HTTP (404|422)/.test(`${message(error)} ${(error as { stderr?: unknown }).stderr ?? ''}`)) throw error;
+        if (!/HTTP (404|422)/.test(`${message(error)} ${(error as { stderr?: unknown }).stderr ?? ''}`)) throw new Outage(`GitHub could not be asked (${message(error)})`);
         found = false;
       }
       known.set(sha, found);
@@ -564,6 +567,7 @@ function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls
         result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree, state: local.state });
       }
     } catch (error) {
+      if (error instanceof Outage) result.unreadable.push(`${tree.path}: ${what} is kept, ${message(error)}`);
       mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);
     }
   }

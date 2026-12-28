@@ -40,21 +40,20 @@ export function hoursToFull(samples: Sample[], now: number): number | undefined 
 
 export type Alert = { key: string; title: string; message: string };
 
-/** Why the last clean did not do its job, or nothing. */
+/** That cleaning has stopped altogether, or nothing. A run that failed is told from its own record. */
 export function cleanerProblem(run: CleanerRun | undefined, now: number, watchedSince = now): string | undefined {
   if (now - (run?.startedAt ?? watchedSince) > NO_CLEAN_AFTER) return 'none has run for over 7 days';
-  if (!run) return undefined;
-  if (run.finishedAt === undefined) return now - run.startedAt > RUN_LOST_AFTER ? 'it started and never finished' : undefined;
-  return run.exit === 2 ? run.error ?? 'it could not read everything it needed' : undefined;
+  return undefined;
 }
 
-export type Reading = { percent: number; free: number; hours?: number; cleaner?: string };
+/** `disk` names a disk other than `/`. `failures` are the cleans that failed and are not yet told. */
+export type Reading = { percent: number; free: number; hours?: number; cleaner?: string; failures?: string[]; disk?: string };
 
 /**
  * What to send now, and the keys that count as told. A key stays told until its trouble has clearly
  * passed, so each is sent once. When several levels are newly passed only the highest is sent.
  */
-export function decide({ percent, free, hours, cleaner }: Reading, told: string[], levels = LEVELS): { send: (Alert & { covers: string[] })[]; told: string[] } {
+export function decide({ percent, free, hours, cleaner, failures = [], disk }: Reading, told: string[], levels = LEVELS): { send: (Alert & { covers: string[] })[]; told: string[] } {
   const still = told.filter(key => {
     if (key.startsWith('level-')) return percent > Number(key.slice(6)) - REARM_POINTS;
     if (key === 'full-soon') return hours !== undefined && hours < FULL_REARM_HOURS;
@@ -62,16 +61,22 @@ export function decide({ percent, free, hours, cleaner }: Reading, told: string[
   });
   const send: (Alert & { covers: string[] })[] = [];
   const left = `${percent}% full, ${(free / GB).toFixed(1)} GB free.`;
+  const which = disk ? `Julia server disk ${disk}` : 'Julia server disk';
   const passed = levels.filter(level => percent >= level && !still.includes(`level-${level}`)).sort((a, b) => a - b);
   const top = passed.at(-1);
   if (top !== undefined) {
-    send.push({ key: `level-${top}`, covers: passed.map(level => `level-${level}`), title: `Julia server disk is ${percent}% full`, message: `It passed ${top}%. ${left} \`pnpm clean-server\` lists what can go.` });
+    send.push({ key: `level-${top}`, covers: passed.map(level => `level-${level}`), title: `${which} is ${percent}% full`, message: `It passed ${top}%. ${left} \`pnpm clean-server\` lists what can go.` });
   }
   if (hours !== undefined && hours < FULL_WITHIN_HOURS && !still.includes('full-soon')) {
-    send.push({ key: 'full-soon', covers: ['full-soon'], title: `Julia server disk may be full in ${Math.max(1, Math.round(hours))} hours`, message: `It is filling fast. ${left}` });
+    send.push({ key: 'full-soon', covers: ['full-soon'], title: `${which} may be full in ${Math.max(1, Math.round(hours))} hours`, message: `It is filling fast. ${left}` });
   }
   if (cleaner !== undefined && !still.includes('cleaner')) {
-    send.push({ key: 'cleaner', covers: ['cleaner'], title: 'Julia server cleaner failed', message: `The last disk clean did not work: ${cleaner}. ${left}` });
+    send.push({ key: 'cleaner', covers: ['cleaner'], title: 'Julia server cleaner has stopped', message: `${cleaner}. ${left}` });
+  }
+  // Each failed clean is new, so this is not held back by one told before.
+  if (failures.length) {
+    const more = failures.length > 1 ? ` (${failures.length} cleans failed)` : '';
+    send.push({ key: 'failed', covers: [], title: 'Julia server cleaner failed', message: `A disk clean did not work: ${failures.at(-1)}${more}. ${left}` });
   }
   return { send, told: still };
 }

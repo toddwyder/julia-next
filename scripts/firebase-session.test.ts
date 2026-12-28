@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { accessToken, cliSession } from './firebase-session.mjs';
+import { markDisposable } from './julia-tmp.ts';
 
 const made: string[] = [];
 after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
@@ -13,6 +14,7 @@ function store(body: unknown) {
   // Named as Julia's, so that the server's cleaner may take one a killed run leaves.
   const dir = mkdtempSync(join(tmpdir(), 'julia-firebase-session-'));
   made.push(dir);
+  markDisposable(dir);
   const path = join(dir, 'firebase-tools.json');
   writeFileSync(path, typeof body === 'string' ? body : JSON.stringify(body));
   return path;

@@ -3,7 +3,8 @@
 //
 // This file and the two `disk-alert` files are copied out of the repository when the alert is
 // installed, so they import only Node and each other.
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,10 +46,60 @@ export function logEvent(folder: string, line: string, at = Date.now()) {
   appendFileSync(file, `${pacific(at)} ${line.replace(/\s*\n\s*/g, ' ')}\n`);
 }
 
+// One file for each run that has not yet ended well, in `failures/`. A later run cannot replace it:
+// only the alert removes it, after the phone was told. `failures.jsonl` keeps them for `pnpm observe`.
+type Failure = { startedAt: number; finishedAt?: number; error?: string };
+const UNFINISHED = 'it started and never finished';
+
+export function startRun(folder: string, at: number): string {
+  const file = join(folder, 'failures', `${at}-${randomBytes(6).toString('hex')}.json`);
+  writeJson(file, { startedAt: at } satisfies Failure);
+  return file;
+}
+
+/** Without an `error` the run ended well, and there is nothing to tell. */
+export function endRun(folder: string, file: string, startedAt: number, at: number, error?: string) {
+  if (error === undefined) return rmSync(file, { force: true });
+  writeJson(file, { startedAt, finishedAt: at, error } satisfies Failure);
+  appendFileSync(join(folder, 'failures.jsonl'), `${JSON.stringify({ at, error })}\n`);
+}
+
+/** Runs that failed, or began `lostAfter` ago and never ended, oldest first. */
+export function pendingFailures(folder: string, now: number, lostAfter: number): { file: string; at: number; error: string }[] {
+  let names: string[];
+  try {
+    names = readdirSync(join(folder, 'failures')).filter(name => name.endsWith('.json'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  return names.flatMap(name => {
+    const file = join(folder, 'failures', name);
+    const run = readJson<Failure>(file);
+    if (!run) return [];
+    if (run.error !== undefined) return [{ file, at: run.finishedAt ?? run.startedAt, error: run.error }];
+    return now - run.startedAt > lostAfter ? [{ file, at: run.startedAt, error: UNFINISHED }] : [];
+  }).sort((a, b) => a.at - b.at);
+}
+
+/** Every failure since `from`, told to the phone or not. */
+export function failuresSince(folder: string, from: number, now: number, lostAfter: number): { at: number; error: string }[] {
+  let text = '';
+  try {
+    text = readFileSync(join(folder, 'failures.jsonl'), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const ended = text.split('\n').filter(Boolean).map(line => JSON.parse(line) as { at: number; error: string });
+  const lost = pendingFailures(folder, now, lostAfter).filter(failure => failure.error === UNFINISHED);
+  return [...ended, ...lost].filter(failure => failure.at >= from).sort((a, b) => a.at - b.at);
+}
+
 /** A clean that failed before it could write that it had started, so the alert still hears of it. */
 export function startupFailed(folder: string, mode: string, error: unknown) {
   const message = (error instanceof Error ? error.message : String(error)).split('\n')[0];
   const at = Date.now();
+  endRun(folder, startRun(folder, at), at, at, `it did not start: ${message}`);
   writeJson(join(folder, 'cleaner.json'), { startedAt: at, finishedAt: at, mode, exit: 2, error: `it did not start: ${message}`, at: pacific(at) } satisfies CleanerRun);
   logEvent(folder, `clean-failed: did not start: ${message}`, at);
 }

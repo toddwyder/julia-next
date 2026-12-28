@@ -10,11 +10,11 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { adminDir, age, fixture, git, head, write } from './clean-server-fixture.ts';
 import { applyAndRecord } from './clean-server-clean.ts';
-import { encodePath } from './clean-server-plan.ts';
+import { encodePath, sessionPrefixes } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { isInstalling, isTempName, type Extras } from './clean-server-scratch.ts';
 import { tick } from './disk-alert.ts';
-import { useJuliaTmp } from './julia-tmp.ts';
+import { DISPOSABLE, markDisposable, useJuliaTmp } from './julia-tmp.ts';
 
 const DAY = 24;
 
@@ -23,7 +23,7 @@ function extras(t: TestContext) {
   const f = fixture(t);
   const shared = join(f.base, 'shared-tmp');
   const logs = join(f.base, 'logs');
-  const old = join(f.base, 'old-scratch');
+  const old = join(f.base, 'old', 'julia-scratch');
   for (const folder of [shared, logs, old, f.tmp]) mkdirSync(folder, { recursive: true });
   const pruned: string[] = [];
   const store = {
@@ -53,7 +53,13 @@ function extras(t: TestContext) {
     age(top, hours);
     return top;
   };
-  return { ...f, shared, logs, old, config, run, stale, store, pruned, thread, t3State };
+  /** A temp folder Julia made to be thrown away, untouched for `hours`. */
+  const temp = (top: string, hours = DAY + 1) => {
+    mkdirSync(top, { recursive: true });
+    markDisposable(top);
+    return stale(top, hours);
+  };
+  return { ...f, shared, logs, old, config, run, stale, temp, store, pruned, thread, t3State };
 }
 
 /** A process working in `folder`, or naming `argument` on its command line, until the test ends. */
@@ -155,9 +161,7 @@ test('builds of a review worktree are kept while a pull request holding its comm
 
 test('a temp file with something mounted on it is left alone', t => {
   const f = extras(t);
-  const file = join(f.tmp, 'julia-mounted.log');
-  write(file);
-  age(file, 100);
+  const file = f.temp(join(f.tmp, 'julia-mounted'), 100);
   const result = f.run({ ...f.config, mounts: () => ['/', file] });
   assert.equal(existsSync(file), true);
   says(result.needsHuman, file, /mounted/);
@@ -213,16 +217,13 @@ test('nothing of a worktree outside the worktree folder, and no builds without t
 test("Julia's temp files and folders a day old go, from both temp folders", t => {
   const f = extras(t);
   const names = ['julia-review-1', 'julia-firebase-session-a', 'julia-run-a'];
-  const paths = [f.tmp, f.shared].flatMap(root => names.map(name => f.stale(join(root, name), DAY + 1)));
-  const log = join(f.tmp, 'julia-815.log');
-  write(log);
-  age(log, DAY + 1);
-  const young = f.stale(join(f.tmp, 'julia-young'), DAY - 1);
-  const other = f.stale(join(f.tmp, 'card-scene'), 100);
+  const paths = [f.tmp, f.shared].flatMap(root => names.map(name => f.temp(join(root, name))));
+  const young = f.temp(join(f.tmp, 'julia-young'), DAY - 1);
+  const other = f.temp(join(f.tmp, 'card-scene'), 100);
   const result = f.run();
-  assert.deepEqual(there(...paths, log), paths.concat(log).map(() => false));
+  assert.deepEqual(there(...paths), paths.map(() => false));
   assert.deepEqual(there(young, other), [true, true]);
-  assert.equal(result.removed.length, paths.length + 1);
+  assert.equal(result.removed.length, paths.length);
   assert.equal(isTempName('notes.txt'), false);
 });
 
@@ -232,6 +233,7 @@ test("another project's test folders and browser profiles stay, and Julia's of t
   const names = ['firebase-session-a', 'playwright-artifacts-a', 'playwright_chromiumdev_profile-a', 'playwright-transform-cache-1000', 'org.chromium.Chromium.a', '.com.google.Chrome.a'];
   const run = useJuliaTmp({ TMPDIR: f.tmp });
   const ours = names.map(name => f.stale(join(run, name), DAY + 1));
+  age(run, DAY + 1);
   age(run, DAY + 1);
   const theirs = [f.tmp, f.shared].flatMap(root => names.map(name => f.stale(join(root, name), 100)));
   f.run();
@@ -251,9 +253,9 @@ test("a run's temp folder is Julia's by name, and made once", t => {
 test('temp is kept when a process works in it or names it, holds a checkout, or is a symlink', async t => {
   const f = extras(t);
   const [inside, mentioned, checkout] = ['julia-in', 'julia-named', 'julia-checkout'].map(name => join(f.tmp, name));
-  for (const path of [inside, mentioned, checkout]) write(join(path, 'file'));
+  for (const path of [inside, mentioned, checkout]) f.temp(path);
   git(f.base, 'init', '-q', join(checkout, 'repo'));
-  const target = f.stale(join(f.base, 'precious'), 100);
+  const target = f.temp(join(f.base, 'precious'), 100);
   const link = join(f.tmp, 'julia-link');
   symlinkSync(target, link);
   const pids = [await running(t, inside), await running(t, f.base, mentioned)];
@@ -267,7 +269,7 @@ test('temp is kept when a process works in it or names it, holds a checkout, or 
 
 test("temp of another user, or with something mounted on it, is left alone", t => {
   const f = extras(t);
-  const [theirs, mounted] = ['julia-theirs', 'julia-mounted'].map(name => f.stale(join(f.tmp, name), 100));
+  const [theirs, mounted] = ['julia-theirs', 'julia-mounted'].map(name => f.temp(join(f.tmp, name), 100));
   const result = f.run({
     ...f.config,
     mounts: () => ['/', mounted],
@@ -283,10 +285,52 @@ test("temp of another user, or with something mounted on it, is left alone", t =
 
 test('temp that changed after it was listed stays', t => {
   const f = extras(t);
-  const path = f.stale(join(f.tmp, 'julia-back'), 100);
+  const path = f.temp(join(f.tmp, 'julia-back'), 100);
   const planned = plan(f.config);
   write(join(path, 'new'));
   says(apply(f.config, planned).needsHuman, path, /changed since it was listed/);
+});
+
+test('a backup saved under a julia- name stays, beside a test run of the same age that goes', t => {
+  const f = extras(t);
+  const folder = join(f.tmp, 'julia-recipe-export');
+  mkdirSync(folder, { mode: 0o700 });
+  write(join(folder, 'household.json'), '{"recipes":[{"title":"Dinner"}]}');
+  age(folder, 48);
+  const file = join(f.tmp, 'julia-2026-12-01.json');
+  write(file, '{}');
+  age(file, 48);
+  const run = useJuliaTmp({ TMPDIR: f.tmp });
+  age(run, 48);
+  const result = f.run();
+  assert.deepEqual(there(join(folder, 'household.json'), file, run), [true, true, false]);
+  says(result.needsHuman, folder, /nothing shows Julia made it/);
+  says(result.needsHuman, file, /nothing shows Julia made it/);
+});
+
+test('temp that lost its marker after it was listed stays', t => {
+  const f = extras(t);
+  const path = f.temp(join(f.tmp, 'julia-claimed'), 100);
+  const planned = plan(f.config);
+  rmSync(join(path, DISPOSABLE));
+  age(path, 100);
+  apply(f.config, planned);
+  assert.equal(existsSync(path), true);
+});
+
+test('a scratch folder shared with other projects keeps what is in it', t => {
+  const f = extras(t);
+  const shared = join(f.base, 'projects');
+  const draft = join(f.stale(join(shared, 'other-project'), 96, 'draft.md'), 'draft.md');
+  const sealedOne = join(shared, 'sealed-theirs');
+  mkdirSync(sealedOne);
+  age(sealedOne, 100);
+  chmodSync(sealedOne, 0o300);
+  t.after(() => { if (existsSync(sealedOne)) chmodSync(sealedOne, 0o700); });
+  const session = f.stale(join(f.sessions, encodePath(join(shared, 'other-project')), 's1'), 100);
+  const result = f.run({ ...f.config, scratch: shared, sessionPrefixes: sessionPrefixes(join(f.base, 'home'), shared) });
+  assert.deepEqual(there(draft, sealedOne, session), [true, true, true]);
+  says(result.needsHuman, shared, /only a folder named julia-scratch/);
 });
 
 /** A session folder for a checkout at `folder`. */
@@ -493,6 +537,50 @@ test("git's record of a vanished worktree is kept for staged work, which can sti
   assert.equal(recorded(f, path), true);
   says(result.needsHuman, path, /staged changes/);
   assert.equal(git(f.main, '--git-dir', record, 'show', ':staged'), 'only here');
+});
+
+test("git's record of a vanished worktree is looked at again, and stays if its HEAD moved", t => {
+  const f = extras(t);
+  const path = join(f.tmp, 'julia-pr-review');
+  git(f.main, 'worktree', 'add', '-q', '--detach', path, 'main');
+  const record = adminDir(path);
+  const first = head(path);
+  rmSync(path, { recursive: true });
+  const planned = plan(f.config);
+  assert.ok(planned.targets.some(target => target.path === path));
+  const local = git(f.main, 'commit-tree', `${first}^{tree}`, '-p', first, '-m', 'local only').trim();
+  git(f.main, '--git-dir', record, 'update-ref', '--no-deref', 'HEAD', local);
+  says(apply(f.config, planned).needsHuman, path, /commit or branch changed/);
+  assert.equal(git(f.main, '--git-dir', record, 'rev-parse', 'HEAD').trim(), local);
+});
+
+const down = () => { throw new Error('HTTP 503'); };
+
+test('GitHub not answering is a failed clean, at the listing and at the removal', async t => {
+  const f = extras(t);
+  const path = vanished(f);
+  const state = join(f.base, 'state');
+  const sent: string[] = [];
+  const send = async (title: string, text: string) => { sent.push(`${title} | ${text}`); return 'id'; };
+  const done = applyAndRecord({ ...f.config, ask: down }, 'after-merge', { folder: state, head: 'abc', now: Date.now, free: () => 0 });
+  assert.equal(done.exit, 2);
+  assert.equal(recorded(f, path), true);
+  await tick({ folder: state, now: Date.now, disk: () => ({ used: 1, free: 99 }), send });
+  assert.match(sent[0], /cleaner failed \| .*GitHub could not be asked \(HTTP 503\)/);
+  // It answers while the list is made and not when the record is about to go.
+  let gone = false;
+  const planned = plan({ ...f.config, ask: path => (gone ? down() : f.config.ask(path)) });
+  assert.ok(planned.targets.some(target => target.path === path));
+  gone = true;
+  assert.equal(apply({ ...f.config, ask: down }, planned).failed.length, 1);
+});
+
+test('GitHub not answering about a worktree with its folder is a failed clean too', t => {
+  const f = extras(t);
+  f.review('asked');
+  age(f.base, 100);
+  const result = f.run({ ...f.config, ask: down });
+  assert.ok(result.unreadable.some(line => /GitHub could not be asked/.test(line)), JSON.stringify(result));
 });
 
 const keptEntries: [string, RegExp, (f: ReturnType<typeof extras>, path: string) => void, string?][] = [

@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 
 import type { Plan, Target } from './clean-server-run.ts';
-import { logEvent, pacific, readJson, writeJson, type CleanerRun } from './disk-state.ts';
+import { endRun, logEvent, pacific, readJson, startRun, writeJson, type CleanerRun } from './disk-state.ts';
 
 /** The alert's timer runs every 15 minutes, so three missed runs mean it has stopped. */
 export const ALERT_STALE_AFTER = 45 * 60_000;
@@ -21,6 +21,7 @@ export function record({ folder, mode, head, now, free }: Run, clean: () => Reco
   const run: CleanerRun = { startedAt: now(), mode, head, at: pacific(now()) };
   const before = free();
   writeJson(file, run);
+  const pending = startRun(folder, run.startedAt);
   logEvent(folder, `clean-started mode=${mode} head=${head}`, now());
   let result: Recorded;
   try {
@@ -28,6 +29,7 @@ export function record({ folder, mode, head, now, free }: Run, clean: () => Reco
   } catch (error) {
     const message = (error as Error).message.split('\n')[0];
     writeJson(file, { ...run, finishedAt: now(), exit: 2, error: message });
+    endRun(folder, pending, run.startedAt, now(), message);
     logEvent(folder, `clean-failed: ${message}`, now());
     throw error;
   }
@@ -42,6 +44,7 @@ export function record({ folder, mode, head, now, free }: Run, clean: () => Reco
     ...run, finishedAt: now(), exit: result.exit, freedBytes: freed, removed: result.removed.length, kept: kept.length,
     ...(wrong && { error: wrong }),
   });
+  endRun(folder, pending, run.startedAt, now(), result.exit === 2 ? wrong ?? 'it could not read everything it needed' : undefined);
   logEvent(folder, `clean-finished exit=${result.exit} removed=${result.removed.length} kept=${kept.length} freed-bytes=${freed}`, now());
   return { exit: result.exit, freed };
 }

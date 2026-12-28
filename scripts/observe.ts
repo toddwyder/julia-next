@@ -5,12 +5,17 @@
 //   pnpm observe --issue <id>                    the latest event of one issue
 //   pnpm observe --since 1h --fail-on-errors     ends 1 if production logged an error in the last hour
 //
+// It also shows the cleans of this server that failed (`pnpm clean-server`), which count as errors
+// for --fail-on-errors.
+//
 // It reads its own tokens from 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
 import {
   AXIOM_DATASET, classify, COUNTS_APL, formatCounts, formatEvent, formatIssue, formatLatest,
   LATEST_APL, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue,
 } from './observe-plan.ts';
+import { RUN_LOST_AFTER } from './disk-alert-plan.ts';
+import { failuresSince, pacific, stateDir } from './disk-state.ts';
 import { axiomReader, issues, latestEvent, secrets, sentryToken } from './observe-read.ts';
 
 const DAY = 86400;
@@ -59,6 +64,17 @@ async function axiomListing(since: number) {
   if (latest.length) say(`\nlatest of each (boot left out)\n${formatLatest(latest)}`);
 }
 
+/** Read from this machine first, so that it shows whatever Sentry and Axiom answer. */
+function cleanerCheck(since: number): boolean {
+  const failed = failuresSince(stateDir(), Date.now() - since * 1000, Date.now(), RUN_LOST_AFTER);
+  if (failed.length) {
+    say(`Server cleaner: ${failed.length} failed clean(s) in the last ${span(since)}`);
+    for (const { at, error } of failed) say(`${pacific(at)} ${error}`);
+    say('');
+  }
+  return !failed.length;
+}
+
 function span(seconds: number): string {
   if (seconds % DAY === 0 && seconds > DAY) return `${seconds / DAY}d`;
   if (seconds % 3600 === 0) return `${seconds / 3600}h`;
@@ -67,13 +83,17 @@ function span(seconds: number): string {
 }
 
 async function main(command: Command): Promise<number> {
-  if (command.failOnErrors) return await errorCheck(command.since!) ? 0 : 1;
+  if (command.failOnErrors) {
+    const cleaned = cleanerCheck(command.since!);
+    return await errorCheck(command.since!) && cleaned ? 0 : 1;
+  }
   if (command.issue) {
     const token = await sentryToken();
     say(`Sentry issue ${command.issue}`);
     say(formatEvent(await latestEvent(token, command.issue)));
     return 0;
   }
+  cleanerCheck(command.since ?? DAY);
   // Each source is read on its own, so that one that cannot be read does not hide the other.
   let code = 0;
   const sources = [

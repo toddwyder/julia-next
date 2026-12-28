@@ -49,7 +49,7 @@ export function fixture(t: TestContext) {
   const worktreeHome = join(base, 'home', '.t3', 'worktrees', 'julia-next');
   const tmp = join(base, 'tmp');
   const sessions = join(tmp, 'claude');
-  const scratch = join(base, 'scratch');
+  const scratch = join(base, 'julia-scratch');
   const runs = join(scratch, 'verify-julia', '0123456789abcdef');
   for (const folder of [worktreeHome, sessions, runs]) mkdirSync(folder, { recursive: true });
 

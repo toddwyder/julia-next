@@ -11,8 +11,8 @@ import test, { type TestContext } from 'node:test';
 import { parseArgs } from './clean-server-plan.ts';
 import { alertProblem, record, type Recorded } from './clean-server-record.ts';
 import { cleanerProblem, decide, hoursToFull, percentFull, type Sample } from './disk-alert-plan.ts';
-import { ntfy, tick, watchdog, type Deps } from './disk-alert.ts';
-import { pacific, readJson, writeJson } from './disk-state.ts';
+import { ntfy, otherDisks, SECOND_DISK, tick, watchdog, type Deps, type Status } from './disk-alert.ts';
+import { pacific, pendingFailures, readJson, startRun, writeJson } from './disk-state.ts';
 import { appDir, COPIED, cronLine, crontab, install, outOfDate, UNIT, withWatchdog, type Crontab } from './install-disk-alert.ts';
 import { homeScratchDir, scratchDir, scratchIn } from './scratch-dir.mjs';
 
@@ -80,12 +80,60 @@ test('a clean that failed or was killed is told', () => {
   assert.match(cleanerProblem({ ...run, startedAt: NOW - 8 * 24 * HOUR, finishedAt: NOW - 8 * 24 * HOUR, exit: 0 }, NOW)!, /over 7 days/);
   assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 0 }, NOW), undefined);
   assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 1 }, NOW), undefined, 'something waiting for a person is not a failure');
-  assert.equal(cleanerProblem({ ...run, finishedAt: NOW, exit: 2, error: 'no gh' }, NOW), 'no gh');
-  assert.match(cleanerProblem(run, NOW)!, /never finished/);
-  assert.equal(cleanerProblem({ ...run, startedAt: NOW - HOUR }, NOW), undefined);
-  assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'no gh' }, []).send.map(alert => alert.key), ['cleaner']);
-  assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'no gh' }, ['cleaner']).send, []);
+  assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'stopped' }, []).send.map(alert => alert.key), ['cleaner']);
+  assert.deepEqual(decide({ percent: 1, free: GB, cleaner: 'stopped' }, ['cleaner']).send, []);
   assert.deepEqual(decide({ percent: 1, free: GB }, ['cleaner']).told, []);
+  assert.deepEqual(decide({ percent: 1, free: GB, failures: ['no gh'] }, ['cleaner']).send.map(alert => alert.key), ['failed']);
+});
+
+/** Records a clean as `--apply` does, ending with `error` if one is given. */
+const cleanedAt = (state: string, at: number, error?: string) => {
+  const exit = error === undefined ? 0 : 2;
+  record({ folder: state, mode: 'apply', head: 'abc', now: () => at, free: () => 0 }, () => ({ ...empty, exit, failed: error === undefined ? [] : [error] }));
+};
+
+test('a failed clean is kept until the phone has it, whatever runs after it', async t => {
+  const a = alert(t);
+  cleanedAt(a.state, NOW, 'prune failed');
+  cleanedAt(a.state, NOW + 1000);
+  const failed = await a.at(10, 0.25, 'ntfy answered 503');
+  assert.equal(failed.sendProblem, 'ntfy answered 503');
+  await a.at(10);
+  assert.equal(a.sent.length, 1);
+  assert.match(a.sent[0], /cleaner failed \| .*prune failed/);
+  await a.at(10);
+  assert.equal(a.sent.length, 1, 'told once');
+  cleanedAt(a.state, NOW + HOUR, 'no gh');
+  cleanedAt(a.state, NOW + HOUR + 1, 'no disk');
+  await a.at(10);
+  assert.match(a.sent[1], /no disk \(2 cleans failed\)/, 'a later failure is told though one was told before');
+});
+
+test('a clean that was killed is told though a later one ends well', async t => {
+  const a = alert(t);
+  startRun(a.state, NOW - 3 * HOUR);
+  startRun(a.state, NOW);
+  cleanedAt(a.state, NOW);
+  await a.at(10);
+  assert.equal(a.sent.length, 1);
+  assert.match(a.sent[0], /never finished/);
+  assert.doesNotMatch(a.sent[0], /2 cleans/, 'one still running is not a failure');
+});
+
+test('the second disk is told under its own path, apart from the first', async t => {
+  const a = alert(t);
+  let second = 50;
+  const others = [{ path: '/srv/agent', disk: () => ({ used: second * GB, free: (100 - second) * GB }) }];
+  const look = () => tick({ ...a.deps, disk: () => ({ used: 75 * GB, free: 25 * GB }), others });
+  await look();
+  second = 85;
+  const status = await look();
+  await look();
+  assert.deepEqual(a.sent.map(line => line.split(' | ')[0]), ['Julia server disk is 75% full', 'Julia server disk /srv/agent is 85% full']);
+  assert.deepEqual(status.others, [{ path: '/srv/agent', percentFull: 85, freeGB: 15 }]);
+  assert.deepEqual(status.told, ['level-70', '/srv/agent:level-70', '/srv/agent:level-80']);
+  assert.deepEqual(otherDisks([a.state, join(a.state, 'absent')]).map(disk => disk.path), [a.state]);
+  assert.deepEqual(SECOND_DISK, ['/srv/agent', '/srv/agent/work']);
 });
 
 /** A run of the alert on a disk that is `percent` full, keeping what it sends. */
@@ -147,9 +195,9 @@ test('filling fast is told before any level, and a test says it is one', async t
   await a.at(40, 1);
   assert.equal(a.sent.length, 1);
   assert.match(a.sent[0], /may be full in 3 hours/);
-  writeJson(join(a.state, 'cleaner.json'), { startedAt: NOW, finishedAt: NOW, mode: 'apply', exit: 2, error: 'no gh' });
+  cleanedAt(a.state, NOW, 'no gh');
   await tick({ ...a.deps, test: true });
-  assert.match(a.sent[1], /^TEST, ignore: Julia server cleaner failed \| The last disk clean did not work: no gh/);
+  assert.match(a.sent[1], /^TEST, ignore: Julia server cleaner failed \| A disk clean did not work: no gh/);
 });
 
 test('without a topic to send to, the send fails out loud', async t => {
@@ -210,7 +258,69 @@ test('a clean that could not start is written down, and the alert tells it', asy
   const ran = spawnSync(process.execPath, [join(import.meta.dirname, 'clean-server.ts'), '--apply', '--after-merge'], { env, encoding: 'utf8' });
   assert.equal(ran.status, 2, ran.stderr);
   assert.match(readFileSync(join(state, 'events.log'), 'utf8'), /clean-failed: did not start: .*git/);
-  assert.match(cleanerProblem(readJson(join(state, 'cleaner.json')), Date.now())!, /did not start/);
+  assert.match(pendingFailures(state, Date.now(), HOUR)[0].error, /did not start/);
+});
+
+test('an answer cut short is a failed send, said and tried again', async t => {
+  let cut = true;
+  const server = createServer((request, response) => {
+    request.resume();
+    if (!cut) return void response.end('{"id":"abc"}');
+    response.writeHead(200, { 'Content-Length': 99 });
+    response.write('{"id":', () => setTimeout(() => response.destroy(), 25));
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const config = join(folder(t), 'ntfy.json');
+  writeJson(config, { server: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, topic: 'synthetic-topic' });
+  const a = alert(t);
+  const deps = { ...a.deps, disk: () => ({ used: 75, free: 25 }), send: ntfy(config) };
+  const late = new Promise<'pending'>(done => setTimeout(done, 3000, 'pending').unref());
+  const failed = await Promise.race([tick(deps), late]);
+  assert.notEqual(failed, 'pending');
+  assert.match((failed as Status).sendProblem!, /cut short/);
+  assert.match(a.events(), /alert-send-failed .*cut short/);
+  cut = false;
+  assert.deepEqual((await tick(deps)).told, ['level-70']);
+});
+
+test('the topic said back as the message id is not logged, and is not a send', async t => {
+  const topic = 'syntheticPrivateTopic';
+  let answer = '';
+  const server = createServer((request, response) => {
+    request.resume();
+    response.end(JSON.stringify({ id: answer || request.url!.slice(1) }));
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const config = join(folder(t), 'ntfy.json');
+  writeJson(config, { server: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, topic });
+  const a = alert(t);
+  const deps = { ...a.deps, disk: () => ({ used: 75, free: 25 }), send: ntfy(config) };
+  for (const echoed of ['', `x${topic}`, topic.slice(0, 12), `/${topic}`, 'a b']) {
+    answer = echoed;
+    assert.deepEqual((await tick(deps)).told, [], echoed);
+  }
+  assert.doesNotMatch(a.events(), /synthetic|PrivateTopic/);
+});
+
+test('pnpm observe shows a failed clean, and --fail-on-errors ends 1 for it', t => {
+  const state = folder(t);
+  const bin = folder(t);
+  // 1Password and Sentry stood in for: a token, and no issues.
+  writeFileSync(join(bin, 'op'), '#!/bin/sh\necho token\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'sentry.mjs'), "globalThis.fetch = async () => new Response('[]');\n");
+  const observe = () => spawnSync(process.execPath, ['--import', join(bin, 'sentry.mjs'), join(import.meta.dirname, 'observe.ts'), '--since', '1h', '--fail-on-errors'], {
+    env: { PATH: bin, HOME: bin, JULIA_DISK_STATE: state } as unknown as NodeJS.ProcessEnv, encoding: 'utf8',
+  });
+  cleanedAt(state, Date.now() - 2 * HOUR, 'too long ago');
+  const quiet = observe();
+  assert.equal(quiet.status, 0, quiet.stdout + quiet.stderr);
+  cleanedAt(state, Date.now(), 'prune failed');
+  cleanedAt(state, Date.now());
+  const loud = observe();
+  assert.equal(loud.status, 1, loud.stdout + loud.stderr);
+  assert.match(loud.stdout, /Server cleaner: 1 failed clean\(s\) in the last 1h\n.*prune failed/);
 });
 
 /** A crontab kept in a variable. */
@@ -289,10 +399,11 @@ test('a clean that throws, or cannot read something, is written down as failed',
   const run = { folder: state, mode: 'apply', head: 'abc', now: () => NOW, free: () => 0 };
   assert.throws(() => record(run, () => { throw new Error('gh is not there'); }), /gh is not there/);
   const failed = readJson<{ exit: number; error: string; startedAt: number; finishedAt: number; mode: string }>(join(state, 'cleaner.json'))!;
-  assert.equal(cleanerProblem(failed, NOW), 'gh is not there');
+  assert.equal(failed.error, 'gh is not there');
+  assert.deepEqual(pendingFailures(state, NOW, HOUR).map(failure => failure.error), ['gh is not there']);
   assert.match(readFileSync(join(state, 'events.log'), 'utf8'), /clean-failed: gh is not there/);
   record(run, () => ({ ...empty, exit: 2, unreadable: ['worktrees: broken'] }));
-  assert.equal(cleanerProblem(readJson(join(state, 'cleaner.json')), NOW), 'could not read worktrees: broken');
+  assert.deepEqual(pendingFailures(state, NOW, HOUR).map(failure => failure.error).sort(), ['could not read worktrees: broken', 'gh is not there']);
 });
 
 test('the check says when the disk alert has stopped, cannot send, or is an old copy', t => {

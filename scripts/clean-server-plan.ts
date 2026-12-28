@@ -27,9 +27,15 @@ export const isRunName = (name: string) => /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3
 /** How Claude Code names a session directory after the folder the session ran in. */
 export const encodePath = (path: string) => path.replace(/[^A-Za-z0-9]/g, '-');
 
-/** The names session folders of Julia's own worktrees start with. */
+/**
+ * Whether a scratch folder is Julia's alone, so that all in it may go. JULIA_SCRATCH_DIR can name any
+ * folder, one that other projects use too.
+ */
+export const isDedicatedScratch = (folder: string) => /(^|\/)julia-scratch\/*$/.test(folder);
+
+/** The names session folders of Julia's own worktrees and scratch start with. */
 export const sessionPrefixes = (home: string, scratch: string) =>
-  [`${home}/.t3/worktrees/julia-next`, scratch].map(folder => `${encodePath(folder)}-`);
+  [`${home}/.t3/worktrees/julia-next`, ...(isDedicatedScratch(scratch) ? [scratch] : [])].map(folder => `${encodePath(folder)}-`);
 
 /** Julia's scratch folder also holds work for other projects, which is theirs. */
 export const isJuliaSession = (name: string, prefixes: string[]) =>

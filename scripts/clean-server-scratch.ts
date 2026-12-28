@@ -3,21 +3,22 @@
 // checkout inside, and no process using it.
 //
 //   installed packages and .next   of a worktree whose pull request is merged or closed, at once
-//   `julia-*` temp   /tmp and the shared temp folder, after 1 day; Julia's test runs keep browser
-//                    profiles in one (`julia-tmp.ts`), and a name anyone could use is never Julia's
+//   temp folders   in /tmp and the shared temp folder, after 1 day, only a `julia-` folder holding
+//                    the marker of `julia-tmp.ts`: a name alone shows nothing
 //   Claude session folders of Julia's checkouts, after 1 day
-//   scratch folders   after 3 days
+//   scratch folders   after 3 days, only in a folder named `julia-scratch`
 //   T3 provider logs of julia-next threads   after 7 days (`t3-threads.ts` says whose a log is)
 //   git's record of a worktree whose folder is gone
 //   `pnpm store prune`, once a week
 import { readFileSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { age, encodePath, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
+import { age, encodePath, isDedicatedScratch, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
 import {
   entries, git, githubProof, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
-  QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
+  Outage, QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
+import { DISPOSABLE } from './julia-tmp.ts';
 import { openFolders } from './open-folders.ts';
 import { logOwners } from './t3-threads.ts';
 
@@ -44,10 +45,7 @@ export type Extras = {
   };
 };
 
-/**
- * Temp names that are Julia's. Browsers and tools name their folders the same for every project, so
- * those are not: Julia's own runs put them inside a `julia-` folder.
- */
+/** Temp names looked at. One still needs the marker to go. */
 export const isTempName = (name: string) => name.startsWith('julia-');
 
 /** Scratch folders that another project made. */
@@ -149,7 +147,25 @@ function listTemp(config: Config, extras: Extras, result: Plan, processes: Holdi
       } catch {
         continue;
       }
-      offer(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp', why: 'temp, a day old and unused' });
+      const marked = () => {
+        try {
+          return lstat(config, path).isDirectory() && lstat(config, join(path, DISPOSABLE)).isFile();
+        } catch (error) {
+          if (missing(error) || (error as NodeJS.ErrnoException).code === 'ENOTDIR') return false;
+          throw error;
+        }
+      };
+      const unmarked = 'nothing shows Julia made it to be thrown away';
+      try {
+        if (!marked()) {
+          mention(config, path, `temp, ${unmarked}`, result);
+          continue;
+        }
+      } catch (error) {
+        mention(config, path, `temp, could not be checked (${message(error)})`, result);
+        continue;
+      }
+      offer(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp', why: 'temp, a day old and unused', refuse: () => (marked() ? null : unmarked) });
     }
   }
 }
@@ -181,6 +197,10 @@ function listScratch(config: Config, result: Plan, processes: Holdings) {
   // verify-julia is cleaned by its own rule, and emulator-runs is the emulators' own record.
   const ownRules = (name: string) => name === 'verify-julia' || name === 'emulator-runs' || name === '.pnpm-store';
   for (const root of scratchRoots(config)) {
+    if (!isDedicatedScratch(root)) {
+      result.needsHuman.push(`${root}: scratch is not cleaned here, only a folder named julia-scratch is Julia's alone`);
+      continue;
+    }
     for (const name of candidates(config, root, result, name => !ownRules(name) && !name.startsWith(QUARANTINE))) {
       const path = join(root, name);
       let info;
@@ -276,7 +296,8 @@ function listBuilds(config: Config, trees: Worktree[], pulls: Pull[], result: Pl
       }
       for (const name of present) offerBuild(config, result, tree, name);
     } catch (error) {
-      result.refused.push(`${tree.path}: builds kept, could not be checked (${message(error)})`);
+      if (error instanceof Outage) result.unreadable.push(`${tree.path}: builds kept, ${message(error)}`);
+      else result.refused.push(`${tree.path}: builds kept, could not be checked (${message(error)})`);
     }
   }
 }
@@ -377,7 +398,8 @@ function listEntries(config: Config, trees: Worktree[], pulls: Pull[] | null, re
         },
       });
     } catch (error) {
-      result.needsHuman.push(`${tree.path}: worktree entry with no folder, could not be checked (${message(error)})`);
+      if (error instanceof Outage) result.unreadable.push(`${tree.path}: worktree entry with no folder is kept, ${message(error)}`);
+      else result.needsHuman.push(`${tree.path}: worktree entry with no folder, could not be checked (${message(error)})`);
     }
   }
 }
