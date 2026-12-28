@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, TODD, firestoreOrigin, readingSettled, recordRecipeEvents, resetHousehold, rows, setMembers, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, RULES, TODD, firestoreOrigin, publishRules, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
 
 const BOX = 'Paste a link, or the recipe’s text';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -116,12 +116,18 @@ test('a Keep after library access is taken away says so and is reported', { tags
   const events = await recordRecipeEvents(browser);
   await read(app, screen, TEXT);
   await readingSettled(browser);
-  await setMembers(KATINA);
-  // Keep looks for a copy before it saves, so this fails before anything is written.
-  await screen.getByRole('button', { name: 'Keep' }).click();
-  await expect(screen.getByText(/Julia could not keep this recipe/)).toBeVisible({ timeout: 60_000 });
-  await expect.poll(() => events.filter(event => event.action === 'import'))
-    .toEqual([{ action: 'import', outcome: 'failed', code: 'permission-denied' }]);
+  // The rules close the recipes. Taking the member off the list instead turns them away at once,
+  // before there is anything to press.
+  try {
+    await publishRules(RULES.replace(/(match \/recipes\/\{id\} \{)[\s\S]*?(\n    \}\n  \}\n\})/, '$1\n      allow read, write: if false;$2'));
+    // Keep looks for a copy before it saves, so this fails before anything is written.
+    await screen.getByRole('button', { name: 'Keep' }).click();
+    await expect(screen.getByText(/Julia could not keep this recipe/)).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => events.filter(event => event.action === 'import'))
+      .toEqual([{ action: 'import', outcome: 'failed', code: 'permission-denied' }]);
+  } finally {
+    await publishRules(RULES);
+  }
   expect(await storedRecipeCount()).toBe(0);
 });
 

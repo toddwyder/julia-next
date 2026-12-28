@@ -1,9 +1,7 @@
-import { readFileSync } from 'node:fs';
-
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, recordRecipeEvents, resetHousehold, signIn, signOut } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -354,17 +352,6 @@ test('Sign out and lose them signs out, and what was not sent never arrives', { 
   await expect(box(screen, 'Bananas')).toHaveCount(0);
   expect((await stored()).map(item => item.name)).toEqual(['Milk']);
 });
-
-const RULES = readFileSync(new URL('../../../../../firestore.rules', import.meta.url), 'utf8');
-
-/** Publishes rules to this run's emulator, as `pnpm run provision:firebase` does to the household. */
-async function publishRules(rules: string) {
-  const project = firestoreDocuments().split('/projects/')[1].split('/')[0];
-  const response = await fetch(`${firestoreOrigin()}/emulator/v1/projects/${project}:securityRules`, {
-    method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: rules }] } }),
-  });
-  if (!response.ok) throw new Error(`Firestore answered ${response.status}: ${await response.text()}`);
-}
 
 const shoppingRules = (allow: string) => RULES.replace(/(match \/shopping\/\{id\} \{)[\s\S]*?(\n    \}\n\n    match \/recipes)/, `$1\n      ${allow}$2`);
 /** Waits for the app to report that the database refused this. */
