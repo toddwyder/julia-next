@@ -12,16 +12,19 @@ const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
 export function testFolder(t: { after: (done: () => void) => void }, prefix: string): string {
   mkdirSync(scratchDir, { recursive: true });
-  const made = mkdtempSync(join(scratchDir, prefix));
-  markDisposable(made);
-  const open = () => openFolders(made);
+  const top = mkdtempSync(join(scratchDir, prefix));
+  markDisposable(top);
+  // The test gets a folder inside, so that the marker is not among its files.
+  const made = join(top, 'case');
+  mkdirSync(made, { mode: 0o700 });
+  const open = () => openFolders(top);
   // A test run that is stopped runs no cleanup of its own.
   const stopped = (signal: NodeJS.Signals) => { open(); process.kill(process.pid, signal); };
   for (const signal of STOPS) process.once(signal, stopped);
   t.after(() => {
     for (const signal of STOPS) process.removeListener(signal, stopped);
     open();
-    rmSync(made, { recursive: true, force: true });
+    rmSync(top, { recursive: true, force: true });
   });
   return made;
 }

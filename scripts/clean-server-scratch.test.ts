@@ -230,7 +230,9 @@ test('an unmarked folder in scratch stays, a marked one beside it goes', t => {
 });
 
 test('a test folder carries the marker, so a killed run leaves one the cleaner may take', t => {
-  assert.equal(existsSync(join(testFolder(t, 'marked-'), DISPOSABLE)), true);
+  const given = testFolder(t, 'marked-');
+  assert.equal(existsSync(join(given, '..', DISPOSABLE)), true);
+  assert.equal(existsSync(join(given, DISPOSABLE)), false);
 });
 
 test('a folder that cannot be read fails the after-merge clean, and observe shows it', t => {
@@ -239,8 +241,8 @@ test('a folder that cannot be read fails the after-merge clean, and observe show
   const inner = join(path, 'inner');
   mkdirSync(inner);
   age(path, 100);
+  // The fixture opens it again before it removes it all.
   chmodSync(inner, 0);
-  t.after(() => chmodSync(inner, 0o700));
   const state = join(f.base, 'state');
   const done = applyAndRecord(f.config, 'after-merge', { folder: state, head: 'abc', now: Date.now, free: () => 0 });
   assert.equal(done.exit, 2);
@@ -557,7 +559,7 @@ test('a sealed folder stays when young, when held, or when it is not that test\'
   assert.deepEqual(there(young, held, unknown), [true, true, true]);
   assert.equal(statSync(unknown).mode & 0o777, 0o300);
   says(result.needsHuman, held, /command line names it/);
-  says(result.needsHuman, unknown, /could not be checked/);
+  says(result.unreadable, unknown, /could not be read/);
 });
 
 test("julia-next's provider logs over 7 days old go, unless a process has one open", async t => {
