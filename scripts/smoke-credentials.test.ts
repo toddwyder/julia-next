@@ -1,0 +1,106 @@
+// What the smoke's session must never reach: another origin, the terminal or a run record.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { nameTheRun } from './smoke.ts';
+
+const listen = async (handler: Parameters<typeof createServer>[1]) => {
+  const server = createServer(handler);
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  return { server, origin: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+};
+
+test('a redirect of the app’s own request takes no credentials to another origin', async t => {
+  const received: (string | undefined)[] = [];
+  const open = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization', 'access-control-allow-methods': '*' };
+  const other = await listen((request, response) => {
+    if (request.method !== 'OPTIONS') received.push(request.headers.authorization);
+    response.writeHead(200, open).end('{}');
+  });
+  const app = await listen((request, response) => {
+    if (request.url === '/api/go') return void response.writeHead(307, { location: `${other.origin}/taken` }).end();
+    response.end(request.url === '/api/ok' ? JSON.stringify([request.headers.authorization, request.headers['x-julia-run']]) : '<p>app</p>');
+  });
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch();
+  t.after(async () => { await browser.close(); app.server.close(); other.server.close(); });
+  const page = await browser.newPage();
+  await nameTheRun(page, app.origin, 'smoke-run-1');
+  await page.goto(app.origin);
+  const ask = (path: string) => page.evaluate(async path => fetch(path, { headers: { Authorization: 'Bearer token-1' } }).then(response => response.text(), () => 'stopped'), path);
+  // The app's own server still gets both.
+  assert.equal(await ask('/api/ok'), '["Bearer token-1","smoke-run-1"]');
+  assert.equal(await ask('/api/go'), 'stopped');
+  assert.deepEqual(received.filter(Boolean), []);
+});
+
+// Put together here, so that no line of this file reads as a credential.
+const [ID, REFRESH, PRINTED] = ['id', 'refresh', 'printed'].map(kind => ['opaque', kind, 'value', '0001'].join('-'));
+const SESSION = { idToken: ID, email: 'julia-smoke@julia-test.invalid', localId: 'u', refreshToken: REFRESH };
+
+/** A repository whose one script runs the smoke until the session is in the browser. */
+function repository() {
+  const repo = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  writeFileSync(join(repo, 'run.mjs'), `
+import { smoke, LIVE } from ${JSON.stringify(new URL('./smoke.ts', import.meta.url).href)};
+const session = ${JSON.stringify(SESSION)};
+const send = async url => url === LIVE + '/api/health' ? Response.json({ status: 'ok', commit: process.env.JULIA_SMOKE_COMMIT })
+  : url.includes('signInWithPassword') ? Response.json(session)
+  : url.endsWith('/testHousehold/members') ? Response.json({ fields: { emails: { arrayValue: { values: [{ stringValue: session.email }] } } } })
+  : url.includes('/testRecipes') ? Response.json({})
+  : url.endsWith('/api/recipe-events') ? new Response(null, { status: 204 }) : new Response('', { status: 403 });
+const page = words => ({ status: 200, contentType: 'text/html', body: '<p>' + words + '</p><input aria-label="Paste a link, or the recipe’s text">' });
+await smoke(line => console.log(line), process.env.JULIA_SMOKE_REPORTS, {
+  address: LIVE, send, secret: async () => 'a-password-that-is-long',
+  onContext: context => context.route(LIVE + '/**', route => {
+    context.setDefaultTimeout(2000);
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill(page(path === '/' ? 'what are we cooking today?' : 'Signed in as ' + session.email));
+  }),
+});
+console.log('opaque: ' + JSON.stringify({ ['refresh' + 'Token']: ${JSON.stringify(PRINTED)} }));
+console.log('debugging is ' + (process.env.DEBUG ?? 'off'));
+`);
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=a@b.invalid', '-c', 'user.name=a', ...args], { cwd: repo });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  return repo;
+}
+
+const environment = (reports: string) => ({ ...process.env, DEBUG: 'pw:protocol', JULIA_SMOKE_REPORTS: reports, JULIA_SMOKE_COMMIT: 'a'.repeat(40) });
+const LEAK = /opaque-(id|refresh)-value/;
+
+test('with Playwright’s protocol logging asked for, the smoke prints no token', t => {
+  const repo = repository();
+  const reports = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  t.after(() => { rmSync(repo, { recursive: true, force: true }); rmSync(reports, { recursive: true, force: true }); });
+  const run = spawnSync(process.execPath, ['run.mjs'], { cwd: repo, encoding: 'utf8', env: environment(reports), maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
+  assert.match(run.stdout, /ok {4}the site opens the test household/, run.stderr.slice(-2000));
+  assert.doesNotMatch(run.stdout, LEAK);
+  assert.doesNotMatch(run.stderr, LEAK);
+});
+
+test('a recorded run keeps no token, turns debug logging off and is for its owner only, under umask 000', t => {
+  const repo = repository();
+  const reports = mkdtempSync(join(tmpdir(), 'julia-smoke-test-'));
+  const out = join(mkdtempSync(join(tmpdir(), 'julia-smoke-test-')), 'records');
+  t.after(() => [repo, reports, join(out, '..')].forEach(path => rmSync(path, { recursive: true, force: true })));
+  const recorder = fileURLToPath(new URL('./proof-record.ts', import.meta.url));
+  const run = spawnSync('sh', ['-c', 'umask 000; exec "$0" "$@"', process.execPath, recorder, '--out', out, '--', 'node', 'run.mjs'], { cwd: repo, encoding: 'utf8', env: environment(reports), maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
+  assert.equal(run.status, 0, `${run.stdout.slice(-2000)}${run.stderr.slice(-2000)}`);
+  const [name] = readdirSync(out);
+  const kept = readFileSync(join(out, name), 'utf8');
+  for (const text of [run.stdout, run.stderr, kept]) assert.doesNotMatch(text, /opaque-(id|refresh|printed)-value/);
+  assert.match(kept, /debugging is off/);
+  assert.equal(statSync(join(out, name)).mode & 0o777, 0o600);
+  assert.equal(statSync(out).mode & 0o777, 0o700);
+  const log = join(reports, 'smoke.jsonl');
+  assert.equal(statSync(log).mode & 0o777, 0o600);
+});

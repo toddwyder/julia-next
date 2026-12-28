@@ -58,12 +58,23 @@ export async function record(command: string[], { out, files, cwd = process.cwd(
   const started = Date.now();
   let output = '';
   const exit = await new Promise<number>((done, fail) => {
-    const child = spawn(command[0], command.slice(1), { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
-    const take = (chunk: Buffer) => { output += chunk; process.stdout.write(chunk); };
-    child.stdout.on('data', take);
-    child.stderr.on('data', take);
+    // Debug logging in the child prints credentials.
+    const env = { ...process.env };
+    for (const name of ['DEBUG', 'DEBUG_FILE', 'PWDEBUG', 'NODE_DEBUG']) delete env[name];
+    const child = spawn(command[0], command.slice(1), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Shown a whole line at a time, so that nothing is printed before it is redacted.
+    const shown = [child.stdout, child.stderr].map(stream => {
+      let rest = '';
+      stream.on('data', (chunk: Buffer) => {
+        output += chunk;
+        const lines = (rest + chunk).split('\n');
+        rest = lines.pop()!;
+        if (lines.length) process.stdout.write(`${redact(lines.join('\n'))}\n`);
+      });
+      return () => { if (rest) process.stdout.write(redact(rest)); };
+    });
     child.on('error', fail);
-    child.on('close', code => done(code ?? 1));
+    child.on('close', code => { for (const flush of shown) flush(); done(code ?? 1); });
   });
   const written = [];
   for (const target of files.map(path => resolve(cwd, path))) {
@@ -84,9 +95,10 @@ export async function record(command: string[], { out, files, cwd = process.cwd(
   }
   output = redact(output).slice(-2_000_000);
   const made: RunRecord = { record: 'julia-proof-run/1', head, command, startedAt: new Date(started).toISOString(), exit, output, outputSha256: sha256(output), files: written };
-  await mkdir(out, { recursive: true });
+  await mkdir(out, { recursive: true, mode: 0o700 });
   const path = join(out, `${head.slice(0, 8)}-${command.slice(0, 3).join('-').replace(/[^\w.-]+/g, '_')}-${started}${RECORD_SUFFIX}`);
-  await writeFile(path, JSON.stringify(made, null, 1));
+  // What a run printed is for its owner to read.
+  await writeFile(path, JSON.stringify(made, null, 1), { mode: 0o600 });
   return { path, exit };
 }
 

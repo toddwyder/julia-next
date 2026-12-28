@@ -14,7 +14,7 @@
 // that is on main, with an empty home folder.
 //
 // A run record is only a pointer: anybody can write one. For what it names, the gate gets its own
-// answer: the two commands in CI_COMMANDS from GitHub's check runs at the merged head, and
+// answer: the two commands in CI_COMMANDS from the CI workflow's own jobs at the merged head, and
 // `pnpm smoke` by running the smoke against the live site now. Any other command is refused.
 // Files a record lists are attached as the builder's; the gate did not make them, and whether
 // they show what the words say is the reviewer's job.
@@ -51,6 +51,11 @@ export type PullRequest = {
 
 export type LinearCard = { id: string; identifier: string; stateType: string; comments: string[]; states: { id: string; name: string; type: string; position: number }[] };
 
+export type CiJob = { name: string; status: string; conclusion: string | null; workflow: string; head: string };
+
+/** The one workflow whose jobs answer for a record: another's job of the same name says nothing. */
+export const WORKFLOW = '.github/workflows/ci.yml';
+
 export type Linear = {
   card(identifier: string): Promise<LinearCard>;
   completedSince(iso: string): Promise<string[]>;
@@ -67,8 +72,8 @@ export type Deps = {
   /** Runs a test on the merge commit and again with the pull request's changes put back. */
   runCheck(pull: PullRequest, check: CheckRun): Promise<CheckResult>;
   linear(): Promise<Linear>;
-  /** GitHub Actions' own check runs on a commit. */
-  ciChecks(commit: string): Promise<{ name: string; status: string; conclusion: string | null }[]>;
+  /** The jobs of the newest run of the CI workflow on a commit. */
+  ciChecks(commit: string): Promise<CiJob[]>;
   /** Runs the smoke against the live site, which has to be serving this pull request's merge. */
   liveSmoke(pull: PullRequest): Promise<{ exit: number; detail: string }>;
   say(line: string): void;
@@ -160,7 +165,8 @@ async function verify(kind: 'package-tests' | 'browser-tests' | 'smoke', pull: P
       else cannot(`The gate could not run the smoke against the live site: ${detail}`);
       return;
     }
-    const found = (await deps.ciChecks(pull.headRefOid)).filter(one => one.name === kind);
+    const found = (await deps.ciChecks(pull.headRefOid))
+      .filter(one => one.name === kind && one.workflow === WORKFLOW && one.head === pull.headRefOid);
     const head = pull.headRefOid.slice(0, 8);
     if (!found.length) refuse(`GitHub has no "${kind}" check at ${head}, so the recorded run stands on its own word.`);
     else if (found.some(one => one.status !== 'completed')) cannot(`GitHub's "${kind}" check at ${head} has not finished.`);
@@ -409,10 +415,12 @@ async function repoFile(commit: string, path: string): Promise<string | null> {
   }
 }
 
-async function ciChecks(commit: string) {
-  const { check_runs } = await gh(['api', `repos/{owner}/{repo}/commits/${commit}/check-runs?per_page=100`]) as { check_runs: { name: string; status: string; conclusion: string | null; app?: { slug?: string } }[] };
-  // Only the Actions runner's own: another app's check of the same name says nothing.
-  return check_runs.filter(one => one.app?.slug === 'github-actions');
+export async function ciChecks(commit: string, api: (args: string[]) => Promise<any> = gh): Promise<CiJob[]> {
+  const { workflow_runs } = await api(['api', `repos/{owner}/{repo}/actions/workflows/${WORKFLOW.split('/').at(-1)}/runs?head_sha=${commit}&per_page=100`]) as { workflow_runs: { id: number; run_number: number; path: string }[] };
+  const newest = [...workflow_runs].sort((a, b) => b.run_number - a.run_number)[0];
+  if (!newest) return [];
+  const { jobs } = await api(['api', `repos/{owner}/{repo}/actions/runs/${newest.id}/jobs?filter=latest&per_page=100`]) as { jobs: { name: string; status: string; conclusion: string | null; head_sha: string }[] };
+  return jobs.map(job => ({ name: job.name, status: job.status, conclusion: job.conclusion, workflow: newest.path.split('@')[0], head: job.head_sha }));
 }
 
 async function liveSmoke(pull: PullRequest): Promise<{ exit: number; detail: string }> {
@@ -498,7 +506,7 @@ export function realDeps(env = process.env): Deps {
       return runMerged(process.cwd(), pull.mergeCommit.oid, check);
     },
     linear: linearClient,
-    ciChecks,
+    ciChecks: commit => ciChecks(commit),
     liveSmoke,
     say: line => console.log(redact(line, secrets)),
     async log(entry) {

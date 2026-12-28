@@ -91,6 +91,8 @@ export function redact(text: string, secrets: string[] = []): string {
   return known
     // The last part must be letters, so that a `package@1.2.3` in a stack stays readable.
     .replace(/[\w.+-]+(?:@|%40)(?:[\w-]+\.)+[a-z]{2,}(?![\w-])/gi, '[email]')
+    // A refresh token has no shape of its own; its name is what gives it away.
+    .replace(/((?:refresh|id|access)_?token\\?["']?\s*[:=]\s*\\?["']?)[\w.~+/-]{8,}={0,2}/gi, '$1[secret]')
     .replace(/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [secret]')
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[secret]')
     .replace(/\b(?:sntry[su]_|xaat-|xapt-|sk-|ghp_|github_pat_|AIza)[\w=+/.-]{8,}/g, '[secret]')

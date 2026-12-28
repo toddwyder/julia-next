@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { awaitRunEvent, emptyTestLibrary, LIVE, runSteps, smoke, stepCode, wrongTarget, type Step } from './smoke.ts';
+import { awaitRunEvent, emptyTestLibrary, LIVE, password, runSteps, smoke, stepCode, wrongTarget, type Step } from './smoke.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
 import { parseRecipeEvent } from '../lib/recipe-events.ts';
 
@@ -176,4 +176,47 @@ test('a failure report the site answers with 500 is not counted as taken', async
     : new Response('', { status: 403 }));
   assert.match(run.text, /the site did not take the failure report/);
   assert.doesNotMatch(run.text, /answered the failure report/);
+});
+
+test('an emulator host that is not on this machine is refused before anything is read or sent', () => {
+  const base = { NEXT_PUBLIC_FIREBASE_EMULATOR: '1', JULIA_VERIFY_URL: 'http://127.0.0.1:9', JULIA_SMOKE_COMMIT: COMMIT };
+  const hosts = [
+    { NEXT_PUBLIC_AUTH_EMULATOR_HOST: 'emulator.example:9099', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '127.0.0.1:9' },
+    { NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1:9', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '10.0.0.5:8080' },
+    { NEXT_PUBLIC_AUTH_EMULATOR_HOST: '127.0.0.1@emulator.example', NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: '127.0.0.1:9' },
+  ];
+  for (const args of [[], ['--setup']]) {
+    for (const host of hosts) {
+      const run = command(args, { ...base, ...host, JULIA_TEST_PASSWORD: 'long-enough-password-here' });
+      assert.equal(run.status, 2, run.stdout);
+      assert.match(run.stdout, /refused: the emulator host .* is not on this machine/);
+      assert.doesNotMatch(run.stdout, /^(ok|STOP|FAIL)/m);
+    }
+  }
+  const emulated = { authHost: 'emulator.example:9099', firestoreHost: '127.0.0.1:8080' };
+  assert.match(wrongTarget('http://127.0.0.1:3000', true, emulated)!, /not on this machine/);
+});
+
+test('a run against emulators never reads the stored live password', async () => {
+  let read = 0;
+  const stored = async () => { read += 1; return 'the-stored-live-password'; };
+  await assert.rejects(password({ emulated: true, given: undefined, stored }), /needs JULIA_TEST_PASSWORD/);
+  assert.equal(read, 0);
+  assert.equal(await password({ emulated: true, given: 'a-local-password', stored }), 'a-local-password');
+  assert.equal(await password({ emulated: false, given: undefined, stored }), 'the-stored-live-password');
+  assert.equal(read, 1);
+});
+
+test('a token is taken out of anything said or kept, and sign-in follows no redirect', async () => {
+  // Put together here, so that no line of this file reads as a credential.
+  const [id, refresh] = ['id', 'refresh'].map(kind => ['opaque', kind, 'value', '0001'].join('-'));
+  const session = { idToken: id, email: TEST_EMAIL, localId: 'u', refreshToken: refresh };
+  const run = await watched(url => {
+    if (url.endsWith('/api/health')) return health();
+    if (url.includes('signInWithPassword')) return Response.json(session);
+    throw new Error(`went wrong holding ${refresh} and ${id}`);
+  });
+  assert.match(run.text, /went wrong holding \[secret\] and \[secret\]/);
+  assert.doesNotMatch(run.text, /opaque-(id|refresh)-value/);
+  assert.equal(run.sent.find(one => one.url.includes('signInWithPassword'))!.redirect, 'error');
 });

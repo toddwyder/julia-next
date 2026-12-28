@@ -8,9 +8,11 @@
 // The password is JULIA_TEST_PASSWORD, or the 1Password item "Julia Test Household".
 //
 // Exit 0: passed. 1: the live site failed a step, which is an incident. 2: could not run, which
-// is not a pass. Each run's report is kept in ~/.local/state/julia-proof/smoke/, every failure is
-// also a line in smoke.jsonl there, and one after sign-in is sent to the site as the event
-// `recipes smoke failed`. That it arrived is not verified: look with `pnpm observe --axiom --tests`.
+// is not a pass. Each run's report is kept in ~/.local/state/julia-proof/smoke/. A failed step, a
+// refusal and a usage error are also a line in smoke.jsonl there. A step that fails after sign-in
+// is also sent to the site as `recipes smoke failed`; that it arrived is not verified (look with
+// `pnpm observe --axiom --tests`). A failure before sign-in, in --setup, while closing the browser
+// or while writing the report is told on this machine only.
 //
 // It refuses, before writing anything, a localhost address aimed at the real Firebase project,
 // and a household that is not exactly the test household.
@@ -70,8 +72,20 @@ export const LIVE = 'https://julia-next-hazel.vercel.app';
 
 const isLocal = (url: string) => /^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])$/i.test(new URL(url).hostname);
 
+/** An emulator is sent the password and the token over plain HTTP, so it has to be on this machine. */
+export function emulatorProblem(hosts: { authHost: string; firestoreHost: string } = EMULATOR): string | null {
+  for (const host of [hosts.authHost, hosts.firestoreHost]) {
+    let here = false;
+    try { here = isLocal(`http://${host}`); } catch {}
+    if (!here) return `the emulator host ${host} is not on this machine`;
+  }
+  return null;
+}
+
 /** Why this address and this Firebase target do not belong together, or null. */
-export function wrongTarget(url: string, emulated: boolean): string | null {
+export function wrongTarget(url: string, emulated: boolean, hosts?: { authHost: string; firestoreHost: string }): string | null {
+  const emulators = emulated ? emulatorProblem(hosts) : null;
+  if (emulators) return emulators;
   let local;
   try { local = isLocal(url); } catch { return `${url} is not a web address`; }
   if (local && !emulated) return `${url} is on this machine, but the Firebase target is the real project ${PROJECT}. A local run needs the emulators (NEXT_PUBLIC_FIREBASE_EMULATOR=1 and their addresses).`;
@@ -126,12 +140,14 @@ const reports = () => process.env.JULIA_SMOKE_REPORTS || join(homedir(), '.local
 
 async function logFailure(entry: Record<string, unknown>) {
   const file = join(reports(), 'smoke.jsonl');
-  await mkdir(dirname(file), { recursive: true });
-  await appendFile(file, `${redact(JSON.stringify({ at: new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }) + ' Pacific', ...entry }), secrets)}\n`);
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  await appendFile(file, `${redact(JSON.stringify({ at: new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }) + ' Pacific', ...entry }), secrets)}\n`, { mode: 0o600 });
 }
 
-async function password(): Promise<string> {
-  const value = process.env.JULIA_TEST_PASSWORD || await onePassword('Julia Test Household', 'password').catch(() => {
+/** The stored password is the live one, so a run against emulators never reads it. */
+export async function password({ emulated = EMULATED, given = process.env.JULIA_TEST_PASSWORD, stored = onePassword } = {}): Promise<string> {
+  if (emulated && !given) throw new Error('a run against emulators needs JULIA_TEST_PASSWORD; the 1Password one is the live password');
+  const value = given || await stored('Julia Test Household', 'password').catch(() => {
     throw new Error('no JULIA_TEST_PASSWORD, and 1Password has no "Julia Test Household" item with a password');
   });
   secrets.push(value);
@@ -140,7 +156,8 @@ async function password(): Promise<string> {
 
 async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}, send: typeof fetch = fetch) {
   const response = await send(url, {
-    method, signal: AbortSignal.timeout(30_000),
+    // Nothing sent here, a password or a token, follows a redirect.
+    method, redirect: 'error', signal: AbortSignal.timeout(30_000),
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}`, ...(EMULATED ? {} : { 'x-goog-user-project': PROJECT }) } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -153,6 +170,9 @@ async function signIn(secret: string, send: typeof fetch = fetch): Promise<Sessi
     method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true },
   }, send);
   if (status !== 200) throw new Error(`the test account could not sign in (${answer.error?.message ?? status}); set it up with: pnpm smoke --setup`);
+  // Whatever is printed or kept from here on has these taken out.
+  // A real token is long; masking a short string would mask ordinary letters.
+  for (const value of [answer.idToken, answer.refreshToken]) if (value?.length >= 8) secrets.push(value);
   return answer;
 }
 
@@ -166,6 +186,27 @@ const stored = (session: Session) => ({
     createdAt: String(Date.now()), lastLoginAt: String(Date.now()),
   },
 });
+
+/**
+ * Tells the app's own server the run's name. A header override is sent again after a redirect,
+ * with the Authorization header in it, so no redirect is followed: the request is stopped.
+ */
+export async function nameTheRun(page: any, base: string, run: string) {
+  await page.route(`${base}/api/**`, async (route: any) => {
+    const request = route.request();
+    if (!['fetch', 'xhr'].includes(request.resourceType())) return route.fallback();
+    try {
+      const response = await route.fetch({ headers: { ...request.headers(), 'x-julia-run': run }, maxRedirects: 0, timeout: 120_000 });
+      if (response.status() >= 300 && response.status() < 400) return await route.abort('blockedbyclient');
+      await route.fulfill({ response });
+    } catch {
+      await route.abort('failed').catch(() => {});
+    }
+  });
+}
+
+/** Playwright's own debug logging prints every value sent to the browser, the session among them. */
+const LOGGING = ['DEBUG', 'DEBUG_FILE', 'PWDEBUG'];
 
 /**
  * Writes the signed-in session into the browser, only on the address that was verified: no
@@ -200,8 +241,10 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
   const title = `Smoke shortbread ${commit.slice(0, 8)} ${started}`;
   // This run's own name, carried by its events.
   const run = `smoke-${commit.slice(0, 8)}-${started.toString(36)}-${randomBytes(3).toString('hex')}`;
-  say(`address ${base}\ncommit  ${commit}\nproject ${PROJECT}\nrun     ${run}`);
+  const tell = (line: string) => say(redact(line, secrets));
+  tell(`address ${base}\ncommit  ${commit}\nproject ${PROJECT}\nrun     ${run}`);
 
+  for (const name of LOGGING) delete process.env[name];
   const { chromium } = await import('playwright');
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let page: any;
@@ -218,7 +261,7 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
         body: JSON.stringify({ action: 'smoke', outcome: 'failed', code: stepCode(step) }),
       }).then(response => response.ok, () => false);
       // The site answers before Axiom is known to have the event, so arrival is not claimed.
-      say(reported ? 'the site answered the failure report; not verified in Axiom' : 'the site did not take the failure report');
+      tell(reported ? 'the site answered the failure report; not verified in Axiom' : 'the site did not take the failure report');
     }
     await logFailure({ run, address: base, commit, step, exit, why, reported, verifiedInAxiom: false });
   };
@@ -246,8 +289,7 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
           const context = await browser.newContext();
           await onContext(context);
           page = await context.newPage();
-          // Only the app's own server is told the run's name.
-          await page.route(`${base}/api/**`, (route: any) => route.fallback({ headers: { ...route.request().headers(), 'x-julia-run': run } }));
+          await nameTheRun(page, base, run);
           page.on('pageerror', (error: Error) => errors.push(error.message));
           page.on('console', (message: any) => { if (message.type() === 'error') errors.push(message.text()); });
         },
@@ -308,7 +350,7 @@ export async function smoke(say: (line: string) => void, shots: string, { addres
           return `recipes import ok, test=yes, run=${run}`;
         },
       },
-    ], say, failed);
+    ], tell, failed);
   } finally {
     if (page) await page.screenshot({ path: join(shots, 'last.png') }).catch(() => {});
     await browser?.close();
@@ -374,12 +416,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   };
   try {
     const url = process.env.JULIA_VERIFY_URL;
-    if (args.length === 1 && args[0] === '--setup') process.exitCode = await setup(say);
+    const emulators = EMULATED ? emulatorProblem() : null;
+    if (emulators) await refuse(`refused: ${emulators}`);
+    else if (args.length === 1 && args[0] === '--setup') process.exitCode = await setup(say);
     else if (args.length || !url) await refuse('usage: JULIA_VERIFY_URL=<address> pnpm smoke  |  pnpm smoke --setup');
     else {
-      await mkdir(shots, { recursive: true });
+      await mkdir(shots, { recursive: true, mode: 0o700 });
       process.exitCode = await smoke(say, shots);
-      await writeFile(join(shots, 'report.txt'), `${lines.join('\n')}\nexit ${process.exitCode}\n`);
+      await writeFile(join(shots, 'report.txt'), `${lines.join('\n')}\nexit ${process.exitCode}\n`, { mode: 0o600 });
       console.log(`report: ${join(shots, 'report.txt')}`);
     }
   } catch (error) {

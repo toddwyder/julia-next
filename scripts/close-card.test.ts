@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { run as checkProof } from './check-proof.ts';
 import { runAtBase, runMerged } from './proof-check-run.ts';
 import { record, sha256 } from './proof-record.ts';
-import { answeredBy, CI_COMMANDS, run, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
+import { answeredBy, ciChecks, CI_COMMANDS, run, WORKFLOW, type Deps, type LinearCard, type PullRequest } from './close-card.ts';
 
 const HEAD = 'c9eb0511bb566394e96163fce99238d0b5203b54';
 const SHORT = HEAD.slice(0, 8);
@@ -67,7 +67,7 @@ const pull = (over: Partial<PullRequest> = {}): PullRequest => ({
   headRefName: 't3/close-card-gate', headRefOid: HEAD, author: { login: 'builder' }, mergedAt: '2026-12-28T04:56:18Z', comments: [review()], ...over,
 });
 
-type World = { ci?: { name: string; status?: string; conclusion: string | null }[]; smoke?: () => { exit: number; detail: string }; smoked?: number[]; check?: (check: { path: string; name: string }) => { ok: boolean; why: string }; repo?: (commit: string, path: string) => string | null; pulls?: PullRequest[]; web?: (url: string) => Response | Promise<Response>; card?: Partial<LinearCard>; linearDown?: boolean; githubDown?: boolean; completed?: string[] };
+type World = { ci?: { name: string; status?: string; conclusion: string | null; workflow?: string; head?: string }[]; smoke?: () => { exit: number; detail: string }; smoked?: number[]; check?: (check: { path: string; name: string }) => { ok: boolean; why: string }; repo?: (commit: string, path: string) => string | null; pulls?: PullRequest[]; web?: (url: string) => Response | Promise<Response>; card?: Partial<LinearCard>; linearDown?: boolean; githubDown?: boolean; completed?: string[] };
 
 function world(options: World = {}) {
   const said: string[] = [];
@@ -94,7 +94,7 @@ function world(options: World = {}) {
         move: async (_, stateId) => { moves.push(stateId); state = stateId === 'done' ? 'completed' : 'started'; },
       };
     },
-    ciChecks: async () => (options.ci ?? [{ name: 'package-tests', conclusion: 'success' }, { name: 'browser-tests', conclusion: 'success' }]).map(one => ({ status: 'completed', ...one })),
+    ciChecks: async () => (options.ci ?? [{ name: 'package-tests', conclusion: 'success' }, { name: 'browser-tests', conclusion: 'success' }]).map(one => ({ status: 'completed', workflow: WORKFLOW, head: HEAD, ...one })),
     liveSmoke: async pull => { options.smoked?.push(pull.number); return (options.smoke ?? (() => ({ exit: 0, detail: 'gate-report.txt' })))(); },
     say: line => said.push(line),
     log: async entry => { logged.push(entry); },
@@ -343,6 +343,28 @@ test('the commands a GitHub check answers for are the ones that job runs', async
     const [, body] = new RegExp(`^  ${job}:\\n((?:(?:    .*)?\\n)+)`, 'm').exec(workflow)!;
     assert.ok(body.split('\n').some(line => line.trim() === `run: ${command}`), `${job} does not run: ${command}`);
   }
+});
+
+test('a job of the same name from another workflow or commit does not answer, and Linear is not touched', async () => {
+  const path = join(folder, 'suite.run.json');
+  await writeFile(path, runRecord({ command: CI_COMMANDS['package-tests'].split(' '), files: [] }));
+  for (const other of [{ workflow: '.github/workflows/other.yml' }, { head: 'e653962d11112222333344445555666677778888' }]) {
+    const here = world({ pulls: [pull({ body: body({ evidence: `- ${path}` }) })], ci: [{ name: 'package-tests', conclusion: 'success', ...other }] });
+    assert.equal(await run(['JUL-507'], here.deps), 1, here.text());
+    assert.deepEqual([here.logged[0].rules, here.moves, here.comments], [['unverified'], [], []]);
+  }
+});
+
+test('the jobs are those of the newest run of the CI workflow at that commit', async () => {
+  const asked: string[] = [];
+  const jobs = await ciChecks(HEAD, async args => {
+    asked.push(args[1]);
+    return args[1].includes('/workflows/')
+      ? { workflow_runs: [{ id: 1, run_number: 4, path: WORKFLOW }, { id: 2, run_number: 9, path: WORKFLOW }] }
+      : { jobs: [{ name: 'web', status: 'completed', conclusion: 'success', head_sha: HEAD }] };
+  });
+  assert.deepEqual(asked, [`repos/{owner}/{repo}/actions/workflows/ci.yml/runs?head_sha=${HEAD}&per_page=100`, 'repos/{owner}/{repo}/actions/runs/2/jobs?filter=latest&per_page=100']);
+  assert.deepEqual(jobs, [{ name: 'web', status: 'completed', conclusion: 'success', workflow: WORKFLOW, head: HEAD }]);
 });
 
 test('nothing of an unmerged pull request is run', async () => {
