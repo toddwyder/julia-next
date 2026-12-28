@@ -19,14 +19,29 @@ const keeps = url => url.origin === self.location.origin && (isPage(url) || FILE
 const keyOf = url => (isPage(url) ? url.origin + url.pathname : url.href);
 const storable = response => response.ok && !response.redirected;
 
+// The device would not keep or give back a copy, so the list may not open with no signal. No
+// signal itself is not told. KeepOffline passes this on to the server logs.
+async function tell(thrown) {
+  const code = `cache/${String(thrown?.name ?? 'unknown').toLowerCase()}`;
+  for (const client of await self.clients.matchAll({ includeUncontrolled: true })) client.postMessage({ type: 'offline-failed', code });
+}
+
+const openCache = () => caches.open(CACHE).catch(async thrown => {
+  await tell(thrown);
+  return null;
+});
+
 async function networkFirst(event, request, key) {
-  const cache = await caches.open(CACHE);
+  const cache = await openCache();
+  if (!cache) return fetch(request);
   const fresh = fetch(request).then(response => {
-    if (storable(response)) event.waitUntil(cache.put(key, response.clone()).catch(() => {}));
+    if (storable(response)) event.waitUntil(cache.put(key, response.clone()).catch(tell));
     return response;
   });
   event.waitUntil(fresh.catch(() => {}));
-  const held = await cache.match(key, { ignoreVary: true });
+  const held = await cache.match(key, { ignoreVary: true }).catch(async thrown => {
+    await tell(thrown);
+  });
   if (!held) return fresh;
   return Promise.race([
     fresh.then(response => (response.status >= 500 ? held : response), () => held),
@@ -44,18 +59,16 @@ self.addEventListener('fetch', event => {
 });
 
 async function keep(addresses) {
-  const cache = await caches.open(CACHE);
+  const cache = await openCache();
+  if (!cache) return;
   await Promise.all([...new Set(addresses)].map(async address => {
     const url = new URL(address, self.location.origin);
     if (!keeps(url)) return;
     const key = keyOf(url);
     if (!isPage(url) && await cache.match(key, { ignoreVary: true })) return;
-    try {
-      const response = await fetch(key);
-      if (storable(response)) await cache.put(key, response);
-    } catch {
-      // No signal now; the next visit keeps it.
-    }
+    // With no signal the next visit keeps it.
+    const response = await fetch(key).catch(() => null);
+    if (response && storable(response)) await cache.put(key, response).catch(tell);
   }));
 }
 

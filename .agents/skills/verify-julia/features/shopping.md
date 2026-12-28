@@ -10,7 +10,7 @@ The household's one shopping list at `/shopping`, live on every phone and usable
 - `shopping-tick`: a tick is saved at once, stays in place with Undo for 2.5 seconds, then moves to Done.
 - `shopping-clear`: Clear completed asks first, then removes what is ticked.
 - `shopping-offline`: with no signal it opens, takes changes and sends them when the signal returns.
-- `shopping-reporting`: a refused change, an unreadable list or a failed offline setup is sent to `/api/recipe-events`, and held on the device until the server has it.
+- `shopping-reporting`: a refused change (also after a reload), an unreadable list, a device that will not keep the list or the pages, and a sign-out that leaves data behind are sent to `/api/recipe-events`, and held on the device until Sentry or Axiom has it.
 
 ## How to get to it (user POV)
 

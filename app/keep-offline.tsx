@@ -11,6 +11,16 @@ export default function KeepOffline({ onFailed }: { onFailed?: (thrown: unknown)
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     let current = true;
+    // Each kind of failure once a page, however many files it struck.
+    const told = new Set<string>();
+    const hear = (event: MessageEvent) => {
+      const { type, code } = event.data ?? {};
+      if (type !== 'offline-failed' || told.has(code)) return;
+      told.add(code);
+      failed.current?.({ code });
+    };
+    navigator.serviceWorker.addEventListener('message', hear);
+    navigator.serviceWorker.startMessages();
     const hand = async () => {
       const { active } = await navigator.serviceWorker.ready;
       if (!current) return;
@@ -26,6 +36,7 @@ export default function KeepOffline({ onFailed }: { onFailed?: (thrown: unknown)
     return () => {
       current = false;
       clearTimeout(later);
+      navigator.serviceWorker.removeEventListener('message', hear);
       window.removeEventListener('online', hand);
     };
   // Again once there is someone to report to.

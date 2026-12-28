@@ -4,10 +4,13 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
-import { forgetDevice, household } from '../../lib/firebase';
+import { forgetDevice, household, onMemoryFallback } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
 import { LIBRARY_KEY, moveBrowserRecipes } from '../../lib/recipes';
 import { errorCode, reportRecipeEvent, sendHeldReports } from '../../lib/report-recipe-event';
+import { checkUnsent } from '../../lib/shopping/household';
+import type { ShoppingFailure } from '../../lib/shopping/source';
+import { discardUnsent } from '../../lib/shopping/unsent';
 import ProofSignIn from './proof-sign-in';
 import styles from './recipes.module.css';
 import dialogStyles from '../shopping/shopping.module.css';
@@ -19,6 +22,10 @@ const MEMBER_KEY = 'julia.household-member.v1';
 const TURNED_AWAY_KEY = 'julia.turned-away.v1';
 // How long a write may take to reach the server before signing out is worth a warning.
 const SENDING = 1500;
+
+const shoppingFailed = (user: User) => (action: ShoppingFailure, thrown: unknown) => {
+  reportRecipeEvent(user, { action, outcome: 'failed', code: errorCode(thrown) });
+};
 
 const Household = createContext<{ db: Firestore; user: User } | null>(null);
 
@@ -49,16 +56,22 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [allSent, setAllSent] = useState(false);
 
-  /** Signs out and removes this device's copy. */
-  async function leave() {
+  /** Signs out and removes this device's copy. `removed` when they are no longer in the household. */
+  async function leave(removed = false) {
     leaving.current = true;
     window.localStorage.removeItem(MEMBER_KEY);
     setState({ status: 'checking' });
     const { auth } = household();
     const user = auth.currentUser;
-    await signOut(auth);
-    const left = await forgetDevice();
-    if (left && user) reportRecipeEvent(user, { action: 'sign-out', outcome: 'failed', code: errorCode(left) });
+    // Changes a removed member had not sent are lost, which nobody chose.
+    const lost = discardUnsent(window.localStorage);
+    if (removed && lost && user) reportRecipeEvent(user, { action: 'shopping-sync', outcome: 'failed', code: 'discarded', count: lost });
+    const failed = (thrown: unknown) => {
+      if (user) reportRecipeEvent(user, { action: 'sign-out', outcome: 'failed', code: errorCode(thrown) });
+    };
+    await signOut(auth).catch(failed);
+    const left = await forgetDevice().catch(thrown => thrown);
+    if (left) failed(left);
     window.location.reload();
   }
 
@@ -101,6 +114,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
         opened = true;
         inside.current = true;
         sendHeldReports(user);
+        checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user));
         setState({ status: 'member', db, user, moveError });
       };
       const stop = onSnapshot(doc(db, 'household', 'members'), { includeMetadataChanges: true }, async snapshot => {
@@ -132,11 +146,11 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
           // Removed since this device last let them in: their copy goes too.
           if (window.localStorage.getItem(MEMBER_KEY) === user.uid) {
             window.sessionStorage.setItem(TURNED_AWAY_KEY, user.email ?? '');
-            await leave();
+            await leave(true);
             return;
           }
           setState({ status: 'turned-away', email: user.email });
-          await signOut(auth);
+          await signOut(auth).catch(failure => reportRecipeEvent(user, { action: 'sign-out', outcome: 'failed', code: errorCode(failure) }));
           return;
         }
         reportRecipeEvent(user, { action: 'sign-in', outcome: 'failed', code: errorCode(thrown) });
@@ -155,9 +169,17 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (state.status !== 'member') return;
-    const again = () => sendHeldReports(state.user);
+    const { db, user } = state;
+    const again = () => {
+      sendHeldReports(user);
+      checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user));
+    };
     window.addEventListener('online', again);
-    return () => window.removeEventListener('online', again);
+    const unheard = onMemoryFallback(() => shoppingFailed(user)('shopping-offline', { code: 'memory-cache' }));
+    return () => {
+      window.removeEventListener('online', again);
+      unheard();
+    };
   }, [state]);
 
   async function signIn() {
@@ -192,7 +214,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       </p>
       <div className={dialogStyles.choices}>
         <button type="button" onClick={() => dialog.current?.close()} autoFocus>Stay signed in</button>
-        <button type="button" className={dialogStyles.confirm} onClick={leave}>{allSent ? 'Sign out' : 'Sign out and lose them'}</button>
+        <button type="button" className={dialogStyles.confirm} onClick={() => leave()}>{allSent ? 'Sign out' : 'Sign out and lose them'}</button>
       </div>
     </dialog>
   );

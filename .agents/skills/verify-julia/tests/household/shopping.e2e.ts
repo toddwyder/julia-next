@@ -272,8 +272,8 @@ test('a member removed while signed in is turned away, and the phone lets go of 
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
 
+  // The open list hears of it and the app reloads itself; a reload from here would race that one.
   await removeTodd();
-  await browser.reload();
   await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await expect.poll(() => phoneHolds(browser, 'Milk')).toBe(false);
@@ -368,8 +368,8 @@ async function publishRules(rules: string) {
 
 const shoppingRules = (allow: string) => RULES.replace(/(match \/shopping\/\{id\} \{)[\s\S]*?(\n    \}\n\n    match \/recipes)/, `$1\n      ${allow}$2`);
 /** Waits for the app to report that the database refused this. */
-const reported = (events: unknown[], action: string) => expect.poll(() => events.map(event => JSON.stringify(event))
-  .includes(JSON.stringify({ action, outcome: 'failed', code: 'permission-denied' }))).toBe(true);
+const reported = (events: unknown[], action: string, code = 'permission-denied') => expect.poll(() => events.map(event => JSON.stringify(event))
+  .includes(JSON.stringify({ action, outcome: 'failed', code })), { timeout: 60_000 }).toBe(true);
 
 test('each change the database refuses is reported, by what was being done', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
@@ -400,8 +400,15 @@ test('a list that cannot be read is reported, and a report that could not be sen
   await signIn(browser, TODD);
   const events = [];
   let reachable = false;
+  let delivered = false;
+  let undelivered = 0;
   await browser.route(/\/api\/recipe-events$/, async route => {
     if (!reachable) return route.abort();
+    // The server got it and could not pass it on.
+    if (!delivered) {
+      undelivered += 1;
+      return route.fulfill({ status: 502 });
+    }
     events.push(JSON.parse(route.request.postData ?? '{}'));
     await route.fallback();
   });
@@ -411,8 +418,90 @@ test('a list that cannot be read is reported, and a report that could not be sen
     await expect(screen.getByRole('alert').filter({ hasText: 'could not open' })).toBeVisible();
     reachable = true;
     await app.open('/recipes');
+    await expect.poll(() => undelivered).toBeGreaterThan(0);
+    expect(events).toEqual([]);
+    delivered = true;
+    await app.open('/recipes');
     await reported(events, 'shopping-sync');
   } finally {
     await publishRules(RULES);
   }
+});
+
+test('a change the database refuses after the page was closed is still reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+
+  await browser.setNetwork('offline');
+  await add(screen, 'Bananas');
+  await box(screen, 'Milk').click();
+  // The page that made these changes is gone, so nothing waits on them any more.
+  await browser.reload();
+  await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
+  try {
+    await publishRules(shoppingRules('allow read: if isHousehold();'));
+    await browser.setNetwork('online');
+    await reported(events, 'shopping-add', 'not-applied');
+    await reported(events, 'shopping-tick', 'not-applied');
+  } finally {
+    await publishRules(RULES);
+  }
+});
+
+test('a phone that cannot keep the list, and would lose changes on a reload, reports it', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  // As in a browser that denies the database its storage.
+  await browser.addInitScript(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (name: string, version?: number) => {
+      if (name.startsWith('firestore/')) throw new DOMException('refused', 'InvalidStateError');
+      return open(name, version);
+    };
+  });
+  await open(app, browser, screen);
+  await reported(events, 'shopping-offline', 'memory-cache');
+});
+
+/** Lets the test make one of the device's databases refuse from a chosen moment. */
+const breakable = browser => browser.addInitScript(() => {
+  const transaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...asked: Parameters<typeof transaction>) {
+    if (this.name.startsWith((window as { juliaRefuses?: string }).juliaRefuses ?? '\0')) throw new DOMException('refused', 'UnknownError');
+    return transaction.apply(this, asked);
+  };
+});
+
+/** Makes the named database refuse from now on. */
+const refuse = (browser, database: string) => browser.evaluate(name => { (window as { juliaRefuses?: string }).juliaRefuses = name; }, database);
+const actions = (events: unknown[]) => () => events.map(event => (event as { action: string }).action);
+
+test('a sign-out that cannot remove the sign-in from the phone reports it', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await breakable(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await refuse(browser, 'firebaseLocalStorageDb');
+  await signOutButton(screen).click();
+  await expect.poll(() => actions(events)().includes('sign-out'), { timeout: 60_000 }).toBe(true);
+});
+
+test('a phone whose database stops working reports the change it could not keep, and a sign-out that left the list behind', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await breakable(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await refuse(browser, 'firestore/');
+  await add(screen, 'Eggs');
+  await expect.poll(() => actions(events)().includes('shopping-add'), { timeout: 60_000 }).toBe(true);
+  await add(screen, 'Rice');
+  await expect.poll(() => actions(events)().filter(action => action === 'shopping-add').length, { timeout: 60_000 }).toBe(2);
+  await signOutButton(screen).click();
+  // Nothing can say what was sent, so it asks first.
+  await screen.getByRole('button', { name: 'Sign out and lose them' }).click();
+  await expect.poll(() => actions(events)().includes('sign-out'), { timeout: 60_000 }).toBe(true);
 });

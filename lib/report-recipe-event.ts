@@ -56,6 +56,8 @@ export function sendHeldReports(user: Reporter) {
 }
 
 export function errorCode(thrown: unknown): string {
-  const code = (thrown as { code?: unknown } | null)?.code;
-  return typeof code === 'string' ? code : 'unknown';
+  const { code, name } = (thrown ?? {}) as { code?: unknown; name?: unknown };
+  if (typeof code === 'string') return code;
+  // A browser's own errors carry a number for a code, and say what went wrong in the name.
+  return typeof name === 'string' && /^[A-Za-z]{1,59}$/.test(name) ? name.toLowerCase() : 'unknown';
 }
