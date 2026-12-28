@@ -70,6 +70,8 @@ test('an Axiom answer becomes rows, and the latest keep to the named fields', ()
   assert.equal(axiomRequest('q', 60).body.startTime, 'now-60s');
   const events = rows({ tables: [{ fields: [{ name: '_time' }, { name: 'event' }, { name: 'outcome' }, { name: 'email' }], columns: [['t2', 't1'], ['e', 'e'], ['ok', 'failed'], ['a@b.com', null]] }] });
   assert.equal(formatLatest(events, 1), 't2 e outcome=ok');
+  assert.equal(formatLatest([{ _time: 't', event: 'e', code: 'other-button' }]), 't e why=other-button');
+  assert.equal(formatLatest([{ _time: 't', event: 'e', status: 503, commit: '0123456789abcdef0123456789abcdef01234567' }]), 't e status=503 commit=0123456…');
   assert.throws(() => rows({}), /without a table/);
 });
 

@@ -10,6 +10,7 @@ import { flagsFor } from '../../../lib/recipe-reading/validate';
 import { isWebAddress } from '../../../lib/recipe-record';
 import GrowingBox from '../growing-box';
 import type { LibraryRecipe } from '../library-read';
+import { errorCode } from '../../../lib/report-recipe-event';
 import { useRecipeSource } from '../recipe-provider';
 import styles from '../recipes.module.css';
 import AlreadyKept, { findSameSource, findSameTitle, findSameWords } from './already-kept';
@@ -164,7 +165,11 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     let reading: Reading | undefined;
     try {
       // A Keep whose answer was lost has already stored this id, so that one is not a copy.
-      const others = copyIsFine ? [] : (await library.loadLibrary()).filter(recipe => recipe.id !== id);
+      const others = copyIsFine ? [] : (await library.loadLibrary().catch(thrown => {
+        // keepRecipe reports its own failures. This look for a copy comes before it.
+        library.report({ action: 'import', outcome: 'failed', code: errorCode(thrown) });
+        throw thrown;
+      })).filter(recipe => recipe.id !== id);
       const copy = findSameSource(others, fields.source) ?? findSameWords(others, fields);
       const same = copy ?? findSameTitle(others, fields.title);
       if (!same) {

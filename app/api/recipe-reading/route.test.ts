@@ -7,6 +7,7 @@ import { householdEmulator, STRANGER, type Person } from '../../../lib/household
 const household = await householdEmulator();
 Object.assign(process.env, household.env);
 const { POST } = await import('./route.ts');
+const { handleRecipeReading, loggedEvent } = await import('../../../lib/recipe-reading/handle-request.ts');
 // The emulator must be stopped even when a test fails.
 after(() => household.stop());
 
@@ -44,4 +45,14 @@ test('a preview, which asks nobody to sign in, never uses the key', async t => {
   const response = await ask();
   assert.equal(response.status, 403);
   assert.match((await response.json()).message, /only on the live site/);
+});
+
+test('every refusal is logged with its status, the ones with no event of their own too', async () => {
+  const logged = async (env: Record<string, string>, body = '{"ingredients":"1 egg","steps":"Fry."}') =>
+    loggedEvent(await handleRecipeReading(new Request('http://julia.example/api/recipe-reading', { method: 'POST', body }), { env }));
+  const preview = { JULIA_PREVIEW_DEMO: '1', VERCEL_ENV: 'preview' };
+  assert.deepEqual(await logged(preview), { action: 'refused', outcome: 'failed', status: 503 });
+  assert.deepEqual(await logged({ ...preview, GEMINI_API_KEY: 'not-a-real-key' }), { action: 'refused', outcome: 'turned-away', status: 403 });
+  assert.deepEqual(await logged({}), { action: 'refused', outcome: 'turned-away', status: 401 });
+  assert.deepEqual(await logged({ ...preview, JULIA_AI_READ_FAKE: '1' }, '{}'), { action: 'refused', outcome: 'turned-away', status: 400 });
 });

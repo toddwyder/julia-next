@@ -16,7 +16,7 @@ const destinations: Destination[] = [
   { label: 'Menus' },
   { label: 'Prep List' },
   { label: 'Shopping List' },
-  { label: 'Settings', href: '/settings', covers: path => path === '/settings' || path === '/icons-todo' },
+  { label: 'Settings', href: '/settings', covers: path => path === '/settings' || path.startsWith('/settings/') || path === '/icons-todo' },
 ];
 
 export function RecipeCommands({ className = '' }) {

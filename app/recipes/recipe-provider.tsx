@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { keepPracticeRecipe, readPracticeRecipes } from '../../lib/practice-library';
 import { fromStoredRecipe } from '../../lib/recipe-display';
 import type { Draft } from '../../lib/recipe-edit';
+import type { RecipeEvent } from '../../lib/recipe-events';
 import { updatePracticeRecipe } from '../../lib/recipe-update';
 import type { LibraryRead, LibraryRecipe } from './library-read';
 import styles from './recipes.module.css';
@@ -23,6 +24,8 @@ export type RecipeLibrary = {
   updateRecipe: (id: string, opened: Draft, edited: Draft) => Promise<void>;
   /** What /api/recipe-import and /api/recipe-reading need to know who is asking. */
   importHeaders: () => Promise<Record<string, string>>;
+  /** Tells the server what happened on a screen. A preview has nobody signed in to say it. */
+  report: (event: RecipeEvent) => void;
 };
 
 export const RecipeSource = createContext<RecipeLibrary | null>(null);
@@ -47,6 +50,7 @@ export function PracticeRecipeProvider({ dataset, children }: { dataset: { id: s
       keepRecipe: async (id, fields) => keepPracticeRecipe(window.localStorage, id, fields),
       updateRecipe: async (id, opened, edited) => updatePracticeRecipe(window.localStorage, id, opened, edited),
       importHeaders: async () => ({}),
+      report: () => {},
     };
   }, [dataset]);
   return (
