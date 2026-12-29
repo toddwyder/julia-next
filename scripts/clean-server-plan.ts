@@ -3,6 +3,12 @@ import { sep } from 'node:path';
 
 const HOUR = 3_600_000;
 export const IDLE_BEFORE_REMOVAL = 48 * HOUR;
+/** How long what an agent left, with no marker on it, rests before it goes. */
+export const AGENT_IDLE = 72 * HOUR;
+/** What agents call their folders and files in a temp folder. */
+export const isAgentTempName = (name: string) => /^(julia-|jul\d+-review\.)/.test(name);
+/** How a worktree an agent makes in the home folder is named. */
+export const isAgentWorktreeName = (name: string) => name.startsWith('julia-wt-');
 /** A "Needs a human" line younger than this does not make `--check` fail. */
 export const OVERDUE_AFTER = 72 * HOUR;
 export const DISK_LIMIT = { percent: 85, freeGb: 10 };

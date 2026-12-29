@@ -3,7 +3,8 @@
 //
 // It removes old verify-julia runs, and worktrees whose commit GitHub shows it has and which hold
 // nothing else. `clean-server-scratch.ts` adds temp files, scratch folders, logs and the builds of
-// finished worktrees. Everything else it only reports. Anything it cannot prove keeps the thing.
+// finished worktrees. Anything it cannot prove keeps the thing. A kept thing an agent made is listed
+// as kept (`agentRoot`); only what a person could have made waits for a person.
 // Listing writes nothing and runs nothing a repository is configured to run.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -11,7 +12,7 @@ import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renam
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import {
-  age, decodeOctal, IDLE_BEFORE_REMOVAL, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUserService, isUtf8,
+  age, decodeOctal, IDLE_BEFORE_REMOVAL, isAgentTempName, isAgentWorktreeName, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUserService, isUtf8,
   OVERDUE_AFTER, parseMounts, parseWorktrees, pullRefusal, REPOSITORY, size, within, type Pull, type Worktree,
 } from './clean-server-plan.ts';
 import { listExtras, type Extras } from './clean-server-scratch.ts';
@@ -23,15 +24,17 @@ export type Config = {
   pulls: () => Pull[];
   /** A `gh api` read of one path, parsed. */
   ask: (path: string) => unknown;
-  /** Where T3 makes this repo's worktrees. None anywhere else is removed. */
+  /** Where T3 makes this repo's worktrees. */
   worktreeHome: string;
   tmp: string;
   sessions: string;
+  /** The home folder, where agents also leave `julia-wt-*` worktrees. */
+  home?: string;
   sessionPrefixes: string[];
   scratch: string;
   /** Where scratch used to be kept. It is cleaned like `scratch` until it is empty. */
   oldScratch?: string;
-  /** Scratch folders where a test's leftover goes without the throwaway marker. */
+  /** The standard scratch folders, where what was left goes without the throwaway marker. */
   leftoverRoots?: string[];
   /** Mount points that may sit above a cleanup folder: the disk it is on. */
   disks?: string[];
@@ -39,6 +42,8 @@ export type Config = {
   extras?: Extras;
   /** The rest are replaced in tests, which cannot mount anything or read every process. */
   lstat?: (path: string | Buffer) => Stats;
+  /** When this very folder was made or last changed itself, which a copy cannot date back. */
+  born?: (path: string) => number;
   mounts?: () => string[];
   pids?: () => string[];
   proc?: string;
@@ -55,6 +60,10 @@ export const QUARANTINE = '.clean-server-quarantine-';
 export const message = (error: unknown) => (error instanceof Error ? error.message.split('\n')[0] : String(error));
 export const missing = (error: unknown) => ['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '');
 export const lstat = (config: Config, path: string | Buffer) => (config.lstat ?? lstatSync)(path);
+export const born = (config: Config, path: string) => (config.born ?? (made => {
+  const info = lstatSync(made);
+  return Math.max(info.birthtimeMs, info.ctimeMs);
+}))(path);
 export const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 const mounts = (config: Config) => (config.mounts ?? (() => parseMounts(readFileSync('/proc/self/mountinfo', 'utf8'))))();
 
@@ -81,7 +90,9 @@ export function names(folder: string | Buffer): Buffer[] {
   }
 }
 
-type Survey = { bytes: number; newest: number; reasons: string[] };
+/** `repos` are the folders that are a git checkout or a bare repository. */
+type Survey = { bytes: number; newest: number; reasons: string[]; repos: string[] };
+export const GIT_REASONS = ['it holds a git checkout', 'it holds a bare git repository'];
 
 /**
  * Walks everything under `path` without following links: its size, its newest change, and every
@@ -89,6 +100,7 @@ type Survey = { bytes: number; newest: number; reasons: string[] };
  */
 export function survey(config: Config, path: string, device: number, checkout = false): Survey {
   const reasons = new Set<string>();
+  const repos = new Set<string>();
   let bytes = 0;
   let newest = 0;
   const walk = (entry: Buffer) => {
@@ -110,15 +122,21 @@ export function survey(config: Config, path: string, device: number, checkout = 
     const children = names(entry);
     const has = new Set(children.map(child => child.toString('latin1')));
     // A worktree's own `.git` is what makes it one.
-    if (has.has('.git') && !(checkout && entry.toString() === path)) reasons.add('it holds a git checkout');
-    if (has.has('HEAD') && has.has('objects') && has.has('refs')) reasons.add('it holds a bare git repository');
+    if (has.has('.git') && !(checkout && entry.toString() === path)) {
+      reasons.add(GIT_REASONS[0]);
+      repos.add(entry.toString());
+    }
+    if (has.has('HEAD') && has.has('objects') && has.has('refs')) {
+      reasons.add(GIT_REASONS[1]);
+      if (basename(entry.toString()) !== '.git') repos.add(entry.toString());
+    }
     for (const child of children) {
       if (!isUtf8(child)) reasons.add('it holds a file name that is not valid UTF-8');
       walk(Buffer.concat([entry, Buffer.from(sep), child]));
     }
   };
   walk(Buffer.from(path));
-  return { bytes, newest, reasons: [...reasons] };
+  return { bytes, newest, reasons: [...reasons], repos: [...repos] };
 }
 
 const allPids = (proc: string) => readdirSync(proc).filter(name => /^\d+$/.test(name));
@@ -365,6 +383,26 @@ function judge(config: Config, path: string, root: string, checkout = false): Ve
   return use ? { ...verdict, doubt: use } : verdict;
 }
 
+/**
+ * The folder above `path` that only agents write in, or null. What is under one was made by no
+ * person, so nothing there is ever a person's to see to.
+ */
+export function agentRoot(config: Config, path: string): string | null {
+  const under = (root: string) => path !== root && within(path, root);
+  const first = (root: string) => relative(root, path).split(sep)[0];
+  const whole = [config.worktreeHome, config.sessions, ...scratchRoots(config), ...(config.extras ? [config.extras.logs] : [])].find(under);
+  if (whole) return whole;
+  const temp = [config.tmp, ...(config.extras?.sharedTmp ?? [])]
+    .find(root => under(root) && (isAgentTempName(first(root)) || first(root).startsWith(QUARANTINE)));
+  if (temp) return temp;
+  return config.home && under(config.home) && isAgentWorktreeName(first(config.home)) ? config.home : null;
+}
+
+/** Puts a line about `path` where it belongs: with what is kept, or with what waits for a person. */
+function report(config: Config, result: Plan, path: string, line: string) {
+  (agentRoot(config, path) ? result.refused : result.needsHuman).push(line);
+}
+
 /** The entries of a folder that is safe to read, with names that are not UTF-8 reported. */
 export function entries(config: Config, folder: string, result: Plan): string[] {
   try {
@@ -375,7 +413,7 @@ export function entries(config: Config, folder: string, result: Plan): string[] 
     }
     return names(folder).flatMap(name => {
       if (isUtf8(name)) return [name.toString('utf8')];
-      result.needsHuman.push(`${folder}: holds a name that is not valid UTF-8 (${name.toString('hex')}), left alone`);
+      report(config, result, join(folder, 'x'), `${folder}: holds a name that is not valid UTF-8 (${name.toString('hex')}), left alone`);
       return [];
     });
   } catch (error) {
@@ -396,13 +434,13 @@ function listTargets(config: Config, result: Plan) {
       if (name.startsWith(QUARANTINE)) {
         const left = 'left over from a removal that did not finish';
         if (lstat(config, path).isDirectory()) mention(config, path, left, result);
-        else result.needsHuman.push(`${path}: ${left}`);
+        else report(config, result, path, `${path}: ${left}`);
       }
       if (!isRunName(name)) continue;
       try {
         const verdict = judge(config, path, runs);
         if (verdict.skip) continue;
-        if (verdict.doubt) result.needsHuman.push(`${path}: not removed, ${verdict.doubt}`);
+        if (verdict.doubt) result.refused.push(`${path}: not removed, ${verdict.doubt}`);
         else result.targets.push({ path, bytes: verdict.bytes, age: age(Date.now() - verdict.newest), why: 'made again by the next test run' });
       } catch (error) {
         result.unreadable.push(`${path}: ${message(error)}`);
@@ -501,7 +539,8 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
   const why = (reason: string) => ({ why: reason });
   if (tree.path === trees[0].path) return why('main checkout');
   if (within(realpathSync(config.repo), tree.path)) return why('this command runs in it');
-  if (tree.path === config.worktreeHome || !within(tree.path, config.worktreeHome)) return why('it is outside the worktree folder');
+  const root = agentRoot(config, tree.path);
+  if (!root) return why('it is outside the folders agents work in');
   if (common(tree.path) !== common(config.repo)) return why('it belongs to another repository');
   if (!config.origin.includes(git(tree.path, 'remote', 'get-url', 'origin').trim())) return why('origin is not this project on GitHub');
   if (tree.locked) return why('locked');
@@ -514,7 +553,7 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
   const named = ownRecord(git(tree.path, 'rev-parse', '--absolute-git-dir').trim());
   if (typeof named === 'string') return why(named);
   if (trees.some(other => other.path.startsWith(tree.path + sep))) return why('another worktree is inside it');
-  const verdict = judge(config, tree.path, config.worktreeHome, true);
+  const verdict = judge(config, tree.path, root, true);
   if (verdict.skip) return why('changed in the last 2 days');
   if (verdict.doubt) return why(verdict.doubt);
   return { why: null, named, state: JSON.stringify([tree.head, tree.branch, named, verdict.newest, verdict.identity]) };
@@ -530,7 +569,7 @@ function githubReason(tree: Worktree, named: { from: string; sha: string }[], pu
   return lost ? `its ${lost.from} names a commit GitHub does not show (${lost.sha.slice(0, 9)})` : null;
 }
 
-/** One line for something only a person removes, with its size and age. */
+/** One line for something that is not removed, with its size and age. */
 export function mention(config: Config, path: string, what: string, result: Plan) {
   try {
     const info = lstat(config, path);
@@ -538,10 +577,10 @@ export function mention(config: Config, path: string, what: string, result: Plan
     const found = survey(config, path, info.dev);
     const idle = Date.now() - found.newest;
     const line = `${path}: ${what}, ${size(found.bytes)}, ${age(idle)}`;
-    result.needsHuman.push(line);
-    if (idle < OVERDUE_AFTER) result.fresh.push(line);
+    report(config, result, path, line);
+    if (idle < OVERDUE_AFTER && !agentRoot(config, path)) result.fresh.push(line);
   } catch (error) {
-    result.needsHuman.push(`${path}: ${what}, size and age unknown (${message(error)})`);
+    report(config, result, path, `${path}: ${what}, size and age unknown (${message(error)})`);
   }
 }
 
@@ -570,7 +609,7 @@ function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls
       if (local.why !== null || why) {
         mention(config, tree.path, `${what}, ${why}`, result);
       } else {
-        const found = judge(config, tree.path, config.worktreeHome, true);
+        const found = judge(config, tree.path, agentRoot(config, tree.path)!, true);
         result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree, state: local.state });
       }
     } catch (error) {
@@ -588,8 +627,8 @@ function listReports(config: Config, result: Plan) {
       if (!trees.some(tree => tree.path === path)) mention(config, path, what, result);
     }
   };
-  loose(config.worktreeHome, 'folder that is not a worktree', () => true);
   if (config.extras) return listExtras(config, config.extras, trees, pulls, result);
+  loose(config.worktreeHome, 'folder that is not a worktree', () => true);
   loose(config.sessions, 'session folder', name => isJuliaSession(name, config.sessionPrefixes));
   // verify-julia is cleaned above, and emulator-runs is the emulators' own record.
   for (const scratch of scratchRoots(config)) loose(scratch, 'scratch folder', name => name !== 'verify-julia' && name !== 'emulator-runs');
@@ -663,28 +702,29 @@ function removeWorktree(config: Config, planned: Worktree, state: string): strin
 }
 
 /**
- * `removed` is what went; a target that stayed is in `needsHuman`, with why. `failed` holds those
+ * `removed` is what went; a target that stayed is in `refused`, with why. `failed` holds those
  * that stayed because removing them went wrong, not because they were refused.
  */
 export function apply(config: Config, planned: Plan): Plan & { removed: Target[]; failed: string[] } {
   const failed: string[] = [];
-  const needsHuman = [...planned.needsHuman];
+  // Every target is something an agent left, so one that stays is kept, not a person's to see to.
+  const refused = [...planned.refused];
   const removed: Target[] = [];
   for (const target of planned.targets) {
     const { path, worktree, state } = target;
     try {
       const why = target.remove ? target.remove() : worktree ? removeWorktree(config, worktree, state!) : remove(config, path);
       if (!why) removed.push(target);
-      if (why) needsHuman.push(`${path}: not removed, ${why}`);
+      if (why) refused.push(`${path}: not removed, ${why}`);
       if (why?.startsWith('only partly removed')) failed.push(`${path}: ${why}`);
       else if (runsOf(config).includes(dirname(dirname(path))) && !parentProblem(config, dirname(path))) {
         // A checkout's folder, once its last run is gone. `rmdir` refuses one with anything in it.
         if (!names(dirname(path)).length) rmdirSync(dirname(path));
       }
     } catch (error) {
-      needsHuman.push(`${path}: could not remove, ${message(error)}`);
+      refused.push(`${path}: could not remove, ${message(error)}`);
       failed.push(`${path}: could not remove, ${message(error)}`);
     }
   }
-  return { ...planned, needsHuman, removed, failed };
+  return { ...planned, refused, removed, failed };
 }

@@ -10,7 +10,8 @@
 // worktree folder that hold nothing else and whose commits GitHub shows it has: every commit its
 // HEAD reflog and ORIG_HEAD name, and either a branch whose merged or closed pull request ends at
 // its HEAD, or a detached HEAD on GitHub's main, in a pull request or at a branch tip.
-// `clean-server-scratch.ts` says what else it removes and when. Everything else is only listed.
+// `clean-server-scratch.ts` says what else it removes and when. Everything else is only listed: as
+// "Kept" if it is in a folder only agents write in, and "Needs a human" if a person could have made it.
 // It ends 1 when something needs a person (with --check, only for lines older than 3 days, or a disk
 // over 85% full or under 10 GB free) and 2 when it could not read what it needed.
 //
@@ -48,6 +49,7 @@ const config: Config = {
   tmp: '/tmp',
   sessions: `/tmp/claude-${process.getuid!()}`,
   sessionPrefixes: [...new Set([scratchDir, homeScratchDir].flatMap(scratch => sessionPrefixes(homedir(), scratch)))],
+  home: homedir(),
   scratch: scratchDir,
   oldScratch: homeScratchDir,
   leftoverRoots: standardScratchDirs,

@@ -174,7 +174,7 @@ A warm parchment palette of three inks, with one red reserved for the cook's own
 **Body Font:** Libre Caslon Text (with Georgia, serif)
 **Label Font:** IM Fell English SC (with IM Fell English, then Georgia, serif)
 
-**Character:** A seventeenth-century fell type for the parts that announce, and a calm Caslon for the parts that are read. The pairing is uneven on purpose. The old face carries the book's age; the reading face carries the recipe without strain at the stove. All faces are vendored locally by `scripts/vendor-fonts.mjs` and served from `app/fonts/`, so no page asks a font service for anything.
+**Character:** A seventeenth-century fell type for the parts that announce, and a calm Caslon for the parts that are read. The pairing is uneven on purpose. The old face carries the book's age; the reading face carries the recipe without strain at the stove. All faces are vendored locally by `scripts/vendor-fonts.ts` and served from `app/fonts/`, so no page asks a font service for anything.
 
 ### Hierarchy
 

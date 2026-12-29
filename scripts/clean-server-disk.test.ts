@@ -78,6 +78,8 @@ function fixture(t: TestContext) {
   const config: Config = {
     origin: [origin], pulls: () => pulls, ask, pids: () => pids, repo: main, worktreeHome, tmp, sessions,
     sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch, disks: [SHARED_DISK],
+    // A test can date a file back, but not the making of a folder.
+    born: path => lstatSync(path).mtimeMs,
   };
 
   /** A worktree on a branch whose one commit ends a merged pull request. */
@@ -112,7 +114,7 @@ const targets = (config: Config) => plan(config).targets.map(target => target.pa
 function kept(f: Fixture, path: string, reason: RegExp, config = f.config) {
   const result = f.clean(config);
   assert.equal(existsSync(path), true, path);
-  const lines = about(result.needsHuman, `${path}: worktree`);
+  const lines = about(result.refused, `${path}: worktree`);
   assert.equal(lines.length, 1, `${path} is listed once`);
   assert.match(lines[0], reason);
 }
@@ -281,9 +283,13 @@ test('GitHub is asked once for each commit, and only for a worktree that passes 
 
 test('a worktree outside the worktree folder is only reported', t => {
   const f = fixture(t);
-  const path = join(f.scratch, 'elsewhere');
+  const path = join(f.base, 'elsewhere');
   git(f.main, 'worktree', 'add', '-q', '--detach', path, 'main');
-  kept(f, path, /outside the worktree folder/);
+  const result = f.clean();
+  assert.equal(existsSync(path), true);
+  const lines = about(result.needsHuman, `${path}: worktree`);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /outside the folders agents work in/);
 });
 
 test('a worktree changed in the last 2 days, deep in installed packages, is kept', t => {
@@ -294,7 +300,7 @@ test('a worktree changed in the last 2 days, deep in installed packages, is kept
   f.idle();
   age(deep, 47);
   assert.deepEqual(targets(f.config), []);
-  assert.equal(about(plan(f.config).needsHuman, 'changed in the last 2 days').length, 1);
+  assert.equal(about(plan(f.config).refused, 'changed in the last 2 days').length, 1);
   age(deep, 49);
   assert.deepEqual(targets(f.config), [path]);
 });
@@ -449,13 +455,13 @@ for (const [what, entry, goes] of sealedCases) {
   test(`a process that cannot be read, ${what}, ${goes ? 'keeps nothing' : 'keeps everything'}`, { skip: me === 0 }, t => {
     const { left, result } = unused(t, () => [entry].flat().map(part => ({ pid: '7', sealed: true, ...part })));
     assert.deepEqual(left, [!goes, !goes]);
-    assert.equal(about(result.needsHuman, 'cannot prove unused').length, goes ? 0 : 2);
+    assert.equal(about(result.refused, 'cannot prove unused').length, goes ? 0 : 2);
   });
 }
 
 test('the processes that block are named', { skip: me === 0 }, t => {
   const { result } = unused(t, () => [{ pid: '7', uid: 0, sealed: true, comm: 'dbus-daemon' }]);
-  assert.equal(about(result.needsHuman, 'pid 7, user 0, dbus-daemon: cannot be read').length, 2);
+  assert.equal(about(result.refused, 'pid 7, user 0, dbus-daemon: cannot be read').length, 2);
 });
 
 test('a root process whose command line names a worktree keeps it', t => {
@@ -510,18 +516,18 @@ test('unfinished worktrees, sessions and scratch folders are only reported, with
   const result = f.clean();
   for (const path of [tree, session, scratch, review, stray, leftover]) {
     assert.equal(existsSync(path), true, path);
-    const lines = about(result.needsHuman, `${path}: `);
+    const lines = about(result.refused, `${path}: `);
     assert.equal(lines.length, 1, path);
     assert.match(lines[0], /, \d+\.\d+ [MG]B, 4d old$/);
   }
   assert.equal(existsSync(theirs), true);
-  assert.deepEqual(about(result.needsHuman, 'Moneypenny'), []);
+  assert.deepEqual(about(result.refused, 'Moneypenny'), []);
 });
 
 test('only lines older than 3 days count for the check', t => {
   const f = fixture(t);
-  const [old, young] = [join(f.scratch, 'old'), join(f.scratch, 'young')];
-  for (const path of [old, young]) write(join(path, 'file'));
+  const [old, young] = [join(f.base, 'old'), join(f.base, 'young')];
+  for (const path of [old, young]) git(f.main, 'worktree', 'add', '-q', '--detach', path, 'main');
   f.idle();
   age(old, 73);
   age(young, 71);
@@ -539,7 +545,7 @@ test('a git checkout or a bare repository inside keeps a run folder', t => {
   const result = f.clean();
   for (const path of [checkout, bare]) {
     assert.equal(existsSync(path), true, path);
-    assert.equal(about(result.needsHuman, `${path}: not removed`).length, 1, path);
+    assert.equal(about(result.refused, `${path}: not removed`).length, 1, path);
   }
 });
 
@@ -581,7 +587,7 @@ test('a symlink swapped in after every check is moved back, and its target is un
     assert.equal(swapped, true);
     assert.equal(existsSync(join(elsewhere, 'keep')), true);
     assert.equal(existsSync(join(elsewhere, '2026-12-01T00-00-00-000Z-abc123', 'keep')), true);
-    assert.equal(about(result.needsHuman, 'replaced while').length, 1);
+    assert.equal(about(result.refused, 'replaced while').length, 1);
   }
 });
 
@@ -592,7 +598,7 @@ test('a mount at, above or below a folder, or on the cleanup root, keeps it', t 
   const refused = (point: string, path: string) => {
     const result = f.clean({ ...f.config, mounts: () => ['/', point] });
     assert.equal(existsSync(path), true, point);
-    assert.ok(about(result.needsHuman, path).some(line => line.includes('mounted')), point);
+    assert.ok(about(result.refused, path).some(line => line.includes('mounted')), point);
   };
   for (const point of [join(f.run(), 'mnt'), f.run(), f.runs, root]) refused(point, f.run());
   const tree = f.finished('work');
@@ -612,7 +618,7 @@ test('another device anywhere from the cleanup root down keeps a folder', t => {
       },
     });
     assert.equal(existsSync(f.run()), true, odd);
-    assert.equal(about(result.needsHuman, `${f.run()}: not removed`).length, 1, odd);
+    assert.equal(about(result.refused, `${f.run()}: not removed`).length, 1, odd);
   }
 });
 
@@ -626,7 +632,7 @@ test('a name that is not UTF-8 is skipped and reported', t => {
   const result = f.clean();
   assert.equal(existsSync(raw), true);
   assert.equal(existsSync(top), true);
-  assert.equal(about(result.needsHuman, 'valid UTF-8').length, 2);
+  assert.equal(about(result.refused, 'valid UTF-8').length, 2);
 });
 
 test('a change after listing stops a removal', t => {
@@ -641,7 +647,7 @@ test('a change after listing stops a removal', t => {
   f.onMain.clear();
   const result = apply(f.config, planned);
   for (const path of [f.run(), committed, asked]) assert.equal(existsSync(path), true, path);
-  assert.equal(result.needsHuman.filter(line => /not removed|could not remove/.test(line)).length, 3);
+  assert.equal(result.refused.filter(line => /not removed|could not remove/.test(line)).length, 3);
 });
 
 test('a fetched commit that GitHub has lets the worktree go', t => {
@@ -671,7 +677,7 @@ test('a commit made while GitHub is being asked keeps the worktree', t => {
   const path = f.review();
   const result = during(f, () => git(path, 'commit', '-q', '--allow-empty', '-m', 'late'));
   assert.equal(existsSync(path), true);
-  assert.equal(about(result.needsHuman, `${path}: not removed`).length, 1);
+  assert.equal(about(result.refused, `${path}: not removed`).length, 1);
 });
 
 test('a change backdated while GitHub is being asked still keeps the worktree', t => {
@@ -682,7 +688,7 @@ test('a change backdated while GitHub is being asked still keeps the worktree', 
     age(path);
   });
   assert.equal(existsSync(path), true);
-  assert.match(about(result.needsHuman, `${path}: not removed`)[0], /changed since it was listed/);
+  assert.match(about(result.refused, `${path}: not removed`)[0], /changed since it was listed/);
 });
 
 test('a process that arrives while GitHub is being asked keeps the worktree', t => {
@@ -691,7 +697,7 @@ test('a process that arrives while GitHub is being asked keeps the worktree', t 
   const config = table(f, []);
   const result = during(f, () => enter(config.proc, { pid: '9', cmdline: `tar\0${path}` }), config);
   assert.equal(existsSync(path), true);
-  assert.match(about(result.needsHuman, `${path}: not removed`)[0], /process is using it/);
+  assert.match(about(result.refused, `${path}: not removed`)[0], /process is using it/);
 });
 
 test('a mount anywhere above a folder, or a mount table that cannot be read, keeps it', t => {
@@ -713,7 +719,7 @@ test('a mount anywhere above a folder, or a mount table that cannot be read, kee
     const result = f.clean({ ...f.config, mounts, pulls: () => (paths.includes(tree) ? f.pulls : []) });
     for (const path of paths) {
       assert.equal(existsSync(path), true, path);
-      assert.match(about(result.needsHuman, path)[0] ?? '', reason);
+      assert.match(about(result.refused, path)[0] ?? '', reason);
     }
   }
 });
@@ -725,7 +731,7 @@ test('a run that run.json names as active is kept, however old', t => {
   write(join(f.runs, 'run.json'), JSON.stringify({ mode: 'remote', evidenceDir: active }));
   const result = f.clean();
   assert.deepEqual([active, done].map(path => existsSync(path)), [true, false]);
-  assert.equal(about(result.needsHuman, `${active}: not removed, run.json names it as an active run`).length, 1);
+  assert.equal(about(result.refused, `${active}: not removed, run.json names it as an active run`).length, 1);
 });
 
 test('a run.json that cannot be read keeps every run', t => {
@@ -734,7 +740,7 @@ test('a run.json that cannot be read keeps every run', t => {
   write(join(f.runs, 'run.json'), '{');
   const result = f.clean();
   assert.equal(existsSync(f.run()), true);
-  assert.equal(about(result.needsHuman, 'run.json cannot be read').length, 1);
+  assert.equal(about(result.refused, 'run.json cannot be read').length, 1);
 });
 
 test('a run is as old as the newest file inside it', t => {
@@ -789,7 +795,7 @@ test('what a stopped test left shut is removed without a person', { skip: proces
   assert.equal(lstatSync(join(paths[0], 'scratch', 'shut')).mode & 0o777, 0o300, 'listing changes nothing');
   const result = apply(config, listed);
   assert.deepEqual(paths.map(path => existsSync(path)), [false, false]);
-  for (const path of paths) assert.deepEqual(about(result.needsHuman, path), []);
+  for (const path of paths) assert.deepEqual(about(result.refused, path), []);
   assert.equal(existsSync(other), true, 'another name is not a test leftover');
 });
 
@@ -799,7 +805,7 @@ test('a test folder just made is left alone, however old its files look', { skip
   const config = withScratch(f);
   const result = apply(config, plan(config));
   assert.equal(existsSync(path), true);
-  assert.deepEqual(about(result.needsHuman, path), []);
+  assert.deepEqual(about(result.refused, path), []);
 });
 
 const mode = (path: string) => lstatSync(path).mode & 0o777;
@@ -826,7 +832,7 @@ test('a recent file inside an old shut folder blocks removal, and the folder is 
   assert.deepEqual(listed.targets.map(target => target.path), [path], 'the file cannot be seen while its folder is shut');
   const result = apply(config, listed);
   assert.equal(existsSync(path), true);
-  assert.equal(about(result.needsHuman, 'changed within the hour').length, 1);
+  assert.equal(about(result.refused, 'changed within the hour').length, 1);
   assert.equal(mode(shut), 0o300);
   assert.equal(mode(join(path, 'no-entry')), 0o600);
 });
@@ -860,7 +866,7 @@ for (const [what, plant] of [
     assert.deepEqual(listed.targets.map(target => target.path), [hidden]);
     assert.equal(about(listed.refused, `${seen}: kept, it holds a git`).length, 1);
     const result = apply(config, listed);
-    assert.equal(about(result.needsHuman, `${hidden}: not removed, it holds`).length, 1);
+    assert.equal(about(result.refused, `${hidden}: not removed, it holds`).length, 1);
     assert.deepEqual([existsSync(seen), existsSync(hidden), mode(shut)], [true, true, 0o300]);
   });
 }
@@ -878,7 +884,7 @@ test('another user\'s file in a shut folder keeps the folder, with its permissio
   const listed = plan(config);
   assert.deepEqual(listed.targets.map(target => target.path), [path]);
   const result = apply(config, listed);
-  assert.equal(about(result.needsHuman, 'a file of another user').length, 1);
+  assert.equal(about(result.refused, 'a file of another user').length, 1);
   assert.equal(existsSync(path), true);
   assert.equal(mode(join(path, 'scratch', 'shut')), 0o300);
   assert.equal(mode(join(path, 'no-entry')), 0o600);
@@ -914,8 +920,8 @@ test('a half-deleted folder is reported where it is, then and on the next run', 
   try {
     const result = f.clean();
     const aside = join(f.runs, left()[0]);
-    assert.equal(about(result.needsHuman, `${f.run()}: not removed`).filter(line => line.includes(aside)).length, 1);
-    assert.equal(about(plan(f.config).needsHuman, aside).length, 1);
+    assert.equal(about(result.refused, `${f.run()}: not removed`).filter(line => line.includes(aside)).length, 1);
+    assert.equal(about(plan(f.config).refused, aside).length, 1);
   } finally {
     for (const name of left()) chmodSync(join(f.runs, name, 'stuck'), 0o700);
   }
@@ -961,7 +967,7 @@ test('every process that blocks is named, with its user, name and why', { skip: 
   write(join(run, 'file'));
   const sealed = [11, 12, 13, 14, 15, 16].map(n => ({ pid: String(n), uid: 0, sealed: true, cgroup: session }));
   const config = table(f, [...sealed, { pid: '21', cmdline: `tar\0${tree}` }, { pid: '22', cmdline: `tar\0${tree}` }, { pid: '23', cmdline: `tar\0${run}` }]);
-  const lines = f.clean(config).needsHuman;
+  const lines = f.clean(config).refused;
   const line = about(lines, `${tree}: worktree`)[0];
   for (const { pid } of sealed) assert.ok(line.includes(`pid ${pid}, user 0, sh: cannot be read`), line);
   for (const pid of ['21', '22']) assert.ok(line.includes(`pid ${pid}, user ${me}, sh: its command line names it`), line);
@@ -1026,12 +1032,117 @@ test('a clean removes what is finished with, and nothing open, unpushed, busy or
   assert.deepEqual(f.pruned, [f.main]);
 });
 
-test('a temp or scratch folder nothing shows Julia made is kept', t => {
+/** `everything` with the fixture's scratch folder as a standard one, where no marker is needed. */
+function left(t: TestContext) {
   const f = everything(t);
-  const paths = [f.folder(join(f.tmp, 'julia-backup'), false), f.folder(join(f.scratch, 'someones'), false)];
-  age(f.base, 200);
+  return { ...f, config: { ...f.config, leftoverRoots: [f.scratch] } };
+}
+
+test('what an agent left goes after 3 days with no marker, and not before', t => {
+  const f = left(t);
+  const paths = [
+    f.folder(join(f.tmp, 'julia-pr12-review.abc'), false), f.folder(join(f.tmp, 'jul501-review.abc'), false),
+    f.folder(join(f.scratch, 'ai-read-test'), false), f.folder(join(f.worktreeHome, 't3-removed'), false),
+  ];
+  write(join(f.scratch, 'notes.txt'));
+  paths.push(join(f.scratch, 'notes.txt'));
+  age(f.base, 71);
   apply(f.config, plan(f.config));
   assert.deepEqual(paths.filter(path => !existsSync(path)), []);
+  age(f.base, 73);
+  const result = apply(f.config, plan(f.config));
+  assert.deepEqual(paths.filter(path => existsSync(path)), []);
+  assert.deepEqual(result.needsHuman, []);
+});
+
+test('other names, other scratch folders and what a link points at stay', t => {
+  const f = left(t);
+  const backup = join(f.base, 'home', '.local', 'state', 'julia-backups', 'julia-2026-01-01.json');
+  write(backup);
+  const stays = ['playwright-artifacts-Aa1111', 'jul501-proof-results', 'juliet-review.a'].map(name => f.folder(join(f.tmp, name), false));
+  const linked = join(f.tmp, 'julia-linked');
+  symlinkSync(dirname(backup), linked);
+  const holding = f.folder(join(f.tmp, 'julia-holding'), false);
+  symlinkSync(dirname(backup), join(holding, 'link'));
+  age(f.base, 200);
+  apply(f.config, plan(f.config));
+  assert.equal(existsSync(holding), false);
+  assert.deepEqual([...stays, linked, backup].filter(path => !existsSync(path)), []);
+  // A scratch folder that is not one of the standard two, as JULIA_SCRATCH_DIR names.
+  const theirs = f.folder(join(f.scratch, 'someones'), false);
+  age(f.base, 200);
+  const elsewhere = { ...f.config, leftoverRoots: [] };
+  apply(elsewhere, plan(elsewhere));
+  assert.equal(existsSync(theirs), true);
+});
+
+test('in a temp folder only folders with those names go, never a loose file or a half removal', t => {
+  const f = left(t);
+  const shared = join(f.base, 'shared-tmp');
+  const config: Config = { ...f.config, extras: { ...f.config.extras!, sharedTmp: [shared] } };
+  const files = [join(f.tmp, 'julia-recipes.json'), join(f.tmp, 'jul501-review.abc-unit.log'), join(shared, 'julia-recipes.json')];
+  files.forEach(path => write(path));
+  const aside = f.folder(join(f.tmp, '.clean-server-quarantine-abc'), false);
+  age(f.base, 200);
+  const result = apply(config, plan(config));
+  assert.deepEqual([...files, aside].filter(path => !existsSync(path)), []);
+  assert.deepEqual(result.needsHuman, []);
+});
+
+test('the patches saved from removed worktrees are never swept', t => {
+  const f = left(t);
+  const patch = join(f.scratch, 'removed-worktree-patches', 't3-a.patch');
+  write(patch);
+  age(f.base, 500);
+  apply(f.config, plan(f.config));
+  assert.equal(existsSync(patch), true);
+});
+
+test('a folder just copied with the old times of its files is not old', t => {
+  const f = left(t);
+  const from = f.folder(join(f.base, 'from'), false);
+  age(from, 200);
+  const copies = [join(f.tmp, 'julia-copy'), join(f.scratch, 'copy'), join(f.worktreeHome, 'copy')];
+  mkdirSync(f.tmp, { recursive: true });
+  for (const copy of copies) execFileSync('cp', ['-a', from, copy]);
+  // The folders' own times, as the cleaner reads them outside a test.
+  const config = { ...f.config, born: undefined };
+  apply(config, plan(config));
+  assert.deepEqual(copies.filter(path => !existsSync(path)), []);
+});
+
+test('a julia-wt worktree in the home folder passes the same checks as any other', t => {
+  const f = fixture(t);
+  const home = join(f.base, 'home');
+  const config = { ...f.config, home };
+  const [clean, dirty] = [join(home, 'julia-wt-clean'), join(home, 'julia-wt-dirty')];
+  for (const path of [clean, dirty]) git(f.main, 'worktree', 'add', '-q', '--detach', path, 'main');
+  write(join(dirty, 'unsaved'));
+  const result = f.clean(config);
+  assert.deepEqual([clean, dirty].map(path => existsSync(path)), [false, true]);
+  assert.match(about(result.refused, `${dirty}: worktree`)[0], /uncommitted changes/);
+});
+
+test('a checkout an agent left goes if its commits are kept elsewhere, and stays if not', t => {
+  const f = left(t);
+  const [pushed, unpushed] = [join(f.tmp, 'julia-pr1-review.a'), join(f.tmp, 'julia-pr2-review.b')];
+  for (const path of [pushed, unpushed]) git(f.base, 'clone', '-q', f.main, path);
+  write(join(pushed, 'mutant'));
+  // A tag of the project that GitHub never had comes along with a clone, and stays with the project.
+  git(f.main, 'tag', 'local-only', git(f.main, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'local').trim());
+  git(pushed, 'fetch', '-q', '--tags');
+  git(unpushed, 'commit', '-q', '--allow-empty', '-m', 'not pushed');
+  // A commit that only a remote-tracking ref of the copy names, as after a fetch from elsewhere.
+  const fetched = join(f.tmp, 'julia-pr4-review.d');
+  git(f.base, 'clone', '-q', f.main, fetched);
+  const elsewhere = git(fetched, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'fetched').trim();
+  git(fetched, 'update-ref', 'refs/remotes/other/work', elsewhere);
+  const worktree = join(f.tmp, 'julia-pr3-review.c');
+  git(f.main, 'worktree', 'add', '-q', '--detach', worktree, 'main');
+  const result = f.clean(f.config);
+  assert.deepEqual([pushed, unpushed, fetched, worktree].map(path => existsSync(path)), [false, true, true, false]);
+  assert.equal(about(result.refused, `${unpushed}: temp, it holds a git checkout with a commit only it has`).length, 1);
+  assert.deepEqual(result.needsHuman, []);
 });
 
 test("another project's provider log is kept, and so is one whose thread cannot be told", t => {

@@ -16,7 +16,9 @@ const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 // latin only: every page renders the latin range, and the other subsets would
 // be dead weight in the repository.
-export const MANIFEST = [
+type Font = { pkg: string; version: string; dir: string; files: string[] };
+
+export const MANIFEST: Font[] = [
   {
     pkg: '@fontsource-variable/playfair-display',
     version: '5.3.0',
@@ -59,10 +61,10 @@ export const MANIFEST = [
   },
 ];
 
-function unpack(entry, work) {
+function unpack(entry: Font, work: string) {
   const archive = execFileSync('npm', ['pack', `${entry.pkg}@${entry.version}`, '--pack-destination', work, '--silent'], {
     encoding: 'utf8',
-  }).trim().split('\n').pop();
+  }).trim().split('\n').pop()!;
   const into = join(work, entry.dir.replaceAll('/', '-'));
   mkdirSync(into, { recursive: true });
   execFileSync('tar', ['-xzf', join(work, archive), '-C', into]);
@@ -70,9 +72,9 @@ function unpack(entry, work) {
 }
 
 export function vendorFonts({ root = DEFAULT_ROOT, manifest = MANIFEST } = {}) {
-  const work = mkdtempSync(join(tmpdir(), 'vendor-fonts-'));
+  const work = mkdtempSync(join(tmpdir(), 'julia-vendor-fonts-'));
   try {
-    const written = [];
+    const written: string[] = [];
     for (const entry of manifest) {
       const packed = unpack(entry, work);
       const dir = resolve(root, entry.dir);
@@ -90,7 +92,7 @@ export function vendorFonts({ root = DEFAULT_ROOT, manifest = MANIFEST } = {}) {
   }
 }
 
-function main(args) {
+function main(args: string[]) {
   const root = resolve(args.includes('--root') ? args[args.indexOf('--root') + 1] : DEFAULT_ROOT);
   for (const file of vendorFonts({ root })) console.log(file);
 }
