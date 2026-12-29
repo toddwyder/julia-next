@@ -5,9 +5,10 @@ import { parseRecipeEvent, recordRecipeEvent, undelivered } from './recipe-event
 
 test('only known actions, outcomes, Firebase codes and counts are accepted', () => {
   assert.deepEqual(parseRecipeEvent({ action: 'save', outcome: 'failed', code: 'unavailable' }), { action: 'save', outcome: 'failed', code: 'unavailable' });
+  assert.deepEqual(parseRecipeEvent({ action: 'delete', outcome: 'failed', code: 'permission-denied' }), { action: 'delete', outcome: 'failed', code: 'permission-denied' });
   assert.deepEqual(parseRecipeEvent({ action: 'move', outcome: 'ok', count: 3, title: 'Coq au Vin', email: 'a@b.c' }), { action: 'move', outcome: 'ok', count: 3 });
   assert.deepEqual(parseRecipeEvent({ action: 'import', outcome: 'ok', source: 'https://kitchen.example' }), { action: 'import', outcome: 'ok' });
-  for (const body of [null, 'save', {}, { action: 'delete', outcome: 'ok' }, { action: 'save', outcome: 'maybe' },
+  for (const body of [null, 'save', {}, { action: 'rename', outcome: 'ok' }, { action: 'save', outcome: 'maybe' },
     { action: 'save', outcome: 'failed', code: 'Coq au Vin with a long free text body' }, { action: 'move', outcome: 'ok', count: -1 }, { action: 'move', outcome: 'ok', count: 1.5 }]) {
     assert.equal(parseRecipeEvent(body), null, JSON.stringify(body));
   }

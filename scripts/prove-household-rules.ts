@@ -183,11 +183,13 @@ async function main() {
     check('the stored title is the one that was saved', TITLE, JSON.parse(read.text).fields?.title?.stringValue);
     check('a stored recipe cannot be replaced by half a recipe', 'not 200', (await send(recipeUrl, { token: member.idToken, method: 'PATCH', body: { fields: { title: { stringValue: 'Changed' } } } })).status === 200 ? 200 : 'not 200');
     check('the household member changes the recipe', 200, (await send(recipeUrl, { token: member.idToken, method: 'PATCH', body: documentBody(DOCUMENT, 'Changed') })).status);
-    check('a stored recipe cannot be deleted', 'not 200', (await send(recipeUrl, { token: member.idToken, method: 'DELETE' })).status === 200 ? 200 : 'not 200');
+    check('a stranger cannot delete a recipe', 403, (await send(recipeUrl, { token: stranger.idToken, method: 'DELETE' })).status);
     check('a stranger straight to storage is refused', 403, (await send(`${where.firestore}/recipes/stranger-recipe`, { token: stranger.idToken, method: 'PATCH', body: documentBody('stranger-recipe', 'Intruder') })).status);
     check('a stranger cannot read the library', 403, (await send(recipeUrl, { token: stranger.idToken })).status);
     check('a signed-out browser is refused', 403, (await send(recipeUrl)).status);
     check('a member cannot rewrite the household list', 403, (await send(`${where.firestore}/household/members`, { token: member.idToken, method: 'PATCH', body: { fields: { emails: { arrayValue: { values: [{ stringValue: PROOF_STRANGER }] } } } } })).status);
+
+    check('the household member deletes the recipe', 200, (await send(recipeUrl, { token: member.idToken, method: 'DELETE' })).status);
 
     const result = verdict(checks);
     console.log(JSON.stringify({ target: where.name, pass: result.pass, checks }, null, 2));

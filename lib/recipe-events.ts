@@ -9,7 +9,7 @@ type Options = any;
 // What the browser may report about sign-in, saving, importing, the browser button, the move, the
 // shopping list and voice adding. Nothing else is accepted, so no recipe text, item name or email address can reach
 // Sentry or Axiom.
-const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'import', 'move', 'clip',
+const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'delete', 'import', 'move', 'clip',
   'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'keep-sync', 'keep-import']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 

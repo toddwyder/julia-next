@@ -49,7 +49,7 @@ service cloud.firestore {
     }
 
     // A recipe is always whole, and keeps its id and the day it was kept. An
-    // edit changes only what the edit screen holds. There is no delete yet.
+    // edit changes only what the edit screen holds.
     function isCompleteRecipe(id) {
       let recipe = request.resource.data;
       return recipe.keys().hasOnly(['id', 'title', 'ingredients', 'steps', 'createdAt', 'yield', 'totalMinutes', 'source', 'reading'])
@@ -224,7 +224,7 @@ service cloud.firestore {
     }
 
     match /recipes/{id} {
-      allow read: if isHousehold();
+      allow read, delete: if isHousehold();
       allow create: if isHousehold() && isCompleteRecipe(id);
       allow update: if isHousehold() && isCompleteRecipe(id)
         && changesOnlyEditedFields();
