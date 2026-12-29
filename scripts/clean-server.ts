@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { disk, exitFor, ghCommand, ghEnvironment, parseArgs, parsePulls, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { logEvent, readJson, stateDir, writeJson, type CleanerRun } from './disk-state.ts';
-import { homeScratchDir, scratchDir, SHARED_DISK } from './scratch-dir.mjs';
+import { homeScratchDir, scratchDir, SHARED_DISK, standardScratchDirs } from './scratch-dir.mjs';
 
 /** The alert's timer runs every 15 minutes, so three missed runs mean it has stopped. */
 const ALERT_STALE_AFTER = 45 * 60_000;
@@ -50,6 +50,7 @@ const config: Config = {
   sessionPrefixes: [...new Set([scratchDir, homeScratchDir].flatMap(scratch => sessionPrefixes(homedir(), scratch)))],
   scratch: scratchDir,
   oldScratch: homeScratchDir,
+  leftoverRoots: standardScratchDirs,
   disks: [SHARED_DISK],
   extras: {
     sharedTmp: [join(SHARED_DISK, 'tmp')],

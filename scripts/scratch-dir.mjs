@@ -21,5 +21,8 @@ export function scratchIn(work) {
   }
 }
 
+/** The two places scratch goes of itself. JULIA_SCRATCH_DIR adds none. */
+export const standardScratchDirs = [scratchIn(join(SHARED_DISK, 'work')), homeScratchDir];
+
 /** JULIA_SCRATCH_DIR moves it, so that a test can look at what another test run left. */
 export const scratchDir = process.env.JULIA_SCRATCH_DIR || scratchIn(join(SHARED_DISK, 'work'));

@@ -31,6 +31,8 @@ export type Config = {
   scratch: string;
   /** Where scratch used to be kept. It is cleaned like `scratch` until it is empty. */
   oldScratch?: string;
+  /** Scratch folders where a test's leftover goes without the throwaway marker. */
+  leftoverRoots?: string[];
   /** Mount points that may sit above a cleanup folder: the disk it is on. */
   disks?: string[];
   /** Temp, logs, builds and the store. Without it only runs and worktrees are cleaned. */
