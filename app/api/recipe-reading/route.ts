@@ -12,9 +12,11 @@ export async function POST(request: Request) {
   const logged = loggedEvent(answer);
   if (logged) {
     // `after` can throw too, and the answer is already made.
+    // unreported: this is the report itself failing
     try { after(() => logReading(logged)); } catch {}
   }
   if (uncounted) {
+    // unreported: this is the report itself failing
     try { after(() => logReading({ action: 'count', outcome: 'uncounted' })); } catch {}
   }
   return response;

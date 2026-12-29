@@ -120,6 +120,7 @@ export default function ShoppingPage() {
   /** Sends a write without waiting for it. */
   const send = (write: Promise<void>) => {
     setProblem('');
+    // unreported: the shopping source reports a refused write
     write.catch(() => setProblem('Julia could not save that change.'));
   };
 

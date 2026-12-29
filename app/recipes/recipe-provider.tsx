@@ -38,6 +38,7 @@ export const useRecipeSource = () => useContext(RecipeSource)!;
 // A browser that denies storage, or holds something unreadable, still gets the
 // samples. Keeping a recipe there fails out loud instead.
 function practiceRecipes(): LibraryRecipe[] {
+  // unreported: a preview's own browser storage; there is nobody signed in to report it
   try { return readPracticeRecipes(window.localStorage).map(fromStoredRecipe); } catch { return []; }
 }
 

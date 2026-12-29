@@ -30,6 +30,7 @@ export default function DeleteRecipe({ id, title }: { id: string; title: string 
     try {
       await source.deleteRecipe(id);
     } catch {
+      // unreported: deleteRecipe reports its own failure
       setState('failed');
       return;
     }

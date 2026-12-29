@@ -7,7 +7,9 @@ import test, { type TestContext } from 'node:test';
 
 import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.ts';
 
-const PROOF = 'Show it working on the real surface and fill in the Proof section before the pull request.';
+const SURFACE = 'Show it working on the real surface and fill in the Proof section before the pull request.';
+const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
+const PROOF = `${SURFACE} ${REPORTS}`;
 
 function root(t: TestContext, doc = '') {
   const directory = mkdtempSync(join(tmpdir(), 'agent-brief-'));
@@ -127,8 +129,16 @@ test('refuses a brief that does not require proof on the real surface before the
   // AGENTS.md quotes the sentence, which must not count as copying it.
   const directory = root(t, `# Rules\n\nPut "${PROOF}" in every builder brief.\n`);
   const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
-  const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${without}`, file: 'brief.md', root: directory });
+  const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${REPORTS}\n\n${without}`, file: 'brief.md', root: directory });
   assert.equal(findings.length, 1);
   assert.match(findings[0], /does not require proof on the real surface before the pull request/);
   assert.deepEqual(checkBrief({ text: `${PROOF}\n\n${without}`, file: 'brief.md', root: directory }), []);
+});
+
+test('refuses a brief that does not require failures to be reported', t => {
+  const directory = root(t, `# Rules\n\nPut "${PROOF}" in every builder brief.\n`);
+  const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
+  const findings = checkBrief({ text: `${SURFACE}\n\n${without}`, file: 'brief.md', root: directory });
+  assert.equal(findings.length, 1);
+  assert.match(findings[0], /does not require failures to be reported/);
 });

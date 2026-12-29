@@ -88,6 +88,7 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
     try {
       await library.updateRecipe(id, kept, draft);
     } catch {
+      // unreported: updateRecipe reports its own failure
       busy.current = false;
       setSaving(false);
       return setProblem('Julia could not save your changes. They are still on this page, so press Save to try again.');

@@ -17,6 +17,7 @@ export default function IconsTodoPage() {
       await navigator.clipboard.writeText(missingIconsText(list ?? []));
       setCopied('Copied.');
     } catch {
+      // unreported: the person is told to copy by hand, and nothing is lost
       setCopied('This browser would not copy. Select the list and copy it by hand.');
     }
   }

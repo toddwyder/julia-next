@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// The five writing-for-agents rules for a card brief, as one check, and the line every brief needs
-// asking for proof on the real surface before the pull request:
+// The five writing-for-agents rules for a card brief, as one check, and the two lines every brief
+// needs, asking for proof on the real surface before the pull request and for failures to be
+// reported (JUL-508):
 //   1. no text copied from repository docs
 //   2. acceptance criteria in outcome form
 //   3. no implementation words in acceptance criteria
@@ -109,6 +110,7 @@ export function parseCriteria(text: string) {
 // Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
 const PROOF_SENTENCE = /Show it working on the real surface and fill in the Proof section before the pull request\.?/gi;
 const PROOF_FIRST = /real surface\b[^.]*\bProof section before the pull request\b/i;
+const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
 
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
 const REQUIRED_OPENER = /^[ \t]*Read \/home\/ubuntu\/home\/\.agents\/skills\/poteto-mode\/SKILL\.md and follow it\.?[ \t]*$/gim;
@@ -122,7 +124,7 @@ function shingles(wordsList: string[], size: number) {
 }
 
 export function findCopiedText({ text, docs }: { text: string; docs: Doc[] }) {
-  const brief = String(text ?? '').replace(REQUIRED_OPENER, '').replace(PROOF_SENTENCE, '');
+  const brief = String(text ?? '').replace(REQUIRED_OPENER, '').replace(PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '');
   const briefWords = words(brief);
   const briefShingles = shingles(briefWords, SHINGLE);
   const findings: string[] = [];
@@ -187,6 +189,8 @@ export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { 
   const findings = [];
   if (!criteria.length) findings.push('no acceptance criteria found; a brief needs testable criteria');
   if (!PROOF_FIRST.test(String(text ?? ''))) findings.push('the brief does not require proof on the real surface before the pull request; add: "Show it working on the real surface and fill in the Proof section before the pull request."');
+  // `search` ignores the global flag, which `test` would carry from one brief to the next.
+  if (String(text ?? '').search(REPORTS_SENTENCE) < 0) findings.push('the brief does not require failures to be reported; add: "It reports its failures, proven in `pnpm observe`."');
   findings.push(...findCopiedText({
     text,
     docs: markdownFiles(root, resolve(root, file)).map(path => ({ file: relative(root, path), text: readFileSync(path, 'utf8') })),

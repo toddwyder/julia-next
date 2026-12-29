@@ -28,15 +28,18 @@ async function readRecipe(db: Firestore, email: string | null, id: string) {
   return stored.exists() ? stored.data() as Awaited<ReturnType<typeof listRecipes>>[number] : null;
 }
 
+// Every screen reads the library through loadLibrary and loadRecipe, so a failed read is told here once.
+const told = <T,>(user: User, reading: Promise<T>) => reading.catch(thrown => {
+  reportRecipeEvent(user, { action: 'load', outcome: 'failed', code: errorCode(thrown) });
+  throw thrown;
+});
+
 export default function HouseholdRecipeProvider({ children }: { children: ReactNode }) {
   const { db, user } = useHousehold() as unknown as { db: Firestore; user: User };
   const source = useMemo((): RecipeLibrary => ({
     scope: `household:${db.app.options.projectId}:${user.uid}`,
-    loadLibrary: async () => (await readRecipes(db, user.email)).map(fromStoredRecipe),
-    loadRecipe: async id => {
-      const stored = await readRecipe(db, user.email, id);
-      return stored ? fromStoredRecipe(stored) : null;
-    },
+    loadLibrary: () => told(user, readRecipes(db, user.email).then(stored => stored.map(fromStoredRecipe))),
+    loadRecipe: id => told(user, readRecipe(db, user.email, id).then(stored => stored ? fromStoredRecipe(stored) : null)),
     keepRecipe: async (id, fields) => {
       try {
         const kept = await saveRecipe(db, id, fields);

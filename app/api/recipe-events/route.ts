@@ -6,6 +6,7 @@ import { isSignedInToken } from '../../../lib/signed-in-token.ts';
 export async function POST(request: Request) {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
   if (!token || !await isSignedInToken(token)) return new Response(null, { status: 401 });
+  // unreported: a body that is not JSON is answered 400
   const event = parseRecipeEvent(await request.json().catch(() => null));
   if (!event) return new Response(null, { status: 400 });
   const result = await recordRecipeEvent(event);

@@ -108,8 +108,16 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
         method: 'POST', signal: controller.signal, body: JSON.stringify(text),
         headers: { ...await library.importHeaders(), 'Content-Type': 'application/json' },
       });
-      answer = readingAnswer(response.status, await response.json().catch(() => null), text);
+      // unreported: a body that is not JSON is reported just below
+      const body = await response.json().catch(() => null);
+      // The server records its own answers. One that is not its own, from the platform, only this screen sees.
+      if (body === null && response.status >= 500 && !controller.signal.aborted) library.report({ action: 'reading', outcome: 'failed', code: 'http-error' });
+      answer = readingAnswer(response.status, body, text);
     } catch {
+      // The server cannot record a request that never reached it. Stop and leaving are not failures.
+      const stopped = controller.signal.aborted && controller.signal.reason !== 'timeout';
+      const code = controller.signal.reason === 'timeout' ? 'timeout' : navigator.onLine ? 'request-failed' : 'offline';
+      if (!stopped) library.report({ action: 'reading', outcome: code === 'offline' ? 'turned-away' : 'failed', code });
       answer = {
         problem: controller.signal.reason === 'timeout' ? 'Julia waited too long for the AI and stopped. (No HTTP status: the server did not answer.)'
           : 'Julia could not reach its server to have this read. Check the connection and try again. (No HTTP status: the server did not answer.)',
@@ -195,6 +203,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
       }
       setAlready({ recipe: same, byName: !copy });
     } catch {
+      // unreported: keepRecipe and the copy look above each report their own failure
       setProblem({ field: null, withReading: Boolean(reading), text: 'Julia could not keep this recipe. Everything is still on this page, so press Keep to try again.' });
     }
     busy.current = false;

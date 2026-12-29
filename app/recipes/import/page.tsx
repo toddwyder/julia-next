@@ -181,6 +181,7 @@ export default function ImportPage() {
     let same: Recipe | undefined;
     try {
       // The library may be out of reach; Keep looks again before it stores anything.
+      // unreported: loadLibrary reports its own failure
       const recipes = await library.loadLibrary().catch(() => []);
       if (!copyAllowed) same = findSameSource(recipes, link);
       if (!same && !signal.aborted) {
@@ -192,6 +193,7 @@ export default function ImportPage() {
         if (draft && !copyAllowed) same = findSameSource(recipes, draft.source);
       }
     } catch {
+      // unreported: importEvent, clipEvent and shareEvent below report how this ended
       status = navigator.onLine ? 'failed' : 'offline';
       unanswered = true;
     }
