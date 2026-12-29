@@ -164,6 +164,17 @@ service cloud.firestore {
       allow get: if isHousehold();
     }
 
+    // The one-time Google sign-in code on its way to the sync (lib/keep-sign-in.ts). The household
+    // leaves it; no browser can read it back.
+    match /keepSignIn/pending {
+      allow create, update: if isHousehold()
+        && request.resource.data.keys().hasOnly(['code', 'email', 'sentAt'])
+        && request.resource.data.keys().hasAll(['code', 'email', 'sentAt'])
+        && isText(request.resource.data.code, 2000) && request.resource.data.code.matches('oauth2_4/.+')
+        && request.resource.data.email == request.auth.token.email
+        && isText(request.resource.data.sentAt, 40);
+    }
+
     match /testHousehold/members {
       allow get: if isTestHousehold();
     }

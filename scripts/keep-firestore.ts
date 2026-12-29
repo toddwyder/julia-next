@@ -2,6 +2,7 @@
 // machine's Firebase CLI session, as backup and restore do (scripts/backup-firestore.ts).
 import { createHash } from 'node:crypto';
 
+import { SIGN_IN, type SignInRequest } from '../lib/keep-sign-in.ts';
 import { itemFor, type KeepItem, type KeepStatus } from '../lib/shopping/keep.ts';
 import { documentsRoot, type Fields } from './backup-format.ts';
 import type { Database } from './backup-firestore.ts';
@@ -83,4 +84,21 @@ export async function readStatus(database: Database): Promise<KeepStatus | undef
   if (status === 404) return undefined;
   if (status !== 200) throw new Error(`Firestore answered ${status}`);
   return plain(answer.fields) as KeepStatus;
+}
+
+/** The sign-in the Voice adding page left, if any, with the version of it that was read. */
+export async function readSignIn(database: Database): Promise<SignInRequest & { version: string } | undefined> {
+  const { status, answer } = await call(database, `${documentsRoot(database.project)}/${SIGN_IN}`, 'GET');
+  if (status === 404) return undefined;
+  if (status !== 200) throw new Error(`Firestore answered ${status}`);
+  return { ...plain(answer.fields) as SignInRequest, version: answer.updateTime };
+}
+
+/** Removes it, unless a newer one has taken its place. */
+export async function removeSignIn(database: Database, version: string) {
+  const root = documentsRoot(database.project);
+  const { status, answer } = await call(database, `${root}:commit`, 'POST', {
+    writes: [{ delete: `${root}/${SIGN_IN}`, currentDocument: { updateTime: version } }],
+  });
+  if (status !== 200 && answer.error?.status !== 'FAILED_PRECONDITION') throw new Error(`Firestore answered ${status}`);
 }

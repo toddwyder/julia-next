@@ -8,7 +8,7 @@ export const HOUSEHOLD_PROJECT = 'julia-home-261225';
  * Never read: the daily counts, which start again each day, the Keep sync's own records, and the test household's collections
  * (`pnpm smoke`), which are not the household's data.
  */
-const NOT_KEPT = new Set(['usage', 'keepSync', 'keepImported', ...Object.values(libraryFor(TEST_EMAIL))]);
+const NOT_KEPT = new Set(['usage', 'keepSync', 'keepImported', 'keepSignIn', ...Object.values(libraryFor(TEST_EMAIL))]);
 const PAGE = 300;
 /** A commit is all or nothing. */
 const BATCH_WRITES = 500;
