@@ -155,7 +155,7 @@ export default function ImportPage() {
   }
 
   function fail(status: string, link: string, sender?: Sender) {
-    const found = problemFor(status, sender?.by === 'button' ? (sender.page?.html ? 'page' : 'no-page') : undefined);
+    const found = problemFor(status, sender?.by === 'button' ? (sender.page?.html ? 'page' : 'no-page') : undefined, link);
     if (found.paste) {
       // A site's front page is nobody's recipe, so it is not worth keeping.
       if (new URL(link).pathname !== '/') setFailedLink(link);

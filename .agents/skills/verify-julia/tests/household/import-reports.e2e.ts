@@ -42,10 +42,10 @@ test('every pasted link that gives no recipe says why and is reported', { tags: 
     await expect.poll(reported).toEqual(expected);
   }
 
-  await fails(`${site}/refused`, 'This site blocks links.', 'turned-away blocked');
-  await expect(screen.getByRole('alert').filter({ hasText: 'This site blocks links.' })).toContainText('Open the recipe in Chrome and press the Send to Julia bookmark button.');
+  await fails(`${site}/refused`, '127.0.0.1 blocks links.', 'turned-away blocked');
+  await expect(screen.getByRole('alert').filter({ hasText: '127.0.0.1 blocks links.' })).toContainText('Open the recipe in Chrome and press the Send to Julia bookmark button.');
   await fails(`${site}/gone`, 'Julia found no page at that link.', 'turned-away not-found');
-  await fails(`${site}/slow`, 'That site took too long to answer.', 'turned-away timeout');
+  await fails(`${site}/slow`, '127.0.0.1 took too long to answer.', 'turned-away timeout');
   await fails(`${site}/plain`, 'could not pick out a recipe.', 'turned-away no-recipe');
   await fails('http://10.0.0.1/recipe', 'Julia cannot open that link.', 'turned-away bad-address');
 

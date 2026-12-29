@@ -2,7 +2,8 @@
 // run ends with, and the report.
 import type { RunReport } from './live-check-plan.ts';
 
-// Sites that answer Julia herself; a site that blocks her is brought in with the bookmark button.
+// Sites that answer Julia herself, and one that does not: Serious Eats turns her server away, so its
+// link passes only while the Internet Archive serves a saved copy.
 export const LINKS: readonly string[] = [
   'https://www.recipetineats.com/chicken-fajitas/',
   'https://www.budgetbytes.com/creamy-tomato-and-spinach-pasta/',
@@ -10,6 +11,7 @@ export const LINKS: readonly string[] = [
   'https://www.kingarthurbaking.com/recipes/banana-bread-recipe',
   'https://cooking.nytimes.com/recipes/1015819-chocolate-chip-cookies',
   'https://www.bonappetit.com/recipe/bas-best-chocolate-chip-cookies',
+  'https://www.seriouseats.com/the-best-roast-potatoes-ever-recipe',
 ];
 
 export const EXIT = { passed: 0, failed: 1, couldNotRun: 2, notCleanedUp: 3, skipped: 4 } as const;

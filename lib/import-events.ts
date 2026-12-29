@@ -4,8 +4,15 @@ import type { PageResult } from './fetch-recipe-page.ts';
 import { importProblem } from './import-review.js';
 import type { RecipeEvent } from './recipe-events.ts';
 
-/** What the screen says for an import's answer. */
-export function problemFor(status: string, pressed?: 'page' | 'no-page') {
+/** What the screen says for an import's answer, naming the site of `link` where it speaks of one. */
+export function problemFor(status: string, pressed?: 'page' | 'no-page', link?: string) {
+  const problem = wordsFor(status, pressed);
+  if (!link) return problem;
+  const site = new URL(link).hostname.replace(/^www\./, '');
+  return { ...problem, text: problem.text.replace(/th(?:is|at) site/i, site) };
+}
+
+function wordsFor(status: string, pressed?: 'page' | 'no-page') {
   if (pressed === 'page' && status === 'no-recipe') return { ...importProblem('no-recipe'), text: 'Julia got the page from your browser, but could not pick out a recipe on it.' };
   if (status !== 'blocked') return importProblem(status);
   // Whoever pressed the button is not told to press it: what went wrong is that the page did not arrive.
