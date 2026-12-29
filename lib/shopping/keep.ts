@@ -6,7 +6,11 @@ import { newItem, sameName, type ShoppingItem } from './list.ts';
 export type KeepItem = { id: string; text: string };
 
 /** How the last tries went, kept at keepSync/status. Times are ISO strings. */
-export type KeepStatus = { startedAt: string; lastSyncAt?: string; needsPerson: boolean };
+export type KeepStatus = {
+  startedAt: string; lastSyncAt?: string; needsPerson: boolean;
+  /** The last sign-in the sync took (lib/keep-sign-in.ts), by when it was sent, and what Google said. */
+  codeAt?: string; codeRefused?: boolean;
+};
 
 export const STALE_AFTER = 3 * 60 * 60 * 1000;
 

@@ -5,7 +5,7 @@ import test, { after, before, beforeEach } from 'node:test';
 import { startEmulators } from '../lib/firebase-emulators.ts';
 import { connect, type Database } from './backup-firestore.ts';
 import { documentsRoot } from './backup-format.ts';
-import { readStatus, saveToJulia, writeStatus } from './keep-firestore.ts';
+import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
 
 let emulators: Awaited<ReturnType<typeof startEmulators>>;
 let database: Database;
@@ -56,4 +56,18 @@ test('the status the screen reads is kept whole', async () => {
   const status = { startedAt: '2026-01-01T00:00:00.000Z', lastSyncAt: '2026-01-02T00:00:00.000Z', needsPerson: true };
   await writeStatus(database, status);
   assert.deepEqual(await readStatus(database), status);
+});
+
+test('a sign-in code is removed once used, unless a newer one has taken its place', async () => {
+  const leave = (code: string) => fetch(`${base}/keepSignIn/pending`, {
+    method: 'PATCH', headers: owner, body: JSON.stringify({ fields: { code: { stringValue: code } } }),
+  });
+  await leave('first');
+  const first = (await readSignIn(database))!;
+  await leave('second');
+  await removeSignIn(database, first.version);
+  const second = (await readSignIn(database))!;
+  assert.equal(second.code, 'second');
+  await removeSignIn(database, second.version);
+  assert.equal(await readSignIn(database), undefined);
 });
