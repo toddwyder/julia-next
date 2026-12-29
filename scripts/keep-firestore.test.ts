@@ -1,0 +1,59 @@
+// The Keep sync's writes, against this run's own Firestore emulator. Everything stored here is made up.
+import assert from 'node:assert/strict';
+import test, { after, before, beforeEach } from 'node:test';
+
+import { startEmulators } from '../lib/firebase-emulators.ts';
+import { connect, type Database } from './backup-firestore.ts';
+import { documentsRoot } from './backup-format.ts';
+import { readStatus, saveToJulia, writeStatus } from './keep-firestore.ts';
+
+let emulators: Awaited<ReturnType<typeof startEmulators>>;
+let database: Database;
+let base: string;
+
+before(async () => {
+  emulators = await startEmulators();
+  database = await connect(emulators.stack.projectId, emulators.env.FIRESTORE_EMULATOR_HOST);
+  base = `${database.origin}/v1/${documentsRoot(database.project)}`;
+}, { timeout: 180_000 });
+after(() => emulators?.stop());
+beforeEach(async () => {
+  assert.equal((await fetch(`${database.origin}/emulator/v1/${documentsRoot(database.project)}`, { method: 'DELETE' })).status, 200);
+});
+
+const owner = { authorization: 'Bearer owner' };
+const listed = async () => ((await (await fetch(`${base}/shopping`, { headers: owner })).json() as any).documents ?? [])
+  .map((document: any) => document.fields.name.stringValue).sort();
+
+test('a said line lands on the list once, however often Keep still holds it', async () => {
+  const lines = [{ id: 'a', text: 'oregano' }];
+  assert.deepEqual(await saveToJulia(database, lines), { had: lines, added: 1 });
+  assert.deepEqual(await saveToJulia(database, lines), { had: lines, added: 0 });
+  assert.deepEqual(await listed(), ['oregano']);
+});
+
+test('once had, a line is not added again after it was ticked and cleared', async () => {
+  await saveToJulia(database, [{ id: 'a', text: 'oregano' }]);
+  const documents = (await (await fetch(`${base}/shopping`, { headers: owner })).json() as any).documents;
+  await fetch(`${database.origin}/v1/${documents[0].name}`, { method: 'DELETE', headers: owner });
+  await saveToJulia(database, [{ id: 'a', text: 'oregano' }]);
+  assert.deepEqual(await listed(), []);
+});
+
+test('the same thing said twice is one entry, and both lines may be cleared', async () => {
+  const lines = [{ id: 'a', text: 'oregano' }, { id: 'b', text: 'Oregano' }];
+  assert.deepEqual(await saveToJulia(database, lines), { had: lines, added: 1 });
+  assert.deepEqual(await listed(), ['oregano']);
+});
+
+test('a write the database refuses leaves nothing that may be cleared from Keep', async () => {
+  await assert.rejects(saveToJulia({ ...database, token: 'not-a-sign-in' }, [{ id: 'a', text: 'oregano' }]));
+  assert.deepEqual(await listed(), []);
+});
+
+test('the status the screen reads is kept whole', async () => {
+  assert.equal(await readStatus(database), undefined);
+  const status = { startedAt: '2026-01-01T00:00:00.000Z', lastSyncAt: '2026-01-02T00:00:00.000Z', needsPerson: true };
+  await writeStatus(database, status);
+  assert.deepEqual(await readStatus(database), status);
+});

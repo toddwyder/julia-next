@@ -252,3 +252,11 @@ test('members add and remove pantry staples, nobody else can, and the two househ
   await assertFails(getDocs(collection(household.as(TODD), 'testAisles')));
   await assertSucceeds(deleteDoc(doc(household.as(KATINA), 'staples', 's1')));
 });
+
+test('the household may read how voice adding is going, and nothing else of the Keep sync', async () => {
+  await household.admin(db => setDoc(doc(db, 'keepSync', 'status'), { startedAt: '2026-10-27T00:00:00.000Z', needsPerson: false }));
+  await assertSucceeds(getDoc(doc(household.as(TODD), 'keepSync', 'status')));
+  await assertFails(getDoc(doc(household.as(STRANGER), 'keepSync', 'status')));
+  await assertFails(setDoc(doc(household.as(TODD), 'keepSync', 'status'), { needsPerson: false }));
+  await assertFails(getDoc(doc(household.as(TODD), 'keepImported', 'x')));
+});

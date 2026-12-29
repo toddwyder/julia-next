@@ -1,4 +1,5 @@
 import type { AisleId } from './aisles.ts';
+import type { KeepStatus } from './keep.ts';
 import type { ShoppingItem } from './list.ts';
 import type { AisleMemory } from './memory.ts';
 
@@ -26,7 +27,7 @@ export const isStapleRecord = (value: unknown): value is Staple => {
 export const oldestStapleFirst = (staples: Staple[]) => [...staples].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
 /** What of the list can fail, as /api/recipe-events names it. */
-export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle';
+export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle' | 'keep-sync';
 
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows
@@ -49,4 +50,6 @@ export type ShoppingSource = {
   /** The aisles the household has corrected, now and after every change. Unreadable, the list goes on without. */
   subscribeAisles: (listener: (memory: AisleMemory) => void) => () => void;
   setAisle: (name: string, aisle: AisleId) => Promise<void>;
+  /** How voice adding is going, now and after every change. Absent where there is none. */
+  subscribeKeep?: (listener: (status: KeepStatus | null) => void) => () => void;
 };

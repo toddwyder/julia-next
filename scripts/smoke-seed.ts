@@ -46,6 +46,7 @@ export function firestoreValue(value: unknown): object {
   if (typeof value === 'string') return { stringValue: value };
   if (typeof value === 'number') return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
   if (Array.isArray(value)) return { arrayValue: { values: value.map(firestoreValue) } };
+  if (typeof value === 'boolean') return { booleanValue: value };
   if (typeof value === 'object') return { mapValue: { fields: firestoreFields(value) } };
   throw new Error(`Firestore has no ${typeof value} here`);
 }

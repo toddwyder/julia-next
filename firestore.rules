@@ -158,6 +158,12 @@ service cloud.firestore {
       allow create, update: if isHousehold() && isCorrection(id);
     }
 
+    // How voice adding through Google Keep is going (lib/shopping/keep.ts). Only the server's sync
+    // writes it, and only it reads keepImported, its record of what it has had.
+    match /keepSync/status {
+      allow get: if isHousehold();
+    }
+
     match /testHousehold/members {
       allow get: if isTestHousehold();
     }

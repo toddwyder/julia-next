@@ -3,6 +3,7 @@
 // never transactions, which fail offline; Firestore queues these and sends them later.
 import { collection, deleteDoc, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
+import { isKeepStatus, type KeepStatus } from './keep.ts';
 import { isShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingFailure, type ShoppingSource } from './source.ts';
@@ -38,6 +39,8 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
 }
 
 export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles'): ShoppingSource {
+  /** Only the real household has a Keep list (scripts/keep-sync.ts). */
+  const keep = from === 'shopping' ? doc(db, 'keepSync', 'status') : null;
   const at = (id: string) => doc(db, from, id);
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
   const told = (op: Op, id: string, write: () => Promise<void>) =>
@@ -97,5 +100,18 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       const kept = correction(name, aisle);
       return reported('shopping-aisle', () => setDoc(doc(db, aislesFrom, kept.id), kept));
     },
+    ...(keep ? {
+      subscribeKeep: (listener: (status: KeepStatus | null) => void) => onSnapshot(
+        keep,
+        { includeMetadataChanges: true },
+        snapshot => {
+          // A kept copy is out of date until the server answers, so it says nothing while there is a signal.
+          if (snapshot.metadata.fromCache && navigator.onLine) return;
+          const status = snapshot.data();
+          listener(isKeepStatus(status) ? status : null);
+        },
+        thrown => report('keep-sync', thrown),
+      ),
+    } : {}),
   };
 }
