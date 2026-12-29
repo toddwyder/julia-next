@@ -7,7 +7,7 @@ The household's one shopping list at `/shopping`, live on every phone and usable
 ## Sub-features
 
 - `shopping-recipe`: Add to shopping list on a recipe shows a checklist at the chosen servings; pantry staples start unticked and only ticked lines go on. Recipe lines of one name are one row where their units fit, and each says which recipes it came from. A reading is needed to add up: an unread recipe's lines go on as said.
-- `pantry-staples`: Settings, then Pantry staples, adds and removes them.
+- `pantry-staples`: Settings, then Pantry staples, adds and removes them. Each line of the checklist also has a pantry jar: tapping it adds the ingredient under the name the line wrote and unticks the line at once; tapping a filled jar removes it and ticks the line. Cancel keeps the change.
 - `shopping-add`: typing and Add or Enter puts the item under its store aisle. Aisles come in the standard order until the household changes it, and unknown words go to Miscellaneous.
 - `shopping-aisle`: swiping a row sideways with a finger (never the mouse) opens a list of aisles. The one picked is remembered for that name, by the whole household, and moves it at once. An item still under Miscellaneous is looked up again whenever the list is shown.
 - `shopping-aisle-order`: Aisle order, under the list, moves aisles up or down to match the household's store, or goes back to the standard order. One order for the whole household; a refused save says so and is reported (`shopping-aisle-order`).

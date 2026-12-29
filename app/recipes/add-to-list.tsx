@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { newRecipeId as newId } from '../../lib/recipe-record.js';
-import { isStaple, itemsFromRecipe, type Addable } from '../../lib/shopping/from-recipe';
-import { combine, sourcesOf, type ShoppingItem } from '../../lib/shopping/list';
+import { isStaple, itemsFromRecipe, matchingStaples, stapleName, type Addable } from '../../lib/shopping/from-recipe';
+import { combine, MAX_NAME, sourcesOf, type Line, type ShoppingItem } from '../../lib/shopping/list';
 import type { ShoppingSource, Staple } from '../../lib/shopping/source';
 import type { System } from '../../lib/units';
 import { useShoppingSource } from '../shopping/shopping-provider';
@@ -53,6 +53,13 @@ const toggle = (held: ReadonlySet<string>, key: string) => {
   return next;
 };
 
+const Jar = ({ filled }: { filled: boolean }) => (
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" fill="none">
+    <rect x="7" y="2.5" width="10" height="3.5" rx="1" fill={filled ? 'currentColor' : 'none'} />
+    <path d="M8 6v1.5C6.5 8.5 5.5 10 5.5 12v7a2.5 2.5 0 0 0 2.5 2.5h8a2.5 2.5 0 0 0 2.5-2.5v-7c0-2-1-3.5-2.5-4.5V6" fill={filled ? 'currentColor' : 'none'} />
+  </svg>
+);
+
 /** "Add to shopping list": a checklist first, and only what is left ticked goes on. */
 export default function AddToList({ recipe, factor, system }: { recipe: Addable; factor: number; system: System }) {
   const source = useShoppingSource();
@@ -64,6 +71,7 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const [added, setAdded] = useState<number | null>(null);
   const [refused, setRefused] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const held = useWhatIsHeld(source, offered !== null);
 
   useEffect(() => {
@@ -79,6 +87,7 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
     setShown(new Set());
     setAdded(null);
     setRefused(false);
+    setUnsaved(false);
     // A millisecond apart, so the list keeps the recipe's order.
     setOffered(itemsFromRecipe(recipe, factor, system).map((item, index) => ({ ...item, id: newId(), done: false, createdAt: new Date(now + index).toISOString() })));
   }
@@ -89,6 +98,19 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
     return { ...line, staple, checked: staple === toggled.has(line.key), already: onList.get(line.key) };
   });
   const chosen = lines.filter(line => line.checked);
+
+  /** Kept at once, whether or not anything is then added to the list. */
+  function pantry(line: Line) {
+    if (!source) return;
+    const matched = [...new Set(line.items.flatMap(item => matchingStaples(item, held.staples)))];
+    const writes = matched.length ? matched.map(staple => source.removeStaple(staple.id))
+      : [source.addStaple({ id: newId(), name: stapleName(line.items[0]).slice(0, MAX_NAME).trim(), createdAt: new Date().toISOString() })];
+    setUnsaved(false);
+    // The tick follows the icon, whatever was ticked by hand before.
+    setToggled(current => new Set([...current].filter(key => key !== line.key)));
+    // unreported: the shopping source reports a refused write
+    for (const write of writes) write.catch(() => setUnsaved(true));
+  }
 
   function add() {
     if (!source) return;
@@ -111,6 +133,7 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
         <p>Untick what you already have. Tap a line to see its recipes.</p>
         {held.listFailed ? <p className={styles.problem} role="alert">Julia could not read the shopping list, so nothing here is checked against it.</p> : null}
         {held.staplesFailed ? <p className={styles.problem} role="alert">Julia could not read your pantry staples, so none are unticked.</p> : null}
+        {unsaved ? <p className={styles.problem} role="alert">Julia could not save that pantry change.</p> : null}
         {!held.ready ? <p role="status">Checking your list and staples...</p> : null}
         <ul aria-label="What will be added">
           {lines.map(line => (
@@ -124,6 +147,10 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
                   {line.already ? <span className={styles.note}>
                     {line.already.amount ? `${line.already.amount} already on the list, makes ${combine([...line.already.items, ...line.items])[0].amount}` : 'Already on the list'}
                   </span> : null}
+                </button>
+                <button type="button" className={styles.pantry} disabled={!held.ready || held.staplesFailed} onClick={() => pantry(line)}
+                  aria-label={line.staple ? `Remove ${stapleName(line.items[0])} from pantry` : `Add ${stapleName(line.items[0])} to pantry`}>
+                  <Jar filled={line.staple} />
                 </button>
               </div>
               {shown.has(line.key) ? <ul className={styles.sources}>
