@@ -11,6 +11,14 @@ test('a site that stays unreadable is named in the message', () => {
   assert.equal(problemFor('timeout', undefined, link).text.startsWith('seriouseats.com took too long'), true);
 });
 
+test('a refused link says where the Send to Julia button is and what to do with it', () => {
+  const problem = problemFor('blocked', undefined, 'https://www.seriouseats.com/new-york-style-pizza-sauce-recipe');
+  const words = `${problem.text} ${problem.how}`;
+  assert.match(words, /seriouseats\.com blocks links/);
+  assert.match(words, /Settings, under Browser button/);
+  assert.match(words, /open the recipe page.*press (the )?Send to Julia/i);
+});
+
 test('with no link to name, the message still reads', () => {
   assert.equal(problemFor('blocked').text, 'This site blocks links.');
   assert.match(problemFor('empty', undefined, '').text, /^Paste a link/);

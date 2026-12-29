@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { afterCap, EXIT, isDead, LINKS, summarize } from './daily-check-plan.ts';
+import { afterCap, EXIT, isDead, LINKS, REFUSES_JULIA, summarize } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
 const links = ['https://a.test/1', 'https://b.test/2'];
@@ -64,4 +64,49 @@ test('a dead link says to replace it, and is inconclusive rather than a failure 
   const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1'), gone] }, new Set([gone.link]));
   assert.equal(exit, EXIT.couldNotRun);
   assert.match(lines.join('\n'), /LINK DEAD {2}https:\/\/b\.test\/2[\s\S]*link is dead, replace it/);
+});
+
+const [eats] = REFUSES_JULIA.keys();
+const refused = (tried: string): Journey => ({
+  link: eats, failure: 'Julia did not read it: seriouseats.com blocks links. On a computer, open the recipe page', from: null, shots: '/s/e',
+  answer: { status: 'blocked', tried },
+});
+const read = (title: string): Journey => ({ ...passed(eats), title });
+const only = (journey: Journey) => summarize([eats], { ...clean, journeys: [journey] });
+
+test('a page the archive has no usable copy of is skipped in plain words, not failed', () => {
+  for (const [tried, says] of [
+    ['site=403 archive=no-copy', 'the Internet Archive has no saved copy of this page'],
+    ['site=402 archive=index-no-answer', 'the Internet Archive did not answer'],
+    ['site=bot-check archive=copy-no-answer', 'the Internet Archive lists a copy but did not serve it'],
+    ['site=403 archive=copy-refused-429', 'the Internet Archive lists a copy but did not serve it'],
+  ]) {
+    const { lines, exit } = only(refused(tried));
+    assert.equal(exit, EXIT.passed, tried);
+    assert.match(lines.join('\n'), /SKIPPED {2}https:\/\/www\.seriouseats\.com/);
+    assert.ok(lines.join('\n').includes(`seriouseats.com refused Julia and ${says} (${tried})`), lines.join('\n'));
+    assert.match(lines.join('\n'), /0 of 1 links passed, 0 failed, 0 not checked, 1 skipped\./);
+  }
+});
+
+test('a broken import of that page still fails', () => {
+  const broken: [string, Journey][] = [
+    ['the archive\'s copy was not read', refused('site=403 archive=no-recipe')],
+    ['the archive was asked wrongly', refused('site=403 archive=index-refused-400')],
+    ['the archive served another page', refused('site=403 archive=other-page')],
+    ['the archive was never asked', refused('site=403')],
+    ['the screen did not name the site', { ...refused('site=403 archive=no-copy'), failure: 'Julia did not read it: Julia could not read that link just now.' }],
+    ['a crash', { ...refused('site=403 archive=no-copy'), answer: { status: 'failed' } }],
+    ['no answer from the server', { ...refused('site=403 archive=no-copy'), answer: undefined }],
+    ['the wrong recipe', read('Chocolate Chip Cookies')],
+  ];
+  for (const [what, journey] of broken) assert.equal(only(journey).exit, EXIT.failed, what);
+  assert.equal(only(read('The Best Roast Potatoes Ever')).exit, EXIT.passed);
+  assert.match(only(read('Chocolate Chip Cookies')).lines.join('\n'), /why: wrong recipe: Julia read "Chocolate Chip Cookies"/);
+});
+
+test('a link not known to refuse Julia is never skipped', () => {
+  const journey = { ...refused('site=403 archive=no-copy'), link: links[0] };
+  assert.equal(summarize([links[0]], { ...clean, journeys: [journey] }).exit, EXIT.failed);
+  for (const link of REFUSES_JULIA.keys()) assert.ok(LINKS.includes(link), link);
 });

@@ -78,7 +78,7 @@ test('a site that refuses the link leads to pasting, and the pasted recipe keeps
   await signIn(browser, TODD);
   await read(app, screen, `${site}/refused`);
   const alert = screen.getByRole('alert').filter({ hasText: '127.0.0.1 blocks links.' });
-  await expect(alert).toContainText('Open the recipe in Chrome and press the Send to Julia bookmark button.');
+  await expect(alert).toContainText('On a computer, open the recipe page and press the Send to Julia button. You get the button in Settings, under Browser button.');
   await expect(screen.getByLabel(BOX)).toHaveValue('');
   await expect(screen.getByLabel(BOX)).toBeFocused();
   await expect(screen.getByText(/Link kept for this recipe/)).toContainText(`${site}/refused`);

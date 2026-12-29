@@ -1,4 +1,7 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { registerHooks } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -51,4 +54,19 @@ test('every import leaves its record to be made after the answer', async t => {
   for (const work of left.splice(0)) await work();
   const [logged] = lines.filter(line => line.includes('julia-next.recipe-import')).map(line => JSON.parse(line));
   assert.deepEqual([logged.outcome, logged.via, logged.ingredients], ['recipe', 'browser', 1]);
+});
+
+test('a refused import answers with what it logs as the reason', async t => {
+  setEnv(t, { JULIA_PREVIEW_DEMO: undefined, VERCEL_ENV: undefined, AXIOM_TOKEN: undefined, AXIOM_DATASET: undefined });
+  const lines: string[] = [];
+  t.mock.method(console, 'info', (line: string) => void lines.push(line));
+  const site = createServer((_request, response) => response.writeHead(402, { 'Content-Type': 'text/html' }).end()).listen(0, '127.0.0.1');
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  await once(site, 'listening');
+  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/stew`;
+  const response = await POST(new Request('http://julia.example/api/recipe-import', { method: 'POST', body: JSON.stringify({ url }), headers: { authorization: `Bearer ${signedInAs(TODD)}` } }));
+  assert.deepEqual(await response.json(), { status: 'blocked', tried: 'site=402' });
+  for (const work of left.splice(0)) await work();
+  const [logged] = lines.filter(line => line.includes('julia-next.recipe-import')).map(line => JSON.parse(line));
+  assert.deepEqual([logged.outcome, logged.tried], ['blocked', 'site=402']);
 });
