@@ -22,7 +22,7 @@ test('lines convert, counted things stay, and oven heat is said beside the uncha
   const units = screen.getByRole('group', { name: 'Units' });
   const list = screen.getByTestId('recipe-ingredients');
   await units.getByRole('button', { name: 'Metric' }).click();
-  for (const shown of ['2 eggs', '2 cloves garlic', '3 slices bacon', '237 ml milk', '227 g cheese', '500 g flour'])
+  for (const shown of ['2 eggs', '2 cloves garlic', '3 slices bacon', 'about 245 g milk', '227 g cheese', '500 g flour'])
     await expect(list).toContainText(shown);
   await expect(browser.locator('p:has-text("350°F is 175°C.")')).toBeVisible();
   await screen.getByRole('button', { name: 'Start cooking' }).click();
