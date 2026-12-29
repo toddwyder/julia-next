@@ -144,3 +144,28 @@ export async function reloadOf(browser) {
   await browser.evaluate(() => { (window as { beforeReload?: boolean }).beforeReload = true; });
   return () => expect.poll(() => browser.evaluate(() => (window as { beforeReload?: boolean }).beforeReload ?? false).catch(() => true), { timeout: 60_000 }).toBe(false);
 }
+
+/**
+ * Reloads with writes still waiting for a signal. The device keeps a write a moment after the click
+ * that made it, and a reload in that moment loses it, so this waits until every change the app has
+ * noted is in Firestore's queue on the device. `check-offline-reload` holds specs to it.
+ */
+export async function reloadOnceKept(browser) {
+  await expect.poll(() => browser.evaluate(async () => {
+    const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    // lib/shopping/unsent.ts writes a note in the same moment as the click.
+    const noted = JSON.parse(localStorage.getItem('julia.unsent-shopping.v1') ?? '[]').length;
+    let queued = 0;
+    for (const { name } of await indexedDB.databases()) {
+      if (!name?.startsWith('firestore/')) continue;
+      const database = await done(indexedDB.open(name));
+      queued += await done(database.transaction('mutations').objectStore('mutations').count());
+      database.close();
+    }
+    return noted > 0 && queued >= noted;
+  }), { timeout: 60_000 }).toBe(true);
+  await browser.reload();
+}

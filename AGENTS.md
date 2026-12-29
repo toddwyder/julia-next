@@ -19,6 +19,7 @@ This file holds what is specific to Julia, the household recipe app.
 - `pnpm vercel-cap` warns before Vercel's free daily deployment limit: exit 0 is fine, 3 is getting close, 4 is nearly full so stop pushing to builder branches, and 2 means Vercel could not be read.
 - A card closes only with `pnpm close-card JUL-n`, after its merge; put that sentence in every builder brief, with "Show it working on the real surface and fill in the Proof section before the pull request." (`scripts/check-agent-brief.ts` refuses a brief without it). `scripts/close-card.ts` says the rest.
 - `pnpm smoke` signs in to the live site as the test household, never the real one, empties its data but two seed recipes, and screenshots its shopping list and recipes; `pnpm smoke --setup` writes the seed again and `scripts/smoke.ts` says how.
+- `pnpm repeat-e2e` runs browser tests again and again, one run at a time, and counts which fail only sometimes; `scripts/repeat-e2e.ts` says when and how.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
 - `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
 
