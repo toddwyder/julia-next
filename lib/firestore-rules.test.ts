@@ -46,11 +46,19 @@ test('no browser can change the household list, even a member\'s', async () => {
   await assertFails(deleteDoc(doc(db, 'household', 'members')));
 });
 
-test('either member can change a kept recipe, and nobody can delete it', async () => {
+test('either member can change a kept recipe', async () => {
   await stored('r1');
   await assertSucceeds(setDoc(doc(household.as(KATINA), 'recipes', 'r1'), recipe('r1', { title: 'Something else' })));
   await assertSucceeds(getDoc(doc(household.as(TODD), 'recipes', 'r1')));
-  await assertFails(deleteDoc(doc(household.as(TODD), 'recipes', 'r1')));
+});
+
+test('either member can delete a recipe, one already gone included, and nobody else can', async () => {
+  await stored('r1');
+  for (const db of [household.as(STRANGER), household.as(SMOKE), household.as(TODD, { verified: false }), household.signedOut()]) {
+    await assertFails(deleteDoc(doc(db, 'recipes', 'r1')));
+  }
+  await assertSucceeds(deleteDoc(doc(household.as(KATINA), 'recipes', 'r1')));
+  await assertSucceeds(deleteDoc(doc(household.as(TODD), 'recipes', 'r1')));
 });
 
 test('a change must leave a whole recipe with the day it was kept, and only a member may make it', async () => {

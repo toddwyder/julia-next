@@ -7,13 +7,14 @@ import { getRecipe, listRecipes, saveRecipe } from '../../lib/recipes';
 import { libraryFor } from '../../lib/test-household';
 import { fromStoredRecipe } from '../../lib/recipe-display';
 import { updateRecipe } from '../../lib/recipe-update';
+import { deleteRecipe } from '../../lib/recipe-delete';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
 import HouseholdShoppingProvider from '../shopping/household-shopping-provider';
 import { useHousehold } from './household-gate';
 import { RecipeSource, type RecipeLibrary } from './recipe-provider';
 
 // The test household (lib/test-household.ts) reads recipes of its own; firestore.rules refuses it
-// the household's. Reading is all it does with them here: it cannot keep or edit one.
+// the household's. Here it reads and deletes them: it cannot keep or edit one.
 async function readRecipes(db: Firestore, email: string | null) {
   const from = libraryFor(email).recipes;
   if (from === 'recipes') return listRecipes(db);
@@ -52,6 +53,15 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
         reportRecipeEvent(user, { action: 'save', outcome: 'ok' });
       } catch (thrown) {
         reportRecipeEvent(user, { action: 'save', outcome: 'failed', code: errorCode(thrown) });
+        throw thrown;
+      }
+    },
+    deleteRecipe: async id => {
+      try {
+        await deleteRecipe(db, id, libraryFor(user.email).recipes);
+        reportRecipeEvent(user, { action: 'delete', outcome: 'ok' });
+      } catch (thrown) {
+        reportRecipeEvent(user, { action: 'delete', outcome: 'failed', code: errorCode(thrown) });
         throw thrown;
       }
     },

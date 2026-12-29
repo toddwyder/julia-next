@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { keepPracticeRecipe, readPracticeRecipes } from '../../lib/practice-library';
 import { fromStoredRecipe } from '../../lib/recipe-display';
+import { deletePracticeRecipe } from '../../lib/recipe-delete';
 import type { Draft } from '../../lib/recipe-edit';
 import type { RecipeEvent } from '../../lib/recipe-events';
 import { updatePracticeRecipe } from '../../lib/recipe-update';
@@ -23,6 +24,8 @@ export type RecipeLibrary = {
   keepRecipe: (id: string, fields: Record<string, unknown>) => Promise<unknown>;
   /** Saves an edited recipe over the one kept under `id`. */
   updateRecipe: (id: string, opened: Draft, edited: Draft) => Promise<void>;
+  /** Removes the recipe kept under `id`. */
+  deleteRecipe: (id: string) => Promise<void>;
   /** What /api/recipe-import and /api/recipe-reading need to know who is asking. */
   importHeaders: () => Promise<Record<string, string>>;
   /** Tells the server what happened on a screen. A preview has nobody signed in to say it. */
@@ -50,6 +53,7 @@ export function PracticeRecipeProvider({ dataset, children }: { dataset: { id: s
       loadRecipe: async id => (await loadLibrary()).find(recipe => recipe.id === id) ?? null,
       keepRecipe: async (id, fields) => keepPracticeRecipe(window.localStorage, id, fields),
       updateRecipe: async (id, opened, edited) => updatePracticeRecipe(window.localStorage, id, opened, edited),
+      deleteRecipe: async id => deletePracticeRecipe(window.localStorage, id),
       importHeaders: async () => ({}),
       report: () => {},
     };
