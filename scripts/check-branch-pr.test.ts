@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { branchesWithoutOpenPullRequests } from './check-branch-pr.mjs';
+import { branchesWithoutOpenPullRequests, previewWarnings } from './check-branch-pr.ts';
 
 const repository = 'toddwyder/julia-next';
 
@@ -29,4 +29,19 @@ test('archive branches are kept on purpose and need no pull request, but look-al
 test('preview branches need no pull request, so one builder\'s preview never fails another\'s pull request', () => {
   const branches = [{ name: 'preview/x' }, { name: 'previews/y' }, { name: 'preview' }, { name: 'orphan' }];
   assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['orphan', 'preview', 'previews/y']);
+});
+
+test('a preview branch is warned about once its last commit is over 24 hours old', async () => {
+  const now = Date.parse('2026-12-29T12:00:00Z');
+  const dates: Record<string, string> = { a: '2026-12-28T11:00:00Z', b: '2026-12-28T13:00:00Z', c: '2026-12-01T00:00:00Z' };
+  const branches = [
+    { name: 'preview/old', commit: { sha: 'a' } },
+    { name: 'preview/fresh', commit: { sha: 'b' } },
+    { name: 'orphan', commit: { sha: 'c' } },
+    { name: 'preview/unreadable', commit: { sha: 'gone' } },
+  ];
+  const warnings = await previewWarnings(branches, async sha => dates[sha] ?? Promise.reject(new Error('404')), now);
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /^preview\/old has had no commit for 25 hours/);
+  assert.match(warnings[1], /^preview\/unreadable: its age could not be read \(404\)/);
 });

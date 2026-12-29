@@ -38,7 +38,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |
 | Source under `app/`, `lib/` and `scripts/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
-| Every working branch has an open pull request. | `scripts/check-branch-pr.mjs` |
+| Every working branch has an open pull request. Preview and archive branches need none; a preview branch over a day old is warned about. | `scripts/check-branch-pr.ts` |
 | Every pull request has a Proof section. | `scripts/check-proof.ts` |
 | Scripts and skills put scratch only where `pnpm clean-server` removes it. | `scripts/check-scratch-paths.test.ts` |
 | Workflow actions are pinned and set no literal Node version. | `scripts/renovate-config.test.mjs` |
