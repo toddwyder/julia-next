@@ -6,6 +6,7 @@ Cook on a phone from an existing recipe, one nonblank instruction line at a time
 
 - From a written recipe with at least one nonblank instruction line, Start cooking opens the first step or restores the last valid step.
 - Previous and Next travel in original line order without including blank or whitespace-only lines; the unavailable boundary button is disabled. A recipe without a step has no Start cooking control.
+- While cook mode is open the screen does not dim or lock, again after switching away and back; leaving cook mode lets it sleep. Driven by `tests/household/wake-lock.e2e.ts`.
 - Ingredients as written expands and collapses without moving the current step. Exit cooking restores the entire original recipe view.
 - A synthetic written recipe in the demonstration library uses the same Cook mode as an actual saved written recipe. It is clearly marked Synthetic and does not mount the household provider.
 
