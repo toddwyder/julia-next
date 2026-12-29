@@ -1012,7 +1012,8 @@ test('a clean removes what is finished with, and nothing open, unpushed, busy or
   const [old, current] = [f.session('old'), f.session('this-session')];
   const log = join(f.logs, 'events.ours.log');
   write(log);
-  const child = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setInterval(() => {}, 1000)'], { cwd: busy, stdio: ['ignore', 'pipe', 'ignore'] });
+  // With no environment: a session's name anywhere in it, a branch name included, keeps that session.
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setInterval(() => {}, 1000)'], { cwd: busy, env: {} as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => child.kill('SIGKILL'));
   await new Promise(ready => child.stdout.once('data', ready));
   age(f.base, 200);
