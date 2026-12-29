@@ -17,7 +17,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Vercel's free plan stops deployments for a day after 100, so `vercel.json` deploys only `main`, `temp-live-check` and branches whose name starts with the word preview and a slash. For a preview of a builder's work, push `HEAD` to a new branch named that way and delete the branch afterwards. `scripts/vercel-config.test.ts` guards this.
 - `pnpm triage` lists the production errors that need a builder and `pnpm triage --weekly` prints the owner's weekly note; `scripts/triage-handled.ts` holds the failures that do not count. A pull request that fixes a listed error carries its `Triage: <key>` line in the description, or the error is handed out again.
 - `pnpm vercel-cap` warns before Vercel's free daily deployment limit: exit 0 is fine, 3 is getting close, 4 is nearly full so stop pushing to builder branches, and 2 means Vercel could not be read.
-- A card closes only with `pnpm close-card JUL-n`, after its merge; put that sentence in every builder brief, with "Show it working on the real surface and fill in the Proof section before the pull request." (`scripts/check-agent-brief.ts` refuses a brief without it). `scripts/close-card.ts` says the rest.
+- A card closes only with `pnpm close-card JUL-n`, after its merge; put that sentence in every builder brief, with "Show it working on the real surface and fill in the Proof section before the pull request." and "It reports its failures, proven in `pnpm observe`." (`scripts/check-agent-brief.ts` refuses a brief without them). `scripts/close-card.ts` says the rest.
 - `pnpm smoke` signs in to the live site as the test household, never the real one, empties its data but two seed recipes, and screenshots its shopping list and recipes; `pnpm smoke --setup` writes the seed again and `scripts/smoke.ts` says how.
 - `pnpm repeat-e2e` runs browser tests again and again, one run at a time, and counts which fail only sometimes; `scripts/repeat-e2e.ts` says when and how.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
@@ -40,6 +40,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Source under `app/`, `lib/` and `scripts/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
 | Every working branch has an open pull request. Preview and archive branches need none; a preview branch over a day old is warned about. | `scripts/check-branch-pr.ts` |
 | Every pull request has a Proof section. | `scripts/check-proof.ts` |
+| Every API route, page and catch reports its failures. | `scripts/check-failure-reporting.ts` |
 | Scripts and skills put scratch only where `pnpm clean-server` removes it. | `scripts/check-scratch-paths.test.ts` |
 | Workflow actions are pinned and set no literal Node version. | `scripts/renovate-config.test.mjs` |
 

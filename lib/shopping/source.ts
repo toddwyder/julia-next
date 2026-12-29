@@ -28,7 +28,7 @@ export const isStapleRecord = (value: unknown): value is Staple => {
 export const oldestStapleFirst = (staples: Staple[]) => [...staples].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
 /** What of the list can fail, as /api/recipe-events names it. */
-export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle' | 'shopping-aisle-order' | 'keep-sync';
+export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle' | 'shopping-aisle-order' | 'keep-sync' | 'screen';
 
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows

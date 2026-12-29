@@ -68,12 +68,13 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     try {
       if (removed) window.sessionStorage.setItem(TURNED_AWAY_KEY, removed.email ?? '');
     } catch {
+      // unreported: only decides whether to reload at once
       noticeKept = false;
     }
     try {
       window.localStorage.removeItem(MEMBER_KEY);
     } catch {
-      // The copy it would let in is removed below.
+      // unreported: the copy it would let in is removed below
     }
     const { auth } = household();
     const user = auth.currentUser;
@@ -84,6 +85,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       if (user) reportRecipeEvent(user, { action: 'sign-out', outcome: 'failed', code: errorCode(thrown) });
     };
     await signOut(auth).catch(failed);
+    // unreported: the failure is told on the next line
     const left = await forgetDevice().catch(thrown => thrown);
     if (left) failed(left);
     forgotten.current = true;
@@ -205,6 +207,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     try {
       await signInWithPopup(household().auth, new GoogleAuthProvider());
     } catch {
+      // unreported: nobody is signed in yet, and only a signed-in browser can report
       signingIn.current = false;
       setState({ status: 'signed-out', error: 'Sign-in did not finish. Try again.' });
     }
@@ -216,6 +219,7 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     try {
       await signInWithEmailAndPassword(household().auth, email, password);
     } catch {
+      // unreported: nobody is signed in yet, and only a signed-in browser can report
       signingIn.current = false;
       setState({ status: 'signed-out', error: 'Sign-in did not finish. Try again.' });
     }

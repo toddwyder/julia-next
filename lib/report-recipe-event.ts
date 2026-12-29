@@ -29,7 +29,14 @@ function keep(reports: { id: string; event: Report }[]) {
 // The token is asked for at once, so a signOut right after still gets reported.
 function send(user: Reporter, event: Report, id?: string) {
   if (id) sending.add(id);
-  user.getIdToken()
+  // A sign-in that throws at once is a failed send like any other: this is also called from listeners.
+  let asked: Promise<string>;
+  try {
+    asked = user.getIdToken();
+  } catch (thrown) {
+    asked = Promise.reject(thrown);
+  }
+  asked
     .then(token => fetch('/api/recipe-events', {
       method: 'POST',
       keepalive: true,
@@ -42,17 +49,30 @@ function send(user: Reporter, event: Report, id?: string) {
     .finally(() => { if (id) sending.delete(id); });
 }
 
-/** Returns nothing so no caller can make the screen wait on reporting. */
-export function reportRecipeEvent(user: Reporter, event: Report) {
-  if (event.outcome !== 'failed') {
-    // A failure is kept below. Anything else made with no connection waits here for it.
-    if (navigator.onLine) send(user, event);
-    else window.addEventListener('online', () => send(user, event), { once: true });
-    return;
+// A page served without HTTPS has no `crypto.randomUUID`. The id only tells held reports apart.
+function reportId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   }
-  const id = crypto.randomUUID();
-  keep([...held(), { id, event }]);
-  send(user, event, id);
+}
+
+/** Returns nothing so no caller can make the screen wait on reporting, and never throws into one. */
+export function reportRecipeEvent(user: Reporter, event: Report) {
+  try {
+    if (event.outcome !== 'failed') {
+      // A failure is kept below. Anything else made with no connection waits here for it.
+      if (navigator.onLine) send(user, event);
+      else window.addEventListener('online', () => send(user, event), { once: true });
+      return;
+    }
+    const id = reportId();
+    keep([...held(), { id, event }]);
+    send(user, event, id);
+  } catch {
+    // There is nowhere to report that reporting failed.
+  }
 }
 
 /** Tries again with the failures the server does not have yet. */

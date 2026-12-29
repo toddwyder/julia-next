@@ -13,6 +13,10 @@
      - /full/path/shot.png https://julia-next-hazel.vercel.app/page <commit the live site was serving>
      - /full/path/observe.txt   (saved `pnpm observe` output) -->
 
+### Failures reported
+<!-- It reports its failures, proven in `pnpm observe`: what can fail, which event reports it, and
+     the line `pnpm observe` showed when you made it fail. -->
+
 ### Why this proves it is done
 <!-- The card's sentence, and why this evidence shows it. -->
 

@@ -22,6 +22,7 @@ export default function AisleOrderEditor({ order, save }: { order: AisleOrder; s
   /** Sends without waiting: with no signal the promise settles only once there is one. */
   function keep(next: AisleOrder) {
     setFailed(false);
+    // unreported: the shopping source reports a refused write
     save(next).catch(() => setFailed(true));
   }
 

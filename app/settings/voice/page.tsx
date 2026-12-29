@@ -5,7 +5,9 @@ import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 
 import { readReturn, SIGN_IN, SIGN_IN_FILE, signInFile } from '../../../lib/keep-sign-in';
 import { isKeepStatus, type KeepStatus } from '../../../lib/shopping/keep';
+import { errorCode } from '../../../lib/report-recipe-event';
 import { useHousehold } from '../../recipes/household-gate';
+import { useRecipeSource } from '../../recipes/recipe-provider';
 import styles from '../../recipes/recipes.module.css';
 
 /** The number of the file downloaded here: only its sign-in is taken, so no link can hand one in. */
@@ -20,13 +22,15 @@ export default function VoiceAddingPage() {
   const [sentAt, setSentAt] = useState('');
   const [problem, setProblem] = useState('');
   const [slow, setSlow] = useState(false);
+  const { report } = useRecipeSource();
+  const failed = (thrown: unknown) => report({ action: 'keep-sync', outcome: 'failed', code: errorCode(thrown) });
 
   useEffect(() => {
     if (!household) return;
     return onSnapshot(doc(household.db, 'keepSync', 'status'), snapshot => {
       const data = snapshot.data();
       setStatus(isKeepStatus(data) ? data : null);
-    }, () => {});
+    }, failed);
   }, [household]);
 
   useEffect(() => {
@@ -41,7 +45,10 @@ export default function VoiceAddingPage() {
     const now = new Date().toISOString();
     setSentAt(now);
     setDoc(doc(household.db, SIGN_IN), { code: back.code, email: household.user.email, sentAt: now })
-      .catch(() => setProblem('Julia could not save the sign-in. Download the file and try again.'));
+      .catch(thrown => {
+        failed(thrown);
+        setProblem('Julia could not save the sign-in. Download the file and try again.');
+      });
   }, [household]);
 
   useEffect(() => {

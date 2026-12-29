@@ -32,3 +32,19 @@ test('a report made with no connection is held, and sent once when it comes back
   browser.dispatchEvent(new Event('online'));
   assert.equal(asked, 1);
 });
+
+test('a reporter that cannot make an id, or keep or send a report, still throws nothing', t => {
+  const before = [Object.getOwnPropertyDescriptor(globalThis, 'window'), Object.getOwnPropertyDescriptor(globalThis, 'navigator')];
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  t.after(() => ['window', 'navigator'].forEach((name, index) => {
+    if (before[index]) Object.defineProperty(globalThis, name, before[index]);
+    else Reflect.deleteProperty(globalThis, name);
+  }));
+  // A page served without HTTPS has no `crypto.randomUUID`.
+  t.mock.method(crypto, 'randomUUID', () => { throw new TypeError('crypto.randomUUID is not a function'); });
+  let asked = 0;
+  reportRecipeEvent({ getIdToken: () => { asked += 1; return new Promise<string>(() => {}); } }, { action: 'reading', outcome: 'failed' });
+  assert.equal(asked, 1);
+  assert.doesNotThrow(() => reportRecipeEvent({ getIdToken: () => { throw new Error('signed out'); } }, { action: 'reading', outcome: 'failed' }));
+});

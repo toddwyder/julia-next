@@ -94,6 +94,7 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
     if (!source) return;
     for (const item of chosen.flatMap(line => line.items)) {
       // Not waited for: with no signal a write settles much later.
+      // unreported: the shopping source reports a refused write
       source.add(item).catch(() => setRefused(true));
     }
     setAdded(chosen.length);
