@@ -7,10 +7,10 @@ export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'fai
 type Options = any;
 
 // What the browser may report about sign-in, saving, importing, the browser button, the move, the
-// shopping list, voice adding and holding the screen awake. Nothing else is accepted, so no recipe text, item name or email address can reach
+// shopping list, voice adding, holding the screen awake and cook mode's voice control. Nothing else is accepted, so no recipe text, item name or email address can reach
 // Sentry or Axiom.
 const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'delete', 'import', 'move', 'clip',
-  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'keep-sync', 'keep-import', 'wake-lock']);
+  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'keep-sync', 'keep-import', 'wake-lock', 'voice']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
 export function parseRecipeEvent(body: unknown): RecipeEvent | null {

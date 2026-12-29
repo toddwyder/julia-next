@@ -17,6 +17,8 @@ import AddToList from './add-to-list';
 import DeleteRecipe from './delete-recipe';
 import ServingsControl from './servings-control';
 import UnitsControl from './units-control';
+import VoiceControl from './voice-control';
+import type { VoiceCommand } from '../../lib/voice-commands';
 import styles from './recipes.module.css';
 
 type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
@@ -187,6 +189,12 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   }
   const currentIndex = Math.max(0, steps.findIndex(s => s.id === lastStep));
   const currentStep = steps[currentIndex];
+  function moveBySpeech(command: VoiceCommand) {
+    const step = steps[currentIndex + (command === 'next' ? 1 : -1)];
+    if (!step) return command === 'next' ? 'This is the last step.' : 'This is the first step.';
+    moveTo(step.id);
+    return null;
+  }
   // The pan, the oven and the clock stay as they are, and the screen says so where the recipe names them.
   const shownWords = cooking ? currentStep?.instruction ?? '' : [...steps.map(step => step.instruction), written?.ingredients ?? ''].join('\n');
   const unchanged = unchangedNote(shownWords, factor);
@@ -235,6 +243,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <button type="button" disabled={currentIndex <= 0} onClick={() => moveTo(steps[currentIndex - 1].id)}>Previous</button>
           <button type="button" disabled={currentIndex === steps.length - 1} onClick={() => moveTo(steps[currentIndex + 1].id)}>Next</button>
           <button type="button" onClick={exitCooking}>Exit cooking</button>
+          <VoiceControl move={moveBySpeech} failed={code => report({ action: 'voice', outcome: 'failed', code })} />
         </div> : null}
         {cooking && changed ? <p className={styles.scaleNote}>{factor === 1 ? null : `Amounts are scaled: ${made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}. `}{system === 'written' ? null : `Amounts are in ${system} units. `}{aside}</p> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">
