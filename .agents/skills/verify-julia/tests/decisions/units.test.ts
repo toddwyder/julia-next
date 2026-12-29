@@ -17,9 +17,16 @@ test('Ounces and pounds become exact whole grams.', () => {
     ['28 g yeast', '454 g beef', '567 g flour', '1 (397 g) can tomatoes']);
 });
 
-test('A cup of an ingredient is said in grams only where the recipe gives the weight too.', () => {
-  assert.deepEqual(['1 cup flour', '1 cup (120 g) flour', '1 cup (4.5 oz) flour'].map(line => metric(line)),
-    ['237 ml flour', '120 g flour', '128 g flour']);
+test('In Metric a cup or spoon of an ingredient Julia is sure of is said as an estimate, "about 120 g"; the recipe\'s own weight always wins; unsure ones stay in ml.', () => {
+  assert.deepEqual(['1 cup flour', '1 cup (120 g) flour', '1 cup (4.5 oz) flour', '1 cup oil'].map(line => scaleLine(line, 1, 'metric', true)),
+    ['about 125 g flour', '120 g flour', '128 g flour', '237 ml oil']);
+  // Doubled, in the recipe and in cook mode, with cups, millilitres and grams on one line.
+  const line = '1 cup flour (240 ml / 120 g)';
+  assert.equal(scaleLine(line, 2, 'metric', true), '240 g flour');
+  const instruction = 'Add the flour.';
+  const reading = { version: 1 as const, ingredients: [{ id: 'i', line: 0, quantity: 1, unit: 'cup', name: 'flour', notes: null }], steps: [{ line: 0, uses: [{ ingredientId: 'i', share: 1 }] }] };
+  const { pieces } = scaledCookStep({ ingredients: line, steps: instruction, reading }, { id: 'written-0', instruction }, 2, 'metric');
+  assert.deepEqual(pieces.flatMap(piece => piece.amount ?? []), ['240 g']);
 });
 
 test('Things that are counted, such as 2 cloves and 3 slices, stay as they are.', () => {
