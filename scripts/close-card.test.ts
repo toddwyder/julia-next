@@ -100,6 +100,9 @@ test('a Julia product card closes only after the UAT steps and then a pass from 
     [[steps], /Missing: a comment from Todd saying "UAT passed"/],
     [[said('UAT passed', 1), steps], /from Todd saying "UAT passed"/],
     [[steps, said('UAT passed', 3, 'someone-else')], /from Todd saying "UAT passed"/],
+    // The "Julia controller" app writes as itself.
+    [[steps, said('UAT passed', 3, 'julia-controller-app')], /from Todd saying "UAT passed"/],
+    [[steps, { ...said('UAT passed', 3), userId: null }], /from Todd saying "UAT passed"/],
     [[steps, said('UAT passed', 3), said('## UAT steps\nAgain, after the fix.', 4)], /from Todd saying "UAT passed"/],
   ] as const) {
     const refused = await close([...comments]);

@@ -16,15 +16,16 @@
 // review, a "## Design review" comment with its result is needed too.
 //
 // Exit 0: proven (and closed, unless --check). 1: refused. 2: could not check or could not write.
-// Linear is reached with LINEAR_API_KEY, or the 1Password item "Julia Linear".
+// `scripts/linear-access.ts` says how Linear is reached.
 import { execFile, execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { linearAuthorization } from './linear-access.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
-import { onePassword, secrets } from './observe-read.ts';
+import { secrets } from './observe-read.ts';
 import { commented, fixPushes, parseProof, reviewProblems, type Comment, type Commit, type Proof, type Push } from './proof-plan.ts';
 import { uatProblems, type CardComment } from './uat-plan.ts';
 
@@ -181,13 +182,10 @@ async function deployed(commit: string, merge: string) {
 }
 
 export async function linearClient(): Promise<Linear> {
-  const key = process.env.LINEAR_API_KEY || await onePassword('Julia Linear', 'LINEAR_API_KEY').catch(() => {
-    throw new Error('no LINEAR_API_KEY, and 1Password has no "Julia Linear" item');
-  });
-  secrets.push(key);
+  const authorization = await linearAuthorization();
   const ask = async (query: string, variables: Record<string, unknown>) => {
     const response = await fetch('https://api.linear.app/graphql', {
-      method: 'POST', headers: { Authorization: key, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(30_000),
     });
     const answer = await response.json() as { data: any; errors?: unknown };

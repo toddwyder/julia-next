@@ -3,7 +3,7 @@
 //   WAITING ON TODD  the steps are over 24 hours old with no "UAT passed" from Todd
 //
 // Exit 0: nothing is due. 1: a card has no steps. 3: only reminders. 2: Linear could not be read.
-// Linear is reached as `scripts/close-card.ts` reaches it.
+// `scripts/linear-access.ts` says how Linear is reached.
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
