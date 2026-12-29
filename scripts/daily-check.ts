@@ -12,15 +12,13 @@
 //   4  skipped, nothing was made: `pnpm vercel-cap` says the deployment limit is nearly full
 //
 // It deletes what `live-check` makes, and the screenshots of the links that passed. Those of a
-// failed link stay, at the path the report names. The one secret it reads is the reader service's
-// key, and only to tell whether a failed link's page is gone.
+// failed link stay, at the path the report names. It reads no secret itself.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { afterCap, EXIT, isDead, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
-import { onePassword } from './observe-read.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -54,7 +52,7 @@ async function main(): Promise<Exit> {
 
   await mkdir(dirname(reportFile), { recursive: true });
   await rm(reportFile, { force: true });
-  await run(['scripts/live-check.ts', '--report', reportFile, ...LINKS.map(link => link.url)]);
+  await run(['scripts/live-check.ts', '--report', reportFile, ...LINKS]);
   const report = await readFile(reportFile, 'utf8').then(text => JSON.parse(text) as RunReport, () => null);
   await rm(reportFile, { force: true });
 
@@ -66,9 +64,9 @@ async function main(): Promise<Exit> {
   if (first) await rmdir(dirname(first.shots)).catch(() => {});
 
   const dead = new Set<string>();
-  const failed = (report?.journeys ?? []).filter(journey => journey.failure !== null);
-  const readerKey = failed.length ? await onePassword('Jina', 'credential').catch(() => null) : null;
-  for (const { link } of failed) if (await isDead(link, readerKey)) dead.add(link);
+  for (const { link, failure } of report?.journeys ?? []) {
+    if (failure !== null && await isDead(link)) dead.add(link);
+  }
 
   const { lines, exit } = summarize(LINKS, report, dead);
   console.log(`\nDaily check\n${lines.join('\n')}`);

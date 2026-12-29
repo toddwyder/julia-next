@@ -1,7 +1,23 @@
+import { pluralizeName } from '../recipe-reading/pluralize.js';
+import { scaleAmount } from '../scale.ts';
+import { unitOf } from '../units.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
 
-/** One thing to buy. firestore.rules holds the household's list to the same shape. */
-export type ShoppingItem = { id: string; name: string; aisle: AisleId; done: boolean; createdAt: string };
+/**
+ * One thing to buy. firestore.rules holds the household's list to the same shape.
+ *
+ * An item from a recipe says which one (`recipeId`, `recipe`) and the `amount` the recipe screen
+ * showed at the chosen size. `quantity` and `unit` are there when Julia knows the amount as a
+ * number (0 where the recipe gives none; unit '' for things counted), and only such items are
+ * ever combined. Each recipe adds items of its own, so nothing already on the list is rewritten.
+ */
+export type ShoppingItem = {
+  id: string; name: string; aisle: AisleId; done: boolean; createdAt: string;
+  recipeId?: string; recipe?: string; amount?: string; quantity?: number; unit?: string;
+};
+
+/** One row of a list: one item, or several that are said as one. */
+export type Line = { key: string; name: string; aisle: AisleId; done: boolean; amount: string; items: ShoppingItem[] };
 
 export const MAX_NAME = 200;
 
@@ -20,21 +36,78 @@ export function isShoppingItem(value: unknown): value is ShoppingItem {
     && typeof item.name === 'string' && item.name.trim() !== ''
     && AISLE_IDS.has(item.aisle as string)
     && typeof item.done === 'boolean'
-    && typeof item.createdAt === 'string';
+    && typeof item.createdAt === 'string'
+    && [item.recipeId, item.recipe, item.amount, item.unit].every(value => value === undefined || typeof value === 'string')
+    && (item.quantity === undefined || typeof item.quantity === 'number' && item.quantity >= 0);
 }
 
 const oldestFirst = (a: ShoppingItem, b: ShoppingItem) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
+const singular = (word: string) => word
+  .replace(/ies$/, 'y')
+  .replace(/(ch|sh|ss|x|o)es$/, '$1')
+  .replace(/([^su])s$/, '$1');
+
+/** A name as it is compared: case, spacing and a plural ending do not matter. */
+export function sameName(name: string): string {
+  const words = name.toLowerCase().trim().split(/\s+/);
+  words[words.length - 1] = singular(words[words.length - 1]);
+  return words.join(' ');
+}
+
+/** What an item can be added up with, or null when it stays on its own. */
+function combinesAs(item: ShoppingItem): string | null {
+  const { recipeId, quantity, unit } = item;
+  if (recipeId === undefined || quantity === undefined || unit === undefined) return null;
+  const measure = unitOf(unit);
+  const fits = quantity === 0 ? 'no amount' : measure ? measure.kind : `count ${singular(unit.toLowerCase())}`;
+  return `${sameName(item.name)}|${fits}`;
+}
+
+/** The amounts of items that combine, said once, in the first one's unit. */
+function total(items: ShoppingItem[]): string {
+  const [first] = items;
+  if (!first.quantity) return '';
+  const measure = unitOf(first.unit);
+  const sum = items.reduce((sum, item) => sum + item.quantity! * (unitOf(item.unit)?.size ?? 1), 0);
+  if (measure?.of === 'metric') return `${Math.round(sum).toLocaleString('en')} ${measure.kind === 'volume' ? 'ml' : 'g'}`;
+  return scaleAmount(sum / (measure?.size ?? 1), first.unit!, 1).text;
+}
+
+function lineOf(key: string, items: ShoppingItem[]): Line {
+  const [first] = items;
+  const { aisle, done } = first;
+  if (items.length === 1) return { key, name: first.name, aisle, done, amount: first.amount ?? '', items };
+  const counted = first.unit === '' && items.reduce((sum, item) => sum + item.quantity!, 0) > 1;
+  return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount: total(items), items };
+}
+
+/**
+ * The items as rows, oldest first. Recipe items of one name are one row where their units fit
+ * (volumes, weights, the same counted word, or no amount at all) and separate rows where not.
+ */
+export function combine(items: ShoppingItem[]): Line[] {
+  const rows = new Map<string, ShoppingItem[]>();
+  for (const item of [...items].sort(oldestFirst)) {
+    const as = combinesAs(item);
+    const key = as === null ? item.id : `${item.done ? 'done' : 'open'}|${as}`;
+    rows.set(key, [...rows.get(key) ?? [], item]);
+  }
+  return [...rows].map(([key, held]) => lineOf(key, held));
+}
+
+/** The recipes a row came from, each with its own amount. */
+export const sourcesOf = (items: ShoppingItem[]) => items.flatMap(item => (item.recipe === undefined ? [] : [{ id: item.id, recipe: item.recipe, amount: item.amount ?? '' }]));
 
 /**
  * The list as the screen shows it: each aisle that has something, in store order, then what is
  * done. An item in `lingering` was just ticked here and stays in its aisle while it can be undone.
  */
-export function groupList(items: ShoppingItem[], lingering: ReadonlySet<string>) {
-  const sorted = [...items].sort(oldestFirst);
+export function groupList(items: ShoppingItem[], lingering: ReadonlySet<string>, aisleOf = (item: ShoppingItem): AisleId => item.aisle) {
   const inAisle = (item: ShoppingItem) => !item.done || lingering.has(item.id);
   return {
-    aisles: AISLES.map(({ id, label }) => ({ id, label, items: sorted.filter(item => item.aisle === id && inAisle(item)) }))
-      .filter(aisle => aisle.items.length),
-    done: sorted.filter(item => !inAisle(item)),
+    aisles: AISLES.map(({ id, label }) => ({ id, label, lines: combine(items.filter(item => aisleOf(item) === id && inAisle(item))) }))
+      .filter(aisle => aisle.lines.length),
+    done: combine(items.filter(item => !inAisle(item))),
   };
 }

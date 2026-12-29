@@ -2,16 +2,14 @@
 // run ends with, and the report.
 import type { RunReport } from './live-check-plan.ts';
 
-export type Link = { url: string; refusesJulia: boolean };
-
-// A site that refuses Julia is read through the other sources in `lib/other-sources.ts`.
-export const LINKS: readonly Link[] = [
-  { url: 'https://www.recipetineats.com/chicken-fajitas/', refusesJulia: false },
-  { url: 'https://www.budgetbytes.com/creamy-tomato-and-spinach-pasta/', refusesJulia: false },
-  { url: 'https://www.bbcgoodfood.com/recipes/best-spaghetti-bolognese-recipe', refusesJulia: false },
-  { url: 'https://www.kingarthurbaking.com/recipes/banana-bread-recipe', refusesJulia: false },
-  { url: 'https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/', refusesJulia: true },
-  { url: 'https://www.seriouseats.com/the-food-lab-best-chocolate-chip-cookie-recipe', refusesJulia: true },
+// Sites that answer Julia herself; a site that blocks her is brought in with the bookmark button.
+export const LINKS: readonly string[] = [
+  'https://www.recipetineats.com/chicken-fajitas/',
+  'https://www.budgetbytes.com/creamy-tomato-and-spinach-pasta/',
+  'https://www.bbcgoodfood.com/recipes/best-spaghetti-bolognese-recipe',
+  'https://www.kingarthurbaking.com/recipes/banana-bread-recipe',
+  'https://cooking.nytimes.com/recipes/1015819-chocolate-chip-cookies',
+  'https://www.bonappetit.com/recipe/bas-best-chocolate-chip-cookies',
 ];
 
 export const EXIT = { passed: 0, failed: 1, couldNotRun: 2, notCleanedUp: 3, skipped: 4 } as const;
@@ -26,27 +24,19 @@ export function afterCap(code: number | null): { run: true } | { run: false; exi
 
 const firstLine = (text: string) => text.split('\n')[0];
 
-/**
- * Whether there is no page at `url`. A site that refuses robots answers 403 for a page that is
- * not there too, so the reader service is asked what the site told it.
- */
-export async function isDead(url: string, readerKey: string | null, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  const gone = (status: number) => status === 404 || status === 410;
+/** Whether there is no page at `url`. A site that answers 403 is not counted as dead. */
+export async function isDead(url: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
   try {
-    const direct = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
-    await direct.body?.cancel();
-    if (direct.ok) return false;
-    if (gone(direct.status)) return true;
-    if (!readerKey) return false;
-    const read = await fetchImpl(`https://r.jina.ai/${url}`, { headers: { Authorization: `Bearer ${readerKey}` }, signal: AbortSignal.timeout(60_000) });
-    return /^Warning: Target URL returned error (404|410)\b/m.test(await read.text());
+    const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+    await response.body?.cancel();
+    return response.status === 404 || response.status === 410;
   } catch {
     return false;
   }
 }
 
 /** `run` is null when live-check ended without writing what happened. */
-export function summarize(links: readonly Link[], run: RunReport | null, dead: ReadonlySet<string> = new Set()): { lines: string[]; exit: Exit } {
+export function summarize(links: readonly string[], run: RunReport | null, dead: ReadonlySet<string> = new Set()): { lines: string[]; exit: Exit } {
   if (!run) {
     return {
       lines: ['Could not run: live-check ended without a report; its output above says why.', 'If it was killed, run: pnpm live-check --cleanup'],
@@ -56,20 +46,19 @@ export function summarize(links: readonly Link[], run: RunReport | null, dead: R
   const lines: string[] = [];
   let failed = 0;
   let unchecked = 0;
-  for (const { url, refusesJulia } of links) {
+  for (const url of links) {
     const journey = run.journeys.find(one => one.link === url);
-    const note = refusesJulia ? ' (a site that refuses Julia)' : '';
     if (journey?.failure != null && dead.has(url)) {
       unchecked += 1;
-      lines.push(`LINK DEAD  ${url}${note}`, '        link is dead, replace it in scripts/daily-check-plan.ts (inconclusive, not a failure of Julia)');
+      lines.push(`LINK DEAD  ${url}`, '        link is dead, replace it in scripts/daily-check-plan.ts (inconclusive, not a failure of Julia)');
     } else if (!journey) {
       unchecked += 1;
-      lines.push(`NOT CHECKED  ${url}${note}`);
+      lines.push(`NOT CHECKED  ${url}`);
     } else if (journey.failure !== null) {
       failed += 1;
-      lines.push(`FAILED  ${url}${note}`, `        why: ${firstLine(journey.failure)}`, `        screenshots: ${journey.shots}`);
+      lines.push(`FAILED  ${url}`, `        why: ${firstLine(journey.failure)}`, `        screenshots: ${journey.shots}`);
     } else {
-      lines.push(`PASSED  ${url}${note}`, ...(journey.from ? [`        ${journey.from}`] : []));
+      lines.push(`PASSED  ${url}`, ...(journey.from ? [`        ${journey.from}`] : []));
     }
   }
   lines.push('', `${links.length - failed - unchecked} of ${links.length} links passed, ${failed} failed, ${unchecked} not checked.`);

@@ -1,8 +1,9 @@
 // `pnpm smoke` signs in to the live site as the test household (lib/test-household.ts), empties
-// that household's data, checks that the real household refuses it, and screenshots its shopping
-// list. Google blocks automated browsers, so this is how an agent gets a signed-in session.
+// that household's data but the seed (scripts/smoke-seed.ts), checks that the real household refuses
+// it, and screenshots its shopping list and recipes. Google blocks automated browsers, so this is how an agent gets a signed-in session.
 //   pnpm smoke --setup   once, after the rules are deployed: password sign-in on, the account and
-//                        its member list made or reset, the test data emptied
+//                        its member list made or reset, the test data emptied, the two
+//                        seed recipes and the salt staple written afresh
 //   pnpm smoke           each run; JULIA_VERIFY_URL names another address
 //
 // --setup makes the password at random and keeps it in ~/.local/state/julia-secrets/test-household,
@@ -18,6 +19,7 @@ import { join } from 'node:path';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
+import { firestoreFields, SEED_RECIPES, SEED_STAPLES } from './smoke-seed.ts';
 
 const LIVE = 'https://julia-next-hazel.vercel.app';
 const PROJECT = FIREBASE_WEB_CONFIG!.projectId;
@@ -59,7 +61,10 @@ async function password(make: boolean): Promise<string> {
   return secret;
 }
 
-/** Makes or resets the test account and its member list, with the project owner's session. */
+/** What --setup writes and no run deletes. */
+const SEED: Record<string, { id: string }[]> = { testRecipes: SEED_RECIPES, testStaples: SEED_STAPLES };
+
+/** Makes or resets the test account, its member list and its seed, with the project owner's session. */
 async function setup(secret: string) {
   let token = 'owner';
   if (!EMULATED) {
@@ -80,6 +85,11 @@ async function setup(secret: string) {
   console.log(`test account: ${found ? 'password reset' : 'created'}`);
   await admin(`${DOCUMENTS}/testHousehold/members`, 'PATCH', { fields: { emails: { arrayValue: { values: [{ stringValue: TEST_EMAIL }] } } } });
   console.log('test household list: written');
+  for (const [collection, documents] of Object.entries(SEED)) {
+    // With no field mask a PATCH replaces the whole document, or makes it.
+    for (const document of documents) await admin(`${DOCUMENTS}/${collection}/${document.id}`, 'PATCH', { fields: firestoreFields(document) });
+    console.log(`seeded ${collection}: ${documents.length} written`);
+  }
 }
 
 type Session = { idToken: string; refreshToken: string; localId: string };
@@ -95,12 +105,13 @@ async function empty({ idToken: token }: Session) {
   const { status, answer } = await call(`${DOCUMENTS}/testHousehold/members`, { token });
   const listed = answer.fields?.emails?.arrayValue?.values?.map((value: { stringValue?: string }) => value.stringValue);
   if (status !== 200 || listed?.join() !== TEST_EMAIL) throw new Error(`this is not the test household (its list answered ${status}); are the rules deployed?`);
-  for (const collection of ['testShopping', 'testRecipes']) {
+  for (const collection of ['testShopping', 'testStaples', 'testAisles', 'testRecipes']) {
     let removed = 0;
     for (;;) {
       const page = await call(`${DOCUMENTS}/${collection}?pageSize=300`, { token });
       if (page.status !== 200) throw new Error(`reading ${collection} answered ${page.status}; are the rules deployed?`);
-      const documents: { name: string }[] = page.answer.documents ?? [];
+      const kept = new Set(SEED[collection]?.map(document => document.id));
+      const documents = ((page.answer.documents ?? []) as { name: string }[]).filter(({ name }) => !kept.has(name.split('/').at(-1)!));
       if (!documents.length) break;
       for (const { name } of documents) {
         if (!new RegExp(`^projects/${PROJECT}/databases/\\(default\\)/documents/${collection}/[^/]+$`).test(name)) throw new Error(`refusing to delete ${name}`);
@@ -115,7 +126,7 @@ async function empty({ idToken: token }: Session) {
 
 /** A real attempt on the real household's data, which has to be refused. */
 async function wall({ idToken: token }: Session) {
-  for (const path of ['household/members', 'recipes?pageSize=1', 'shopping?pageSize=1']) {
+  for (const path of ['household/members', 'recipes?pageSize=1', 'shopping?pageSize=1', 'staples?pageSize=1', 'aisles?pageSize=1']) {
     const { status, answer } = await call(`${DOCUMENTS}/${path}`, { token });
     console.log(`real household, GET ${path.split('?')[0]} as ${TEST_EMAIL}: ${status} ${answer.error?.status ?? ''}`);
     if (status !== 403) throw new Error('the real household did not refuse the test account');
@@ -163,6 +174,13 @@ async function look(session: Session) {
     await page.getByText('Nothing on the list yet.').waitFor();
     await page.screenshot({ path: join(shots, 'shopping.png'), fullPage: true });
     console.log(`${page.url()} signed in as ${TEST_EMAIL}, the list is empty`);
+    await page.goto(`${base}/recipes`);
+    for (const { title } of SEED_RECIPES) {
+      await page.getByRole('link', { name: title }).waitFor()
+        .catch(() => { throw new Error(`"${title}" is not listed; run: pnpm smoke --setup`); });
+    }
+    await page.screenshot({ path: join(shots, 'recipes.png'), fullPage: true });
+    console.log(`${page.url()} lists ${SEED_RECIPES.map(recipe => recipe.title).join(' and ')}`);
     console.log(`screenshots: ${shots}`);
   } finally {
     await browser.close();

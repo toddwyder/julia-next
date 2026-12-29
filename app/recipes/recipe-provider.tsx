@@ -8,6 +8,7 @@ import { fromStoredRecipe } from '../../lib/recipe-display';
 import type { Draft } from '../../lib/recipe-edit';
 import type { RecipeEvent } from '../../lib/recipe-events';
 import { updatePracticeRecipe } from '../../lib/recipe-update';
+import { PracticeShoppingProvider } from '../shopping/shopping-provider';
 import type { LibraryRead, LibraryRecipe } from './library-read';
 import styles from './recipes.module.css';
 
@@ -55,14 +56,14 @@ export function PracticeRecipeProvider({ dataset, children }: { dataset: { id: s
   }, [dataset]);
   return (
     <RecipeSource.Provider value={source}>
-      {pathname === '/recipes/new' ? (
+      <PracticeShoppingProvider>{pathname === '/recipes/new' ? (
         <main className={styles.apothecaryPage}>
           <h1 className={styles.displayHeading}>Preview only</h1>
           <p>Writing a recipe by hand works in the household library, not in this preview. Import works here, and keeps recipes in this browser only.</p>
           <p><Link href="/recipes/import">Import a recipe</Link></p>
           <Link href="/recipes">Back to the Library</Link>
         </main>
-      ) : children}
+      ) : children}</PracticeShoppingProvider>
     </RecipeSource.Provider>
   );
 }

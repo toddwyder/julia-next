@@ -3,8 +3,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import KeepOffline from '../keep-offline';
 import { newRecipeId as newId } from '../../lib/recipe-record.js';
-import { groupList, MAX_NAME, newItem, type ShoppingItem } from '../../lib/shopping/list';
+import { AISLES, type AisleId } from '../../lib/shopping/aisles';
+import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
+import { combine, groupList, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
+import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
+import Sources from './sources';
+import { useSwipe } from './swipe';
 import { useShoppingSource } from './shopping-provider';
+import type { ShoppingSource } from '../../lib/shopping/source';
 import styles from './shopping.module.css';
 
 const UNDO_MILLISECONDS = 2500;
@@ -32,18 +38,53 @@ function useNoSignal(stale: boolean) {
   return offline || unconfirmed;
 }
 
+/** Says when what was said to Google may be missing from the list, and tells the logs once. */
+function KeepWarning({ source }: { source: ShoppingSource }) {
+  const [status, setStatus] = useState<KeepStatus | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const told = useRef(new Set<string>());
+
+  useEffect(() => source.subscribeKeep?.(setStatus), [source]);
+  // The list goes stale by time alone.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const warning = keepWarning(status, now);
+  useEffect(() => {
+    if (!warning || told.current.has(warning)) return;
+    told.current.add(warning);
+    source.report('keep-sync', { code: warning });
+  }, [source, warning]);
+
+  if (!status || !warning) return null;
+  return (
+    <p className={styles.problem} role="alert">
+      {warning === 'needs-person'
+        ? 'Voice adding needs a person: Google has turned Julia away. What you say to Google stays in Google Keep until this is fixed.'
+        : `Julia has not checked Google Keep since ${new Date(uncheckedSince(status)).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Something you added by voice may be missing from this list.`}
+    </p>
+  );
+}
+
 export default function ShoppingPage() {
   const source = useShoppingSource();
   const [items, setItems] = useState<ShoppingItem[] | null>(null);
   const [stale, setStale] = useState(false);
   const [problem, setProblem] = useState('');
   const [typed, setTyped] = useState('');
+  const [memory, setMemory] = useState<AisleMemory>(new Map());
+  // The row swiped, and the aisle it is in, while the person picks another.
+  const [moving, setMoving] = useState<{ line: Line; from: AisleId } | null>(null);
   // Just ticked here: each stays in its aisle, with its own Undo, until its time is up, even if
   // the other phone clears it meanwhile.
   const [lingering, setLingering] = useState<ReadonlyMap<string, ShoppingItem>>(new Map());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const field = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const mover = useRef<HTMLDialogElement>(null);
+  const swipe = useSwipe();
   const noSignal = useNoSignal(stale);
 
   useEffect(() => source?.subscribe({
@@ -53,6 +94,13 @@ export default function ShoppingPage() {
     },
     error: () => setProblem('Julia could not open the shopping list.'),
   }), [source]);
+
+  useEffect(() => source?.subscribeAisles(setMemory), [source]);
+
+  useEffect(() => {
+    if (moving) mover.current?.showModal();
+    else mover.current?.close();
+  }, [moving]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -80,22 +128,26 @@ export default function ShoppingPage() {
     setTyped('');
   }
 
-  function tick(item: ShoppingItem) {
+  /** Ticks or un-ticks a row, and every item said in it. */
+  function tick(line: Line) {
     if (!source) return;
-    // Written at once, so a phone locked in the next moment still has it.
-    send(source.setDone(item, !item.done));
-    settle(item.id);
-    if (item.done) return;
-    setLingering(current => new Map(current).set(item.id, { ...item, done: true }));
-    timers.current.set(item.id, setTimeout(() => settle(item.id), UNDO_MILLISECONDS));
+    for (const item of line.items) {
+      // Written at once, so a phone locked in the next moment still has it.
+      send(source.setDone(item, !line.done));
+      settle(item.id);
+      if (line.done) continue;
+      setLingering(current => new Map(current).set(item.id, { ...item, done: true }));
+      timers.current.set(item.id, setTimeout(() => settle(item.id), UNDO_MILLISECONDS));
+    }
   }
 
   const list = items ?? [];
   const clearedElsewhere = [...lingering.values()].filter(item => !list.some(held => held.id === item.id));
   const shown = [...list, ...clearedElsewhere];
-  const { aisles, done } = groupList(shown, new Set(lingering.keys()));
+  const { aisles, done } = groupList(shown, new Set(lingering.keys()), item => placeOf(item, memory));
   const ticked = list.filter(item => item.done);
-  const undoable = shown.filter(item => item.done && lingering.has(item.id));
+  const undoable = combine(shown.filter(item => item.done && lingering.has(item.id)));
+  const tickedRows = combine(ticked).length;
 
   function clearCompleted() {
     dialog.current?.close();
@@ -107,12 +159,23 @@ export default function ShoppingPage() {
     field.current?.focus();
   }
 
-  const row = (item: ShoppingItem) => (
-    <li key={item.id}>
-      <label className={item.done ? `${styles.row} ${styles.ticked}` : styles.row}>
-        <input type="checkbox" checked={item.done} onChange={() => tick(item)} />
-        <span>{item.name}</span>
+  function move(to: AisleId) {
+    if (source && moving) send(source.setAisle(moving.line.items[0].name, to));
+    setMoving(null);
+  }
+
+  /** `aisle` is where the row stands, or absent in the done list, which has no aisles to move between. */
+  const row = (line: Line, aisle?: AisleId) => (
+    <li key={line.key}>
+      <label
+        className={[styles.row, line.done ? styles.ticked : '', aisle ? styles.swipes : ''].filter(Boolean).join(' ')}
+        {...(aisle ? swipe(() => setMoving({ line, from: aisle })) : {})}
+      >
+        <input type="checkbox" checked={line.done} onChange={() => tick(line)} />
+        <span>{line.name}</span>
+        {line.amount ? <strong className={styles.amount}>{line.amount}</strong> : null}
       </label>
+      <Sources items={line.items} name={line.name} />
     </li>
   );
 
@@ -125,6 +188,7 @@ export default function ShoppingPage() {
           {source?.shared === false ? 'No signal; this practice list is kept on this phone' : 'No signal; changes will sync'}
         </p>
       ) : null}
+      {source ? <KeepWarning source={source} /> : null}
       <form className={styles.add} onSubmit={add}>
         <input
           ref={field}
@@ -146,13 +210,13 @@ export default function ShoppingPage() {
       {aisles.map(aisle => (
         <section key={aisle.id} className={styles.aisle} aria-labelledby={`aisle-${aisle.id}`}>
           <h2 id={`aisle-${aisle.id}`}>{aisle.label}</h2>
-          <ul>{aisle.items.map(row)}</ul>
+          <ul>{aisle.lines.map(line => row(line, aisle.id))}</ul>
         </section>
       ))}
       {done.length ? (
         <details className={styles.done}>
           <summary>Done ({done.length})</summary>
-          <ul>{done.map(row)}</ul>
+          <ul>{done.map(line => row(line))}</ul>
         </details>
       ) : null}
       {ticked.length ? (
@@ -160,17 +224,28 @@ export default function ShoppingPage() {
       ) : null}
       <dialog ref={dialog} className={styles.dialog} aria-labelledby="clear-title">
         <h2 id="clear-title">Clear completed items?</h2>
-        <p>{ticked.length === 1 ? '1 ticked item' : `${ticked.length} ticked items`} will be removed from the list.</p>
+        <p>{tickedRows === 1 ? '1 ticked item' : `${tickedRows} ticked items`} will be removed from the list.</p>
         <div className={styles.choices}>
           <button type="button" onClick={() => dialog.current?.close()} autoFocus>Cancel</button>
           <button type="button" className={styles.confirm} onClick={clearCompleted}>Clear</button>
         </div>
       </dialog>
+      <dialog ref={mover} className={`${styles.dialog} ${styles.mover}`} aria-labelledby="move-title" onClose={() => setMoving(null)}>
+        <h2 id="move-title">Move {moving?.line.name} to</h2>
+        <div className={styles.aisleChoices}>
+          {AISLES.map(({ id, label }) => (
+            <button key={id} type="button" aria-current={moving?.from === id || undefined} onClick={() => move(id)}>{label}</button>
+          ))}
+        </div>
+        <div className={styles.choices}>
+          <button type="button" onClick={() => setMoving(null)} autoFocus>Cancel</button>
+        </div>
+      </dialog>
       <div className={styles.toasts} role="status">
-        {undoable.map(item => (
-          <div key={item.id} className={styles.toast}>
-            <span>Ticked off {item.name}</span>
-            <button type="button" aria-label={`Undo ticking ${item.name}`} onClick={() => tick(item)}>Undo</button>
+        {undoable.map(line => (
+          <div key={line.key} className={styles.toast}>
+            <span>Ticked off {line.name}</span>
+            <button type="button" aria-label={`Undo ticking ${line.name}`} onClick={() => tick(line)}>Undo</button>
           </div>
         ))}
       </div>

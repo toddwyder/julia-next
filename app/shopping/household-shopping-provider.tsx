@@ -9,8 +9,11 @@ import { ShoppingContext } from './shopping-provider';
 
 export default function HouseholdShoppingProvider({ children }: { children: ReactNode }) {
   const { db, user } = useHousehold();
-  const source = useMemo(() => householdShopping(db, user.uid, (action, thrown) => {
-    reportRecipeEvent(user, { action, outcome: 'failed', code: errorCode(thrown) });
-  }, libraryFor(user.email).shopping), [db, user]);
+  const source = useMemo(() => {
+    const { shopping, staples, aisles } = libraryFor(user.email);
+    return householdShopping(db, user.uid, (action, thrown) => {
+      reportRecipeEvent(user, { action, outcome: 'failed', code: errorCode(thrown) });
+    }, shopping, staples, aisles);
+  }, [db, user]);
   return <ShoppingContext.Provider value={source}>{children}</ShoppingContext.Provider>;
 }
