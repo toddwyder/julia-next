@@ -64,3 +64,15 @@ test('a staple is the whole name, however many or however it was prepared', () =
   // A line nobody read still carries its amount.
   for (const name of ['1 tsp salt', '2 ½ tablespoons olive oil, divided', '2 eggs']) assert.equal(isStaple({ name }, staples), true, name);
 });
+
+test('a staple of salt covers table, kosher and sea salt, but not garlic salt', () => {
+  const staples = [{ name: 'salt' }];
+  // As a read recipe holds the name, and as a line nobody read says it.
+  for (const name of ['table salt', 'kosher salt', 'sea salt', 'salt']) {
+    assert.equal(isStaple({ name, quantity: 1 }, staples), true, name);
+    assert.equal(isStaple({ name: `1 tsp ${name}` }, staples), true, `1 tsp ${name}`);
+  }
+  assert.equal(isStaple({ name: 'garlic salt', quantity: 1 }, staples), false);
+  assert.equal(isStaple({ name: '1 tsp garlic salt' }, staples), false);
+  assert.equal(isStaple({ name: 'peanut butter', quantity: 1 }, [{ name: 'butter' }]), false);
+});

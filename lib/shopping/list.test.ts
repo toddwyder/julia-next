@@ -76,3 +76,9 @@ test('a row says each recipe it came from, and a done one is not added to an ope
   const grouped = groupList([items[0], { ...items[1], done: true }], new Set());
   assert.deepEqual([grouped.aisles[0].lines.map(line => line.amount), grouped.done.map(line => line.amount)], [['1 cup'], ['2 cups']]);
 });
+
+test('salt, table salt, kosher salt and sea salt are one line, and garlic salt its own', () => {
+  const spoon = (id: string, name: string) => item(id, name, { recipeId: `r${id}`, quantity: 1, unit: 'teaspoon', amount: '1 teaspoon' });
+  const lines = combine([spoon('1', 'table salt'), spoon('2', 'Kosher salt'), spoon('3', 'sea salts'), spoon('4', 'salt'), spoon('5', 'garlic salt')]);
+  assert.deepEqual(lines.map(({ name, items }) => [name, items.length]), [['table salt', 4], ['garlic salt', 1]]);
+});

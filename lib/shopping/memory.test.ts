@@ -43,3 +43,10 @@ test('a preview remembers a correction in the browser', async () => {
   practiceShopping(storage).subscribeAisles(next => { memory = next; });
   assert.deepEqual([...memory], [['gizmo', 'bakery']]);
 });
+
+test('an aisle corrected under one salt name places them all, and the salt one wins', () => {
+  // Kept before the four names meant the same.
+  const older = { id: 'n:sea salt', name: 'sea salt', aisle: 'condiments' };
+  assert.equal(placeOf(item('table salt'), aisleMemory([older])), 'condiments');
+  assert.equal(placeOf(item('sea salt'), aisleMemory([correction('salt', 'pantry'), older])), 'pantry');
+});
