@@ -25,3 +25,8 @@ test('archive branches are kept on purpose and need no pull request, but look-al
   const branches = [{ name: 'archive/proto-brief-quote-check-20261213T174627Z' }, { name: 'archived-work' }, { name: 'archive' }];
   assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['archive', 'archived-work']);
 });
+
+test('preview branches need no pull request, so one builder\'s preview never fails another\'s pull request', () => {
+  const branches = [{ name: 'preview/x' }, { name: 'previews/y' }, { name: 'preview' }, { name: 'orphan' }];
+  assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['orphan', 'preview', 'previews/y']);
+});
