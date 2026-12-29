@@ -8,6 +8,7 @@
   "share_target": {
     "action": "/recipes/import",
     "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
     "params": { "title": "shared-title", "text": "shared-text", "url": "shared-url" }
   },
   "icons": [

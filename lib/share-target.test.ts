@@ -23,7 +23,7 @@ test('a share with no web link says so, and another visit to Import is not a sha
 
 test('the manifest asks for the share under the names Julia reads', () => {
   const { share_target } = JSON.parse(readFileSync(new URL('../app/manifest.webmanifest', import.meta.url), 'utf8'));
-  assert.deepEqual(share_target, { action: '/recipes/import', method: 'GET', params: SHARE_PARAMS });
+  assert.deepEqual(share_target, { action: '/recipes/import', method: 'GET', enctype: 'application/x-www-form-urlencoded', params: SHARE_PARAMS });
 });
 
 test('only a fault of Julia’s own is a failure, and every report is one the server takes', () => {
