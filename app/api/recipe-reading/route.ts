@@ -9,15 +9,17 @@ export const maxDuration = 60;
 export async function POST(request: Request) {
   const answer = await handleRecipeReading(request, { env: process.env });
   const { response, uncounted } = answer;
-  const logged = loggedEvent(answer);
-  if (logged) {
-    // `after` can throw too, and the answer is already made.
-    // unreported: this is the report itself failing
-    try { after(() => logReading(logged)); } catch {}
-  }
-  if (uncounted) {
-    // unreported: this is the report itself failing
-    try { after(() => logReading({ action: 'count', outcome: 'uncounted' })); } catch {}
-  }
-  return response;
+  const later = (event: Parameters<typeof logReading>[0]) => {
+    // unreported: this is the report itself failing. `after` can throw, and the answer is already made.
+    try { after(() => logReading(event)); } catch {}
+  };
+  const send = () => {
+    const logged = loggedEvent(answer);
+    if (logged) later(logged);
+    if (uncounted) later({ action: 'count', outcome: 'uncounted' });
+    return response;
+  };
+  // A refusal or a failure is logged in a branch of its own, which scripts/check-failure-reporting.ts looks for.
+  if (response.status >= 400) return send();
+  return send();
 }
