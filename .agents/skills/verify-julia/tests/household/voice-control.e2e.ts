@@ -202,3 +202,64 @@ test('a browser with no speech recognition says so and the buttons work', { tags
   await expect(step(browser, 2)).toBeVisible();
   expect(reported.filter((event: any) => event.action === 'voice')).toEqual([]);
 });
+
+const startListening = (screen) => screen.getByRole('button', { name: 'Start cooking and listen' });
+
+test('one tap beside Start cooking opens step 1 already listening', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const reported = await recordRecipeEvents(browser);
+  await keptRecipe(app, browser, screen);
+  await fakeRecognition(browser);
+
+  await startListening(screen).click();
+  await expect(step(browser, 1)).toBeVisible();
+  await expect(voice(browser)).toHaveAttribute('aria-pressed', 'true');
+  await expect(said(browser)).toContainText('Listening');
+  expect(await listening(browser)).toBe(1);
+
+  await say(browser, 'next step');
+  await expect(step(browser, 2)).toBeVisible();
+  await expect.poll(() => listening(browser)).toBe(1);
+  await say(browser, 'go back');
+  await expect(step(browser, 1)).toBeVisible();
+
+  await screen.getByRole('button', { name: 'Exit cooking' }).click();
+  await expect.poll(() => listening(browser)).toBe(0);
+
+  // Start cooking by itself still listens to nothing.
+  await screen.getByRole('button', { name: 'Start cooking', exact: true }).click();
+  await expect(voice(browser)).toHaveAttribute('aria-pressed', 'false');
+  await expect(voice(browser)).toHaveText('Voice');
+  expect(await listening(browser)).toBe(0);
+  await screen.getByRole('button', { name: 'Exit cooking' }).click();
+
+  // Leaving the page lets go, and coming back does not listen without another tap.
+  await startListening(screen).click();
+  await screen.getByRole('link', { name: '← Library' }).click();
+  await expect.poll(() => listening(browser)).toBe(0);
+  await browser.evaluate(() => history.back());
+  await expect(voice(browser)).toHaveAttribute('aria-pressed', 'false');
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  expect(await listening(browser)).toBe(0);
+  expect(reported.filter((event: any) => event.action === 'voice')).toEqual([]);
+});
+
+test('the microphone beside Start cooking still opens cook mode when refused', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const reported = await recordRecipeEvents(browser);
+  await keptRecipe(app, browser, screen);
+  await fakeRecognition(browser);
+  await startListening(screen).click();
+  await fail(browser, 'not-allowed');
+  await expect(step(browser, 1)).toBeVisible();
+  await expect(said(browser)).toContainText('Julia may not use the microphone');
+  await expect.poll(() => reported.filter((event: any) => event.action === 'voice')).toEqual([{ action: 'voice', outcome: 'failed', code: 'not-allowed' }]);
+});
+
+test('the microphone beside Start cooking says why in a browser that cannot hear', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const reported = await recordRecipeEvents(browser);
+  await keptRecipe(app, browser, screen);
+  await browser.evaluate(() => { Object.assign(window, { SpeechRecognition: undefined, webkitSpeechRecognition: undefined }); });
+  await startListening(screen).click();
+  await expect(step(browser, 1)).toBeVisible();
+  await expect(said(browser)).toContainText('This browser cannot hear voice commands');
+  await expect.poll(() => reported.filter((event: any) => event.action === 'voice')).toEqual([{ action: 'voice', outcome: 'failed', code: 'unsupported' }]);
+});

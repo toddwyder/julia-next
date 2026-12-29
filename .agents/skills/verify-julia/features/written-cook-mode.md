@@ -5,6 +5,7 @@ Cook on a phone from an existing recipe, one nonblank instruction line at a time
 ## Sub-features
 
 - From a written recipe with at least one nonblank instruction line, Start cooking opens the first step or restores the last valid step.
+- A microphone button beside Start cooking, "Start cooking and listen", opens cook mode with Voice already listening. Refused or unsupported, cook mode still opens and says why; unsupported is reported as `voice` too. Driven by `tests/household/voice-control.e2e.ts`.
 - Previous and Next travel in original line order without including blank or whitespace-only lines; the unavailable boundary button is disabled. A recipe without a step has no Start cooking control.
 - While cook mode is open the screen does not dim or lock, again after switching away and back; leaving cook mode lets it sleep. Driven by `tests/household/wake-lock.e2e.ts`.
 - Voice starts the browser's speech recognition and shows Listening. "next" or "next step" moves on, "back", "go back" or "previous" moves back, anything else, including extra words or numbers, is shown and moves nothing. Five sessions cut off in a row with no speech or silence between stop listening and are reported. A browser without it, or a refused microphone, gets a plain message and the buttons work; a failure is reported as `voice`. Listening stops on leaving cook mode. Driven by `tests/household/voice-control.e2e.ts`.

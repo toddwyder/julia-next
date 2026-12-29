@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { canListen, listen, voiceCommand, type VoiceCommand } from '../../lib/voice-commands';
 
 const REFUSED = new Set(['not-allowed', 'service-not-allowed']);
 
-// Cook mode's microphone. `move` answers with what to say when there is no step that way.
-export default function VoiceControl({ move, failed }: { move: (command: VoiceCommand) => string | null; failed: (code: string) => void }) {
+export type VoiceHandle = { start(): void };
+
+// Cook mode's microphone. `move` answers with what to say when there is no step that way. `ref`
+// starts it from the tap that opened cook mode, so nothing but a tap ever does.
+export default function VoiceControl({ ref, move, failed }: { ref?: Ref<VoiceHandle>; move: (command: VoiceCommand) => string | null; failed: (code: string) => void }) {
   const [supported, setSupported] = useState(true);
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState('');
@@ -26,6 +29,8 @@ export default function VoiceControl({ move, failed }: { move: (command: VoiceCo
   useLayoutEffect(() => stopListening, []);
 
   function startListening() {
+    // Only the tap beside Start cooking gets here; this browser shows no Voice button.
+    if (!canListen()) return failed('unsupported');
     setMessage('');
     setListening(true);
     stop.current = listen(
@@ -45,6 +50,8 @@ export default function VoiceControl({ move, failed }: { move: (command: VoiceCo
       },
     );
   }
+
+  useImperativeHandle(ref, () => ({ start: startListening }));
 
   return <>
     {supported ? <button type="button" aria-pressed={listening} onClick={listening ? stopListening : startListening}>{listening ? 'Stop listening' : 'Voice'}</button> : null}
