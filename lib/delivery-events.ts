@@ -1,6 +1,6 @@
 // Selected delivery facts only: never worker streams, prompts or credentials.
 import { SENTRY_PRIVACY_OPTIONS } from './sentry-privacy.js';
-import { inProduction, testTag } from './test-events.ts';
+import { sendsToSentry, testTag } from './test-events.ts';
 
 type Env = Record<string, string | undefined>;
 export type Delivery = { status: 'sent' | 'failed' | 'unconfigured' | 'test-not-sent'; eventId?: string; httpStatus?: number; reason?: string };
@@ -49,8 +49,7 @@ export async function sendAxiomEvent(name: string, keys: string[], fields: Recor
  */
 export async function captureApplicationError(error: unknown, context: { routePath?: string; routeType?: string }, { env = process.env, sentryImpl, transport }: Options = {}): Promise<Delivery> {
   if (!env.NEXT_PUBLIC_SENTRY_DSN) return { status: 'unconfigured' };
-  // Every Sentry issue counts in `pnpm observe` and `pnpm triage`, so only production sends one.
-  if (!inProduction(env)) return { status: 'test-not-sent' };
+  if (!sendsToSentry(env)) return { status: 'test-not-sent' };
   let stopListening: (() => void) | undefined;
   try {
     const sentry = sentryImpl ?? await import('@sentry/node');

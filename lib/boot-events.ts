@@ -1,5 +1,5 @@
 import { SENTRY_OPTIONS } from './delivery-events.ts';
-import { inProduction, testTag } from './test-events.ts';
+import { sendsToSentry, testTag } from './test-events.ts';
 
 // Boot telemetry for the minimal Julia web app.
 //
@@ -27,8 +27,8 @@ export async function emitBootEvents({ env = process.env, fetchImpl = fetch, sen
 } = {}): Promise<{ sentry: boolean; axiom: boolean }> {
   const attempted = { sentry: false, axiom: false };
 
-  // Once readied, Sentry catches every error by itself, so a preview or a local run never is.
-  if (env.NEXT_PUBLIC_SENTRY_DSN && inProduction(env)) {
+  // Once readied, Sentry catches every error by itself, so a preview, a local run or an emulator run never is.
+  if (env.NEXT_PUBLIC_SENTRY_DSN && sendsToSentry(env)) {
     attempted.sentry = true;
     try {
       const sentry: SentryClient = sentryImpl ?? (await import('@sentry/node'));

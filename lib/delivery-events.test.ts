@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { emitBootEvents } from './boot-events.ts';
 import { captureApplicationError, emitOperationalEvent } from './delivery-events.ts';
 test('application exception is captured and flushed, without request data', async () => {
   const calls: any[] = []; const error = Error('controlled Julia application error');
@@ -32,6 +33,19 @@ test('a preview or a local run sends Sentry nothing, even holding production’s
     const sentryImpl = { init: () => touched.push('init'), captureException: () => { touched.push('capture'); return 'event-1'; }, flush: async () => true };
     const result = await captureApplicationError(Error('controlled'), {}, { env: { ...env, NEXT_PUBLIC_SENTRY_DSN: 'fixture' }, sentryImpl });
     assert.deepEqual(result, { status: 'test-not-sent' });
+    assert.deepEqual(touched, []);
+  }
+});
+// Sentry issue 7921867271: a proof run forced permission-denied on the emulators and reported it with
+// production's address. Sentry counts every issue in `pnpm observe` and `pnpm triage`, whatever its tags.
+test('an app on the emulators sends Sentry nothing, even saying it is production', async () => {
+  for (const flag of [{ VERCEL_ENV: 'production' }, { VERCEL_TARGET_ENV: 'production' }]) {
+    const env = { ...flag, NEXT_PUBLIC_FIREBASE_EMULATOR: '1', NEXT_PUBLIC_SENTRY_DSN: 'fixture' };
+    const touched: string[] = [];
+    const sentryImpl = { init: () => touched.push('init'), captureException: () => { touched.push('capture'); return 'event-1'; }, flush: async () => true };
+    assert.deepEqual(await captureApplicationError(Error('controlled'), {}, { env, sentryImpl }), { status: 'test-not-sent' });
+    // Readied at boot, Sentry would catch errors by itself.
+    assert.equal((await emitBootEvents({ env, sentryImpl })).sentry, false);
     assert.deepEqual(touched, []);
   }
 });
