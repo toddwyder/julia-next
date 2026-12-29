@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, reloadOf, resetHousehold, signIn, signOut } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -179,7 +179,7 @@ test('after one visit the list opens with no signal, and what was done there sti
   await add(screen, 'Bananas');
   await box(screen, 'Milk').click();
   // Closed again before any signal: the queued writes are on the device.
-  await browser.reload();
+  await reloadOnceKept(browser);
   await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
   await expect(doneSummary(browser)).toHaveText('Done (1)');
   await app.screenshot('shopping-reloaded-offline');
@@ -304,7 +304,7 @@ test('Undo with no signal puts back an item the other phone cleared, even after 
   await box(screen, 'Milk').click();
   await screen.getByRole('button', { name: 'Undo ticking Milk' }).click();
   await otherPhoneClears('Milk');
-  await browser.reload();
+  await reloadOnceKept(browser);
   await expect(box(screen, 'Milk')).toBeVisible({ timeout: 60_000 });
 
   await browser.setNetwork('online');
@@ -487,7 +487,7 @@ test('a change the database refuses after the page was closed is still reported'
   await add(screen, 'Bananas');
   await box(screen, 'Milk').click();
   // The page that made these changes is gone, so nothing waits on them any more.
-  await browser.reload();
+  await reloadOnceKept(browser);
   await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
   try {
     await publishRules(shoppingRules('allow read: if isHousehold();'));

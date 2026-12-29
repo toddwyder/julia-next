@@ -164,6 +164,24 @@ async function reachable(port: number): Promise<boolean> {
   }
 }
 
+// A fresh Firestore emulator has taken over 3 s to answer the first request its rules judge,
+// which is longer than the app waits to count a day's AI reading (lib/recipe-reading/daily-cap.ts).
+// So a run's first test failed, only sometimes. This asks for that work before anything waits on it:
+// a read and a write by a signed-in stranger, which the rules refuse, so nothing is stored.
+export async function warmUp({ projectId, ports }: Stack): Promise<void> {
+  const documents = `projects/${projectId}/databases/(default)/documents`;
+  const api = `http://127.0.0.1:${ports.firestore}/v1/`;
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iss: `https://securetoken.google.com/${projectId}`, aud: projectId, sub: 'warm-up', user_id: 'warm-up', iat: now, auth_time: now, exp: now + 60, email: 'warm-up@nowhere.test', email_verified: true, firebase: { identities: {}, sign_in_provider: 'google.com' } };
+  const headers = { Authorization: `Bearer ${encode({ alg: 'none', typ: 'JWT' })}.${encode(claims)}.`, 'Content-Type': 'application/json' };
+  const name = `${documents}/usage/warm-up`;
+  const signal = AbortSignal.timeout(30_000);
+  await (await fetch(`${api}${name}`, { headers, signal })).arrayBuffer();
+  const writes = [{ update: { name, fields: { count: { integerValue: '1' } } }, currentDocument: { exists: false } }];
+  await (await fetch(`${api}${documents}:commit`, { method: 'POST', headers, signal, body: JSON.stringify({ writes }) })).arrayBuffer();
+}
+
 type Options = { stack?: Stack; timeoutMs?: number; signal?: AbortSignal };
 
 /**
@@ -244,6 +262,7 @@ export async function startEmulators({ stack: chosen, timeoutMs = 120_000, signa
   if (!(await reachable(stack.ports.firestore)) || !(await reachable(stack.ports.auth))) {
     throw fail('Firebase emulators reported ready but are not reachable');
   }
+  await warmUp(stack).catch(thrown => { throw fail(`Firestore did not answer its first request (${thrown})`); });
   return { stack, env: emulatorEnv(stack), stop };
 }
 
