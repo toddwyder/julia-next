@@ -38,5 +38,6 @@ export const HANDLED: Handled[] = [
   { event: REPORTS, action: 'import', outcome: 'turned-away', reason: 'A link gave no recipe and the screen said why, or there was no connection and the report was held until it came back.' },
   { event: REPORTS, action: 'save', outcome: 'turned-away', reason: 'Save was pressed on an edit with no connection; the report was held until it came back.' },
   { event: REPORTS, action: 'clip', outcome: 'turned-away', reason: 'The browser button’s page or link gave no recipe, or the button was not this browser’s; the screen says so.' },
+  { event: REPORTS, action: 'share', outcome: 'turned-away', reason: 'What was shared had no link or gave no recipe, or there was no connection; the screen says so.' },
   { title: /julia-next: controlled application error proof/, reason: 'Thrown on purpose by app/api/observability-proof.' },
 ];

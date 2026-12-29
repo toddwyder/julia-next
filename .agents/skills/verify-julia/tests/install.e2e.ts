@@ -18,6 +18,8 @@ test('the home page links an installable manifest that names Julia', async ({ ap
     start_url: '/',
     scope: '/',
     display: 'standalone',
+    // What puts Julia in an Android phone's Share menu.
+    share_target: { action: '/recipes/import', method: 'GET', params: { text: 'shared-text', url: 'shared-url' } },
   });
   expect(icons).toBeGreaterThan(0);
 });
