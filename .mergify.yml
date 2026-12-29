@@ -12,3 +12,5 @@ queue_rules:
       - base = main
       - check-success = checks
     merge_method: merge
+
+# Queue test: this line is the whole change (28 Dec).
