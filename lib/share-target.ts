@@ -14,9 +14,11 @@ export function sharedFrom(search: string): { link: string } | { link: null } | 
   if (![title, text, url].some(name => sent.has(name))) return null;
   // Chrome sends a page's link as the text, and other apps put words around it.
   for (const name of [url, text, title]) {
-    for (const [written] of (sent.get(name) ?? '').matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+    const field = (sent.get(name) ?? '').trim();
+    for (const [written] of field.matchAll(/https?:\/\/[^\s<>"]+/gi)) {
+      // A link with words around it may have their punctuation stuck to it. A link alone is as written.
       try {
-        return { link: new URL(written.replace(/[.,;:!?'\]]+$/, '')).href };
+        return { link: new URL(written === field ? written : written.replace(/[.,;:!?'\]]+$/, '')).href };
       } catch {}
     }
   }

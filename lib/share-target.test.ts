@@ -14,6 +14,12 @@ test('the link is found wherever the sharing app put it', () => {
   assert.deepEqual(share({ 'shared-title': 'https://food.example/stew' }), { link: 'https://food.example/stew' });
 });
 
+test('a field that is only a link is kept as written, punctuation and all', () => {
+  for (const link of ['https://food.example/stew?version=v1!', "https://food.example/wiki/Stew_'", 'https://food.example/what?']) {
+    assert.deepEqual(share({ 'shared-text': link }), { link: new URL(link).href }, link);
+  }
+});
+
 test('a share with no web link says so, and another visit to Import is not a share', () => {
   assert.deepEqual(share({ 'shared-text': 'javascript:alert(1) and some words' }), { link: null });
   assert.deepEqual(share({ 'shared-text': 'https://' }), { link: null });

@@ -2,7 +2,7 @@
 
 Import brings a recipe in from its web link, or from the text of its page. A site that blocks links says so and points to the Send to Julia bookmark button. Everything is checked on a review screen first, and only Keep saves.
 
-**Driven by** `tests/import.e2e.ts`, against a preview or a local server started with `JULIA_VERIFY_DEMO=1`, and `tests/household/import.e2e.ts` in a plain local run, which serves its own recipe page and writes to the emulators. `tests/household/share.e2e.ts` drives a share from the phone's Share menu. `tests/decisions/import.e2e.ts` runs in both.
+**Driven by** `tests/import.e2e.ts`, against a preview or a local server started with `JULIA_VERIFY_DEMO=1`, and `tests/household/import.e2e.ts` in a plain local run, which serves its own recipe page and writes to the emulators. `tests/household/share.e2e.ts` opens the share address directly, as Android would; that "Julia" is in the Android Share menu and that tapping it opens her is shown only by Todd's UAT. `tests/decisions/import.e2e.ts` runs in both.
 
 ## Sub-features
 
