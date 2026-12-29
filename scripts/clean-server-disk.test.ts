@@ -1076,17 +1076,20 @@ test('other names, other scratch folders and what a link points at stay', t => {
   assert.equal(existsSync(theirs), true);
 });
 
-test('a checkout an agent left goes if GitHub has its commits, and stays if not', t => {
+test('a checkout an agent left goes if its commits are kept elsewhere, and stays if not', t => {
   const f = left(t);
   const [pushed, unpushed] = [join(f.tmp, 'julia-pr1-review.a'), join(f.tmp, 'julia-pr2-review.b')];
   for (const path of [pushed, unpushed]) git(f.base, 'clone', '-q', f.main, path);
   write(join(pushed, 'mutant'));
+  // A tag of the project that GitHub never had comes along with a clone, and stays with the project.
+  git(f.main, 'tag', 'local-only', git(f.main, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'local').trim());
+  git(pushed, 'fetch', '-q', '--tags');
   git(unpushed, 'commit', '-q', '--allow-empty', '-m', 'not pushed');
   const worktree = join(f.tmp, 'julia-pr3-review.c');
   git(f.main, 'worktree', 'add', '-q', '--detach', worktree, 'main');
   const result = f.clean(f.config);
   assert.deepEqual([pushed, unpushed, worktree].map(path => existsSync(path)), [false, true, false]);
-  assert.equal(about(result.refused, `${unpushed}: temp, it holds a git checkout with a commit GitHub does not show`).length, 1);
+  assert.equal(about(result.refused, `${unpushed}: temp, it holds a git checkout with a commit only it has`).length, 1);
   assert.deepEqual(result.needsHuman, []);
 });
 

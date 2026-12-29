@@ -10,7 +10,8 @@
 //                    scratch folder, only a folder with the marker
 //   orphaned folders in the worktree folder that git no longer knows as worktrees, after 3 days
 //                    A git checkout or repository in any of these goes only after 3 days, and only
-//                    if GitHub has every commit it names. Uncommitted edits there go with it
+//                    if this project's repository or GitHub has every commit it names. Uncommitted
+//                    edits there go with it
 //   test leftovers   `sealed-*`, `cs-test-*` and test-run folders in the two standard ones, 1 hour
 //                    after they were made and last changed, even shut ones. Not while the run that
 //                    made one lives, and never one holding a git checkout or repository
@@ -81,11 +82,25 @@ function offerLeft(config: Config, result: Plan, processes: Holdings, { idle, ..
   });
 }
 
+/** Whether a commit is safe without the copy being looked at: the project's own repository or GitHub has it. */
+function heldElsewhere(config: Config): (sha: string) => boolean {
+  const onGitHub = githubProof(config);
+  return sha => {
+    try {
+      // A clone brings the project's tags along, some of which were never pushed.
+      if (git(config.repo, 'for-each-ref', '--count=1', `--contains=${sha}`, 'refs/heads', 'refs/tags', 'refs/remotes').trim()) return true;
+    } catch {
+      // The project's repository does not have the commit.
+    }
+    return onGitHub(sha);
+  };
+}
+
 /**
- * Why the git checkout or repository at `folder` holds something GitHub does not have, or null.
+ * Why the git checkout or repository at `folder` holds a commit nothing else keeps, or null.
  * One whose git folder is gone is an orphaned worktree, which holds no commit of its own.
  */
-function unpushed(folder: string, onGitHub: (sha: string) => boolean): string | null {
+function unpushed(folder: string, held: (sha: string) => boolean): string | null {
   const dot = lstatSync(join(folder, '.git'), { throwIfNoEntry: false });
   if (dot?.isFile()) {
     const to = /^gitdir: (.+)$/m.exec(readFileSync(join(folder, '.git'), 'utf8'))?.[1];
@@ -99,8 +114,8 @@ function unpushed(folder: string, onGitHub: (sha: string) => boolean): string | 
     ...run('rev-list', '--no-walk', '--ignore-missing', 'HEAD'),
     ...run('rev-list', '--walk-reflogs', '--ignore-missing', 'HEAD', 'refs/stash'),
   ]);
-  const lost = [...commits].find(sha => !onGitHub(sha));
-  return lost ? `it holds a git checkout with a commit GitHub does not show (${lost.slice(0, 9)})` : null;
+  const lost = [...commits].find(sha => !held(sha));
+  return lost ? `it holds a git checkout with a commit only it has (${lost.slice(0, 9)})` : null;
 }
 
 /** A file sitting directly in a cleanup folder: the folder is the whole way down to it. */
@@ -128,8 +143,8 @@ function judge(config: Config, { path, root, idle, agent }: Candidate, processes
   let reasons = found.reasons;
   if (agent && found.repos.length) {
     if (Date.now() - found.newest < AGENT_IDLE) return { skip: true };
-    const onGitHub = githubProof(config);
-    const lost = found.repos.map(repo => unpushed(repo, onGitHub)).find(Boolean);
+    const held = heldElsewhere(config);
+    const lost = found.repos.map(repo => unpushed(repo, held)).find(Boolean);
     reasons = [...reasons.filter(reason => !GIT_REASONS.includes(reason)), ...(lost ? [lost] : [])];
   }
   if (reasons.length) return { ...verdict, doubt: reasons.join(', ') };
