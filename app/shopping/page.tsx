@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import KeepOffline from '../keep-offline';
 import { newRecipeId as newId } from '../../lib/recipe-record.js';
+import { STANDARD_ORDER, type AisleOrder } from '../../lib/shopping/aisle-order';
 import { AISLES, type AisleId } from '../../lib/shopping/aisles';
 import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
 import { combine, groupList, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
 import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
+import AisleOrderEditor from './aisle-order';
 import Sources from './sources';
 import { useSwipe } from './swipe';
 import { useShoppingSource } from './shopping-provider';
@@ -75,6 +77,7 @@ export default function ShoppingPage() {
   const [problem, setProblem] = useState('');
   const [typed, setTyped] = useState('');
   const [memory, setMemory] = useState<AisleMemory>(new Map());
+  const [order, setOrder] = useState<AisleOrder>(STANDARD_ORDER);
   // The row swiped, and the aisle it is in, while the person picks another.
   const [moving, setMoving] = useState<{ line: Line; from: AisleId } | null>(null);
   // Just ticked here: each stays in its aisle, with its own Undo, until its time is up, even if
@@ -96,6 +99,7 @@ export default function ShoppingPage() {
   }), [source]);
 
   useEffect(() => source?.subscribeAisles(setMemory), [source]);
+  useEffect(() => source?.subscribeAisleOrder(setOrder), [source]);
 
   useEffect(() => {
     if (moving) mover.current?.showModal();
@@ -144,7 +148,7 @@ export default function ShoppingPage() {
   const list = items ?? [];
   const clearedElsewhere = [...lingering.values()].filter(item => !list.some(held => held.id === item.id));
   const shown = [...list, ...clearedElsewhere];
-  const { aisles, done } = groupList(shown, new Set(lingering.keys()), item => placeOf(item, memory));
+  const { aisles, done } = groupList(shown, new Set(lingering.keys()), item => placeOf(item, memory), order);
   const ticked = list.filter(item => item.done);
   const undoable = combine(shown.filter(item => item.done && lingering.has(item.id)));
   const tickedRows = combine(ticked).length;
@@ -222,6 +226,7 @@ export default function ShoppingPage() {
       {ticked.length ? (
         <button type="button" className={styles.clear} onClick={() => dialog.current?.showModal()}>Clear completed</button>
       ) : null}
+      {source ? <AisleOrderEditor order={order} save={source.setAisleOrder} /> : null}
       <dialog ref={dialog} className={styles.dialog} aria-labelledby="clear-title">
         <h2 id="clear-title">Clear completed items?</h2>
         <p>{tickedRows === 1 ? '1 ticked item' : `${tickedRows} ticked items`} will be removed from the list.</p>

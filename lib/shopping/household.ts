@@ -3,6 +3,7 @@
 // never transactions, which fail offline; Firestore queues these and sends them later.
 import { collection, deleteDoc, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
+import { isStandard, readOrder } from './aisle-order.ts';
 import { isKeepStatus, type KeepStatus } from './keep.ts';
 import { isShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
@@ -38,15 +39,17 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
   }
 }
 
-export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles'): ShoppingSource {
+export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles', orderFrom = 'aisleOrder'): ShoppingSource {
   /** Only the real household has a Keep list (scripts/keep-sync.ts). */
   const keep = from === 'shopping' ? doc(db, 'keepSync', 'status') : null;
   const at = (id: string) => doc(db, from, id);
+  /** The household's one aisle order. No document means the standard order. */
+  const walked = doc(db, orderFrom, 'household');
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
   const told = (op: Op, id: string, write: () => Promise<void>) =>
     tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown));
   const changing = latestChanges();
-  /** Reports a refused staple or aisle change. A database that has stopped working throws at once. */
+  /** Reports a refused staple, aisle or aisle order change. A database that has stopped working throws at once. */
   const reported = async (action: ShoppingFailure, write: () => Promise<void>) => {
     try {
       await write();
@@ -100,6 +103,12 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       const kept = correction(name, aisle);
       return reported('shopping-aisle', () => setDoc(doc(db, aislesFrom, kept.id), kept));
     },
+    subscribeAisleOrder: listener => onSnapshot(
+      walked,
+      snapshot => listener(readOrder(snapshot.data()?.order)),
+      thrown => report('shopping-aisle-order', thrown),
+    ),
+    setAisleOrder: order => reported('shopping-aisle-order', () => (isStandard(order) ? deleteDoc(walked) : setDoc(walked, { order }))),
     ...(keep ? {
       subscribeKeep: (listener: (status: KeepStatus | null) => void) => onSnapshot(
         keep,

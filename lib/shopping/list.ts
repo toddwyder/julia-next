@@ -1,6 +1,7 @@
 import { pluralizeName } from '../recipe-reading/pluralize.js';
 import { scaleAmount } from '../scale.ts';
 import { unitOf } from '../units.ts';
+import { STANDARD_ORDER, type AisleOrder } from './aisle-order.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
 
 /**
@@ -22,6 +23,7 @@ export type Line = { key: string; name: string; aisle: AisleId; done: boolean; a
 export const MAX_NAME = 200;
 
 const AISLE_IDS = new Set<string>(AISLES.map(aisle => aisle.id));
+const LABELS = new Map<AisleId, string>(AISLES.map(aisle => [aisle.id, aisle.label]));
 
 /** The item for typed text, or null when there is nothing but space. */
 export function newItem(id: string, typed: string, createdAt = new Date().toISOString()): ShoppingItem | null {
@@ -100,13 +102,14 @@ export function combine(items: ShoppingItem[]): Line[] {
 export const sourcesOf = (items: ShoppingItem[]) => items.flatMap(item => (item.recipe === undefined ? [] : [{ id: item.id, recipe: item.recipe, amount: item.amount ?? '' }]));
 
 /**
- * The list as the screen shows it: each aisle that has something, in store order, then what is
- * done. An item in `lingering` was just ticked here and stays in its aisle while it can be undone.
+ * The list as the screen shows it: each aisle that has something, in the order they are walked,
+ * then what is done. An item in `lingering` was just ticked here and stays in its aisle while it
+ * can be undone.
  */
-export function groupList(items: ShoppingItem[], lingering: ReadonlySet<string>, aisleOf = (item: ShoppingItem): AisleId => item.aisle) {
+export function groupList(items: ShoppingItem[], lingering: ReadonlySet<string>, aisleOf = (item: ShoppingItem): AisleId => item.aisle, order: AisleOrder = STANDARD_ORDER) {
   const inAisle = (item: ShoppingItem) => !item.done || lingering.has(item.id);
   return {
-    aisles: AISLES.map(({ id, label }) => ({ id, label, lines: combine(items.filter(item => aisleOf(item) === id && inAisle(item))) }))
+    aisles: order.map(id => ({ id, label: LABELS.get(id)!, lines: combine(items.filter(item => aisleOf(item) === id && inAisle(item))) }))
       .filter(aisle => aisle.lines.length),
     done: combine(items.filter(item => !inAisle(item))),
   };

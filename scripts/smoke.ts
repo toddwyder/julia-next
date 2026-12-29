@@ -105,7 +105,7 @@ async function empty({ idToken: token }: Session) {
   const { status, answer } = await call(`${DOCUMENTS}/testHousehold/members`, { token });
   const listed = answer.fields?.emails?.arrayValue?.values?.map((value: { stringValue?: string }) => value.stringValue);
   if (status !== 200 || listed?.join() !== TEST_EMAIL) throw new Error(`this is not the test household (its list answered ${status}); are the rules deployed?`);
-  for (const collection of ['testShopping', 'testStaples', 'testAisles', 'testRecipes']) {
+  for (const collection of ['testShopping', 'testStaples', 'testAisles', 'testAisleOrder', 'testRecipes']) {
     let removed = 0;
     for (;;) {
       const page = await call(`${DOCUMENTS}/${collection}?pageSize=300`, { token });
@@ -126,7 +126,7 @@ async function empty({ idToken: token }: Session) {
 
 /** A real attempt on the real household's data, which has to be refused. */
 async function wall({ idToken: token }: Session) {
-  for (const path of ['household/members', 'recipes?pageSize=1', 'shopping?pageSize=1', 'staples?pageSize=1', 'aisles?pageSize=1']) {
+  for (const path of ['household/members', 'recipes?pageSize=1', 'shopping?pageSize=1', 'staples?pageSize=1', 'aisles?pageSize=1', 'aisleOrder?pageSize=1']) {
     const { status, answer } = await call(`${DOCUMENTS}/${path}`, { token });
     console.log(`real household, GET ${path.split('?')[0]} as ${TEST_EMAIL}: ${status} ${answer.error?.status ?? ''}`);
     if (status !== 403) throw new Error('the real household did not refuse the test account');
