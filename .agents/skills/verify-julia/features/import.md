@@ -2,7 +2,7 @@
 
 Import brings a recipe in from its web link, or from the text of its page. A site that blocks links says so and points to the Send to Julia bookmark button. Everything is checked on a review screen first, and only Keep saves.
 
-**Driven by** `tests/import.e2e.ts`, against a preview or a local server started with `JULIA_VERIFY_DEMO=1`, and `tests/household/import.e2e.ts` in a plain local run, which serves its own recipe page and writes to the emulators. `tests/decisions/import.e2e.ts` runs in both.
+**Driven by** `tests/import.e2e.ts`, against a preview or a local server started with `JULIA_VERIFY_DEMO=1`, and `tests/household/import.e2e.ts` in a plain local run, which serves its own recipe page and writes to the emulators. `tests/household/share.e2e.ts` opens the share address directly, as Android would; that "Julia" is in the Android Share menu and that tapping it opens her is shown only by Todd's UAT. `tests/decisions/import.e2e.ts` runs in both.
 
 ## Sub-features
 
@@ -14,6 +14,7 @@ Import brings a recipe in from its web link, or from the text of its page. A sit
 - `import-keep`: Keep needs a title, and ingredients or preparation. It asks once before keeping a recipe without one of the two. Enter in a one-line box does not keep. It opens the kept recipe; Back does not offer it again. Pressing it twice, or again after a failure, stores one recipe.
 - `import-discard`: Discard returns to an empty box and saves nothing.
 - `import-same-link`: a link already in the library answers `You already have this: <title>` with a link to it. Scheme, `www.`, tracking parameters and the part after `#` do not make a link different. A recipe with a name, or the same ingredients and steps, already in the library is asked about at Keep. Both can be overruled.
+- `import-share`: with Julia on an Android home screen, sharing a page to her opens `/recipes/import` with the link in the address (`shared-title`, `shared-text`, `shared-url`), and she reads it at once, as a pasted link. A share with no web link says so. Signed out, the review opens after sign-in.
 - `import-comeback`: a reload, or the browser loading a dropped tab again, brings back the box or the review with its corrections. Opening Import any other way starts with an empty box.
 - `import-facts`: serves, time and source show on the recipe page and in the library, `Under 30 minutes` counts the time, and search finds the site's name.
 

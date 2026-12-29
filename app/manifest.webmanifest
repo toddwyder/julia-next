@@ -5,6 +5,12 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "share_target": {
+    "action": "/recipes/import",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": { "title": "shared-title", "text": "shared-text", "url": "shared-url" }
+  },
   "icons": [
     { "src": "/icon.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon1.png", "sizes": "512x512", "type": "image/png" }
