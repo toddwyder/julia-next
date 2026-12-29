@@ -66,8 +66,11 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
   });
 }
 
-// The amount a written line opens with, so that "1 tsp salt" can be compared as "salt".
-const OPENING = /^[\d\s½¼¾⅓⅔⅛⅜⅝⅞.,/+–-]*(?:(?:fl\.? oz|teaspoons?|tsps?|tablespoons?|tbsps?|cups?|ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|litres?|liters?|l|cloves?|cans?|pinch(?:es)?|dash(?:es)?)\b\.?\s+(?:of\s+)?)?/i;
+// The amount a written line opens with, so that "1 tsp salt" can be compared as "salt". A number
+// is an amount only before a space or a unit: the "00" of "00 flour" and "2%" are part of the name.
+const NUMBER = String.raw`(?:(?!0\d)(?:\d+(?:[.,/]\d+)*|\.\d+)(?:\s*[½¼¾⅓⅔⅛⅜⅝⅞])?|[½¼¾⅓⅔⅛⅜⅝⅞])`;
+const UNIT = String.raw`(?:fl\.? oz|teaspoons?|tsps?|tablespoons?|tbsps?|cups?|ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|litres?|liters?|l|cloves?|cans?|pinch(?:es)?|dash(?:es)?)\b`;
+const OPENING = new RegExp(String.raw`^[\s+–-]*(?:${NUMBER}(?:\s*[+–-]\s*${NUMBER}|\s+${NUMBER})*(?:\s+|(?=${UNIT})))?(?:${UNIT}\.?\s+(?:of\s+)?)?`, 'i');
 
 type Named = Pick<ShoppingItem, 'name' | 'quantity'>;
 

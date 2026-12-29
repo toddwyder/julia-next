@@ -77,3 +77,15 @@ test('the name a line gives the pantry is the one it wrote, and matches the same
   }
   assert.deepEqual(matchingStaples({ name: 'butter (softened)', quantity: 1 }, [{ name: 'butter' }, { name: 'salt' }]), [{ name: 'butter' }]);
 });
+
+test('a number that is part of the name is not taken for its amount', () => {
+  for (const [name, later] of [['00 flour', '200g 00 flour'], ['2% milk', '1 ½ cups 2% milk']]) {
+    assert.equal(stapleName({ name }), name);
+    assert.equal(stapleName({ name: later }), name);
+    const staples = [{ name: stapleName({ name }) }];
+    for (const item of [{ name }, { name, quantity: 2 }, { name: later }]) assert.equal(isStaple(item, staples), true, item.name);
+  }
+  for (const line of ['2 salt', '1 1/2 tsp salt', '1-2 pinches of salt', '½tsp salt', '.5 tsp salt', '- 1 tsp salt', 'pinch of salt']) {
+    assert.equal(stapleName({ name: line }), 'salt', line);
+  }
+});
