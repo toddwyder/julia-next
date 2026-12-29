@@ -225,11 +225,14 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
 
 /** One request to the archive. */
 export type Ask = { address: string; headers?: Record<string, string> };
-/** What came back: where from, the status, and the text of a successful answer. `null` when nothing did. */
-export type Reply = { url: URL; status: number; text: string | null } | null;
+/**
+ * What came back: where from, the status, and the text of a successful answer. `unread` marks a
+ * successful answer whose text broke off. `null` when nothing came back.
+ */
+export type Reply = { url: URL; status: number; text: string | null; unread?: true } | null;
 
-/** Why the archive gave no text: it did not answer, or it refused Julia. */
-const unanswered = (reply: Reply) => reply ? `refused-${reply.status}` : 'no-answer';
+/** Why the archive gave no text: it did not answer, its answer broke off, or it refused Julia. */
+const unanswered = (reply: Reply) => !reply ? 'no-answer' : reply.unread ? 'unreadable' : `refused-${reply.status}`;
 
 /**
  * What to ask the Internet Archive about a refused page, one request at a time,
@@ -241,12 +244,12 @@ export function* askingElsewhere(requests: NonNullable<ReturnType<typeof request
   let listed = yield listing;
   // The index often gives up on its own search and says so; asking again usually works.
   if (/"error"\s*:/.test(listed?.text ?? '')) listed = yield listing;
-  const copy = listedCopy(listed?.text ?? '', requests.address);
-  const saved: Reply = copy ? yield { address: copy } : null;
+  const index = typeof listed?.text === 'string' ? listedCopy(listed.text, requests.address) : null;
+  const saved: Reply = index?.copy ? yield { address: index.copy } : null;
   // A copy can redirect to whatever the site redirected to on the day it was captured.
   const captured = saved?.text ? capturedAt(saved.url, requests.address) : null;
   const fromArchive = saved?.text && captured ? recipeFrom(saved.text, page, 'archive', { from: 'archive', captured }) : null;
-  const archive = !listed?.text ? `index-${unanswered(listed)}` : !copy ? 'no-copy'
+  const archive = !index ? `index-${unanswered(listed)}` : 'none' in index ? index.none
     : !saved?.text ? `copy-${unanswered(saved)}` : !captured ? 'other-page' : fromArchive ? 'ok' : 'no-recipe';
   return { ...(fromArchive ?? refused), tried: [refused.tried, `archive=${archive}`].filter(Boolean).join(' ') };
 }
@@ -254,7 +257,7 @@ export function* askingElsewhere(requests: NonNullable<ReturnType<typeof request
 const pacing = createPacing();
 
 /** One request to the archive, with the headers asked for. */
-async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
+export async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
   if (signal.aborted || !pacing.take()) return null;
   try {
     const opened = await open(new URL(address), { signal, allowLocalPages, headers });
@@ -262,7 +265,13 @@ async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocal
     const { url, response } = opened;
     const status = response.statusCode!;
     pacing.answered(status, response.headers['retry-after']);
-    if (status >= 200 && status < 300) return { url, status, text: await pageText(response, maxBytes) };
+    if (status >= 200 && status < 300) {
+      // The answer had begun, so a failure from here on is not the archive declining.
+      try { return { url, status, text: await pageText(response, maxBytes) }; } catch (error) {
+        if (!signal.aborted && typeof (error as NodeJS.ErrnoException).code !== 'string') throw error;
+        return { url, status, text: null, unread: true };
+      }
+    }
     response.destroy();
     return { url, status, text: null };
   } catch (error) {

@@ -12,13 +12,14 @@
 //   3  something may be left behind: run `pnpm live-check --cleanup`
 //   4  skipped, nothing was made: `pnpm vercel-cap` says the deployment limit is nearly full
 //
-// It deletes what `live-check` makes, and the screenshots of the links that passed. Those of a
-// failed link stay, at the path the report names. It reads no secret itself.
+// It deletes what `live-check` makes and, after the checks, the screenshots of the links that
+// passed. Those of a failed link stay, at the path the report names, and all of them stay when
+// production's log was not quiet. It reads no secret itself.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { afterCap, EXIT, isDead, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { afterCap, EXIT, isDead, LINKS, settle, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -57,19 +58,12 @@ async function main(): Promise<Exit> {
   const report = await readFile(reportFile, 'utf8').then(text => JSON.parse(text) as RunReport, () => null);
   await rm(reportFile, { force: true });
 
-  for (const journey of report?.journeys ?? []) {
-    if (journey.failure === null) await rm(journey.shots, { recursive: true, force: true });
-  }
-  // The run's own folder goes too once it is empty.
-  const first = report?.journeys[0];
-  if (first) await rmdir(dirname(first.shots)).catch(() => {});
-
   const dead = new Set<string>();
   for (const { link, failure } of report?.journeys ?? []) {
     if (failure !== null && await isDead(link)) dead.add(link);
   }
 
-  const { lines, exit } = summarize(LINKS, report, dead);
+  const { lines, exit } = await settle(LINKS, report, dead);
   console.log(`\nDaily check\n${lines.join('\n')}`);
   return exit;
 }
