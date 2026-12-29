@@ -1,4 +1,5 @@
 // Where the household has said an item belongs, and so which aisle the list shows it in.
+import { meaningOf } from '../same-ingredient.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
 import { sameName, type ShoppingItem } from './list.ts';
 
@@ -21,7 +22,12 @@ export const isCorrection = (value: unknown): value is Correction => {
   return typeof kept === 'object' && kept !== null && typeof kept.id === 'string' && typeof kept.name === 'string' && AISLE_IDS.has(kept.aisle as string);
 };
 
-export const aisleMemory = (kept: readonly unknown[]): AisleMemory => new Map(kept.filter(isCorrection).map(({ name, aisle }) => [name, aisle]));
+export function aisleMemory(kept: readonly unknown[]): AisleMemory {
+  const records = kept.filter(isCorrection);
+  // One kept under a name that now means another yields to the other's own.
+  const own = ({ name }: Correction) => meaningOf(name) === name;
+  return new Map([...records.filter(record => !own(record)), ...records.filter(own)].map(({ name, aisle }) => [meaningOf(name), aisle]));
+}
 
 /**
  * The household's correction first. Without one, an item kept as Miscellaneous is looked up again,

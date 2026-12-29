@@ -1,4 +1,5 @@
 import { pluralizeName } from '../recipe-reading/pluralize.js';
+import { meaningOf } from '../same-ingredient.ts';
 import { scaleAmount } from '../scale.ts';
 import { unitOf } from '../units.ts';
 import { STANDARD_ORDER, type AisleOrder } from './aisle-order.ts';
@@ -50,11 +51,11 @@ const singular = (word: string) => word
   .replace(/(ch|sh|ss|x|o)es$/, '$1')
   .replace(/([^su])s$/, '$1');
 
-/** A name as it is compared: case, spacing and a plural ending do not matter. */
+/** A name as it is compared: case, spacing and a plural ending do not matter, and names that mean the same are one. */
 export function sameName(name: string): string {
   const words = name.toLowerCase().trim().split(/\s+/);
   words[words.length - 1] = singular(words[words.length - 1]);
-  return words.join(' ');
+  return meaningOf(words.join(' '));
 }
 
 /** What an item can be added up with, or null when it stays on its own. */
