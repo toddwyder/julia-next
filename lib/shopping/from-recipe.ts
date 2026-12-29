@@ -66,15 +66,29 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
   });
 }
 
-// The amount a written line opens with, so that "1 tsp salt" can be compared as "salt".
-const OPENING = /^[\d\s½¼¾⅓⅔⅛⅜⅝⅞.,/+–-]*(?:(?:fl\.? oz|teaspoons?|tsps?|tablespoons?|tbsps?|cups?|ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|litres?|liters?|l|cloves?|cans?|pinch(?:es)?|dash(?:es)?)\b\.?\s+(?:of\s+)?)?/i;
+// The amount a written line opens with, so that "1 tsp salt" can be compared as "salt". A number
+// is an amount only before a space or a unit: the "00" of "00 flour" and "2%" are part of the name.
+const NUMBER = String.raw`(?:(?!0\d)(?:\d+(?:[.,/]\d+)*|\.\d+)(?:\s*[½¼¾⅓⅔⅛⅜⅝⅞])?|[½¼¾⅓⅔⅛⅜⅝⅞])`;
+const UNIT = String.raw`(?:fl\.? oz|teaspoons?|tsps?|tablespoons?|tbsps?|cups?|ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|litres?|liters?|l|cloves?|cans?|pinch(?:es)?|dash(?:es)?)\b`;
+const OPENING = new RegExp(String.raw`^[\s+–-]*(?:${NUMBER}(?:\s*[+–-]\s*${NUMBER}|\s+${NUMBER})*(?:\s+|(?=${UNIT})))?(?:${UNIT}\.?\s+(?:of\s+)?)?`, 'i');
+
+type Named = Pick<ShoppingItem, 'name' | 'quantity'>;
+
+/** The name a line wrote, which is what the pantry icon keeps: without the amount an unread line opens with. */
+export function stapleName(item: Named): string {
+  const name = item.name.trim();
+  return item.quantity === undefined ? name.replace(OPENING, '') || name : name;
+}
 
 /**
- * Whether an item is one of the pantry staples. The whole name has to match, so that "butter"
- * does not stand for "peanut butter"; a size in brackets or a note after a comma does not count.
+ * The pantry staples an item is one of. The whole name has to match, so that "butter" does not
+ * stand for "peanut butter"; a size in brackets or a note after a comma does not count.
  */
-export function isStaple(item: Pick<ShoppingItem, 'name' | 'quantity'>, staples: readonly { name: string }[]): boolean {
-  const bare = item.name.replace(/\([^)]*\)/g, ' ').split(',')[0];
-  const name = sameName(item.quantity === undefined ? bare.trim().replace(OPENING, '') : bare);
-  return staples.some(staple => sameName(staple.name) === name);
+export function matchingStaples<S extends { name: string }>(item: Named, staples: readonly S[]): S[] {
+  const written = stapleName(item);
+  const bare = item.name.replace(/\([^)]*\)/g, ' ').split(',')[0].trim();
+  const names = [written, stapleName({ ...item, name: bare })].map(sameName);
+  return staples.filter(staple => names.includes(sameName(staple.name)));
 }
+
+export const isStaple = (item: Named, staples: readonly { name: string }[]): boolean => matchingStaples(item, staples).length > 0;

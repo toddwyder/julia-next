@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isStaple, itemsFromRecipe, type Addable } from './from-recipe.ts';
+import { isStaple, itemsFromRecipe, matchingStaples, stapleName, type Addable } from './from-recipe.ts';
 
 const read: Addable = {
   id: 'r1', title: 'Soup',
@@ -63,4 +63,29 @@ test('a staple is the whole name, however many or however it was prepared', () =
   for (const name of ['peanut butter', 'sea salt flakes', 'oil']) assert.equal(known(name), false, name);
   // A line nobody read still carries its amount.
   for (const name of ['1 tsp salt', '2 ½ tablespoons olive oil, divided', '2 eggs']) assert.equal(isStaple({ name }, staples), true, name);
+});
+
+test('the name a line gives the pantry is the one it wrote, and matches the same line later', () => {
+  const first = { name: 'table salt', quantity: 0 };
+  const staples = [{ name: stapleName(first) }];
+  assert.equal(staples[0].name, 'table salt');
+  assert.equal(isStaple({ name: '1 tsp table salt' }, staples), true);
+  assert.equal(stapleName({ name: '1 tsp Table salt' }), 'Table salt');
+  assert.equal(stapleName({ name: 'diced tomatoes (14 oz)', quantity: 1 }), 'diced tomatoes (14 oz)');
+  for (const item of [{ name: 'diced tomatoes (14 oz)', quantity: 1 }, { name: 'boneless, skinless chicken thighs', quantity: 2 }, { name: '1 tsp salt, to taste' }]) {
+    assert.equal(isStaple(item, [{ name: stapleName(item) }]), true, item.name);
+  }
+  assert.deepEqual(matchingStaples({ name: 'butter (softened)', quantity: 1 }, [{ name: 'butter' }, { name: 'salt' }]), [{ name: 'butter' }]);
+});
+
+test('a number that is part of the name is not taken for its amount', () => {
+  for (const [name, later] of [['00 flour', '200g 00 flour'], ['2% milk', '1 ½ cups 2% milk']]) {
+    assert.equal(stapleName({ name }), name);
+    assert.equal(stapleName({ name: later }), name);
+    const staples = [{ name: stapleName({ name }) }];
+    for (const item of [{ name }, { name, quantity: 2 }, { name: later }]) assert.equal(isStaple(item, staples), true, item.name);
+  }
+  for (const line of ['2 salt', '1 1/2 tsp salt', '1-2 pinches of salt', '½tsp salt', '.5 tsp salt', '- 1 tsp salt', 'pinch of salt']) {
+    assert.equal(stapleName({ name: line }), 'salt', line);
+  }
 });

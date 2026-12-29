@@ -109,3 +109,71 @@ test('a refused add is said on the screen and reported', { tags: ['household'] }
     await publishRules(RULES);
   }
 });
+
+const staples = async (): Promise<string[]> => {
+  const response = await fetch(`${firestoreDocuments()}/staples?pageSize=100`, { headers: OWNER });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+  return ((await response.json()).documents ?? []).map(({ fields }) => fields.name.stringValue).sort();
+};
+
+test('the pantry icon on a line makes it a staple at once, and takes it out again', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  await recipe('shortbread', 'Shortbread', [[null, null, 'table salt'], [1, 'cup', 'butter']]);
+  await recipe('cookies', 'Cookies', [[1, 'teaspoon', 'table salt'], [1, 'cup', 'milk']]);
+  const open = async (id: string) => {
+    await app.open(`/recipes/${id}`);
+    await screen.getByRole('button', { name: 'Add to shopping list' }).click();
+    await expect(screen.getByRole('button', { name: /Add \d items?/ })).toBeEnabled();
+  };
+
+  await open('shortbread');
+  expect(await lines(browser)).toEqual(['x table salt', 'x butter, 1 cup']);
+  await screen.getByRole('button', { name: 'Add table salt to pantry' }).click();
+  await expect(screen.getByRole('button', { name: 'Remove table salt from pantry' })).toBeVisible();
+  await expect.poll(() => lines(browser)).toEqual(['- table salt', 'x butter, 1 cup']);
+  await expect(checklist(browser)).toContainText('Pantry staple');
+  await app.screenshot('pantry-icon-tapped');
+  // Cancelling keeps what the icon changed.
+  await screen.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(staples).toEqual(['table salt']);
+
+  await open('cookies');
+  expect(await lines(browser)).toEqual(['- table salt, 1 teaspoon', 'x milk, 1 cup']);
+  await expect(checklist(browser)).toContainText('Pantry staple');
+  await expect(screen.getByRole('button', { name: 'Remove table salt from pantry' })).toBeVisible();
+  await app.screenshot('pantry-icon-next-recipe');
+
+  await app.open('/settings/staples');
+  await expect(browser.locator('ul[aria-label="Pantry staples"]')).toContainText('table salt');
+  await app.screenshot('pantry-icon-in-settings');
+
+  await open('cookies');
+  // A line unticked by hand first still ends ticked or unticked as the icon says.
+  await screen.getByRole('checkbox', { name: 'milk, 1 cup' }).click();
+  await screen.getByRole('button', { name: 'Add milk to pantry' }).click();
+  await expect.poll(() => lines(browser)).toEqual(['- table salt, 1 teaspoon', '- milk, 1 cup']);
+  await screen.getByRole('button', { name: 'Remove table salt from pantry' }).click();
+  await expect.poll(() => lines(browser)).toEqual(['x table salt, 1 teaspoon', '- milk, 1 cup']);
+  await expect.poll(staples).toEqual(['milk']);
+});
+
+test('a refused pantry change is said on the screen and reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  await seed();
+  const events = await recordRecipeEvents(browser);
+  const rules = RULES.replace('allow create: if isHousehold() && isStaple(id);', 'allow create: if false;');
+  expect(rules).not.toEqual(RULES);
+  await publishRules(rules);
+  try {
+    await app.open('/recipes/cake');
+    await screen.getByRole('button', { name: 'Add to shopping list' }).click();
+    await screen.getByRole('button', { name: 'Add milk to pantry' }).click();
+    await expect(screen.getByRole('alert').filter({ hasText: 'Julia could not save that pantry change.' })).toBeVisible();
+    await expect.poll(() => events.filter(event => event.action === 'shopping-staples').map(event => event.code)).toContain('permission-denied');
+    await app.screenshot('pantry-change-refused');
+  } finally {
+    await publishRules(RULES);
+  }
+});

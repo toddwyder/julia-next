@@ -62,6 +62,8 @@
 .checkLine { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.2rem 0; }
 .checkLine input { width: 1.5rem; height: 1.5rem; margin-top: 0.6rem; flex: none; }
 .checkText { flex: 1; min-height: 2.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.6rem; padding: 0.3rem 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pantry { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; color: var(--ap-umber); cursor: pointer; }
+.pantry:disabled { opacity: 0.4; cursor: default; }
 .note { display: block; width: 100%; font-size: 0.85rem; }
 .sources li, .checklist li li { border: 0; }
 .remove { min-height: 44px; padding: 4px 16px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
