@@ -53,7 +53,7 @@ test("the recipe's own weight always wins", () => {
     ['1 cup / 130g flour', '130 g flour'],
     ['1 cup flour, about 130 g', '237 ml flour, about 130 g'],
     ['1 cup flour or 130 g', '237 ml flour or 130 g'],
-    ['1 cup (240 ml / 8 oz) milk', '227 g milk'],
+    ['1 cup (240 ml / 8 oz) milk', '240 ml milk'],
     ['1 cup butter (2 sticks / 8 oz)', '227 g butter'],
   ]);
 });
@@ -145,4 +145,16 @@ test('"or" stays between two amounts, and no range runs backwards', () => {
   table([['1/4 cup to 2 tbsp honey', 'about 42–85 g honey']]);
   assert.deepEqual(bothScreens('1/4 cup or 2 tbsp honey', 'honey', 'or 2 tbsp', 0.25),
     ['about 170 g or about 85 g', null, 'about 170 g or about 85 g']);
+});
+
+test('"oz" beside millilitres is fluid ounces, not a weight', () => {
+  table([
+    ['1 cup milk (240 ml / 8 oz)', '240 ml milk'],
+    ['1 cup butter (2 sticks / 8 oz)', '227 g butter'],
+    ['1 cup milk (240 ml / 8 oz / 245 g)', '245 g milk'],
+  ]);
+  table([['1 cup milk (240 ml / 8 oz)', '480 ml milk']], 2);
+  for (const notes of [null, '240 ml / 8 oz', '240 ml, 8 oz']) {
+    assert.equal(bothScreens('1 cup milk (240 ml / 8 oz)', 'milk', notes).join(' ').includes(' g'), false, String(notes));
+  }
 });

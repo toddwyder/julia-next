@@ -389,6 +389,11 @@ function eachAmount(notes: string, factor: number, system: System): string {
   }).join('');
 }
 
+// Beside ml, litres, cups or fluid ounces, "oz" is fluid ounces: "(240 ml / 8 oz)".
+const isOunce = (one: Said) => unitOf(one.unit)?.kind === 'weight' && unitOf(one.unit)!.size === OUNCE_G;
+const isPoured = (one: Said) => unitOf(one.unit)?.kind === 'volume' && unitOf(one.unit)!.size !== TEASPOON_ML && unitOf(one.unit)!.size !== TEASPOON_ML * 3;
+const fluidOunces = (given: Said[], system: System) => system === 'metric' && given.some(isPoured) ? given.filter(isOunce) : [];
+
 /**
  * A reading's note that restates its amount in another unit: in `system` only one
  * of the two is said. Gives the amount to say, when it is not the reading's own,
@@ -407,7 +412,8 @@ export function restated(notes: string | null | undefined, quantity: number, uni
   });
   if (!others.length) return own;
   const lead: Said = { low: String(quantity), gap: ' ', unit: unit! };
-  const chosen = preferred([lead, ...others], system);
+  const fluid = fluidOunces(others, system);
+  const chosen = preferred([lead, ...others.filter(one => !fluid.includes(one))], system);
   const left = rest.join('').replace(/^[\s,;]+|[\s,;]+$/g, '').replace(/([,;]\s*){2,}/g, '$1') || null;
   return chosen === lead ? { quantity, unit, notes: left } : { quantity: numberOf(chosen.low), unit: chosen.unit, notes: left };
 }
@@ -481,12 +487,15 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     // The figures the line gives this amount in, its own first. In metric a second bracket is read too.
     const figures: Said[] = [chosen];
     let left = itsOwn;
+    let poured = false;
     while (aside) {
       let others = saidIn(aside[0]);
       // "(2 sticks / 8 oz)": beside a weight, the sticks say nothing more.
       if (system === 'metric' && others.some(other => unitOf(other.unit)?.kind === 'weight')) others = others.filter(other => !/^sticks?$/i.test(other.unit));
       if (!others.length || !others.every(other => unitOf(other.unit) && !maybeCelsius(other.unit))) break;
-      figures.push(...others);
+      const fluid = fluidOunces(others, system);
+      poured ||= fluid.length > 0;
+      figures.push(...others.filter(one => !fluid.includes(one)));
       left = left.slice(0, aside.index) + left.slice(aside.index + aside[0].length);
       aside = system === 'metric' ? patterns.later.exec(left) : null;
     }
@@ -502,7 +511,8 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     if (converted === null) return line;
     // A weight the recipe gives was chosen above, and always beats an estimate.
     const given = figures.length > 1 && unitOf(chosen.unit)?.kind === 'weight';
-    const weight = weights && !given && system === 'metric' && SPOONED.has(measureOf(unit))
+    // An "oz" read as fluid ounces may still have been meant as a weight, so nothing is estimated over it.
+    const weight = weights && !given && !poured && system === 'metric' && SPOONED.has(measureOf(unit))
       ? weighed(chosen, mixed === null ? null : matched, after, factor) : null;
     if (weights && (given || weight)) {
       const ml = figures.flatMap(one => unitOf(one.unit)?.kind === 'volume' ? [numberOf(one.low) * unitOf(one.unit)!.size] : []);
