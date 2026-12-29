@@ -1,8 +1,13 @@
 // What `pnpm daily-check` reads, reports and ends with. Nothing here touches a network: the
 // run against the real services is the check itself.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
+import * as plan from './daily-check-plan.ts';
 import { afterCap, EXIT, isDead, LINKS, REFUSES_JULIA, summarize } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
@@ -109,4 +114,53 @@ test('a link not known to refuse Julia is never skipped', () => {
   const journey = { ...refused('site=403 archive=no-copy'), link: links[0] };
   assert.equal(summarize([links[0]], { ...clean, journeys: [journey] }).exit, EXIT.failed);
   for (const link of REFUSES_JULIA.keys()) assert.ok(LINKS.includes(link), link);
+});
+
+test('an archive answer that is garbled, an error or another page fails in plain words', () => {
+  for (const [tried, why] of [
+    ['site=403 archive=index-garbled', 'Julia could not make sense of the Internet Archive’s list of copies'],
+    ['site=403 archive=index-error', 'the Internet Archive answered with an error, twice'],
+    ['site=403 archive=index-other-page', 'the Internet Archive listed a copy of a different page'],
+    ['site=403 archive=index-unreadable', 'the Internet Archive’s answer broke off and could not be read'],
+    ['site=403 archive=copy-unreadable', 'the Internet Archive’s answer broke off and could not be read'],
+  ]) {
+    const { lines, exit } = only(refused(tried));
+    assert.equal(exit, EXIT.failed, tried);
+    assert.ok(lines.join('\n').includes(`why: ${why} (${tried})`), lines.join('\n'));
+  }
+});
+
+test('a request the archive calls bad fails, and only its own refusal of a listed copy is skipped', () => {
+  for (const status of [400, 405, 414, 302]) assert.equal(only(refused(`site=403 archive=copy-refused-${status}`)).exit, EXIT.failed, String(status));
+  for (const status of [403, 404, 410, 429, 451, 500, 503]) assert.equal(only(refused(`site=403 archive=copy-refused-${status}`)).exit, EXIT.passed, String(status));
+});
+
+test('a recipe that shares only some of the title’s words is the wrong recipe', () => {
+  for (const title of ['Mashed Potatoes', 'Roast Potatoes', 'The Best Potato Salad Ever', 'The Best Roast Chicken Ever']) {
+    assert.equal(only(read(title)).exit, EXIT.failed, title);
+  }
+  assert.equal(only(read('The Best Roast Potatoes Ever Recipe')).exit, EXIT.passed);
+});
+
+test('screenshots are deleted after the checks, and kept with their folder named when one fails', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'julia-daily-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const shot = async (name: string) => { const path = join(root, name); await mkdir(path, { recursive: true }); return path; };
+
+  const wrong = { ...read('Mashed Potatoes'), shots: await shot('wrong') };
+  const right = { ...passed(links[0]), shots: await shot('right') };
+  const report = await plan.settle([eats, links[0]], { ...clean, journeys: [wrong, right] });
+  assert.equal(report.exit, EXIT.failed);
+  assert.ok(existsSync(wrong.shots), 'the wrong recipe’s screenshots');
+  assert.ok(!existsSync(right.shots), 'the passed link’s screenshots');
+  assert.ok(report.lines.join('\n').includes(`screenshots: ${wrong.shots}`), report.lines.join('\n'));
+
+  const logged = { ...passed(links[0]), shots: await shot('logged') };
+  const errored = await plan.settle([links[0]], { ...clean, journeys: [logged], production: 'errors' });
+  assert.ok(existsSync(logged.shots), 'a production error keeps them');
+  assert.ok(errored.lines.join('\n').includes(`screenshots kept: ${root}`), errored.lines.join('\n'));
+
+  const fine = { ...passed(links[0]), shots: await shot('run/1') };
+  await plan.settle([links[0]], { ...clean, journeys: [fine] });
+  assert.ok(!existsSync(join(root, 'run')), 'the empty run folder goes too');
 });
