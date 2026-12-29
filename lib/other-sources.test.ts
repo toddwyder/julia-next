@@ -90,12 +90,13 @@ const listing = (original: string) => JSON.stringify({ archived_snapshots: { clo
 test('a saved copy is taken only when the archive says it is of the same page', () => {
   const copy = `https://web.archive.org/web/20260312090000id_/${PAGE}`;
   for (const same of [PAGE, 'http://www.kitchen.example:80/recipes/lantern-bean-stew/', `${PAGE}?utm_source=feed`]) {
-    assert.equal(listedCopy(listing(same), PAGE), copy, same);
+    assert.deepEqual(listedCopy(listing(same), PAGE), { copy }, same);
   }
   for (const other of ['https://kitchen.example/recipes/plum-tart', 'https://elsewhere.example/recipes/lantern-bean-stew', `${PAGE}?variant=2`]) {
-    assert.equal(listedCopy(listing(other), PAGE), null, other);
+    assert.deepEqual(listedCopy(listing(other), PAGE), { none: 'index-other-page' }, other);
   }
-  for (const broken of ['', '{}', '{"archived_snapshots":{}}', 'not json']) assert.equal(listedCopy(broken, PAGE), null, broken);
+  for (const broken of ['', '{}', 'not json']) assert.deepEqual(listedCopy(broken, PAGE), { none: 'index-garbled' }, broken);
+  assert.deepEqual(listedCopy('{"archived_snapshots":{}}', PAGE), { none: 'no-copy' });
 });
 
 test('a saved copy that redirects to a different page is refused', () => {

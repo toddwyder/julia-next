@@ -113,15 +113,22 @@ export function capturedAt(served: URL, address: string): string | null {
   return copy && pageKey(copy[2]) === pageKey(address) ? copy[1] : null;
 }
 
-/** The address of the copy the archive's index offers, when it is a copy of this very page. */
-export function listedCopy(listing: string, address: string): string | null {
-  let closest: { timestamp?: unknown; url?: unknown } | undefined;
-  try { closest = JSON.parse(listing)?.archived_snapshots?.closest; } catch { return null; }
-  const { timestamp, url } = closest ?? {};
-  if (typeof timestamp !== 'string' || !/^\d{14}$/.test(timestamp) || typeof url !== 'string') return null;
-  const original = /\/web\/\d{14}\/(.+)$/.exec(url)?.[1];
+/** What the archive's index said: the copy to ask for, or why there is none to ask for. */
+export type Listed = { copy: string } | { copy?: undefined; none: 'no-copy' | 'index-garbled' | 'index-error' | 'index-other-page' };
+
+/** Only a readable answer that lists nothing is "no-copy". */
+export function listedCopy(listing: string, address: string): Listed {
+  let answer: { error?: unknown; archived_snapshots?: { closest?: { timestamp?: unknown; url?: unknown } } } | null;
+  try { answer = JSON.parse(listing); } catch { return { none: 'index-garbled' }; }
+  if (answer?.error !== undefined) return { none: 'index-error' };
+  const snapshots = answer?.archived_snapshots;
+  if (typeof snapshots !== 'object' || snapshots === null) return { none: 'index-garbled' };
+  if (snapshots.closest === undefined) return { none: 'no-copy' };
+  const { timestamp, url } = snapshots.closest ?? {};
+  const original = typeof url === 'string' ? /\/web\/\d{14}\/(.+)$/.exec(url)?.[1] : undefined;
+  if (typeof timestamp !== 'string' || !/^\d{14}$/.test(timestamp) || !original) return { none: 'index-garbled' };
   // `id_` asks for the page as the archive received it, without its own toolbar and rewriting.
-  return original && pageKey(original) === pageKey(address) ? `${ARCHIVE_COPIES}/web/${timestamp}id_/${address}` : null;
+  return pageKey(original) === pageKey(address) ? { copy: `${ARCHIVE_COPIES}/web/${timestamp}id_/${address}` } : { none: 'index-other-page' };
 }
 
 // The archive publishes no number.

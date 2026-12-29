@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 
+import * as fetching from './fetch-recipe-page.ts';
 import { askingElsewhere, askSite, fetchRecipePage, isPublicAddress, type Ask, type PageResult, type Reply } from './fetch-recipe-page.ts';
 import { requestsFor } from './other-sources.ts';
 
@@ -147,6 +148,19 @@ test('other sources are not asked about a sign-in, a missing page, or a page tha
   }
 });
 
+test('a refusal says what the site answered, for the log', async () => {
+  for (const [path, tried] of [['/refused', 'site=402'], ['/sign-in', 'site=401'], ['/human-check', 'site=bot-check'], ['/slow', 'site=timeout']] as const) {
+    assert.equal((await asking(path, path === '/slow' ? 200 : 9000)).result.tried, tried, path);
+  }
+});
+
+test('the site\'s answer is kept beside what the archive said', () => {
+  const steps = askingElsewhere(requestsFor(PAGE)!, new URL(PAGE), { status: 'blocked', tried: 'site=402' });
+  steps.next();
+  const end = steps.next(null);
+  assert.equal(end.done && end.value.tried, 'site=402 archive=index-no-answer');
+});
+
 test('a bot check served as a success is a refusal', async () => {
   assert.equal(await status('/human-check'), 'blocked');
 });
@@ -189,4 +203,31 @@ test('when there is no copy, the site\'s refusal is the answer', () => {
   for (const replies of [[null], [['https://archive.org/', '{}']], [['https://archive.org/', LISTING], null]] as const) {
     assert.equal(followed(...replies as unknown as ([string, string] | null)[]).result.status, 'blocked');
   }
+});
+
+test('an archive index that is garbled, errors twice or lists another page is not "no copy"', () => {
+  const listed = (url: string) => JSON.stringify({ archived_snapshots: { closest: { timestamp: '20260312090000', url } } });
+  const index = (text: string) => ['https://archive.org/', text] as [string, string];
+  const said = (...texts: string[]) => followed(...texts.map(index)).result.tried;
+  for (const text of ['<html>Service unavailable</html>', '', '{}', 'null', listed('nonsense')]) assert.equal(said(text), 'archive=index-garbled', text);
+  assert.equal(said('{"error":"search failed"}', '{"error":"search failed"}'), 'archive=index-error');
+  assert.equal(said(listed('http://web.archive.org/web/20260312090000/https://kitchen.example/recipes/plum-tart')), 'archive=index-other-page');
+  assert.equal(said('{"url":"x","archived_snapshots":{}}'), 'archive=no-copy');
+});
+
+test('an answer that breaks off while being read is not the same as no answer', async t => {
+  const broken = createServer((_request, response) => { response.writeHead(200, { ...html, 'Content-Encoding': 'gzip' }); response.end('not gzip'); }).listen(0, '127.0.0.1');
+  t.after(() => broken.close());
+  await once(broken, 'listening');
+  const address = `http://127.0.0.1:${(broken.address() as AddressInfo).port}/`;
+  const reply = await fetching.send({ address }, AbortSignal.timeout(5000), { allowLocalPages: true, maxBytes: 100_000 });
+
+  const tried = (...replies: Reply[]) => {
+    const steps = askingElsewhere(requestsFor(PAGE)!, new URL(PAGE), REFUSED);
+    let step = steps.next();
+    for (let asked = 0; !step.done; asked += 1) step = steps.next(replies[asked] ?? null);
+    return step.value.tried;
+  };
+  assert.equal(tried(reply), 'archive=index-unreadable');
+  assert.equal(tried({ url: new URL('https://archive.org/'), status: 200, text: LISTING }, reply), 'archive=copy-unreadable');
 });

@@ -32,7 +32,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import {
   addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER,
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
-  writeReport, type Action, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
+  writeReport, type Action, type Answer, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
 import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
@@ -210,8 +210,11 @@ async function pressButton(context: BrowserContext, base: string, link: string, 
   return julia;
 }
 
+/** What one journey saw, filled in as it goes so that a failed one still has it. */
+type Seen = { title?: string; answer?: Answer };
+
 /** Returns the review's line saying where the recipe came from. */
-async function journey(browser: Browser, base: string, gate: string, link: string, shots: string, button: boolean): Promise<string | null> {
+async function journey(browser: Browser, base: string, gate: string, link: string, shots: string, button: boolean, seen: Seen): Promise<string | null> {
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
   // The secret goes to the reading route and nowhere else, not to every host the page calls.
   await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
@@ -222,6 +225,14 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
       say(`  Julia sent the server ${sent.html ? `the page from the browser (${sent.html.length} characters)` : 'the link alone'}: ${sent.url}`);
     }
     if (request.url() === `${base}/api/recipe-events`) say(`  report: ${request.postData()}`);
+  });
+  let answered: Promise<void> | undefined;
+  context.on('response', response => {
+    if (response.url() !== `${base}/api/recipe-import`) return;
+    answered = response.json().then(({ status, tried }: Answer) => {
+      seen.answer = { status, tried };
+      say(`  the server answered: ${status}${tried ? ` (${tried})` : ''}`);
+    }, () => {});
   });
   await mkdir(shots, { recursive: true });
   let opened: Page | undefined;
@@ -243,7 +254,8 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
     const reading = page.getByRole('heading', { name: 'How Julia read it' });
     await reading.or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
     if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
-    say(`  review of "${await page.getByLabel('Title').inputValue()}": ${await page.getByTestId('reading').locator('img[src^="/icons/"]').count()} icons`);
+    seen.title = await page.getByLabel('Title').inputValue();
+    say(`  review of "${seen.title}": ${await page.getByTestId('reading').locator('img[src^="/icons/"]').count()} icons`);
     const [line] = await page.locator('form p', { hasText: /^From / }).allInnerTexts();
     const from = line?.replace('(opens in a new tab)', '').replace(/\s+/g, ' ').trim() ?? null;
     if (from) say(`  ${from}`);
@@ -275,6 +287,7 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
     if (opened) await shot('failure').catch(() => {});
     throw error;
   } finally {
+    await answered;
     await context.close().catch(() => {});
   }
 }
@@ -332,14 +345,15 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
       stopIfAsked();
       say(`\n${link}`);
       const folder = join(shots, String(index + 1));
+      const seen: Seen = {};
       try {
-        const source = await journey(browser, base, gate, link, folder, button.includes(link));
-        outcome.journeys.push({ link, failure: null, from: source, shots: folder });
+        const source = await journey(browser, base, gate, link, folder, button.includes(link), seen);
+        outcome.journeys.push({ link, failure: null, from: source, shots: folder, ...seen });
       } catch (error) {
         stopIfAsked();
         say(`  FAILED: ${reason(error)}`);
         failed.push(link);
-        outcome.journeys.push({ link, failure: reason(error), from: null, shots: folder });
+        outcome.journeys.push({ link, failure: reason(error), from: null, shots: folder, ...seen });
       }
     }
   } finally {

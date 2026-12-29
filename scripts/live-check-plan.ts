@@ -121,8 +121,11 @@ export function worktreeOfTempBranch(porcelain: string): string | null {
   return block?.match(/^worktree (.+)$/m)?.[1] ?? null;
 }
 
-/** One link's run: why it failed, the review's "From" line, and where its screenshots are. */
-export type Journey = { link: string; failure: string | null; from: string | null; shots: string };
+/** What `/api/recipe-import` answered: how the import ended and, for a refusal, why. */
+export type Answer = { status: string; tried?: string };
+
+/** One link's run: why it failed, the review's "From" line and title, what the server answered, and where its screenshots are. */
+export type Journey = { link: string; failure: string | null; from: string | null; shots: string; title?: string; answer?: Answer };
 
 /** What `--report` writes, for a caller that must not read the console. Secrets are already out. */
 export type RunReport = {

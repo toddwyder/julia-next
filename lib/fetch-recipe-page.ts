@@ -167,7 +167,7 @@ export type Copy = { from: 'archive'; captured: string };
 export type PageResult = (
   | { status: 'recipe'; draft: Draft & { copy?: Copy }; via: Method }
   | { status: Failure; draft?: undefined; via?: undefined }
-  /** What asking for a saved copy came to, for the log: "archive=no-copy". */
+  /** Why the site and the saved copy gave nothing, for the log: "site=402 archive=no-copy". */
 ) & { tried?: string };
 
 function recipeFrom(html: string, page: URL, via: Method, copy?: Copy): PageResult | null {
@@ -186,7 +186,8 @@ type SiteAnswer = {
 export async function askSite(address: unknown, { signal, allowLocalPages, maxBytes }: Asking & { maxBytes: number }): Promise<SiteAnswer> {
   let url: URL | undefined;
   let pasted: string | undefined;
-  const elsewhere = (result: PageResult): SiteAnswer => ({ result, askElsewhere: url, pasted });
+  /** `answered` is what the site did: its status, "bot-check", "timeout" or the connection's error code. */
+  const elsewhere = (status: Failure, answered: string | number): SiteAnswer => ({ result: { status, tried: `site=${answered}` }, askElsewhere: url, pasted });
   try {
     if (typeof address !== 'string') throw new RefusedAddress();
     pasted = address;
@@ -200,7 +201,7 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
       const html = await pageText(response, maxBytes);
       const found = recipeFrom(html, url, 'site');
       if (found) return { result: found };
-      return looksLikeBotCheck(html) ? elsewhere({ status: 'blocked' }) : { result: { status: 'no-recipe' } };
+      return looksLikeBotCheck(html) ? elsewhere('blocked', 'bot-check') : { result: { status: 'no-recipe' } };
     }
     const final = refused === 'not-found' || refused === 'not-a-page' || FINAL_REFUSALS.has(response.statusCode!);
     // Some refusals still send the page, with the recipe in its code.
@@ -208,26 +209,30 @@ export async function askSite(address: unknown, { signal, allowLocalPages, maxBy
       ? await pageText(response, maxBytes).then(html => recipeFrom(html, url!, 'refused-page'), () => null)
       : null;
     response.destroy();
-    return sent ? { result: sent } : final ? { result: { status: refused } } : elsewhere({ status: refused });
+    const answered = response.statusCode!;
+    return sent ? { result: sent } : final ? { result: { status: refused, tried: `site=${answered}` } } : elsewhere(refused, answered);
   } catch (error) {
-    if (signal.aborted) return elsewhere({ status: 'timeout' });
+    if (signal.aborted) return elsewhere('timeout', 'timeout');
     const { code } = error as NodeJS.ErrnoException;
     if (code === 'REFUSED_ADDRESS') return { result: { status: 'bad-address' } };
     if (code === 'ENOTFOUND') return { result: { status: 'not-found' } };
     // Every failure of the connection, its certificate or its compression
     // carries a code. Anything without one is a fault in Julia.
-    if (typeof code === 'string') return elsewhere({ status: 'unreachable' });
+    if (typeof code === 'string') return elsewhere('unreachable', code);
     throw error;
   }
 }
 
 /** One request to the archive. */
 export type Ask = { address: string; headers?: Record<string, string> };
-/** What came back: where from, the status, and the text of a successful answer. `null` when nothing did. */
-export type Reply = { url: URL; status: number; text: string | null } | null;
+/**
+ * What came back: where from, the status, and the text of a successful answer. `unread` marks a
+ * successful answer whose text broke off. `null` when nothing came back.
+ */
+export type Reply = { url: URL; status: number; text: string | null; unread?: true } | null;
 
-/** Why the archive gave no text: it did not answer, or it refused Julia. */
-const unanswered = (reply: Reply) => reply ? `refused-${reply.status}` : 'no-answer';
+/** Why the archive gave no text: it did not answer, its answer broke off, or it refused Julia. */
+const unanswered = (reply: Reply) => !reply ? 'no-answer' : reply.unread ? 'unreadable' : `refused-${reply.status}`;
 
 /**
  * What to ask the Internet Archive about a refused page, one request at a time,
@@ -239,20 +244,20 @@ export function* askingElsewhere(requests: NonNullable<ReturnType<typeof request
   let listed = yield listing;
   // The index often gives up on its own search and says so; asking again usually works.
   if (/"error"\s*:/.test(listed?.text ?? '')) listed = yield listing;
-  const copy = listedCopy(listed?.text ?? '', requests.address);
-  const saved: Reply = copy ? yield { address: copy } : null;
+  const index = typeof listed?.text === 'string' ? listedCopy(listed.text, requests.address) : null;
+  const saved: Reply = index?.copy ? yield { address: index.copy } : null;
   // A copy can redirect to whatever the site redirected to on the day it was captured.
   const captured = saved?.text ? capturedAt(saved.url, requests.address) : null;
   const fromArchive = saved?.text && captured ? recipeFrom(saved.text, page, 'archive', { from: 'archive', captured }) : null;
-  const archive = !listed?.text ? `index-${unanswered(listed)}` : !copy ? 'no-copy'
+  const archive = !index ? `index-${unanswered(listed)}` : 'none' in index ? index.none
     : !saved?.text ? `copy-${unanswered(saved)}` : !captured ? 'other-page' : fromArchive ? 'ok' : 'no-recipe';
-  return { ...(fromArchive ?? refused), tried: `archive=${archive}` };
+  return { ...(fromArchive ?? refused), tried: [refused.tried, `archive=${archive}`].filter(Boolean).join(' ') };
 }
 
 const pacing = createPacing();
 
 /** One request to the archive, with the headers asked for. */
-async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
+export async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocalPages, maxBytes }: { allowLocalPages: boolean; maxBytes: number }): Promise<Reply> {
   if (signal.aborted || !pacing.take()) return null;
   try {
     const opened = await open(new URL(address), { signal, allowLocalPages, headers });
@@ -260,7 +265,13 @@ async function send({ address, headers }: Ask, signal: AbortSignal, { allowLocal
     const { url, response } = opened;
     const status = response.statusCode!;
     pacing.answered(status, response.headers['retry-after']);
-    if (status >= 200 && status < 300) return { url, status, text: await pageText(response, maxBytes) };
+    if (status >= 200 && status < 300) {
+      // The answer had begun, so a failure from here on is not the archive declining.
+      try { return { url, status, text: await pageText(response, maxBytes) }; } catch (error) {
+        if (!signal.aborted && typeof (error as NodeJS.ErrnoException).code !== 'string') throw error;
+        return { url, status, text: null, unread: true };
+      }
+    }
     response.destroy();
     return { url, status, text: null };
   } catch (error) {

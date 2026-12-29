@@ -66,7 +66,7 @@ test('A share Julia cannot read says so, saves nothing and logs the failure.', {
   };
 
   await says(shared(`${site}/plain`), 'could not pick out a recipe.');
-  await says(shared(`${site}/refused`), 'This site blocks links.');
+  await says(shared(`${site}/refused`), '127.0.0.1 blocks links.');
   await expect(screen.getByRole('link', { name: `${site}/refused`, exact: false })).toBeVisible();
   await says(shared('just some words'), 'Julia found no web link in what was shared');
   await browser.route(/\/api\/recipe-import$/, route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"status":"failed"}' }));
