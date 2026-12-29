@@ -53,8 +53,8 @@ test("the recipe's own weight always wins", () => {
     ['1 cup / 130g flour', '130 g flour'],
     ['1 cup flour, about 130 g', '237 ml flour, about 130 g'],
     ['1 cup flour or 130 g', '237 ml flour or 130 g'],
-    ['1 cup (240 ml / 8 oz) milk', '240 ml milk'],
-    ['1 cup butter (2 sticks / 8 oz)', '237 ml butter (2 sticks / 8 oz)'],
+    ['1 cup (240 ml / 8 oz) milk', '227 g milk'],
+    ['1 cup butter (2 sticks / 8 oz)', '227 g butter'],
   ]);
 });
 
@@ -109,4 +109,40 @@ test('a reading whose amount is not the line\'s gets no estimate', () => {
 test('the shopping list is not given estimates', () => {
   const recipe = { id: 'r', title: 'r', content: { kind: 'written' as const, ingredients, reading } };
   assert.equal(JSON.stringify(itemsFromRecipe(recipe, 1, 'metric')).includes('about'), false);
+});
+
+// The three wrong numbers found in review of the estimates.
+const bothScreens = (line: string, name: string, notes: string | null, quantity = 1) => {
+  const reading = { version: 1 as const, ingredients: [{ id: 'i', line: 0, quantity, unit: 'cup', name, notes }], steps: [{ line: 0, uses: [{ ingredientId: 'i', share: 1 }] }] };
+  const instruction = `Add the ${name}.`;
+  const [row] = scaledReading(reading, 2, 'metric', line).ingredients;
+  const { pieces } = scaledCookStep({ ingredients: line, steps: instruction, reading }, { id: 'written-0', instruction }, 2, 'metric');
+  return [row.amount, row.notes, pieces.flatMap(piece => piece.amount ?? []).join()];
+};
+
+test("a weight in brackets is said and scaled, never a volume beside it", () => {
+  table([
+    ['1 cup flour (240 ml / 120 g)', '240 g flour'],
+    ['1 cup flour [120 g]', '240 g flour'],
+    ['1 cup (240 ml) flour (120 g)', '240 g flour'],
+  ], 2);
+  for (const notes of [null, '240 ml / 120 g']) assert.deepEqual(bothScreens('1 cup flour (240 ml / 120 g)', 'flour', notes), ['240 g', null, '240 g']);
+  for (const notes of [null, '120 g']) assert.deepEqual(bothScreens('1 cup flour [120 g]', 'flour', notes), ['240 g', null, '240 g']);
+  assert.equal(scaleLine('1 cup flour [120 g]', 2, 'imperial', true), '2 cups flour [120 g]');
+});
+
+test('packed is only weighed where the table weighed it packed', () => {
+  table([
+    ['1 cup packed powdered sugar', '237 ml packed powdered sugar'],
+    ['1 cup powdered sugar, firmly packed', '237 ml powdered sugar, firmly packed'],
+    ['1 cup packed brown sugar', 'about 220 g packed brown sugar'],
+  ]);
+});
+
+test('"or" stays between two amounts, and no range runs backwards', () => {
+  table([['1/4 cup or 2 tbsp honey', 'about 85 g or about 42 g honey']]);
+  table([['1/4 cup or 2 tbsp honey', 'about 170 g or about 85 g honey']], 2);
+  table([['1/4 cup to 2 tbsp honey', 'about 42–85 g honey']]);
+  assert.deepEqual(bothScreens('1/4 cup or 2 tbsp honey', 'honey', 'or 2 tbsp', 0.25),
+    ['about 170 g or about 85 g', null, 'about 170 g or about 85 g']);
 });

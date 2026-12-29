@@ -7,7 +7,7 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { CONTAINER, converts, lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig } from './scale.ts';
+import { CONTAINER, converts, lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { unitOf, type System } from './units.ts';
 
@@ -26,14 +26,14 @@ export function scaledLines(text: string, factor: number, system: System = 'writ
 }
 
 /**
- * The estimated weight for `quantity` of `unit` read from `line`, at `times` the line's amount.
- * The recipe's own words decide what the ingredient is; where the reading gives another amount
- * than the line, neither is sure.
+ * The grams `line` gives or is estimated at, at `times` its amount, for a reading of `quantity`
+ * of `unit`. The recipe's own words decide what the ingredient is and what weight it states;
+ * where the reading gives an amount the line does not, neither is sure.
  */
 function readWeight(line: string, quantity: number, unit: string | null, times: number): string | null {
   const weight = lineWeight(line, times);
-  const size = unitOf(unit)?.size;
-  return weight && size && Math.abs(weight.ml - quantity * size) < weight.ml / 100 ? weight.said : null;
+  const measure = unitOf(unit);
+  return weight && measure?.kind === 'volume' && weight.ml.some(ml => Math.abs(ml - quantity * measure.size) < ml / 100) ? weight.said : null;
 }
 
 /**
@@ -63,7 +63,8 @@ export function scaledReading(reading: Reading, factor: number, system: System =
     const amount = scaleAmount(said.quantity * share, said.unit, factor, system);
     const named = unit === null ? pluralizeName(name, amount.value) : row.name;
     const weight = lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share);
-    return { ...row, name: named, amount: weight || (range?.amount ?? amount.text), notes: after };
+    // A note that repeats the amount in another measure would stand unscaled beside the grams.
+    return { ...row, name: named, amount: weight || (range?.amount ?? amount.text), notes: weight && after ? withoutAmounts(after) : after };
   };
   const steps = new Map(reading.steps.map((step): [string, Row[]] => {
     const id = `written-${step.line}`;

@@ -13,7 +13,8 @@
 // Nothing is logged when a line is not sure. It is the ordinary answer, not a
 // fault, it is asked on every render, and the words are the household's recipe.
 
-type Weight = { perCup: number; names: string[] };
+// `packed` marks a weight that was measured packed down.
+type Weight = { perCup: number; names: string[]; packed?: boolean };
 
 // Spoon portions are given per cup: 48 teaspoons, 16 tablespoons.
 const WEIGHTS: Weight[] = [
@@ -21,7 +22,7 @@ const WEIGHTS: Weight[] = [
   { perCup: 137, names: ['bread flour'] }, // 168896, 1 cup
   { perCup: 120, names: ['whole wheat flour', 'wholemeal flour'] }, // 168893, 1 cup
   { perCup: 200, names: ['sugar', 'granulated sugar', 'white sugar', 'white granulated sugar'] }, // 169655, 1 cup
-  { perCup: 220, names: ['brown sugar', 'light brown sugar', 'dark brown sugar'] }, // 168833, 1 cup packed
+  { perCup: 220, packed: true, names: ['brown sugar', 'light brown sugar', 'dark brown sugar'] }, // 168833, 1 cup packed
   { perCup: 120, names: ['powdered sugar', 'confectioners sugar', 'icing sugar'] }, // 169656, 1 cup unsifted
   { perCup: 227, names: ['butter'] }, // 173410, 1 cup
   { perCup: 339, names: ['honey'] }, // 169640, 1 cup
@@ -59,6 +60,9 @@ const WEIGHTS: Weight[] = [
 ];
 
 const PER_CUP = new Map(WEIGHTS.flatMap(({ perCup, names }) => names.map(name => [name, perCup])));
+const PACKED = new Set(WEIGHTS.flatMap(({ packed, names }) => packed ? names : []));
+// Said of an ingredient not weighed packed, these mean more of it in the cup than the table knows.
+const PACKING = ['packed', 'firmly'];
 
 // Around the name these change nothing about what is in the cup. "sifted",
 // "cooked", "whipped", "chopped" and the like are left out on purpose.
@@ -86,7 +90,9 @@ export function gramsPerCup(words: string): number | null {
     for (let end = said.length; end > first; end--) {
       const named = said.slice(first, end).join(' ');
       const perCup = PER_CUP.get(named);
-      if (perCup && (FATS.has(named) || !before.includes('melted')) && said.slice(end).every(word => ASIDE.has(word))) return perCup;
+      if (perCup && (FATS.has(named) || !before.includes('melted')) && said.slice(end).every(word => ASIDE.has(word))) {
+        return PACKED.has(named) || !wordsIn(words).some(word => PACKING.includes(word)) ? perCup : null;
+      }
     }
   }
   return null;

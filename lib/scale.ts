@@ -321,18 +321,34 @@ function scaleAgain(text: string, factor: number, system: System): string {
 
 type Said = { low: string; join?: string; high?: string; gap: string; unit: string };
 
-/** Of one amount given in several units, the one to say in `system`: the recipe's own figure beats a converted one. */
+/** Of one amount given in several units, the one to say in `system`: the recipe's own figure beats a converted one, and in metric its weight beats any volume. */
 function preferred(all: Said[], system: System): Said {
   const of = (one: Said) => unitOf(one.unit)!;
-  if (system === 'metric') return all.find(one => of(one).of === 'metric') ?? all.find(one => of(one).kind === 'weight') ?? all[0];
+  if (system === 'metric') {
+    return all.find(one => of(one).of === 'metric' && of(one).kind === 'weight') ?? all.find(one => of(one).kind === 'weight')
+      ?? all.find(one => of(one).of === 'metric') ?? all[0];
+  }
   return all.find(one => of(one).of === 'us') ?? all[0];
 }
 
 const ONE = String.raw`(?:(?:about|approx\.?)\s+)?${QUANTITY}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?`;
-// "(120 g)", "(8 oz/225 g)" or "/ 120 g", straight after an amount.
-const ASIDE = new RegExp(`^(?:\\s*\\(\\s*${ONE}(?:\\s*[/;,]\\s*${ONE})*\\s*\\)|\\s*/\\s*${ONE})`, 'iu');
-// The same in brackets further on, after the ingredient's name: "1 cup flour (120 g)".
-const LATER = new RegExp(`\\s*\\(\\s*${ONE}(?:\\s*[/;,]\\s*${ONE})*\\s*\\)`, 'iu');
+// "(120 g)", "(8 oz/225 g)" or "/ 120 g", straight after an amount; `LATER` is the same in
+// brackets further on, after the ingredient's name: "1 cup flour (120 g)".
+const asidesIn = (open: string, close: string) => {
+  const brackets = `\\s*${open}\\s*${ONE}(?:\\s*[/;,]\\s*${ONE})*\\s*${close}`;
+  return { straight: new RegExp(`^(?:${brackets}|\\s*/\\s*${ONE})`, 'iu'), later: new RegExp(brackets, 'iu') };
+};
+const ROUND = asidesIn(String.raw`\(`, String.raw`\)`);
+// Square brackets are read in metric only, so that imperial stays as it was.
+const SQUARE_TOO = asidesIn(String.raw`[(\[]`, String.raw`[)\]]`);
+
+// A part of a note that holds amounts and nothing else: "240 ml / 120 g", "or 2 tbsp".
+const AMOUNTS_ONLY = new RegExp(`^\\s*[(\\[]?\\s*(?:or\\s+)?${ONE}(?:\\s*/\\s*${ONE})*\\s*[)\\]]?\\s*$`, 'iu');
+
+/** A note without the amounts in it, for a row that already says them. */
+export function withoutAmounts(notes: string): string | null {
+  return notes.split(/[;,]/).filter(part => !AMOUNTS_ONLY.test(plain(part))).join(',').trim() || null;
+}
 
 const EACH_SAID = new RegExp(`${QUANTITY}(\\s*)${UNIT}`, 'giu');
 
@@ -403,14 +419,17 @@ const FOOD_WORD = /^(?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-)?\p{L}/u;
 // The measures an estimated weight is given for.
 const SPOONED = new Set<Measure | undefined>(['teaspoon', 'tablespoon', 'cup']);
 
-/** A cup or spoon amount said as an estimated weight, and its low end in ml at the recipe's own size. */
-export type Weight = { said: string; ml: number };
+/**
+ * The grams to say for a line's amount, the recipe's own or an estimate, and each way the line
+ * gives that amount's low end as a volume, in ml at the recipe's own size.
+ */
+export type Weight = { said: string; ml: number[] };
 
 // The far end of a range that repeats its unit: "to 2 cups" in "1 cup to 2 cups flour".
 const FAR_END = new RegExp(`^\\s*(?:-|–|to\\b|or\\b)\\s*(${NUMBER})\\s*${UNIT}`, 'iu');
 
 /** The estimate for a line's amount; null where it is not a cup or spoon amount of a sure ingredient. */
-function weighed(figures: Said, total: string | null, after: string, factor: number): Weight & { rest: string } | null {
+function weighed(figures: Said, total: string | null, after: string, factor: number): { said: string; rest: string } | null {
   const unit = unitOf(figures.unit);
   if (unit?.kind !== 'volume') return null;
   const far = total || figures.high ? null : FAR_END.exec(after);
@@ -422,9 +441,13 @@ function weighed(figures: Said, total: string | null, after: string, factor: num
   // "1 cup plus 2 tbsp" is one amount, and `total` is all of it.
   const parts = total ? [...total.matchAll(PART)].map(([, number, one]) => numberOf(number) * unitOf(one)!.size) : null;
   const ml = parts ? [parts.reduce((sum, part) => sum + part, 0)]
-    : [figures.low, ...figures.high ? [figures.high] : []].map(number => numberOf(number) * unit.size).sort((a, b) => a - b);
+    : [figures.low, ...figures.high ? [figures.high] : []].map(number => numberOf(number) * unit.size);
   if (farUnit?.kind === 'volume') ml.push(numberOf(far![1]) * farUnit.size);
-  return { said: aboutGrams(ml.map(one => one * factor), perCup), ml: ml[0], rest: words };
+  const scaled = ml.map(one => one * factor);
+  // "or" offers one amount or the other, and is no range; a range never runs backwards.
+  const either = /\bor\b/i.test(figures.join ?? (farUnit?.kind === 'volume' ? far![0] : ''));
+  const said = either ? scaled.map(one => aboutGrams([one], perCup)).join(' or ') : aboutGrams(scaled.sort((a, b) => a - b), perCup);
+  return { said, rest: words };
 }
 
 /**
@@ -453,13 +476,23 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     // What follows "plus" is an amount of its own, with its own brackets.
     const plus = after.search(/\s(?:plus|\+)\s/i);
     const itsOwn = plus < 0 ? after : after.slice(0, plus);
-    const aside = system !== 'written' && !CONTAINER.test(unit) && unitOf(unit) ? ASIDE.exec(itsOwn) ?? LATER.exec(itsOwn) : null;
-    const others = aside ? saidIn(aside[0]) : [];
-    const twice = others.length > 0 && others.every(other => unitOf(other.unit) && !maybeCelsius(other.unit));
-    if (twice) {
-      const own = chosen;
-      chosen = preferred([own, ...others], system);
-      after = after.slice(0, aside!.index) + after.slice(aside!.index + aside![0].length);
+    const patterns = system === 'metric' ? SQUARE_TOO : ROUND;
+    let aside = system !== 'written' && !CONTAINER.test(unit) && unitOf(unit) ? patterns.straight.exec(itsOwn) ?? patterns.later.exec(itsOwn) : null;
+    // The figures the line gives this amount in, its own first. In metric a second bracket is read too.
+    const figures: Said[] = [chosen];
+    let left = itsOwn;
+    while (aside) {
+      let others = saidIn(aside[0]);
+      // "(2 sticks / 8 oz)": beside a weight, the sticks say nothing more.
+      if (system === 'metric' && others.some(other => unitOf(other.unit)?.kind === 'weight')) others = others.filter(other => !/^sticks?$/i.test(other.unit));
+      if (!others.length || !others.every(other => unitOf(other.unit) && !maybeCelsius(other.unit))) break;
+      figures.push(...others);
+      left = left.slice(0, aside.index) + left.slice(aside.index + aside[0].length);
+      aside = system === 'metric' ? patterns.later.exec(left) : null;
+    }
+    if (figures.length > 1) {
+      chosen = preferred(figures, system);
+      after = left + after.slice(itsOwn.length);
     }
     const own = chosen.low === low && chosen.unit === unit;
     const kept = factor === 1 && !converts(numberOf(chosen.low), chosen.unit, system);
@@ -467,14 +500,15 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
       ? own ? said : `${chosen.low}${chosen.join && chosen.high ? `${chosen.join}${chosen.high}` : ''}${chosen.gap}${chosen.unit}`
       : (own ? mixed : null) ?? scaled(chosen.low, chosen.join, chosen.high, chosen.gap, chosen.unit, factor, system);
     if (converted === null) return line;
-    // A weight the recipe gives, even one not chosen as in "(240 ml / 8 oz)", beats an estimate.
-    const given = others.some(other => unitOf(other.unit)?.kind === 'weight');
+    // A weight the recipe gives was chosen above, and always beats an estimate.
+    const given = figures.length > 1 && unitOf(chosen.unit)?.kind === 'weight';
     const weight = weights && !given && system === 'metric' && SPOONED.has(measureOf(unit))
       ? weighed(chosen, mixed === null ? null : matched, after, factor) : null;
-    if (weight) {
-      weights!.push({ said: weight.said, ml: weight.ml });
-      after = weight.rest;
+    if (weights && (given || weight)) {
+      const ml = figures.flatMap(one => unitOf(one.unit)?.kind === 'volume' ? [numberOf(one.low) * unitOf(one.unit)!.size] : []);
+      weights.push({ said: weight?.said ?? converted, ml });
     }
+    if (weight) after = weight.rest;
     // The full stop that ends the line is not part of the unit.
     amount = weight ? weight.said : !kept && said.endsWith('.') && !after.trim() ? `${converted}.` : converted;
     if (!CONTAINER.test(unit)) after = scaleAgain(after, factor, system);
@@ -505,7 +539,7 @@ export function scaleLine(line: string, factor: number, system: System = 'writte
   return said === words ? line : said;
 }
 
-/** The estimate for the amount that opens `line`, at `factor` times the recipe; null when there is none. */
+/** The grams for the amount that opens `line`, at `factor` times the recipe; null when there are none to say. */
 export function lineWeight(line: string, factor: number): Weight | null {
   const weights: Weight[] = [];
   scaleOpening(plain(line), factor, 'metric', weights);
