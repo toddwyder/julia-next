@@ -167,9 +167,9 @@ service cloud.firestore {
     }
 
     // The order the household walks its store. Deleted, the standard order is used again.
-    match /aisleOrder/household {
+    match /aisleOrder/{id} {
       allow read, delete: if isHousehold();
-      allow create, update: if isHousehold() && isAisleOrder();
+      allow create, update: if isHousehold() && id == 'household' && isAisleOrder();
     }
 
     // How voice adding through Google Keep is going (lib/shopping/keep.ts). Only the server's sync
@@ -211,9 +211,9 @@ service cloud.firestore {
       allow create, update: if isTestHousehold() && isCorrection(id);
     }
 
-    match /testAisleOrder/household {
+    match /testAisleOrder/{id} {
       allow read, delete: if isTestHousehold();
-      allow create, update: if isTestHousehold() && isAisleOrder();
+      allow create, update: if isTestHousehold() && id == 'household' && isAisleOrder();
     }
 
     match /testRecipes/{id} {

@@ -220,6 +220,9 @@ test('the test account reads and writes its own list and recipes, and can empty 
   await assertSucceeds(setDoc(doc(db, 'testAisleOrder', 'household'), { order }));
   await assertFails(getDoc(doc(db, 'aisleOrder', 'household')));
   await assertFails(getDoc(doc(household.as(TODD), 'testAisleOrder', 'household')));
+  // `pnpm smoke` empties a collection by listing it.
+  await assertSucceeds(getDocs(collection(db, 'testAisleOrder')));
+  await assertFails(getDocs(collection(db, 'aisleOrder')));
   await assertSucceeds(deleteDoc(doc(db, 'testAisleOrder', 'household')));
   await assertFails(getDocs(collection(db, 'staples')));
   await assertSucceeds(deleteDoc(doc(db, 'testRecipes', 'r1')));

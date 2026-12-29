@@ -705,7 +705,7 @@ test('a refused aisle order says so where it was changed, leaves the order as it
   for (const name of ['Bananas', 'Milk']) await add(screen, name);
   await expect.poll(async () => (await stored()).length).toBe(2);
   try {
-    await publishRules(RULES.replace(/(match \/aisleOrder\/household \{)[\s\S]*?\n    \}/, '$1\n      allow read: if isHousehold();\n    }'));
+    await publishRules(RULES.replace(/(match \/aisleOrder\/\{id\} \{)[\s\S]*?\n    \}/, '$1\n      allow read: if isHousehold();\n    }'));
     await openOrder(screen);
     await moveUp(screen, 'Dairy & Eggs');
     await reported(events, 'shopping-aisle-order');
