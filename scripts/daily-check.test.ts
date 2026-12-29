@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { afterCap, EXIT, LINKS, summarize } from './daily-check-plan.ts';
+import { afterCap, EXIT, isDead, LINKS, summarize } from './daily-check-plan.ts';
 import { parseArgs, type Journey, type RunReport } from './live-check-plan.ts';
 
 const links = ['https://a.test/1', 'https://b.test/2'];
@@ -56,4 +56,12 @@ test('an incomplete cleanup, or no report at all, ends 3 whatever the links did'
 test('live-check takes a report file, and not another option in its place', () => {
   assert.deepEqual(parseArgs(['--report', '/r.json', 'https://a.test/1']), { cleanup: false, links: ['https://a.test/1'], button: [], from: 'origin/main', report: '/r.json' });
   assert.throws(() => parseArgs(['--report', '--from', 'https://a.test/1']), /usage/);
+});
+
+test('a dead link says to replace it, and is inconclusive rather than a failure of Julia', async () => {
+  const gone = { link: 'https://b.test/2', failure: 'no recipe', from: null, shots: '/s' };
+  assert.equal(await isDead(gone.link, (async () => new Response('x', { status: 404 })) as typeof fetch), true);
+  const { lines, exit } = summarize(links, { ...clean, journeys: [passed('https://a.test/1'), gone] }, new Set([gone.link]));
+  assert.equal(exit, EXIT.couldNotRun);
+  assert.match(lines.join('\n'), /LINK DEAD {2}https:\/\/b\.test\/2[\s\S]*link is dead, replace it/);
 });

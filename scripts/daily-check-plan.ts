@@ -24,8 +24,19 @@ export function afterCap(code: number | null): { run: true } | { run: false; exi
 
 const firstLine = (text: string) => text.split('\n')[0];
 
+/** Whether there is no page at `url`. A site that answers 403 is not counted as dead. */
+export async function isDead(url: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+    await response.body?.cancel();
+    return response.status === 404 || response.status === 410;
+  } catch {
+    return false;
+  }
+}
+
 /** `run` is null when live-check ended without writing what happened. */
-export function summarize(links: readonly string[], run: RunReport | null): { lines: string[]; exit: Exit } {
+export function summarize(links: readonly string[], run: RunReport | null, dead: ReadonlySet<string> = new Set()): { lines: string[]; exit: Exit } {
   if (!run) {
     return {
       lines: ['Could not run: live-check ended without a report; its output above says why.', 'If it was killed, run: pnpm live-check --cleanup'],
@@ -37,7 +48,10 @@ export function summarize(links: readonly string[], run: RunReport | null): { li
   let unchecked = 0;
   for (const url of links) {
     const journey = run.journeys.find(one => one.link === url);
-    if (!journey) {
+    if (journey?.failure != null && dead.has(url)) {
+      unchecked += 1;
+      lines.push(`LINK DEAD  ${url}`, '        link is dead, replace it in scripts/daily-check-plan.ts (inconclusive, not a failure of Julia)');
+    } else if (!journey) {
       unchecked += 1;
       lines.push(`NOT CHECKED  ${url}`);
     } else if (journey.failure !== null) {

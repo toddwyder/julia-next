@@ -17,7 +17,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { afterCap, EXIT, LINKS, summarize, type Exit } from './daily-check-plan.ts';
+import { afterCap, EXIT, isDead, LINKS, summarize, type Exit } from './daily-check-plan.ts';
 import type { RunReport } from './live-check-plan.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -63,7 +63,12 @@ async function main(): Promise<Exit> {
   const first = report?.journeys[0];
   if (first) await rmdir(dirname(first.shots)).catch(() => {});
 
-  const { lines, exit } = summarize(LINKS, report);
+  const dead = new Set<string>();
+  for (const { link, failure } of report?.journeys ?? []) {
+    if (failure !== null && await isDead(link)) dead.add(link);
+  }
+
+  const { lines, exit } = summarize(LINKS, report, dead);
   console.log(`\nDaily check\n${lines.join('\n')}`);
   return exit;
 }
