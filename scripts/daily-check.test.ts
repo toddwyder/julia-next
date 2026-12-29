@@ -139,7 +139,8 @@ test('a recipe that shares only some of the title’s words is the wrong recipe'
   for (const title of ['Mashed Potatoes', 'Roast Potatoes', 'The Best Potato Salad Ever', 'The Best Roast Chicken Ever']) {
     assert.equal(only(read(title)).exit, EXIT.failed, title);
   }
-  assert.equal(only(read('The Best Roast Potatoes Ever Recipe')).exit, EXIT.passed);
+  // The title the live page gave on 2026-12-29.
+  assert.equal(only(read('The Best Crispy Roast Potatoes Ever')).exit, EXIT.passed);
 });
 
 test('screenshots are deleted after the checks, and kept with their folder named when one fails', async t => {
