@@ -147,6 +147,19 @@ test('other sources are not asked about a sign-in, a missing page, or a page tha
   }
 });
 
+test('a refusal says what the site answered, for the log', async () => {
+  for (const [path, tried] of [['/refused', 'site=402'], ['/sign-in', 'site=401'], ['/human-check', 'site=bot-check'], ['/slow', 'site=timeout']] as const) {
+    assert.equal((await asking(path, path === '/slow' ? 200 : 9000)).result.tried, tried, path);
+  }
+});
+
+test('the site\'s answer is kept beside what the archive said', () => {
+  const steps = askingElsewhere(requestsFor(PAGE)!, new URL(PAGE), { status: 'blocked', tried: 'site=402' });
+  steps.next();
+  const end = steps.next(null);
+  assert.equal(end.done && end.value.tried, 'site=402 archive=index-no-answer');
+});
+
 test('a bot check served as a success is a refusal', async () => {
   assert.equal(await status('/human-check'), 'blocked');
 });
