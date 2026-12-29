@@ -6,10 +6,10 @@ export type RecipeEvent = { action: string; outcome: 'ok' | 'turned-away' | 'fai
 // The delivery helpers are JavaScript; a test hands them its own env, fetch and Sentry.
 type Options = any;
 
-// What the browser may report about sign-in, saving, importing, the browser button, the move, the
+// What the browser may report about sign-in, saving, importing, the browser button, the Share menu, the move, the
 // shopping list, voice adding and holding the screen awake. Nothing else is accepted, so no recipe text, item name or email address can reach
 // Sentry or Axiom.
-const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'delete', 'import', 'move', 'clip',
+const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'delete', 'import', 'move', 'clip', 'share',
   'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'keep-sync', 'keep-import', 'wake-lock']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
