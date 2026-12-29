@@ -10,7 +10,7 @@ type Options = any;
 // shopping list and voice adding. Nothing else is accepted, so no recipe text, item name or email address can reach
 // Sentry or Axiom.
 const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'import', 'move', 'clip',
-  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'keep-sync', 'keep-import']);
+  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'keep-sync', 'keep-import']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
 export function parseRecipeEvent(body: unknown): RecipeEvent | null {
