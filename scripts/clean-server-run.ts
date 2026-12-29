@@ -42,6 +42,8 @@ export type Config = {
   extras?: Extras;
   /** The rest are replaced in tests, which cannot mount anything or read every process. */
   lstat?: (path: string | Buffer) => Stats;
+  /** When this very folder was made or last changed itself, which a copy cannot date back. */
+  born?: (path: string) => number;
   mounts?: () => string[];
   pids?: () => string[];
   proc?: string;
@@ -58,6 +60,10 @@ export const QUARANTINE = '.clean-server-quarantine-';
 export const message = (error: unknown) => (error instanceof Error ? error.message.split('\n')[0] : String(error));
 export const missing = (error: unknown) => ['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '');
 export const lstat = (config: Config, path: string | Buffer) => (config.lstat ?? lstatSync)(path);
+export const born = (config: Config, path: string) => (config.born ?? (made => {
+  const info = lstatSync(made);
+  return Math.max(info.birthtimeMs, info.ctimeMs);
+}))(path);
 export const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 const mounts = (config: Config) => (config.mounts ?? (() => parseMounts(readFileSync('/proc/self/mountinfo', 'utf8'))))();
 

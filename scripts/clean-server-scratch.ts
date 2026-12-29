@@ -3,11 +3,13 @@
 // checkout inside, and no process using it.
 //
 //   installed packages and .next   of a worktree whose pull request is merged or closed, at once
-//   temp   `julia-*` and `jul<n>-review.*` in /tmp and the shared temp folder, after 3 days; after
-//                    1 day a folder holding the marker of `julia-tmp.ts`
+//   temp   `julia-*` and `jul<n>-review.*` folders in /tmp and the shared temp folder, after 3
+//                    days; after 1 day one holding the marker of `julia-tmp.ts`. Never a loose file
 //   Claude session folders of Julia's checkouts, after 1 day
-//   scratch   all that is in the two standard `julia-scratch` folders, after 3 days. In any other
-//                    scratch folder, only a folder with the marker
+//   scratch   all that is in the two standard `julia-scratch` folders, after 3 days, except
+//                    `removed-worktree-patches`. In any other scratch folder, only a marked folder
+//                    For the 3 days, both the newest file and the folder itself must be that old, so
+//                    that a copy which keeps old file times is not taken for old
 //   orphaned folders in the worktree folder that git no longer knows as worktrees, after 3 days
 //                    A git checkout or repository in any of these goes only after 3 days, and only
 //                    if this project's repository or GitHub has every commit it names. Uncommitted
@@ -23,7 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { AGENT_IDLE, age, encodePath, isAgentTempName, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
 import {
-  agentRoot, entries, git, githubProof, GIT_REASONS, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
+  agentRoot, born, entries, git, githubProof, GIT_REASONS, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
   QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
 import { DISPOSABLE, TEST_OWNER } from './julia-tmp.ts';
@@ -76,7 +78,7 @@ function marked(config: Config, path: string): boolean {
 function offerLeft(config: Config, result: Plan, processes: Holdings, { idle, ...candidate }: Omit<Candidate, 'why' | 'agent' | 'refuse'>) {
   const hasMarker = marked(config, candidate.path);
   offer(config, result, processes, {
-    ...candidate, agent: true, idle: hasMarker ? idle : AGENT_IDLE,
+    ...candidate, agent: true, copied: !hasMarker, idle: hasMarker ? idle : AGENT_IDLE,
     why: `${candidate.what}, ${hasMarker ? 'marked to be thrown away and' : '3 days old and'} unused`,
     refuse: () => (hasMarker && !marked(config, candidate.path) ? UNMARKED : null),
   });
@@ -110,7 +112,7 @@ function unpushed(folder: string, held: (sha: string) => boolean): string | null
   if (dot && !dot.isDirectory()) return 'it holds a .git that is not a folder';
   const run = (...args: string[]) => git(folder, `--git-dir=${dot ? join(folder, '.git') : folder}`, ...args).split('\n').filter(Boolean);
   const commits = new Set([
-    ...run('for-each-ref', '--format=%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)', 'refs/heads', 'refs/tags', 'refs/stash'),
+    ...run('for-each-ref', '--format=%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)', 'refs'),
     ...run('rev-list', '--no-walk', '--ignore-missing', 'HEAD'),
     ...run('rev-list', '--walk-reflogs', '--ignore-missing', 'HEAD', 'refs/stash'),
   ]);
@@ -128,7 +130,7 @@ function fileProblem(config: Config, path: string, root: string): string | null 
 type Look = { skip: true } | { skip?: false; doubt?: string; bytes: number; newest: number; identity: string };
 
 /** The whole case for removing `path` under `root`. Listing asks it, and so does removal. */
-function judge(config: Config, { path, root, idle, agent }: Candidate, processes: Holdings, unused?: () => string | null): Look {
+function judge(config: Config, { path, root, idle, agent, copied }: Candidate, processes: Holdings, unused?: () => string | null): Look {
   const none = { bytes: 0, newest: 0, identity: '' };
   // The way down to a file is the way down to the folder that holds it.
   const info = lstat(config, path);
@@ -138,11 +140,12 @@ function judge(config: Config, { path, root, idle, agent }: Candidate, processes
   if (!info.isDirectory() && !info.isFile()) return { ...none, doubt: 'it is not a file or a folder' };
   if (info.uid !== process.getuid!()) return { ...none, doubt: 'it belongs to another user' };
   const found = survey(config, path, info.dev);
-  const verdict = { bytes: found.bytes, newest: found.newest, identity: `${info.dev}:${info.ino}` };
-  if (Date.now() - found.newest < idle) return { skip: true };
+  const checkout = agent && found.repos.length > 0;
+  const newest = copied || checkout ? Math.max(found.newest, born(config, path)) : found.newest;
+  const verdict = { bytes: found.bytes, newest, identity: `${info.dev}:${info.ino}` };
+  if (Date.now() - newest < (checkout ? Math.max(idle, AGENT_IDLE) : idle)) return { skip: true };
   let reasons = found.reasons;
-  if (agent && found.repos.length) {
-    if (Date.now() - found.newest < AGENT_IDLE) return { skip: true };
+  if (checkout) {
     const held = heldElsewhere(config);
     const lost = found.repos.map(repo => unpushed(repo, held)).find(Boolean);
     reasons = [...reasons.filter(reason => !GIT_REASONS.includes(reason)), ...(lost ? [lost] : [])];
@@ -160,6 +163,8 @@ type Candidate = {
   why: string;
   /** Left by an agent: a git checkout in it goes if GitHub has all its commits. */
   agent?: boolean;
+  /** The folder itself must be as old as `idle` too: a copy keeps the times of its files. */
+  copied?: boolean;
   /** A reason of the rule's own to keep it: something live, which is nothing for a person to see to. */
   refuse?: (processes: Holdings) => string | null;
 };
@@ -207,7 +212,9 @@ function listTemp(config: Config, extras: Extras, trees: Worktree[], result: Pla
       } catch {
         continue;
       }
-      offerLeft(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp' });
+      // Only a folder goes: a loose file may be something saved there on purpose.
+      if (!isAgentTempName(name) || !lstat(config, path).isDirectory()) mention(config, path, 'temp, not one of the folders that are removed', result);
+      else offerLeft(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp' });
     }
   }
 }
@@ -219,7 +226,7 @@ function listOrphans(config: Config, trees: Worktree[], result: Plan, processes:
   for (const name of entries(config, config.worktreeHome, result)) {
     const path = join(config.worktreeHome, name);
     if (trees.some(tree => tree.path === path)) continue;
-    offer(config, result, processes, { path, root: config.worktreeHome, idle: AGENT_IDLE, what: 'folder that is not a worktree', why: 'orphaned worktree folder, 3 days old and unused', agent: true });
+    offer(config, result, processes, { path, root: config.worktreeHome, idle: AGENT_IDLE, what: 'folder that is not a worktree', why: 'orphaned worktree folder, 3 days old and unused', agent: true, copied: true });
   }
 }
 
@@ -359,8 +366,9 @@ function offerLeftover(config: Config, result: Plan, processes: Holdings, trees:
 }
 
 function listScratch(config: Config, trees: Worktree[], result: Plan, processes: Holdings) {
-  // verify-julia is cleaned by its own rule, and emulator-runs is the emulators' own record.
-  const ownRules = (name: string) => name === 'verify-julia' || name === 'emulator-runs' || name === '.pnpm-store';
+  // verify-julia is cleaned by its own rule, emulator-runs is the emulators' own record, and
+  // removed-worktree-patches holds the safety copies of work from worktrees that are gone.
+  const ownRules = (name: string) => ['verify-julia', 'emulator-runs', '.pnpm-store', 'removed-worktree-patches'].includes(name);
   for (const root of scratchRoots(config)) {
     const standard = config.leftoverRoots?.includes(root) ?? false;
     for (const name of entries(config, root, result).filter(name => !ownRules(name))) {

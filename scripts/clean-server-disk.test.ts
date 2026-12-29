@@ -78,6 +78,8 @@ function fixture(t: TestContext) {
   const config: Config = {
     origin: [origin], pulls: () => pulls, ask, pids: () => pids, repo: main, worktreeHome, tmp, sessions,
     sessionPrefixes: sessionPrefixes(join(base, 'home'), scratch), scratch, disks: [SHARED_DISK],
+    // A test can date a file back, but not the making of a folder.
+    born: path => lstatSync(path).mtimeMs,
   };
 
   /** A worktree on a branch whose one commit ends a merged pull request. */
@@ -1042,10 +1044,8 @@ test('what an agent left goes after 3 days with no marker, and not before', t =>
     f.folder(join(f.tmp, 'julia-pr12-review.abc'), false), f.folder(join(f.tmp, 'jul501-review.abc'), false),
     f.folder(join(f.scratch, 'ai-read-test'), false), f.folder(join(f.worktreeHome, 't3-removed'), false),
   ];
-  for (const file of [join(f.tmp, 'jul501-review.abc-unit.log'), join(f.scratch, 'notes.txt')]) {
-    write(file);
-    paths.push(file);
-  }
+  write(join(f.scratch, 'notes.txt'));
+  paths.push(join(f.scratch, 'notes.txt'));
   age(f.base, 71);
   apply(f.config, plan(f.config));
   assert.deepEqual(paths.filter(path => !existsSync(path)), []);
@@ -1076,6 +1076,53 @@ test('other names, other scratch folders and what a link points at stay', t => {
   assert.equal(existsSync(theirs), true);
 });
 
+test('in a temp folder only folders with those names go, never a loose file or a half removal', t => {
+  const f = left(t);
+  const shared = join(f.base, 'shared-tmp');
+  const config: Config = { ...f.config, extras: { ...f.config.extras!, sharedTmp: [shared] } };
+  const files = [join(f.tmp, 'julia-recipes.json'), join(f.tmp, 'jul501-review.abc-unit.log'), join(shared, 'julia-recipes.json')];
+  files.forEach(path => write(path));
+  const aside = f.folder(join(f.tmp, '.clean-server-quarantine-abc'), false);
+  age(f.base, 200);
+  const result = apply(config, plan(config));
+  assert.deepEqual([...files, aside].filter(path => !existsSync(path)), []);
+  assert.deepEqual(result.needsHuman, []);
+});
+
+test('the patches saved from removed worktrees are never swept', t => {
+  const f = left(t);
+  const patch = join(f.scratch, 'removed-worktree-patches', 't3-a.patch');
+  write(patch);
+  age(f.base, 500);
+  apply(f.config, plan(f.config));
+  assert.equal(existsSync(patch), true);
+});
+
+test('a folder just copied with the old times of its files is not old', t => {
+  const f = left(t);
+  const from = f.folder(join(f.base, 'from'), false);
+  age(from, 200);
+  const copies = [join(f.tmp, 'julia-copy'), join(f.scratch, 'copy'), join(f.worktreeHome, 'copy')];
+  mkdirSync(f.tmp, { recursive: true });
+  for (const copy of copies) execFileSync('cp', ['-a', from, copy]);
+  // The folders' own times, as the cleaner reads them outside a test.
+  const config = { ...f.config, born: undefined };
+  apply(config, plan(config));
+  assert.deepEqual(copies.filter(path => !existsSync(path)), []);
+});
+
+test('a julia-wt worktree in the home folder passes the same checks as any other', t => {
+  const f = fixture(t);
+  const home = join(f.base, 'home');
+  const config = { ...f.config, home };
+  const [clean, dirty] = [join(home, 'julia-wt-clean'), join(home, 'julia-wt-dirty')];
+  for (const path of [clean, dirty]) git(f.main, 'worktree', 'add', '-q', '--detach', path, 'main');
+  write(join(dirty, 'unsaved'));
+  const result = f.clean(config);
+  assert.deepEqual([clean, dirty].map(path => existsSync(path)), [false, true]);
+  assert.match(about(result.refused, `${dirty}: worktree`)[0], /uncommitted changes/);
+});
+
 test('a checkout an agent left goes if its commits are kept elsewhere, and stays if not', t => {
   const f = left(t);
   const [pushed, unpushed] = [join(f.tmp, 'julia-pr1-review.a'), join(f.tmp, 'julia-pr2-review.b')];
@@ -1085,10 +1132,15 @@ test('a checkout an agent left goes if its commits are kept elsewhere, and stays
   git(f.main, 'tag', 'local-only', git(f.main, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'local').trim());
   git(pushed, 'fetch', '-q', '--tags');
   git(unpushed, 'commit', '-q', '--allow-empty', '-m', 'not pushed');
+  // A commit that only a remote-tracking ref of the copy names, as after a fetch from elsewhere.
+  const fetched = join(f.tmp, 'julia-pr4-review.d');
+  git(f.base, 'clone', '-q', f.main, fetched);
+  const elsewhere = git(fetched, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'fetched').trim();
+  git(fetched, 'update-ref', 'refs/remotes/other/work', elsewhere);
   const worktree = join(f.tmp, 'julia-pr3-review.c');
   git(f.main, 'worktree', 'add', '-q', '--detach', worktree, 'main');
   const result = f.clean(f.config);
-  assert.deepEqual([pushed, unpushed, worktree].map(path => existsSync(path)), [false, true, false]);
+  assert.deepEqual([pushed, unpushed, fetched, worktree].map(path => existsSync(path)), [false, true, true, false]);
   assert.equal(about(result.refused, `${unpushed}: temp, it holds a git checkout with a commit only it has`).length, 1);
   assert.deepEqual(result.needsHuman, []);
 });
