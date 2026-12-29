@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The five writing-for-agents rules for a card brief, as one check:
+// The five writing-for-agents rules for a card brief, as one check, and the line every brief needs
+// asking for proof on the real surface before the pull request:
 //   1. no text copied from repository docs
 //   2. acceptance criteria in outcome form
 //   3. no implementation words in acceptance criteria
@@ -42,7 +43,10 @@ const MODEL = new RegExp(
   'i',
 );
 
-function textOf(line) {
+type Criterion = { id: string; text: string; line: number };
+type Doc = { file: string; text: string };
+
+function textOf(line: string) {
   return line
     .replace(/<[^>]+>/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -51,18 +55,18 @@ function textOf(line) {
     .trim();
 }
 
-function normalize(text) {
+function normalize(text: string) {
   return textOf(String(text ?? '')).toLowerCase();
 }
 
-function words(text) {
+function words(text: string) {
   return normalize(text).split(' ').filter(Boolean);
 }
 
-export function parseCriteria(text) {
+export function parseCriteria(text: string) {
   const lines = String(text ?? '').split(/\r?\n/);
-  const criteria = [];
-  let level = null;
+  const criteria: Criterion[] = [];
+  let level: number | null = null;
   let field = false;
   lines.forEach((raw, index) => {
     const line = raw.replace(/\r$/, '');
@@ -102,22 +106,26 @@ export function parseCriteria(text) {
   return criteria;
 }
 
+// Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
+const PROOF_SENTENCE = /Show it working on the real surface and fill in the Proof section before the pull request\.?/gi;
+const PROOF_FIRST = /real surface\b[^.]*\bProof section before the pull request\b/i;
+
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
 const REQUIRED_OPENER = /^[ \t]*Read \/home\/ubuntu\/home\/\.agents\/skills\/poteto-mode\/SKILL\.md and follow it\.?[ \t]*$/gim;
 
-function shingles(wordsList, size) {
-  const values = new Set();
+function shingles(wordsList: string[], size: number) {
+  const values = new Set<string>();
   for (let index = 0; index + size <= wordsList.length; index += 1) {
     values.add(wordsList.slice(index, index + size).join(' '));
   }
   return values;
 }
 
-export function findCopiedText({ text, docs }) {
-  const brief = String(text ?? '').replace(REQUIRED_OPENER, '');
+export function findCopiedText({ text, docs }: { text: string; docs: Doc[] }) {
+  const brief = String(text ?? '').replace(REQUIRED_OPENER, '').replace(PROOF_SENTENCE, '');
   const briefWords = words(brief);
   const briefShingles = shingles(briefWords, SHINGLE);
-  const findings = [];
+  const findings: string[] = [];
   if (!briefShingles.size) return findings;
   for (const doc of docs) {
     const docShingles = shingles(words(doc.text), SHINGLE);
@@ -131,8 +139,8 @@ export function findCopiedText({ text, docs }) {
   return findings;
 }
 
-export function checkCriterion(criterion) {
-  const findings = [];
+export function checkCriterion(criterion: { id: string; text: string }) {
+  const findings: string[] = [];
   const text = String(criterion.text ?? '').trim();
   const plain = textOf(text);
   const first = normalize(plain).split(' ')[0];
@@ -155,13 +163,13 @@ export function checkCriterion(criterion) {
   return findings;
 }
 
-function markdownFiles(root, except) {
-  let files;
+function markdownFiles(root: string, except: string) {
+  let files: string[];
   try {
     files = execFileSync('git', ['ls-files', '*.md'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean);
   } catch {
     files = [];
-    const visit = directory => {
+    const visit = (directory: string) => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         if (entry.name === 'node_modules' || entry.name === '.git') continue;
         const path = join(directory, entry.name);
@@ -174,10 +182,11 @@ function markdownFiles(root, except) {
   return files.map(file => resolve(root, file)).filter(file => file !== except && existsSync(file));
 }
 
-export function checkBrief({ text, file = 'brief.md', root = process.cwd() }) {
+export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { text: string; file?: string; root?: string }) {
   const criteria = parseCriteria(text);
   const findings = [];
   if (!criteria.length) findings.push('no acceptance criteria found; a brief needs testable criteria');
+  if (!PROOF_FIRST.test(String(text ?? ''))) findings.push('the brief does not require proof on the real surface before the pull request; add: "Show it working on the real surface and fill in the Proof section before the pull request."');
   findings.push(...findCopiedText({
     text,
     docs: markdownFiles(root, resolve(root, file)).map(path => ({ file: relative(root, path), text: readFileSync(path, 'utf8') })),
@@ -187,12 +196,12 @@ export function checkBrief({ text, file = 'brief.md', root = process.cwd() }) {
   return complete;
 }
 
-function main(args) {
+function main(args: string[]) {
   const root = resolve(args.includes('--root') ? args[args.indexOf('--root') + 1] : '.');
   const textIndex = args.indexOf('--text');
   const file = textIndex > -1 ? 'brief.md' : args.find(arg => !arg.startsWith('--'));
   if (!file) {
-    console.error('usage: node scripts/check-agent-brief.mjs <file> [--root <dir>]');
+    console.error('usage: node scripts/check-agent-brief.ts <file> [--root <dir>]');
     return 2;
   }
   const text = textIndex > -1 ? args[textIndex + 1] : readFileSync(resolve(file), 'utf8');

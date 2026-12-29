@@ -1,11 +1,12 @@
 // Requires an open pull request to main for every branch. CI asks it, where the branch and the
 // checkout are the same thing. (The scorecard check that lived here was removed on 7 Nov 2026.)
 //
-// Run as a command it also runs the secret scan. The CI job that runs this is the one that still
+// Run as a command it also runs the secret scan and the Proof check. The CI job that runs this is the one that still
 // runs when only documents changed, and builders cannot add a step of its own to the workflow.
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { run as checkProof } from './check-proof.ts';
 import { run as scanForSecrets } from './secret-scan.ts';
 
 // `archive/` branches are kept on purpose as a record of finished or abandoned work.
@@ -53,6 +54,7 @@ export async function checkBranchPullRequests({
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // First, so that nothing the branch check does can keep the scan from running.
   process.exitCode = await scanForSecrets([], '.');
+  if (await checkProof()) process.exitCode = 1;
   try {
     const { branches } = await checkBranchPullRequests();
     if (branches.length) {

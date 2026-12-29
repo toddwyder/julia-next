@@ -32,7 +32,8 @@
     "provision:firebase": "node scripts/provision-firebase.mjs",
     "proof:record": "node scripts/record-proof.mjs",
     "decisions": "node .agents/skills/verify-julia/tests/decisions/index.ts",
-    "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts"
+    "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts",
+    "close-card": "node scripts/close-card.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.20.0",
