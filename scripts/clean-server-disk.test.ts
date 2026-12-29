@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
-  chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync,
+  chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync,
   renameSync, rmSync, symlinkSync, writeFileSync, type Stats,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -13,7 +13,7 @@ import test, { type TestContext } from 'node:test';
 
 import { encodePath, exitFor, parseArgs, sessionPrefixes, type Pull } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
-import { markDisposable } from './julia-tmp.ts';
+import { markDisposable, TEST_OWNER } from './julia-tmp.ts';
 import { testFolder } from './test-folder.ts';
 import { SHARED_DISK } from './scratch-dir.mjs';
 
@@ -746,12 +746,12 @@ test('a run is as old as the newest file inside it', t => {
   assert.deepEqual(targets(f.config), []);
 });
 
-/** A folder a stopped test left in scratch, with a repository and a folder nothing can list. */
-function shutLeftover(f: Fixture, name: string) {
+/** A folder a stopped test left in scratch, with folders nothing can list. */
+function shutLeftover(f: Fixture, name: string, plant: (path: string) => void = () => {}) {
   const path = join(f.scratch, name);
-  git(f.base, 'init', '-q', join(path, 'main'));
   write(join(path, 'scratch', 'shut', 'deeper', 'file'));
   write(join(path, 'no-entry', 'file'));
+  plant(path);
   age(path);
   chmodSync(join(path, 'no-entry'), 0o600);
   chmodSync(join(path, 'scratch', 'shut', 'deeper'), 0);
@@ -762,6 +762,7 @@ function shutLeftover(f: Fixture, name: string) {
 /** The config with scratch cleaned, logs and the store pointed at nothing of this server's. */
 const withScratch = (f: Fixture): Config => ({
   ...f.config,
+  leftoverRoots: [f.scratch],
   extras: {
     sharedTmp: [], logs: join(f.base, 'logs'), t3State: join(f.base, 'none'),
     store: { folders: [], lastPruned: () => Date.now(), pruned: () => {}, prune: () => {} },
@@ -799,6 +800,110 @@ test('a test folder just made is left alone, however old its files look', { skip
   const result = apply(config, plan(config));
   assert.equal(existsSync(path), true);
   assert.deepEqual(about(result.needsHuman, path), []);
+});
+
+const mode = (path: string) => lstatSync(path).mode & 0o777;
+const notRoot = { skip: process.getuid!() === 0 };
+
+/** Lists two hours on, then removes. `change` happens between the two. */
+function removeLater(f: Fixture, change = () => {}) {
+  const config = later(withScratch(f), 2);
+  const listed = plan(config);
+  change();
+  return { listed, result: apply(config, listed) };
+}
+
+test('a recent file inside an old shut folder blocks removal, and the folder is shut again', notRoot, t => {
+  const f = fixture(t);
+  const path = shutLeftover(f, 'sealed-j1K2l3', made => write(join(made, 'scratch', 'shut', 'old')));
+  const shut = join(path, 'scratch', 'shut');
+  // Written just now into a file whose folder's own dates are old.
+  chmodSync(shut, 0o700);
+  writeFileSync(join(shut, 'old'), 'written now');
+  chmodSync(shut, 0o300);
+  const config: Config = { ...withScratch(f), lstat: pathname => Object.assign(lstatSync(pathname), { birthtimeMs: 0 }) };
+  const listed = plan(config);
+  assert.deepEqual(listed.targets.map(target => target.path), [path], 'the file cannot be seen while its folder is shut');
+  const result = apply(config, listed);
+  assert.equal(existsSync(path), true);
+  assert.equal(about(result.needsHuman, 'changed within the hour').length, 1);
+  assert.equal(mode(shut), 0o300);
+  assert.equal(mode(join(path, 'no-entry')), 0o600);
+});
+
+test('a folder whose test run is alive stays, and goes once that run has ended', notRoot, t => {
+  const f = fixture(t);
+  const path = shutLeftover(f, 'backup-unit-m4N5o6', made => write(join(made, TEST_OWNER), String(process.pid)));
+  const alive = removeLater(f);
+  assert.equal(existsSync(path), true);
+  assert.equal(about(alive.listed.refused, 'the test run that made it is running').length, 1);
+  assert.deepEqual(about(alive.result.needsHuman, path), []);
+  writeFileSync(join(path, TEST_OWNER), '999999999');
+  age(join(path, TEST_OWNER));
+  removeLater(f);
+  assert.equal(existsSync(path), false);
+});
+
+for (const [what, plant] of [
+  ['a worktree of another repository', (f: Fixture, path: string) => git(f.main, 'worktree', 'add', '-q', '--detach', join(path, 'tree'))],
+  ['a repository', (f: Fixture, path: string) => git(f.base, 'init', '-q', join(path, 'repo'))],
+  ['a bare repository', (f: Fixture, path: string) => git(f.base, 'init', '-q', '--bare', join(path, 'bare'))],
+] as const) {
+  test(`a test leftover holding ${what} stays, in sight or in a shut folder`, notRoot, t => {
+    const f = fixture(t);
+    const seen = shutLeftover(f, 'sealed-p7Q8r9', made => plant(f, made));
+    const hidden = shutLeftover(f, 'sealed-s1T2u3', made => plant(f, join(made, 'scratch', 'shut', 'in')));
+    const shut = join(hidden, 'scratch', 'shut');
+    // The list of worktrees must not be what saves it.
+    const config = later({ ...withScratch(f), repo: f.origin }, 2);
+    const listed = plan(config);
+    assert.deepEqual(listed.targets.map(target => target.path), [hidden]);
+    assert.equal(about(listed.refused, `${seen}: kept, it holds a git`).length, 1);
+    const result = apply(config, listed);
+    assert.equal(about(result.needsHuman, `${hidden}: not removed, it holds`).length, 1);
+    assert.deepEqual([existsSync(seen), existsSync(hidden), mode(shut)], [true, true, 0o300]);
+  });
+}
+
+test('another user\'s file in a shut folder keeps the folder, with its permissions as they were', notRoot, t => {
+  const f = fixture(t);
+  const path = shutLeftover(f, 'sealed-v4W5x6');
+  const theirs = join(path, 'scratch', 'shut', 'deeper', 'file');
+  const base = later(withScratch(f), 2);
+  const config: Config = { ...base, lstat: pathname => {
+    const info = base.lstat!(pathname);
+    if (String(pathname) === theirs) info.uid += 1;
+    return info;
+  } };
+  const listed = plan(config);
+  assert.deepEqual(listed.targets.map(target => target.path), [path]);
+  const result = apply(config, listed);
+  assert.equal(about(result.needsHuman, 'a file of another user').length, 1);
+  assert.equal(existsSync(path), true);
+  assert.equal(mode(join(path, 'scratch', 'shut')), 0o300);
+  assert.equal(mode(join(path, 'no-entry')), 0o600);
+});
+
+test('a link out of a test leftover leaves its target as it was', notRoot, t => {
+  const f = fixture(t);
+  const outside = join(f.base, 'outside');
+  write(join(outside, 'precious'), 'kept');
+  chmodSync(outside, 0o500);
+  const path = shutLeftover(f, 'sealed-y7Z8a9', made => symlinkSync(outside, join(made, 'way-out')));
+  removeLater(f);
+  assert.equal(existsSync(path), false);
+  assert.deepEqual([readFileSync(join(outside, 'precious'), 'utf8'), mode(outside)], ['kept', 0o500]);
+  // Opened here: the fixture's own cleanup runs before any hook added after it.
+  chmodSync(outside, 0o700);
+});
+
+test('outside the standard scratch folders a test leftover needs the marker', notRoot, t => {
+  const f = fixture(t);
+  const path = shutLeftover(f, 'sealed-b1C2d3');
+  const config = later({ ...withScratch(f), leftoverRoots: [join(f.base, 'standard')] }, 100);
+  const result = apply(config, plan(config));
+  assert.equal(existsSync(path), true);
+  assert.equal(about(result.removed.map(target => target.path), path).length, 0);
 });
 
 test('a half-deleted folder is reported where it is, then and on the next run', { skip: process.getuid!() === 0 }, t => {

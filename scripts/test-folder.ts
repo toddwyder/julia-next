@@ -1,9 +1,11 @@
 // A folder for one test, in the scratch folder. It is gone when the test ends, fails or times out,
 // or its run is stopped, even if the case took its permissions away. What a killed run leaves,
-// `pnpm clean-server` removes.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+// `pnpm clean-server` removes. The folder around it names this run, so the cleaner leaves it while
+// this run lives, and the test's own listing of its folder stays clean.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { TEST_OWNER } from './julia-tmp.ts';
 import { openFolders } from './open-folders.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -31,5 +33,8 @@ export function testFolder(t: { after: (done: () => void) => void }, prefix: str
   const made = mkdtempSync(join(parent, prefix));
   left.add(made);
   t.after(() => remove(made));
-  return made;
+  writeFileSync(join(made, TEST_OWNER), String(process.pid));
+  const inner = join(made, 'case');
+  mkdirSync(inner, { mode: 0o700 });
+  return inner;
 }

@@ -11,6 +11,9 @@ const PREFIX = 'julia-run-';
 /** A file of this name in a temp folder says Julia made the folder to be thrown away. */
 export const DISPOSABLE = '.julia-disposable';
 
+/** A file of this name in a test's folder holds the pid of the test run that made it. */
+export const TEST_OWNER = '.julia-test-owner';
+
 export const markDisposable = (folder: string) => writeFileSync(join(folder, DISPOSABLE), '');
 
 /** Points TMPDIR, for this process and those it starts, at a folder of Julia's. Once per run. */
