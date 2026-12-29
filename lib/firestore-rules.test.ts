@@ -260,3 +260,16 @@ test('the household may read how voice adding is going, and nothing else of the 
   await assertFails(setDoc(doc(household.as(TODD), 'keepSync', 'status'), { needsPerson: false }));
   await assertFails(getDoc(doc(household.as(TODD), 'keepImported', 'x')));
 });
+
+test('the household may leave the Google sign-in code for the sync, and nobody can read it', async () => {
+  const code = { code: 'oauth2_4/abc', email: TODD.email, sentAt: '2026-10-27T00:00:00.000Z' };
+  const pending = (db: ReturnType<typeof household.as>) => doc(db, 'keepSignIn', 'pending');
+  await assertSucceeds(setDoc(pending(household.as(TODD)), code));
+  await assertSucceeds(setDoc(pending(household.as(TODD)), { ...code, code: 'oauth2_4/again' }));
+  await assertFails(getDoc(pending(household.as(TODD))));
+  await assertFails(setDoc(pending(household.as(STRANGER)), { ...code, email: STRANGER.email }));
+  await assertFails(setDoc(pending(household.signedOut()), code));
+  await assertFails(setDoc(pending(household.as(TODD)), { ...code, email: KATINA.email }));
+  await assertFails(setDoc(pending(household.as(TODD)), { ...code, code: 'something' }));
+  await assertFails(setDoc(pending(household.as(TODD)), { ...code, more: 1 }));
+});

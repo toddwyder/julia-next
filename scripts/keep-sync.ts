@@ -6,9 +6,9 @@
 // install-keep-sync` sets up from the checkout it is run in. After this file changes, pull that
 // checkout and run `pnpm install-keep-sync` again. `pnpm keep-sync --once` does one round.
 //
-// The Google master token is kept only in the 1Password item "Google Keep" (Moneypenny). It is
-// read into memory at start, and again no more than hourly while Google refuses it: 1Password
-// limits how often it can be read. `pnpm keep-sign-in` puts it there.
+// The Google master token is kept only in a private file on this server (scripts/keep-account.ts).
+// The owner signs in once on the site's Voice adding page (lib/keep-sign-in.ts); this takes the
+// code it leaves, within seconds while the sign-in is wanted, and writes the file.
 //
 // How it shows: the screen reads keepSync/status (lib/shopping/keep.ts) for its two warnings, and
 // `pnpm observe` shows `keep-import` (what was added) and `keep-sync` failures, with `why` being
@@ -16,14 +16,16 @@
 // hourly while it lasts. With JULIA_KEEP_TEST=1 the events are marked as tests.
 //
 // Against emulators (JULIA_KEEP_EMULATOR=host:port, JULIA_KEEP_PROJECT), events are marked as
-// tests, and JULIA_KEEP_TOKEN stands in for 1Password's token.
+// tests, and JULIA_KEEP_TOKEN stands in for the file's token.
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { CODE_LASTS } from '../lib/keep-sign-in.ts';
 import { keepWarning, type KeepItem, type KeepStatus } from '../lib/shopping/keep.ts';
 import { recordRecipeEvent, type RecipeEvent } from '../lib/recipe-events.ts';
 import { connect, HOUSEHOLD_PROJECT, projectId, type Database } from './backup-firestore.ts';
-import { readStatus, saveToJulia, writeStatus } from './keep-firestore.ts';
+import { readAccount, writeAccount, type Account } from './keep-account.ts';
+import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
 import { askKeep, deviceFor, KeepError } from './keep-helper.ts';
 import { dueReport, type Reported } from './keep-report.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
@@ -32,16 +34,19 @@ import { onePassword } from './observe-read.ts';
 const BETWEEN = 90_000;
 /** While Google refuses the sign-in, asking often would only make it warier. */
 const WHILE_REFUSED = 15 * 60_000;
+/** How often a new sign-in is looked for in the meantime, which asks Google nothing. */
+const LOOK = 5_000;
 const HOUR = 3_600_000;
 const emulator = process.env.JULIA_KEEP_EMULATOR;
 const project = projectId(process.env.JULIA_KEEP_PROJECT ?? HOUSEHOLD_PROJECT);
 const test = Boolean(emulator) || process.env.JULIA_KEEP_TEST === '1';
 
-type Account = { email: string; token: string };
-
-async function account(): Promise<Account> {
+function account(): Account {
   if (emulator && process.env.JULIA_KEEP_TOKEN) return { email: 'julia-keep@julia-test.invalid', token: process.env.JULIA_KEEP_TOKEN };
-  return { email: await onePassword('Google Keep', 'email'), token: await onePassword('Google Keep', 'master_token') };
+  const held = readAccount();
+  // Nobody has signed in yet: only a person can put that right.
+  if (!held) throw new KeepError('rejected');
+  return held;
 }
 
 /** Where events go. Read once; without them the sync still runs and says so in its journal. */
@@ -79,7 +84,27 @@ async function household(): Promise<Database> {
 }
 
 let status: KeepStatus | undefined;
-let signedIn: (Account & { at: number }) | undefined;
+/** The sign-in last tried, so that one that fails for another reason waits for the next round. */
+let tried: string | undefined;
+
+/** Turns the code the Voice adding page left, if any, into the token. */
+async function signInFromPage(db: Database, held: KeepStatus) {
+  const waiting = await readSignIn(db);
+  if (!waiting) return;
+  const { code, email, sentAt, version } = waiting;
+  tried = sentAt;
+  if (!(Date.now() - Date.parse(sentAt) < CODE_LASTS)) return removeSignIn(db, version);
+  try {
+    const answer = await askKeep<{ token: string; email?: string }>({ op: 'sign-in', email, code, device: deviceFor(email) });
+    writeAccount({ email: answer.email ?? email, token: answer.token });
+    Object.assign(held, { codeAt: sentAt, codeRefused: false });
+  } catch (thrown) {
+    // Anything but a refusal may pass, so the code stays for the next round.
+    if (!(thrown instanceof KeepError && thrown.problem === 'rejected')) throw thrown;
+    Object.assign(held, { codeAt: sentAt, codeRefused: true });
+  }
+  await removeSignIn(db, version);
+}
 
 /** One round. Never throws: what goes wrong is told. */
 async function round() {
@@ -88,8 +113,9 @@ async function round() {
   try {
     const db = await household();
     status ??= await readStatus(db) ?? { startedAt: new Date().toISOString(), needsPerson: false };
-    if (!signedIn || status.needsPerson && Date.now() - signedIn.at > HOUR) signedIn = { ...await account(), at: Date.now() };
-    const request = { email: signedIn.email, token: signedIn.token, device: deviceFor(signedIn.email) };
+    await signInFromPage(db, status);
+    const { email, token } = account();
+    const request = { email, token, device: deviceFor(email) };
     const { items } = await askKeep<{ items: KeepItem[] }>({ op: 'list', ...request });
     const saved = await saveToJulia(db, items);
     added = saved.added;
@@ -111,9 +137,20 @@ async function round() {
   if (status && keepWarning({ ...status, needsPerson: false }, Date.now()) === 'stale') await tell({ action: 'keep-sync', outcome: 'failed', code: 'stale' });
 }
 
+/** Waits for the next round, which a new sign-in brings on at once. */
+async function pause() {
+  const until = Date.now() + (status?.needsPerson ? WHILE_REFUSED : BETWEEN);
+  while (Date.now() < until) {
+    await sleep(LOOK);
+    if (!status?.needsPerson) continue;
+    const waiting = await household().then(readSignIn).catch(() => undefined);
+    if (waiting && waiting.sentAt !== tried) return;
+  }
+}
+
 env = await eventEnv();
 await round();
 while (!process.argv.includes('--once')) {
-  await sleep(status?.needsPerson ? WHILE_REFUSED : BETWEEN);
+  await pause();
   await round();
 }

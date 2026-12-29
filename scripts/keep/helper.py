@@ -1,4 +1,4 @@
-"""Talks to Google Keep for scripts/keep-sync.ts and scripts/keep-sign-in.ts, and does nothing else.
+"""Talks to Google Keep for scripts/keep-sync.ts, and does nothing else.
 
 One JSON request on stdin, one JSON answer on stdout. Secrets come in on stdin, never as arguments,
 and no error is printed with its message, which could quote one.
@@ -31,7 +31,9 @@ def lists(keep):
 def run(request):
     if request["op"] == "sign-in":
         answer = gpsoauth.exchange_token(request["email"], request["code"], request["device"])
-        return {"token": answer["Token"]} if "Token" in answer else {"error": "rejected"}
+        if "Token" not in answer:
+            return {"error": "rejected"}
+        return {"token": answer["Token"], **({"email": answer["Email"]} if answer.get("Email") else {})}
 
     keep = gkeepapi.Keep()
     keep.authenticate(request["email"], request["token"], device_id=request["device"])
