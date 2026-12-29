@@ -29,27 +29,27 @@ test('I can switch between metric and imperial. Amounts convert with sensible ro
 
   const units = screen.getByRole('group', { name: 'Units' });
   await units.getByRole('button', { name: 'Metric' }).click();
-  await expect(screen.getByTestId('recipe-ingredients')).toContainText('237 ml');
-  expect(await amounts(browser)).toEqual(['237 ml', '118 ml', '10 ml', '473 ml', '1 ml']);
+  await expect(screen.getByTestId('recipe-ingredients')).toContainText('about 225 g');
+  expect(await amounts(browser)).toEqual(['about 225 g', 'about 100 g', '10 ml', 'about 250 g', '1 ml']);
   // Nothing overflows a phone.
   expect(await browser.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await app.screenshot('units-metric');
 
   // With double the servings too.
   await screen.getByRole('group', { name: 'Servings' }).getByRole('button', { name: 'Double' }).click();
-  expect(await amounts(browser)).toEqual(['473 ml', '237 ml', '20 ml', '946 ml', '2 ml']);
+  expect(await amounts(browser)).toEqual(['about 455 g', 'about 200 g', '20 ml', 'about 500 g', '2 ml']);
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   const [first] = await cookedSteps(browser, screen, 2);
   expect(first).toEqual({
-    says: 'Beat 473 ml butter with half the sugar (118 ml) until pale.',
-    uses: ['473 ml butter, unsalted, softened', '118 ml sugar'],
+    says: 'Beat about 455 g butter with half the sugar (about 100 g) until pale.',
+    uses: ['about 455 g butter, unsalted, softened', 'about 100 g sugar'],
   });
   await app.screenshot('units-cook-metric-doubled');
 
   // Remembered after a reload, and the recipe as saved is untouched.
   await browser.reload();
   await expect(screen.getByTestId('recipe-title')).toContainText(SAMPLE_RECIPE.title);
-  await expect(screen.getByTestId('recipe-ingredients')).toContainText('237 ml');
+  await expect(screen.getByTestId('recipe-ingredients')).toContainText('about 225 g');
   await expect(units.getByRole('button', { name: 'Metric' })).toHaveAttribute('aria-pressed', 'true');
   await units.getByRole('button', { name: 'Imperial' }).click();
   expect(await amounts(browser)).toEqual(original);
