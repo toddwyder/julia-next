@@ -751,10 +751,22 @@ function shutLeftover(f: Fixture, name: string) {
   const path = join(f.scratch, name);
   git(f.base, 'init', '-q', join(path, 'main'));
   write(join(path, 'scratch', 'shut', 'deeper', 'file'));
+  write(join(path, 'no-entry', 'file'));
+  age(path);
+  chmodSync(join(path, 'no-entry'), 0o600);
   chmodSync(join(path, 'scratch', 'shut', 'deeper'), 0);
   chmodSync(join(path, 'scratch', 'shut'), 0o300);
   return path;
 }
+
+/** The config with scratch cleaned, logs and the store pointed at nothing of this server's. */
+const withScratch = (f: Fixture): Config => ({
+  ...f.config,
+  extras: {
+    sharedTmp: [], logs: join(f.base, 'logs'), t3State: join(f.base, 'none'),
+    store: { folders: [], lastPruned: () => Date.now(), pruned: () => {}, prune: () => {} },
+  },
+});
 
 /** The config as the cleaner sees it `hours` after the folders in it were made. */
 const later = (config: Config, hours: number): Config => ({
@@ -770,8 +782,7 @@ test('what a stopped test left shut is removed without a person', { skip: proces
   const f = fixture(t);
   const paths = ['sealed-a1B2c3', 'cs-test-d4E5f6'].map(name => shutLeftover(f, name));
   const other = shutLeftover(f, 'sealed-by-hand');
-  f.idle();
-  const config = later(f.config, 2);
+  const config = later(withScratch(f), 2);
   const listed = plan(config);
   assert.deepEqual(listed.targets.map(target => target.path).sort(), [...paths].sort());
   assert.equal(lstatSync(join(paths[0], 'scratch', 'shut')).mode & 0o777, 0o300, 'listing changes nothing');
@@ -784,8 +795,8 @@ test('what a stopped test left shut is removed without a person', { skip: proces
 test('a test folder just made is left alone, however old its files look', { skip: process.getuid!() === 0 }, t => {
   const f = fixture(t);
   const path = shutLeftover(f, 'cs-test-g7H8i9');
-  f.idle();
-  const result = f.clean();
+  const config = withScratch(f);
+  const result = apply(config, plan(config));
   assert.equal(existsSync(path), true);
   assert.deepEqual(about(result.needsHuman, path), []);
 });

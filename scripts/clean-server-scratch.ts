@@ -7,6 +7,8 @@
 //                    the marker of `julia-tmp.ts`: a name alone shows nothing
 //   Claude session folders of Julia's checkouts, after 1 day
 //   scratch folders   in the two `julia-scratch` folders, after 3 days, only one with the marker
+//   test leftovers   `sealed-*` and `cs-test-*` folders there, 1 hour after they were made and last
+//                    changed, even shut ones and those holding a test's own git repositories
 //   T3 provider logs of julia-next threads   after 7 days (`t3-threads.ts` says whose a log is)
 //   git's record of a worktree whose folder is gone
 //   `pnpm store prune`, once a week
@@ -19,11 +21,13 @@ import {
   QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
 import { DISPOSABLE } from './julia-tmp.ts';
+import { openFolders } from './open-folders.ts';
 import { logOwners } from './t3-threads.ts';
 
 const HOUR = 3_600_000;
 export const TEMP_IDLE = 24 * HOUR;
 export const SCRATCH_IDLE = 72 * HOUR;
+export const LEFTOVER_IDLE = HOUR;
 export const LOG_IDLE = 7 * 24 * HOUR;
 export const PRUNE_EVERY = 7 * 24 * HOUR;
 
@@ -185,7 +189,72 @@ function listSessions(config: Config, extras: Extras, trees: Worktree[], result:
   }
 }
 
-function listScratch(config: Config, result: Plan, processes: Holdings) {
+/** What a test's own `mkdtemp` names its folder. Only tests make these. */
+const isTestLeftover = (name: string) => /^(sealed|cs-test)-[A-Za-z0-9]{6}$/.test(name);
+
+/** The newest change that can be seen without opening anything, or the folder's making if later. */
+function lastTouched(config: Config, path: string): number {
+  const shut = <T>(error: unknown, instead: T) => {
+    if ((error as NodeJS.ErrnoException).code !== 'EACCES') throw error;
+    return instead;
+  };
+  const walk = (entry: Buffer): number => {
+    let info;
+    try {
+      info = lstat(config, entry);
+    } catch (error) {
+      return shut(error, 0);
+    }
+    if (!info.isDirectory()) return info.mtimeMs;
+    let children: Buffer[] = [];
+    try {
+      children = names(entry);
+    } catch (error) {
+      shut(error, children);
+    }
+    return children.reduce((newest, child) => Math.max(newest, walk(Buffer.concat([entry, Buffer.from('/'), child]))), info.mtimeMs);
+  };
+  // A test may date its files back, but not the making of its folder.
+  return Math.max(lstat(config, path).birthtimeMs, walk(Buffer.from(path)));
+}
+
+/** A test's git repositories are its own, so unlike elsewhere they do not keep the folder. */
+const KEEPS_LEFTOVER = ['another filesystem is mounted inside it', 'it holds a file of another user'];
+
+/**
+ * A folder a test left behind, which may be shut to its owner. Listing changes nothing: it is opened
+ * only when it is removed, and then looked through like any other.
+ */
+function offerLeftover(config: Config, result: Plan, processes: Holdings, trees: Worktree[], path: string, root: string) {
+  const what = 'test leftover';
+  try {
+    const info = lstat(config, path);
+    const idle = Date.now() - lastTouched(config, path);
+    if (idle < LEFTOVER_IDLE) return;
+    const kept = (now: Holdings) => wayProblem(config, path, root)
+      ?? (info.uid !== process.getuid!() ? 'it belongs to another user' : null)
+      ?? (trees.some(tree => within(tree.path, path)) ? 'it holds a worktree of this checkout' : null)
+      ?? processUse(config, path, true, now);
+    const doubt = kept(processes);
+    if (doubt) return void result.refused.push(`${path}: kept, ${doubt}`);
+    result.targets.push({
+      path, bytes: 0, age: age(idle), why: `${what}, an hour old and unused`,
+      remove: () => {
+        if (Date.now() - lastTouched(config, path) < LEFTOVER_IDLE) return 'it changed since it was listed';
+        const why = kept(holdings(config));
+        if (why) return why;
+        openFolders(path);
+        const found = survey(config, path, info.dev);
+        const reasons = found.reasons.filter(reason => KEEPS_LEFTOVER.includes(reason));
+        return reasons.join(', ') || removeAside(config, path, `${info.dev}:${info.ino}`);
+      },
+    });
+  } catch (error) {
+    if (!missing(error)) mention(config, path, `${what}, could not be checked (${message(error)})`, result);
+  }
+}
+
+function listScratch(config: Config, trees: Worktree[], result: Plan, processes: Holdings) {
   // verify-julia is cleaned by its own rule, and emulator-runs is the emulators' own record.
   const ownRules = (name: string) => name === 'verify-julia' || name === 'emulator-runs' || name === '.pnpm-store';
   for (const root of scratchRoots(config)) {
@@ -198,6 +267,10 @@ function listScratch(config: Config, result: Plan, processes: Holdings) {
         continue;
       }
       if (!info.isDirectory()) continue;
+      if (isTestLeftover(name)) {
+        offerLeftover(config, result, processes, trees, path, root);
+        continue;
+      }
       offerMarked(config, result, processes, { path, root, idle: SCRATCH_IDLE, what: 'scratch folder', why: 'scratch, 3 days old and unused' });
     }
   }
@@ -381,7 +454,7 @@ export function listExtras(config: Config, extras: Extras, trees: Worktree[], pu
   if (pulls) listBuilds(config, trees, pulls, result, processes);
   listTemp(config, extras, result, processes);
   listSessions(config, extras, trees, result, processes);
-  listScratch(config, result, processes);
+  listScratch(config, trees, result, processes);
   listLogs(config, extras, trees, result, processes);
   listPrune(config, extras, result);
 }
