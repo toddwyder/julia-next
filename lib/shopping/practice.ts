@@ -1,4 +1,5 @@
 // A preview's shopping list, kept in this browser and nowhere else.
+import { isStandard, readOrder, type AisleOrder } from './aisle-order.ts';
 import type { AisleId } from './aisles.ts';
 import { isShoppingItem, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction, isCorrection, type AisleMemory, type Correction } from './memory.ts';
@@ -7,6 +8,7 @@ import { isStapleRecord, oldestStapleFirst, type ShoppingListener, type Shopping
 export const PRACTICE_SHOPPING_KEY = 'julia.practice-shopping.v1';
 export const PRACTICE_STAPLES_KEY = 'julia.practice-staples.v1';
 export const PRACTICE_AISLES_KEY = 'julia.practice-aisles.v1';
+export const PRACTICE_AISLE_ORDER_KEY = 'julia.practice-aisle-order.v1';
 const VERSION = 1;
 
 type Kept = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void };
@@ -81,6 +83,17 @@ export function practiceShopping(storage: Kept) {
     listener(aisleMemory(aisles));
   }
 
+  const orderListeners = new Set<(order: AisleOrder) => void>();
+  function tellOrder(listener: (order: AisleOrder) => void) {
+    let kept: { version?: number; order?: unknown } | null;
+    try {
+      kept = JSON.parse(storage.getItem(PRACTICE_AISLE_ORDER_KEY) ?? 'null');
+    } catch {
+      return;
+    }
+    listener(readOrder(kept?.version === VERSION ? kept.order : null));
+  }
+
   return {
     shared: false,
     report: () => {},
@@ -90,6 +103,7 @@ export function practiceShopping(storage: Kept) {
       changed();
       stapleListeners.forEach(tellStaples);
       aisleListeners.forEach(tellAisles);
+      orderListeners.forEach(tellOrder);
     },
     subscribe(listener: ShoppingListener) {
       listeners.add(listener);
@@ -118,6 +132,16 @@ export function practiceShopping(storage: Kept) {
       const kept = correction(name, aisle);
       storage.setItem(PRACTICE_AISLES_KEY, JSON.stringify({ version: VERSION, aisles: [...readAisles().filter(held => held.id !== kept.id), kept] }));
       aisleListeners.forEach(tellAisles);
+    },
+    subscribeAisleOrder(listener: (order: AisleOrder) => void) {
+      orderListeners.add(listener);
+      tellOrder(listener);
+      return () => { orderListeners.delete(listener); };
+    },
+    async setAisleOrder(order: AisleOrder) {
+      // Storage has no delete here; a kept null reads as the standard order.
+      storage.setItem(PRACTICE_AISLE_ORDER_KEY, JSON.stringify({ version: VERSION, order: isStandard(order) ? null : order }));
+      orderListeners.forEach(tellOrder);
     },
   } satisfies ShoppingSource & Record<string, unknown>;
 }

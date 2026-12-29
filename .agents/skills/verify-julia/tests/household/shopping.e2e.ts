@@ -653,3 +653,69 @@ test('voice adding says when the list may be stale or needs a person, and report
   await expect(browser.locator('main [role="alert"]')).toHaveCount(0);
   await expect.poll(() => reports.filter(event => event.action === 'keep-sync').map(event => event.code)).toEqual(['stale', 'needs-person']);
 });
+
+const aisleHeadings = browser => () => browser.evaluate(() => [...document.querySelectorAll('main section h2')].map(heading => heading.textContent));
+const moveUp = (screen, aisle: string) => screen.getByRole('button', { name: `Move ${aisle} up`, exact: true }).click();
+const openOrder = (screen) => screen.getByRole('button', { name: 'Aisle order', exact: true }).click();
+
+/** The household's kept order, or null when it has none. */
+async function storedOrder(): Promise<string[] | null> {
+  const response = await fetch(`${firestoreDocuments()}/aisleOrder/household`, { headers: OWNER });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+  return (await response.json()).fields.order.arrayValue.values.map(value => value.stringValue);
+}
+
+test('the list follows the household aisle order, for every member and after a reload, until the standard one is put back', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  for (const name of ['Bananas', 'Milk', 'Bread']) await add(screen, name);
+  await expect.poll(aisleHeadings(browser)).toEqual(['Produce', 'Dairy & Eggs', 'Bakery']);
+  expect(await storedOrder()).toBeNull();
+
+  await openOrder(screen);
+  await moveUp(screen, 'Bakery');
+  await moveUp(screen, 'Bakery');
+  await moveUp(screen, 'Bakery');
+  await app.screenshot('shopping-aisle-order-phone');
+  await screen.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect.poll(aisleHeadings(browser)).toEqual(['Bakery', 'Produce', 'Dairy & Eggs']);
+  await expect.poll(async () => (await storedOrder())?.slice(0, 4)).toEqual(['bakery', 'produce', 'meat', 'dairy']);
+  await app.screenshot('shopping-reordered-phone');
+  await browser.reload();
+  await expect.poll(aisleHeadings(browser), { timeout: 60_000 }).toEqual(['Bakery', 'Produce', 'Dairy & Eggs']);
+
+  // The other member, with nothing of this order on the device.
+  await browser.goto('/recipes');
+  await signOut(browser);
+  await signIn(browser, KATINA);
+  await app.open('/shopping');
+  await expect.poll(aisleHeadings(browser), { timeout: 60_000 }).toEqual(['Bakery', 'Produce', 'Dairy & Eggs']);
+
+  await openOrder(screen);
+  await screen.getByRole('button', { name: 'Use standard order' }).click();
+  await expect(screen.getByRole('button', { name: 'Use standard order' })).toBeDisabled();
+  await screen.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect.poll(aisleHeadings(browser)).toEqual(['Produce', 'Dairy & Eggs', 'Bakery']);
+  await expect.poll(storedOrder).toBeNull();
+});
+
+test('a refused aisle order says so where it was changed, leaves the order as it was, and is reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  for (const name of ['Bananas', 'Milk']) await add(screen, name);
+  await expect.poll(async () => (await stored()).length).toBe(2);
+  try {
+    await publishRules(RULES.replace(/(match \/aisleOrder\/\{id\} \{)[\s\S]*?\n    \}/, '$1\n      allow read: if isHousehold();\n    }'));
+    await openOrder(screen);
+    await moveUp(screen, 'Dairy & Eggs');
+    await reported(events, 'shopping-aisle-order');
+    await expect(browser.locator('dialog[open] [role="alert"]')).toHaveText('Julia could not save the aisle order.');
+    await app.screenshot('shopping-aisle-order-refused');
+    await screen.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(screen.getByRole('alert').filter({ hasText: 'aisle order' })).toBeVisible();
+    await expect.poll(aisleHeadings(browser)).toEqual(['Produce', 'Dairy & Eggs']);
+    expect(await storedOrder()).toBeNull();
+  } finally {
+    await publishRules(RULES);
+  }
+});

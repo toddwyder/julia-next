@@ -123,6 +123,14 @@ service cloud.firestore {
         && isAisle(correction.aisle);
     }
 
+    // The household's aisle order (lib/shopping/aisle-order.ts): every aisle once.
+    function isAisleOrder() {
+      let kept = request.resource.data;
+      let all = ['produce', 'meat', 'dairy', 'bakery', 'pantry', 'baking', 'canned', 'condiments', 'frozen', 'beverages', 'snacks', 'household', 'misc'];
+      return kept.keys().hasOnly(['order']) && kept.keys().hasAll(['order'])
+        && kept.order is list && kept.order.size() == all.size() && kept.order.toSet().hasAll(all);
+    }
+
     // One item of a shopping list.
     function isItem(id) {
       let item = request.resource.data;
@@ -156,6 +164,12 @@ service cloud.firestore {
     match /aisles/{id} {
       allow read: if isHousehold();
       allow create, update: if isHousehold() && isCorrection(id);
+    }
+
+    // The order the household walks its store. Deleted, the standard order is used again.
+    match /aisleOrder/{id} {
+      allow read, delete: if isHousehold();
+      allow create, update: if isHousehold() && id == 'household' && isAisleOrder();
     }
 
     // How voice adding through Google Keep is going (lib/shopping/keep.ts). Only the server's sync
@@ -195,6 +209,11 @@ service cloud.firestore {
     match /testAisles/{id} {
       allow read, delete: if isTestHousehold();
       allow create, update: if isTestHousehold() && isCorrection(id);
+    }
+
+    match /testAisleOrder/{id} {
+      allow read, delete: if isTestHousehold();
+      allow create, update: if isTestHousehold() && id == 'household' && isAisleOrder();
     }
 
     match /testRecipes/{id} {

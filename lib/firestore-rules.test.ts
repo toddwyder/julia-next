@@ -160,6 +160,23 @@ test('either member can correct an aisle and correct it again; nobody else, and 
   }
 });
 
+test('either member can set the aisle order and go back to the standard one; nobody else, and only a whole order', async () => {
+  const order = ['misc', 'produce', 'meat', 'dairy', 'bakery', 'pantry', 'baking', 'canned', 'condiments', 'frozen', 'beverages', 'snacks', 'household'];
+  await assertSucceeds(setDoc(doc(household.as(TODD), 'aisleOrder', 'household'), { order }));
+  await assertSucceeds(setDoc(doc(household.as(KATINA), 'aisleOrder', 'household'), { order: [...order].reverse() }));
+  await assertSucceeds(getDoc(doc(household.as(TODD), 'aisleOrder', 'household')));
+  for (const bad of [{}, { order: order.slice(1) }, { order: [...order.slice(1), 'meat'] }, { order: [...order.slice(1), 'garage'] }, { order, by: TODD.email }]) {
+    await assertFails(setDoc(doc(household.as(TODD), 'aisleOrder', 'household'), bad));
+  }
+  await assertFails(setDoc(doc(household.as(TODD), 'aisleOrder', 'other'), { order }));
+  for (const db of [household.as(STRANGER), household.signedOut()]) {
+    await assertFails(getDoc(doc(db, 'aisleOrder', 'household')));
+    await assertFails(setDoc(doc(db, 'aisleOrder', 'household'), { order }));
+    await assertFails(deleteDoc(doc(db, 'aisleOrder', 'household')));
+  }
+  await assertSucceeds(deleteDoc(doc(household.as(TODD), 'aisleOrder', 'household')));
+});
+
 test('a change to a shopping item may change only whether it is done', async () => {
   await listed('s1');
   const db = household.as(TODD);
@@ -199,6 +216,14 @@ test('the test account reads and writes its own list and recipes, and can empty 
   await assertSucceeds(setDoc(doc(db, 'testAisles', 'n:milk'), { id: 'n:milk', name: 'milk', aisle: 'frozen' }));
   await assertSucceeds(getDocs(collection(db, 'testAisles')));
   await assertSucceeds(deleteDoc(doc(db, 'testAisles', 'n:milk')));
+  const order = ['misc', 'produce', 'meat', 'dairy', 'bakery', 'pantry', 'baking', 'canned', 'condiments', 'frozen', 'beverages', 'snacks', 'household'];
+  await assertSucceeds(setDoc(doc(db, 'testAisleOrder', 'household'), { order }));
+  await assertFails(getDoc(doc(db, 'aisleOrder', 'household')));
+  await assertFails(getDoc(doc(household.as(TODD), 'testAisleOrder', 'household')));
+  // `pnpm smoke` empties a collection by listing it.
+  await assertSucceeds(getDocs(collection(db, 'testAisleOrder')));
+  await assertFails(getDocs(collection(db, 'aisleOrder')));
+  await assertSucceeds(deleteDoc(doc(db, 'testAisleOrder', 'household')));
   await assertFails(getDocs(collection(db, 'staples')));
   await assertSucceeds(deleteDoc(doc(db, 'testRecipes', 'r1')));
   await assertFails(getDocs(collection(household.as(SMOKE, { verified: false }), 'testShopping')));
