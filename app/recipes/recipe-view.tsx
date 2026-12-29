@@ -10,6 +10,8 @@ import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } f
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
+import { errorCode } from '../../lib/report-recipe-event';
+import { keepScreenAwake } from '../../lib/wake-lock';
 import { useRecipeSource } from './recipe-provider';
 import AddToList from './add-to-list';
 import DeleteRecipe from './delete-recipe';
@@ -89,7 +91,7 @@ function SectionHeading({ children, id }: { children: ReactNode; id?: string }) 
 }
 
 export default function RecipeView({ recipe }: { recipe: Recipe }) {
-  const { scope } = useRecipeSource();
+  const { scope, report } = useRecipeSource();
   const linked = recipe.content.kind === 'linked';
   // A sample recipe already states its time in the line under its title.
   const facts = [yieldLabel(recipe.content), !linked && recipe.totalMinutes !== null && `${recipe.totalMinutes} min`].filter(Boolean);
@@ -160,6 +162,11 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
       window.removeEventListener('scroll', onScroll);
     };
   }, [restored, linked, cooking, steps, selectStep]);
+
+  useEffect(() => {
+    if (!cooking) return;
+    return keepScreenAwake(thrown => report({ action: 'wake-lock', outcome: 'failed', code: errorCode(thrown) }));
+  }, [cooking, report]);
 
   function chooseSystem(next: System) {
     setSystem(next);
