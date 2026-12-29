@@ -30,6 +30,7 @@ export async function POST(request: Request) {
   }
   const ms = Date.now() - started;
   after(() => recordImport(result, ms));
-  const { via: _via, tried: _tried, sent: _sent, ...answer } = result as typeof result & { sent?: unknown };
-  return Response.json(answer, { status: result.status === 'failed' ? 500 : result.status === 'too-big' ? 413 : 200 });
+  const { via: _via, tried, sent: _sent, ...answer } = result as typeof result & { sent?: unknown };
+  // A refusal also says what the site and the archive answered, which `pnpm daily-check` reads.
+  return Response.json(result.status === 'blocked' ? { ...answer, tried } : answer, { status: result.status === 'failed' ? 500 : result.status === 'too-big' ? 413 : 200 });
 }

@@ -5,7 +5,8 @@
 // preview; a run adds two to Vercel's daily deployment count (the push and the preview).
 //
 // Exit codes:
-//   0  every link passed, production logged no error, and everything was deleted
+//   0  every link passed or was skipped with its reason in the report, production logged no
+//      error, and everything was deleted
 //   1  a link failed, or production logged an error during the run: needs a builder
 //   2  could not run or could not finish, so it is not a pass: try again later
 //   3  something may be left behind: run `pnpm live-check --cleanup`

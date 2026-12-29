@@ -17,7 +17,7 @@ function wordsFor(status: string, pressed?: 'page' | 'no-page') {
   if (status !== 'blocked') return importProblem(status);
   // Whoever pressed the button is not told to press it: what went wrong is that the page did not arrive.
   if (pressed) return { ...importProblem('blocked'), text: 'The page did not come across from your browser, and this site blocks links.', how: 'Make the button again in Settings, under Browser button, then press it once the recipe has finished loading.' };
-  return { ...importProblem('blocked'), text: 'This site blocks links.', how: 'Open the recipe in Chrome and press the Send to Julia bookmark button.' };
+  return { ...importProblem('blocked'), text: 'This site blocks links.', how: 'On a computer, open the recipe page and press the Send to Julia button. You get the button in Settings, under Browser button.' };
 }
 
 /**
