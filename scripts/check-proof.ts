@@ -1,5 +1,5 @@
 // Fails a pull request whose description has no complete Proof section. It reads the description from
-// GitHub each time, so a rerun sees an edit. scripts/check-branch-pr.mjs runs it in CI.
+// GitHub each time, so a rerun sees an edit. scripts/check-branch-pr.ts runs it in CI.
 import { readFile } from 'node:fs/promises';
 
 import { parseProof } from './proof-plan.ts';
