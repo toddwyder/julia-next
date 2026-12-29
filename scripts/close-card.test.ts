@@ -9,6 +9,7 @@ import { run as checkProof } from './check-proof.ts';
 import { LIVE, run, type Card, type Deps, type PullRequest } from './close-card.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import type { Commit, Push } from './proof-plan.ts';
+import { OWNER, PRODUCT, type CardComment } from './uat-plan.ts';
 
 let folder: string;
 let shot: string;
@@ -28,16 +29,16 @@ const body = (evidence = `- ${shot} ${LIVE}/recipes c9eb0511\n- ${observed}`) =>
 const comment = (text: string, hour = 5) => ({ createdAt: `2026-12-28T0${hour}:00:00Z`, body: text });
 const review = (fixes = 'None') => comment(`## Proof review\n### Fixes within the approved sentence\n${fixes}\n### Suggestions for Todd\n- A dark screenshot too.`);
 
-function world(over: Partial<PullRequest> = {}, { card = { state: 'started', comments: [] as string[] }, completed = [] as string[], pushed = { pushes: [] as Push[], commits: [] as Commit[] } } = {}) {
+function world(over: Partial<PullRequest> = {}, { card = { state: 'started', labels: [] as string[], comments: [] as CardComment[] }, completed = [] as string[], pushed = { pushes: [] as Push[], commits: [] as Commit[] } } = {}) {
   const said: string[] = [];
   const posted: string[] = [];
   const moves: string[] = [];
-  const found: Card = { id: 'id', ...card, states: [{ id: 'doing', type: 'started' }, { id: 'done', type: 'completed' }] };
+  const found: Card = { id: 'id', title: 'gate', ...card, states: [{ id: 'doing', type: 'started' }, { id: 'done', type: 'completed' }] };
   const deps: Deps = {
     pulls: async () => [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, body: body(), comments: [review()], ...over }],
     pushes: async () => pushed,
     deployed: async () => true,
-    linear: async () => ({ card: async () => found, completedSince: async () => completed, comment: async (_, text) => { posted.push(text); }, move: async (_, state) => { moves.push(state); } }),
+    linear: async () => ({ card: async () => found, completedSince: async () => completed, inState: async () => [], comment: async (_, text) => { posted.push(text); }, move: async (_, state) => { moves.push(state); } }),
     say: line => said.push(line),
   };
   return { deps, posted, moves, text: () => said.join('\n') };
@@ -68,7 +69,7 @@ test('item 2: only the deployed site and pnpm observe close a card, which then g
 });
 
 test('item 3: the audit lists a Complete card with no evidence comment', async () => {
-  const bare = world({}, { card: { state: 'completed', comments: ['Looks done.'] }, completed: ['JUL-9'] });
+  const bare = world({}, { card: { state: 'completed', labels: [], comments: [{ body: 'Looks done.', createdAt: '2026-12-28T05:00:00Z', userId: OWNER }] }, completed: ['JUL-9'] });
   assert.equal(await run(['--audit'], bare.deps), 1);
   assert.match(bare.text(), /NO EVIDENCE {2}JUL-9/);
   assert.deepEqual(bare.moves, []);
@@ -84,4 +85,30 @@ test('item 6: only fixes within the sentence block, and three fix pushes need a 
   assert.equal(await closes([review('- Keep does not store the recipe.')]), 1);
   assert.deepEqual([await closes([review()], 2), await closes([review()], 3)], [0, 1]);
   assert.equal(await closes([review(), comment('## Design review\nThe gate stays.', 9)], 3), 0);
+});
+
+test('a Julia product card closes only after the UAT steps and then a pass from Todd', async () => {
+  const said = (body: string, hour: number, userId = OWNER) => ({ body, createdAt: `2026-12-28T0${hour}:00:00Z`, userId });
+  const steps = said('## UAT steps\n1. Open the list. Then comment "UAT passed".', 2);
+  const close = async (comments: CardComment[], labels = [PRODUCT]) => {
+    const card = world({}, { card: { state: 'started', labels, comments } });
+    return { code: await run(['JUL-507'], card.deps), moves: card.moves, text: card.text() };
+  };
+  for (const [comments, missing] of [
+    [[], /"## UAT steps".*"UAT passed"/],
+    [[said('UAT passed', 3)], /"## UAT steps"/],
+    [[steps], /Missing: a comment from Todd saying "UAT passed"/],
+    [[said('UAT passed', 1), steps], /from Todd saying "UAT passed"/],
+    [[steps, said('UAT passed', 3, 'someone-else')], /from Todd saying "UAT passed"/],
+    // The "Julia controller" app writes as itself.
+    [[steps, said('UAT passed', 3, 'julia-controller-app')], /from Todd saying "UAT passed"/],
+    [[steps, { ...said('UAT passed', 3), userId: null }], /from Todd saying "UAT passed"/],
+    [[steps, said('UAT passed', 3), said('## UAT steps\nAgain, after the fix.', 4)], /from Todd saying "UAT passed"/],
+  ] as const) {
+    const refused = await close([...comments]);
+    assert.deepEqual([refused.code, refused.moves], [1, []], refused.text);
+    assert.match(refused.text, missing);
+  }
+  assert.deepEqual((await close([steps, said('All good, UAT passed.', 3)])).moves, ['done']);
+  assert.deepEqual((await close([], ['Tools'])).moves, ['done']);
 });

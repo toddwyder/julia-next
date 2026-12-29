@@ -33,7 +33,8 @@
     "decisions": "node .agents/skills/verify-julia/tests/decisions/index.ts",
     "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts",
     "repeat-e2e": "node scripts/repeat-e2e.ts",
-    "close-card": "node scripts/close-card.ts"
+    "close-card": "node scripts/close-card.ts",
+    "uat-due": "node scripts/uat-due.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.20.0",
