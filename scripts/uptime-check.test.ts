@@ -1,11 +1,12 @@
 // `pnpm uptime` against a fetch written here. Nothing touches a network: the run against the
 // real site is the command itself.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
+import { testFolder } from './test-folder.ts';
 import { run } from './uptime-check.ts';
 
 const SITE = 'https://julia.test';
@@ -18,8 +19,7 @@ const healthy = () => ({
 });
 
 async function watcher(t: TestContext) {
-  const directory = await mkdtemp(join(tmpdir(), 'uptime-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = testFolder(t, 'uptime-', tmpdir());
   const stateFile = join(directory, 'state.json');
   const sent: { path: string; init: RequestInit }[] = [];
   return {
@@ -156,7 +156,7 @@ test('a recovery that cannot be saved is still said, on stderr', { skip: process
   const { check, directory } = await watcher(t);
   await check(0, down());
   await chmod(directory, 0o500);
-  const { code, said, warned } = await check(5).finally(() => chmod(directory, 0o700));
+  const { code, said, warned } = await check(5);
   assert.deepEqual([code, said, warned?.length], [0, [], 1]);
   assert.match(warned![0], /^recovered at 2026-01-01T12:05:00\.000Z: .+ \(state not saved: .+\)$/);
 });

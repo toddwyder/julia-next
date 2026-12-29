@@ -14,7 +14,8 @@ import test, { type TestContext } from 'node:test';
 import { encodePath, exitFor, parseArgs, sessionPrefixes, type Pull } from './clean-server-plan.ts';
 import { apply, plan, type Config } from './clean-server-run.ts';
 import { markDisposable } from './julia-tmp.ts';
-import { scratchDir, SHARED_DISK } from './scratch-dir.mjs';
+import { testFolder } from './test-folder.ts';
+import { SHARED_DISK } from './scratch-dir.mjs';
 
 const identity = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), ...identity } as unknown as NodeJS.ProcessEnv;
@@ -37,9 +38,7 @@ function age(path: string | Buffer, hours = 100) {
 }
 
 function fixture(t: TestContext) {
-  mkdirSync(scratchDir, { recursive: true });
-  const base = realpathSync(mkdtempSync(join(scratchDir, 'cs-test-')));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const base = realpathSync(testFolder(t, 'cs-test-'));
   const main = join(base, 'main');
   const origin = join(base, 'origin.git');
   git(base, 'init', '-q', '-b', 'main', main);
@@ -745,6 +744,50 @@ test('a run is as old as the newest file inside it', t => {
   f.idle();
   age(deep, 1);
   assert.deepEqual(targets(f.config), []);
+});
+
+/** A folder a stopped test left in scratch, with a repository and a folder nothing can list. */
+function shutLeftover(f: Fixture, name: string) {
+  const path = join(f.scratch, name);
+  git(f.base, 'init', '-q', join(path, 'main'));
+  write(join(path, 'scratch', 'shut', 'deeper', 'file'));
+  chmodSync(join(path, 'scratch', 'shut', 'deeper'), 0);
+  chmodSync(join(path, 'scratch', 'shut'), 0o300);
+  return path;
+}
+
+/** The config as the cleaner sees it `hours` after the folders in it were made. */
+const later = (config: Config, hours: number): Config => ({
+  ...config,
+  lstat: path => {
+    const info = lstatSync(path);
+    info.birthtimeMs -= hours * 3_600_000;
+    return info;
+  },
+});
+
+test('what a stopped test left shut is removed without a person', { skip: process.getuid!() === 0 }, t => {
+  const f = fixture(t);
+  const paths = ['sealed-a1B2c3', 'cs-test-d4E5f6'].map(name => shutLeftover(f, name));
+  const other = shutLeftover(f, 'sealed-by-hand');
+  f.idle();
+  const config = later(f.config, 2);
+  const listed = plan(config);
+  assert.deepEqual(listed.targets.map(target => target.path).sort(), [...paths].sort());
+  assert.equal(lstatSync(join(paths[0], 'scratch', 'shut')).mode & 0o777, 0o300, 'listing changes nothing');
+  const result = apply(config, listed);
+  assert.deepEqual(paths.map(path => existsSync(path)), [false, false]);
+  for (const path of paths) assert.deepEqual(about(result.needsHuman, path), []);
+  assert.equal(existsSync(other), true, 'another name is not a test leftover');
+});
+
+test('a test folder just made is left alone, however old its files look', { skip: process.getuid!() === 0 }, t => {
+  const f = fixture(t);
+  const path = shutLeftover(f, 'cs-test-g7H8i9');
+  f.idle();
+  const result = f.clean();
+  assert.equal(existsSync(path), true);
+  assert.deepEqual(about(result.needsHuman, path), []);
 });
 
 test('a half-deleted folder is reported where it is, then and on the next run', { skip: process.getuid!() === 0 }, t => {
