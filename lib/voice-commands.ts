@@ -8,9 +8,9 @@ const COMMANDS = new Map<string, VoiceCommand>([
   ['next', 'next'], ['next step', 'next'], ['back', 'back'], ['go back', 'back'], ['previous', 'back'],
 ]);
 
-/** Only a whole command counts, so talk in the kitchen moves nothing. */
+/** Only a command by itself counts, so talk in the kitchen moves nothing. A closing full stop is the browser's. */
 export const voiceCommand = (heard: string): VoiceCommand | null =>
-  COMMANDS.get(heard.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim()) ?? null;
+  COMMANDS.get(heard.toLowerCase().trim().replace(/[.,!?]+$/, '').replace(/\s+/g, ' ')) ?? null;
 
 // TypeScript's DOM library has no speech recognition.
 type Recognition = {
@@ -31,6 +31,8 @@ export const canListen = () => Boolean(recognition());
 
 // A session ends with these in ordinary use: nobody spoke, or the browser cut it off.
 const ORDINARY = new Set(['no-speech', 'aborted']);
+// This many cut off in a row, with no speech or silence between, and listening is given up.
+const MOST_ABORTED = 5;
 
 /**
  * Listens until the returned function is called or the browser fails. A session hears one thing
@@ -39,6 +41,7 @@ const ORDINARY = new Set(['no-speech', 'aborted']);
 export function listen(heard: (words: string) => void, failed: (code: string) => void): () => void {
   const Recognition = recognition()!;
   let done = false;
+  let aborted = 0;
   let current: Recognition;
   let again: ReturnType<typeof setTimeout>;
   const stop = () => {
@@ -54,8 +57,17 @@ export function listen(heard: (words: string) => void, failed: (code: string) =>
   const start = () => {
     current = new Recognition();
     current.lang = 'en-US';
-    current.onresult = event => { if (!done) heard(event.results[0][0].transcript); };
-    current.onerror = event => { if (!done && !ORDINARY.has(event.error)) fail(event.error); };
+    current.onresult = event => {
+      if (done) return;
+      aborted = 0;
+      heard(event.results[0][0].transcript);
+    };
+    current.onerror = event => {
+      if (done) return;
+      if (!ORDINARY.has(event.error)) return fail(event.error);
+      aborted = event.error === 'aborted' ? aborted + 1 : 0;
+      if (aborted === MOST_ABORTED) fail('aborted-repeatedly');
+    };
     // The wait keeps a browser that ends every session at once from spinning.
     current.onend = () => { if (!done && document.visibilityState === 'visible') again = setTimeout(start, 250); };
     try {
@@ -66,7 +78,8 @@ export function listen(heard: (words: string) => void, failed: (code: string) =>
   };
   const seen = () => {
     clearTimeout(again);
-    // The session dropped here must not start another as it ends.
+    // The session dropped here must not count as cut off, or start another as it ends.
+    current.onerror = () => {};
     current.onend = () => {};
     current.abort();
     if (document.visibilityState === 'visible') again = setTimeout(start, 250);

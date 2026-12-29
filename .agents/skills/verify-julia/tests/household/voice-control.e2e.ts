@@ -18,7 +18,7 @@ const fakeRecognition = browser => browser.evaluate(() => {
     onend: any;
     constructor() { made.push(this); }
     start() { this.listening = true; }
-    abort() { this.listening = false; setTimeout(() => this.onend()); }
+    abort() { this.listening = false; setTimeout(() => { this.onerror({ error: 'aborted' }); this.onend(); }); }
   }
   // Only a session that is listening can hear or fail.
   const last = () => {
@@ -145,6 +145,50 @@ test('a refused microphone and a recognition error are said plainly and reported
   await expect.poll(() => answered).toEqual([204, 204]);
   await screen.getByRole('button', { name: 'Next' }).click();
   await expect(step(browser, 2)).toBeVisible();
+});
+
+test('a microphone that keeps being cut off is given up on, and silence is not', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const reported = await recordRecipeEvents(browser);
+  await keptRecipe(app, browser, screen);
+  await fakeRecognition(browser);
+  await screen.getByRole('button', { name: 'Start cooking' }).click();
+  await voice(browser).click();
+  const ends = async (error: string, times: number) => {
+    for (let i = 0; i < times; i++) {
+      await expect.poll(() => listening(browser)).toBe(1);
+      await fail(browser, error);
+    }
+  };
+
+  // Silence, and the page being hidden, never count, however often.
+  await ends('no-speech', 7);
+  for (let i = 0; i < 6; i++) {
+    await see(browser, 'hidden');
+    await see(browser, 'visible');
+    await expect.poll(() => listening(browser)).toBe(1);
+  }
+  // Silence or speech starts the count again.
+  await ends('aborted', 4);
+  await ends('no-speech', 1);
+  await ends('aborted', 4);
+  await expect.poll(() => listening(browser)).toBe(1);
+  await say(browser, 'next');
+  await ends('aborted', 4);
+  await expect.poll(() => listening(browser)).toBe(1);
+  await expect(voice(browser)).toHaveAttribute('aria-pressed', 'true');
+  expect(reported.filter((event: any) => event.action === 'voice')).toEqual([]);
+
+  await ends('aborted', 1);
+  await expect(said(browser)).toHaveText('Voice stopped listening. Tap Voice to try again.');
+  await expect(voice(browser)).toHaveAttribute('aria-pressed', 'false');
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  expect(await listening(browser)).toBe(0);
+  await expect.poll(() => reported.filter((event: any) => event.action === 'voice')).toEqual([{ action: 'voice', outcome: 'failed', code: 'aborted-repeatedly' }]);
+
+  // Tapping again starts with a clean count.
+  await voice(browser).click();
+  await ends('aborted', 4);
+  await expect.poll(() => listening(browser)).toBe(1);
 });
 
 test('a browser with no speech recognition says so and the buttons work', { tags: ['household'] }, async ({ app, browser, screen }) => {

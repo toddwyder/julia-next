@@ -38,7 +38,9 @@ export default function VoiceControl({ move, failed }: { move: (command: VoiceCo
         setListening(false);
         setMessage(REFUSED.has(code)
           ? 'Julia may not use the microphone. Allow it in the browser’s site settings, or use the buttons.'
-          : 'Voice control stopped. Tap Voice to try again, or use the buttons.');
+          : code === 'aborted-repeatedly'
+            ? 'Voice stopped listening. Tap Voice to try again.'
+            : 'Voice control stopped. Tap Voice to try again, or use the buttons.');
         failed(code);
       },
     );
