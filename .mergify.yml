@@ -1,0 +1,14 @@
+# Mergify's merge queue for main. A person or agent with write access comments `@mergifyio queue`.
+# One pull request at a time with identical conditions makes Mergify test on the pull request's own
+# branch, with no temporary branch or draft, so ci.yml's pull_request trigger is all it needs.
+merge_queue:
+  max_parallel_checks: 1
+queue_rules:
+  - name: default
+    queue_conditions:
+      - base = main
+      - check-success = checks
+    merge_conditions:
+      - base = main
+      - check-success = checks
+    merge_method: merge
