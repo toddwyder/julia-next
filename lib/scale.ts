@@ -11,6 +11,7 @@
 // The owner's rules: cups stay cups at any size, so nothing steps up to pints,
 // quarts or gallons; and an amount no single measure holds is said in two.
 
+import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
@@ -399,8 +400,39 @@ const HEAT_OR_TIME = /^\s*(?:°|degrees?(?![\p{L}])|[CF](?![\p{L}])|(?:seconds?|
 // A size may come before the word: "1 9-inch pie crust".
 const FOOD_WORD = /^(?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-)?\p{L}/u;
 
-/** The amount that opens `line`, scaled and in `system`; the line as it is where it opens with none. */
-function scaleOpening(line: string, factor: number, system: System): string {
+// The measures an estimated weight is given for.
+const SPOONED = new Set<Measure | undefined>(['teaspoon', 'tablespoon', 'cup']);
+
+/** A cup or spoon amount said as an estimated weight, and its low end in ml at the recipe's own size. */
+export type Weight = { said: string; ml: number };
+
+// The far end of a range that repeats its unit: "to 2 cups" in "1 cup to 2 cups flour".
+const FAR_END = new RegExp(`^\\s*(?:-|–|to\\b|or\\b)\\s*(${NUMBER})\\s*${UNIT}`, 'iu');
+
+/** The estimate for a line's amount; null where it is not a cup or spoon amount of a sure ingredient. */
+function weighed(figures: Said, total: string | null, after: string, factor: number): Weight & { rest: string } | null {
+  const unit = unitOf(figures.unit);
+  if (unit?.kind !== 'volume') return null;
+  const far = total || figures.high ? null : FAR_END.exec(after);
+  const farUnit = far && unitOf(far[2]);
+  const words = farUnit?.kind === 'volume' ? after.slice(far![0].length) : after;
+  // What follows "plus 2 tbsp" is an amount of its own.
+  const perCup = gramsPerCup(words.split(/\s(?:plus|\+)\s+(?=[\d½¼¾⅓⅔⅛⅜⅝⅞])/i)[0]);
+  if (!perCup) return null;
+  // "1 cup plus 2 tbsp" is one amount, and `total` is all of it.
+  const parts = total ? [...total.matchAll(PART)].map(([, number, one]) => numberOf(number) * unitOf(one)!.size) : null;
+  const ml = parts ? [parts.reduce((sum, part) => sum + part, 0)]
+    : [figures.low, ...figures.high ? [figures.high] : []].map(number => numberOf(number) * unit.size).sort((a, b) => a - b);
+  if (farUnit?.kind === 'volume') ml.push(numberOf(far![1]) * farUnit.size);
+  return { said: aboutGrams(ml.map(one => one * factor), perCup), ml: ml[0], rest: words };
+}
+
+/**
+ * The amount that opens `line`, scaled and in `system`; the line as it is where it opens with none.
+ * With `weights`, a cup or spoon amount in metric is said as an estimated weight where one is sure,
+ * and each estimate is added to the list.
+ */
+function scaleOpening(line: string, factor: number, system: System, weights?: Weight[]): string {
   const found = LINE.exec(line);
   if (!found) return line;
   const [whole, lead, low, join, high] = found;
@@ -435,8 +467,15 @@ function scaleOpening(line: string, factor: number, system: System): string {
       ? own ? said : `${chosen.low}${chosen.join && chosen.high ? `${chosen.join}${chosen.high}` : ''}${chosen.gap}${chosen.unit}`
       : (own ? mixed : null) ?? scaled(chosen.low, chosen.join, chosen.high, chosen.gap, chosen.unit, factor, system);
     if (converted === null) return line;
+    // A weight the recipe gives was chosen above, so what is weighed here has none.
+    const weight = weights && system === 'metric' && SPOONED.has(measureOf(unit))
+      ? weighed(chosen, mixed === null ? null : matched, after, factor) : null;
+    if (weight) {
+      weights!.push({ said: weight.said, ml: weight.ml });
+      after = weight.rest;
+    }
     // The full stop that ends the line is not part of the unit.
-    amount = !kept && said.endsWith('.') && !after.trim() ? `${converted}.` : converted;
+    amount = weight ? weight.said : !kept && said.endsWith('.') && !after.trim() ? `${converted}.` : converted;
     if (!CONTAINER.test(unit)) after = scaleAgain(after, factor, system);
   } else if (factor === 1) {
     // Counted things stay exactly as written; only a package's size is converted.
@@ -450,16 +489,26 @@ function scaleOpening(line: string, factor: number, system: System): string {
     after = agreeName(rest, last.value);
   }
   // "plus 2 tbsp for dusting" is an amount of its own.
-  const others = sizesIn(after, system).split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleOpening(part, factor, system) : part);
+  const others = sizesIn(after, system).split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleOpening(part, factor, system, weights) : part);
   return `${lead}${amount}${others.join('')}`;
 }
 
-/** One ingredient line at `factor` times the recipe, in `system`. A line that cannot be read stays as written. */
-export function scaleLine(line: string, factor: number, system: System = 'written'): string {
+/**
+ * One ingredient line at `factor` times the recipe, in `system`. A line that cannot be read stays
+ * as written. `estimate` also says cups and spoons as estimated weights, in metric.
+ */
+export function scaleLine(line: string, factor: number, system: System = 'written', estimate = false): string {
   if (factor === 1 && system === 'written') return line;
   const words = plain(line);
-  const said = scaleOpening(words, factor, system);
+  const said = scaleOpening(words, factor, system, estimate ? [] : undefined);
   return said === words ? line : said;
+}
+
+/** The estimate for the amount that opens `line`, at `factor` times the recipe; null when there is none. */
+export function lineWeight(line: string, factor: number): Weight | null {
+  const weights: Weight[] = [];
+  scaleOpening(plain(line), factor, 'metric', weights);
+  return weights[0] ?? null;
 }
 
 // ---- what a number alone cannot say
