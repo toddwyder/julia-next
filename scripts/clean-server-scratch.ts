@@ -3,22 +3,26 @@
 // checkout inside, and no process using it.
 //
 //   installed packages and .next   of a worktree whose pull request is merged or closed, at once
-//   temp folders   in /tmp and the shared temp folder, after 1 day, only a `julia-` folder holding
-//                    the marker of `julia-tmp.ts`: a name alone shows nothing
+//   temp   `julia-*` and `jul<n>-review.*` in /tmp and the shared temp folder, after 3 days; after
+//                    1 day a folder holding the marker of `julia-tmp.ts`
 //   Claude session folders of Julia's checkouts, after 1 day
-//   scratch folders   in the two `julia-scratch` folders, after 3 days, only one with the marker
+//   scratch   all that is in the two standard `julia-scratch` folders, after 3 days. In any other
+//                    scratch folder, only a folder with the marker
+//   orphaned folders in the worktree folder that git no longer knows as worktrees, after 3 days
+//                    A git checkout or repository in any of these goes only after 3 days, and only
+//                    if GitHub has every commit it names. Uncommitted edits there go with it
 //   test leftovers   `sealed-*`, `cs-test-*` and test-run folders in the two standard ones, 1 hour
 //                    after they were made and last changed, even shut ones. Not while the run that
 //                    made one lives, and never one holding a git checkout or repository
 //   T3 provider logs of julia-next threads   after 7 days (`t3-threads.ts` says whose a log is)
 //   git's record of a worktree whose folder is gone
 //   `pnpm store prune`, once a week
-import { readFileSync, statSync, utimesSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { lstatSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
-import { age, encodePath, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
+import { AGENT_IDLE, age, encodePath, isAgentTempName, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
 import {
-  entries, git, githubProof, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
+  agentRoot, entries, git, githubProof, GIT_REASONS, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
   QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
 import { DISPOSABLE, TEST_OWNER } from './julia-tmp.ts';
@@ -49,9 +53,6 @@ export type Extras = {
   };
 };
 
-/** Temp names looked at. One still needs the marker to go. */
-export const isTempName = (name: string) => name.startsWith('julia-');
-
 /** Whether a command line is pnpm changing what is installed, during which the store must stay. */
 export function isInstalling(command: string): boolean {
   const args = command.split('\0');
@@ -61,21 +62,45 @@ export function isInstalling(command: string): boolean {
 
 const UNMARKED = 'nothing shows Julia made it to be thrown away';
 
-/** Whether this is a folder holding the marker: the only evidence that all in it may go. */
+/** Whether this is a folder holding the marker: its maker said all in it may go. */
 function marked(config: Config, path: string): boolean {
   try {
     return lstat(config, path).isDirectory() && lstat(config, join(path, DISPOSABLE)).isFile();
   } catch {
-    // Nothing shows it, so it stays.
     return false;
   }
 }
 
-/** Offers a folder that has the marker, and only mentions one that has not. */
-function offerMarked(config: Config, result: Plan, processes: Holdings, candidate: Omit<Candidate, 'refuse'>) {
-  const { path, what } = candidate;
-  if (!marked(config, path)) return mention(config, path, `${what}, ${UNMARKED}`, result);
-  offer(config, result, processes, { ...candidate, refuse: () => (marked(config, path) ? null : UNMARKED) });
+/** What an agent left: sooner with the marker, and without it after `AGENT_IDLE`. */
+function offerLeft(config: Config, result: Plan, processes: Holdings, { idle, ...candidate }: Omit<Candidate, 'why' | 'agent' | 'refuse'>) {
+  const hasMarker = marked(config, candidate.path);
+  offer(config, result, processes, {
+    ...candidate, agent: true, idle: hasMarker ? idle : AGENT_IDLE,
+    why: `${candidate.what}, ${hasMarker ? 'marked to be thrown away and' : '3 days old and'} unused`,
+    refuse: () => (hasMarker && !marked(config, candidate.path) ? UNMARKED : null),
+  });
+}
+
+/**
+ * Why the git checkout or repository at `folder` holds something GitHub does not have, or null.
+ * One whose git folder is gone is an orphaned worktree, which holds no commit of its own.
+ */
+function unpushed(folder: string, onGitHub: (sha: string) => boolean): string | null {
+  const dot = lstatSync(join(folder, '.git'), { throwIfNoEntry: false });
+  if (dot?.isFile()) {
+    const to = /^gitdir: (.+)$/m.exec(readFileSync(join(folder, '.git'), 'utf8'))?.[1];
+    if (!to) return 'it holds a .git file that cannot be read';
+    return statSync(resolve(folder, to), { throwIfNoEntry: false }) ? 'it holds a worktree git still knows' : null;
+  }
+  if (dot && !dot.isDirectory()) return 'it holds a .git that is not a folder';
+  const run = (...args: string[]) => git(folder, `--git-dir=${dot ? join(folder, '.git') : folder}`, ...args).split('\n').filter(Boolean);
+  const commits = new Set([
+    ...run('for-each-ref', '--format=%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)', 'refs/heads', 'refs/tags', 'refs/stash'),
+    ...run('rev-list', '--no-walk', '--ignore-missing', 'HEAD'),
+    ...run('rev-list', '--walk-reflogs', '--ignore-missing', 'HEAD', 'refs/stash'),
+  ]);
+  const lost = [...commits].find(sha => !onGitHub(sha));
+  return lost ? `it holds a git checkout with a commit GitHub does not show (${lost.slice(0, 9)})` : null;
 }
 
 /** A file sitting directly in a cleanup folder: the folder is the whole way down to it. */
@@ -88,7 +113,7 @@ function fileProblem(config: Config, path: string, root: string): string | null 
 type Look = { skip: true } | { skip?: false; doubt?: string; bytes: number; newest: number; identity: string };
 
 /** The whole case for removing `path` under `root`. Listing asks it, and so does removal. */
-function judge(config: Config, path: string, root: string, idle: number, processes: Holdings, unused?: () => string | null): Look {
+function judge(config: Config, { path, root, idle, agent }: Candidate, processes: Holdings, unused?: () => string | null): Look {
   const none = { bytes: 0, newest: 0, identity: '' };
   // The way down to a file is the way down to the folder that holds it.
   const info = lstat(config, path);
@@ -100,7 +125,14 @@ function judge(config: Config, path: string, root: string, idle: number, process
   const found = survey(config, path, info.dev);
   const verdict = { bytes: found.bytes, newest: found.newest, identity: `${info.dev}:${info.ino}` };
   if (Date.now() - found.newest < idle) return { skip: true };
-  if (found.reasons.length) return { ...verdict, doubt: found.reasons.join(', ') };
+  let reasons = found.reasons;
+  if (agent && found.repos.length) {
+    if (Date.now() - found.newest < AGENT_IDLE) return { skip: true };
+    const onGitHub = githubProof(config);
+    const lost = found.repos.map(repo => unpushed(repo, onGitHub)).find(Boolean);
+    reasons = [...reasons.filter(reason => !GIT_REASONS.includes(reason)), ...(lost ? [lost] : [])];
+  }
+  if (reasons.length) return { ...verdict, doubt: reasons.join(', ') };
   const use = unused?.() ?? processUse(config, path, true, processes);
   return use ? { ...verdict, doubt: use } : verdict;
 }
@@ -111,15 +143,18 @@ type Candidate = {
   idle: number;
   what: string;
   why: string;
+  /** Left by an agent: a git checkout in it goes if GitHub has all its commits. */
+  agent?: boolean;
   /** A reason of the rule's own to keep it: something live, which is nothing for a person to see to. */
   refuse?: (processes: Holdings) => string | null;
 };
 
 /** Lists one candidate: a target if nothing keeps it, a line for a person if something does. */
-function offer(config: Config, result: Plan, processes: Holdings, { path, root, idle, what, why, refuse }: Candidate) {
+function offer(config: Config, result: Plan, processes: Holdings, candidate: Candidate) {
+  const { path, what, why, refuse } = candidate;
   try {
     let live: string | null = null;
-    const verdict = judge(config, path, root, idle, processes, () => (live = refuse?.(processes) ?? null));
+    const verdict = judge(config, candidate, processes, () => (live = refuse?.(processes) ?? null));
     if (verdict.skip) return;
     if (live) return void result.refused.push(`${path}: kept, ${live}`);
     if (verdict.doubt) return mention(config, path, `${what}, ${verdict.doubt}`, result);
@@ -127,7 +162,7 @@ function offer(config: Config, result: Plan, processes: Holdings, { path, root, 
       path, bytes: verdict.bytes, age: age(Date.now() - verdict.newest), why,
       remove: () => {
         const fresh = holdings(config);
-        const last = judge(config, path, root, idle, fresh, () => refuse?.(fresh) ?? null);
+        const last = judge(config, candidate, fresh, () => refuse?.(fresh) ?? null);
         if (last.skip) return 'it changed since it was listed';
         return last.doubt ?? removeAside(config, path, last.identity);
       },
@@ -145,18 +180,31 @@ function candidates(config: Config, folder: string, result: Plan, wanted: (name:
   });
 }
 
-function listTemp(config: Config, extras: Extras, result: Plan, processes: Holdings) {
+function listTemp(config: Config, extras: Extras, trees: Worktree[], result: Plan, processes: Holdings) {
   for (const root of [config.tmp, ...extras.sharedTmp]) {
-    for (const name of candidates(config, root, result, isTempName)) {
+    for (const name of entries(config, root, result).filter(name => isAgentTempName(name) || name.startsWith(QUARANTINE))) {
       const path = join(root, name);
+      // A worktree has its own rule.
+      if (trees.some(tree => tree.path === path)) continue;
       // Another user's is theirs to clean, and nothing a person here has to read about.
       try {
         if (lstat(config, path).uid !== process.getuid!()) continue;
       } catch {
         continue;
       }
-      offerMarked(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp', why: 'temp, a day old and unused' });
+      offerLeft(config, result, processes, { path, root, idle: TEMP_IDLE, what: 'temp' });
     }
+  }
+}
+
+/** Folders in the worktree folder that git does not know as worktrees: what a removal left. */
+function listOrphans(config: Config, trees: Worktree[], result: Plan, processes: Holdings) {
+  // Without git's list, every worktree would look like one.
+  if (!trees.length) return;
+  for (const name of entries(config, config.worktreeHome, result)) {
+    const path = join(config.worktreeHome, name);
+    if (trees.some(tree => tree.path === path)) continue;
+    offer(config, result, processes, { path, root: config.worktreeHome, idle: AGENT_IDLE, what: 'folder that is not a worktree', why: 'orphaned worktree folder, 3 days old and unused', agent: true });
   }
 }
 
@@ -183,7 +231,7 @@ function listSessions(config: Config, extras: Extras, trees: Worktree[], result:
     const folder = join(config.sessions, project);
     for (const session of candidates(config, folder, result, name => !name.startsWith(QUARANTINE))) {
       offer(config, result, processes, {
-        path: join(folder, session), root: config.sessions, idle: TEMP_IDLE, what: 'session folder', why: 'session scratch, a day old and unused',
+        path: join(folder, session), root: config.sessions, idle: TEMP_IDLE, what: 'session folder', why: 'session scratch, a day old and unused', agent: true,
         refuse: now => session === extras.session || project === here ? 'it is the current session' : sessionRunning(now, project, session),
       });
     }
@@ -299,7 +347,8 @@ function listScratch(config: Config, trees: Worktree[], result: Plan, processes:
   // verify-julia is cleaned by its own rule, and emulator-runs is the emulators' own record.
   const ownRules = (name: string) => name === 'verify-julia' || name === 'emulator-runs' || name === '.pnpm-store';
   for (const root of scratchRoots(config)) {
-    for (const name of candidates(config, root, result, name => !ownRules(name) && !name.startsWith(QUARANTINE))) {
+    const standard = config.leftoverRoots?.includes(root) ?? false;
+    for (const name of entries(config, root, result).filter(name => !ownRules(name))) {
       const path = join(root, name);
       let info;
       try {
@@ -307,12 +356,15 @@ function listScratch(config: Config, trees: Worktree[], result: Plan, processes:
       } catch {
         continue;
       }
-      if (!info.isDirectory()) continue;
-      if (config.leftoverRoots?.includes(root) && isTestLeftover(config, path, name)) {
+      if (standard && info.isDirectory() && isTestLeftover(config, path, name)) {
         offerLeftover(config, result, processes, trees, path, root);
         continue;
       }
-      offerMarked(config, result, processes, { path, root, idle: SCRATCH_IDLE, what: 'scratch folder', why: 'scratch, 3 days old and unused' });
+      // A worktree has its own rule.
+      if (trees.some(tree => tree.path === path)) continue;
+      if (standard) offerLeft(config, result, processes, { path, root, idle: SCRATCH_IDLE, what: 'scratch' });
+      else if (marked(config, path)) offer(config, result, processes, { path, root, idle: SCRATCH_IDLE, what: 'scratch folder', why: 'scratch, 3 days old and unused', refuse: () => (marked(config, path) ? null : UNMARKED) });
+      else mention(config, path, `scratch folder, ${UNMARKED}`, result);
     }
   }
 }
@@ -454,7 +506,7 @@ function listEntries(config: Config, trees: Worktree[], pulls: Pull[] | null, re
     try {
       const kept = entryKept(config, tree, pulls);
       if (kept) {
-        result.needsHuman.push(`${tree.path}: worktree entry with no folder, ${kept}`);
+        (agentRoot(config, tree.path) ? result.refused : result.needsHuman).push(`${tree.path}: worktree entry with no folder, ${kept}`);
         continue;
       }
       result.targets.push({
@@ -469,7 +521,7 @@ function listEntries(config: Config, trees: Worktree[], pulls: Pull[] | null, re
         },
       });
     } catch (error) {
-      result.needsHuman.push(`${tree.path}: worktree entry with no folder, could not be checked (${message(error)})`);
+      (agentRoot(config, tree.path) ? result.refused : result.needsHuman).push(`${tree.path}: worktree entry with no folder, could not be checked (${message(error)})`);
     }
   }
 }
@@ -493,7 +545,8 @@ export function listExtras(config: Config, extras: Extras, trees: Worktree[], pu
   const processes = holdings(config);
   listEntries(config, trees, pulls, result);
   if (pulls) listBuilds(config, trees, pulls, result, processes);
-  listTemp(config, extras, result, processes);
+  listTemp(config, extras, trees, result, processes);
+  listOrphans(config, trees, result, processes);
   listSessions(config, extras, trees, result, processes);
   listScratch(config, trees, result, processes);
   listLogs(config, extras, trees, result, processes);

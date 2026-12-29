@@ -179,7 +179,7 @@ type History = { findings: Finding[]; commits: number };
 export async function scanHistory(root: string, revisions = '--all'): Promise<History> {
   if (git(root, 'rev-parse', '--is-shallow-repository').trim() !== 'true') return readHistory(root, revisions);
   const head = git(root, 'rev-parse', 'HEAD').trim();
-  const copy = mkdtempSync(join(tmpdir(), 'secret-scan-history-'));
+  const copy = mkdtempSync(join(tmpdir(), 'julia-secret-scan-history-'));
   try {
     git(copy, 'init', '--quiet', '--bare');
     git(copy, 'fetch', '--quiet', '--no-tags', git(root, 'remote', 'get-url', 'origin').trim(), head);

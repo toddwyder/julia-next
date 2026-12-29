@@ -1,4 +1,4 @@
-/* The files here come from scripts/vendor-fonts.mjs, which pins the package and
+/* The files here come from scripts/vendor-fonts.ts, which pins the package and
    version it copied each one out of. The family names are the real ones because
    DESIGN-LANGUAGE.md and vintage.spec.mjs compare them against what the browser
    renders. */
