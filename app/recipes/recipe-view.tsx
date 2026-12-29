@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { iconSrc } from '../../lib/ingredient-icons';
 import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
@@ -17,7 +18,7 @@ import AddToList from './add-to-list';
 import DeleteRecipe from './delete-recipe';
 import ServingsControl from './servings-control';
 import UnitsControl from './units-control';
-import VoiceControl from './voice-control';
+import VoiceControl, { type VoiceHandle } from './voice-control';
 import type { VoiceCommand } from '../../lib/voice-commands';
 import styles from './recipes.module.css';
 
@@ -103,6 +104,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   const [cooking, setCooking] = useState(false);
   const elements = useRef(new Map<string, HTMLElement>());
   const startButton = useRef<HTMLButtonElement>(null);
+  const voice = useRef<VoiceHandle>(null);
   const activeId = useRef<string>(null);
   // How many times the recipe is being made. It lives on this screen only and is never stored.
   const [factor, setFactor] = useState(1);
@@ -183,6 +185,11 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
     setCooking(true);
     moveTo(steps.find(step => step.id === lastStep)?.id ?? steps[0].id);
   }
+  function startCookingAndListen() {
+    // Cook mode's microphone has to be on the page before this tap ends.
+    flushSync(startCooking);
+    voice.current?.start();
+  }
   function exitCooking() {
     setCooking(false);
     if (!linked) requestAnimationFrame(() => startButton.current?.focus());
@@ -219,7 +226,12 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
       {!cooking ? <ServingsControl made={made} factor={factor} onChange={setFactor} /> : null}
       {!cooking ? <UnitsControl system={system} onChange={chooseSystem} /> : null}
       {!cooking && changed ? <p className={styles.scaleNote}>{aside}</p> : null}
-      {steps.length > 0 && !cooking ? <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button> : null}
+      {steps.length > 0 && !cooking ? <div className={styles.startRow}>
+        <button type="button" className={styles.startCooking} ref={startButton} onClick={startCooking}>Start cooking</button>
+        <button type="button" className={`${styles.startCooking} ${styles.startListening}`} aria-label="Start cooking and listen" title="Start cooking and listen" onClick={startCookingAndListen}>
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>
+        </button>
+      </div> : null}
       {recipe.origin === 'household' && !cooking ? <div className={styles.recipeActions}>
         <Link className={styles.editLink} href={`/recipes/${recipe.id}/edit`}>Edit</Link>
         <DeleteRecipe id={recipe.id} title={recipe.title} />
@@ -243,7 +255,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <button type="button" disabled={currentIndex <= 0} onClick={() => moveTo(steps[currentIndex - 1].id)}>Previous</button>
           <button type="button" disabled={currentIndex === steps.length - 1} onClick={() => moveTo(steps[currentIndex + 1].id)}>Next</button>
           <button type="button" onClick={exitCooking}>Exit cooking</button>
-          <VoiceControl move={moveBySpeech} failed={code => report({ action: 'voice', outcome: 'failed', code })} />
+          <VoiceControl ref={voice} move={moveBySpeech} failed={code => report({ action: 'voice', outcome: 'failed', code })} />
         </div> : null}
         {cooking && changed ? <p className={styles.scaleNote}>{factor === 1 ? null : `Amounts are scaled: ${made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}. `}{system === 'written' ? null : `Amounts are in ${system} units. `}{aside}</p> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">

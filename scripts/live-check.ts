@@ -258,7 +258,7 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
     say(`  recipe after reload: "${await page.getByTestId('recipe-title').innerText()}", ${await page.locator('img[src^="/icons/"]').count()} icons, ${await page.locator('img[src*="basket"]').count()} baskets`);
     await shot('2-recipe');
 
-    await page.getByRole('button', { name: 'Start cooking' }).click();
+    await page.getByRole('button', { name: 'Start cooking', exact: true }).click();
     const next = page.getByRole('button', { name: 'Next', exact: true });
     const step = page.locator('[aria-current="step"]');
     for (let number = 1; ; number += 1) {
