@@ -24,6 +24,8 @@ test('cups and spoons of a sure ingredient are said as estimated grams', () => {
     ['1 cup white rice', 'about 185 g white rice'],
     ['1 cup rolled oats', 'about 80 g rolled oats'],
     ['1 cup of sugar', 'about 200 g of sugar'],
+    ['1 cup melted unsalted butter', 'about 225 g melted unsalted butter'],
+    ['1 cup chocolate chips, melted', 'about 170 g chocolate chips, melted'],
     ['1 cup (2 sticks) unsalted butter', 'about 225 g (2 sticks) unsalted butter'],
     ['1 cup all-purpose flour (spooned and leveled)', 'about 125 g all-purpose flour (spooned and leveled)'],
     ['- 1 cup flour, plus more for dusting', '- about 125 g flour, plus more for dusting'],
@@ -63,7 +65,7 @@ test('unsure means no guess: millilitres as before', () => {
     '1 cup condensed milk', '1 cup butter beans', '1 cup peanut butter chips', '1 cup flour mixture', '1 cup sugar snap peas',
     '1 cup sifted flour', '1 cup flour, sifted', '1 cup cooked white rice', '1 cup white rice, cooked', '1 cup milk or water',
     '1 cup sugar, preferably brown', '1 cup lightly packed brown sugar', '1 cup hot cocoa', '1 cup water chestnuts',
-    '1 cup sugar and spice', '1 cup flour and sugar', '8 fl oz milk', '1 pint milk',
+    '1 cup melted chocolate chips', '1 cup melted shredded cheddar', '1 cup sugar and spice', '1 cup flour and sugar', '8 fl oz milk', '1 pint milk',
   ];
   for (const line of unsure) assert.equal(estimate(line), scaleLine(line, 1, 'metric'), line);
   for (const name of ['', 'oil', 'salt', 'constructor', 'for dusting']) assert.equal(gramsPerCup(name), null, name);

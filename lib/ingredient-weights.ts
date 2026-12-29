@@ -62,11 +62,14 @@ const PER_CUP = new Map(WEIGHTS.flatMap(({ perCup, names }) => names.map(name =>
 
 // Around the name these change nothing about what is in the cup. "sifted",
 // "cooked", "whipped", "chopped" and the like are left out on purpose.
-const AROUND = new Set(['of', 'unsalted', 'salted', 'softened', 'melted', 'chilled', 'cold', 'warm', 'lukewarm', 'boiling', 'firmly', 'packed', 'organic', 'fresh', 'uncooked', 'divided', 'optional']);
+const AROUND = new Set(['of', 'unsalted', 'salted', 'softened', 'chilled', 'cold', 'warm', 'lukewarm', 'boiling', 'firmly', 'packed', 'organic', 'fresh', 'uncooked', 'divided', 'optional']);
 // After a comma or in brackets, what the amount is for may be said too.
-const ASIDE = new Set([...AROUND, 'and', 'cooled', 'plus', 'more', 'for', 'to', 'dusting', 'serving', 'serve', 'the', 'topping', 'at', 'room', 'temperature', 'as', 'needed', 'spooned', 'leveled', 'levelled']);
+const ASIDE = new Set([...AROUND, 'melted', 'and', 'cooled', 'plus', 'more', 'for', 'to', 'dusting', 'serving', 'serve', 'the', 'topping', 'at', 'room', 'temperature', 'as', 'needed', 'spooned', 'leveled', 'levelled']);
 
 const wordsIn = (text: string) => text.toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+// "melted chocolate chips" is measured melted and weighs more; a fat weighs the same either way.
+const FATS = new Set(['butter', 'coconut oil', 'shortening', 'vegetable shortening', 'lard']);
 
 // "1 cup (2 sticks) butter" says the same butter twice; it is no other ingredient.
 const STICKS = /\(\s*[\d½¼¾\s./]+sticks?\s*\)/gi;
@@ -78,10 +81,12 @@ export function gramsPerCup(words: string): number | null {
   const said = wordsIn(name);
   // "for dusting" and the like may also follow the name with no comma.
   for (let first = 0; first < said.length; first++) {
-    if (said.slice(0, first).some(word => !AROUND.has(word))) break;
+    const before = said.slice(0, first);
+    if (before.some(word => !AROUND.has(word) && word !== 'melted')) break;
     for (let end = said.length; end > first; end--) {
-      const perCup = PER_CUP.get(said.slice(first, end).join(' '));
-      if (perCup && said.slice(end).every(word => ASIDE.has(word))) return perCup;
+      const named = said.slice(first, end).join(' ');
+      const perCup = PER_CUP.get(named);
+      if (perCup && (FATS.has(named) || !before.includes('melted')) && said.slice(end).every(word => ASIDE.has(word))) return perCup;
     }
   }
   return null;
