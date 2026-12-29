@@ -8,6 +8,9 @@
 // output. Test output, green CI and local or emulator screens are refused. The gate reads the file's
 // kind, the address and the commit; what a picture shows is for the reviewer and Todd to look at.
 //
+// A card labelled "Julia product" also needs a "## UAT steps" comment and, after it, a comment from
+// Todd saying "UAT passed" (`scripts/uat-plan.ts`).
+//
 // A reviewer comments "## Proof review" with "### Fixes within the approved sentence" (these block)
 // and "### Suggestions for Todd" (these never do). After more than two fix pushes since the first
 // review, a "## Design review" comment with its result is needed too.
@@ -23,6 +26,7 @@ import { promisify } from 'node:util';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
 import { commented, fixPushes, parseProof, reviewProblems, type Comment, type Commit, type Proof, type Push } from './proof-plan.ts';
+import { uatProblems, type CardComment } from './uat-plan.ts';
 
 export const LIVE = 'https://julia-next-hazel.vercel.app';
 /** Marks the evidence comment, so that a rerun does not post it twice and the audit can find it. */
@@ -32,10 +36,14 @@ export type PullRequest = {
   number: number; title: string; url: string; body: string; headRefName: string;
   mergedAt: string | null; mergeCommit: { oid: string } | null; comments: Comment[];
 };
-export type Card = { id: string; comments: string[]; state: string; states: { id: string; type: string }[] };
+export type Card = {
+  id: string; title: string; labels: string[]; comments: CardComment[]; state: string; states: { id: string; type: string }[];
+};
 export type Linear = {
   card(identifier: string): Promise<Card>;
   completedSince(iso: string): Promise<string[]>;
+  /** The team's cards in the state of this name. */
+  inState(name: string): Promise<string[]>;
   comment(cardId: string, body: string): Promise<void>;
   move(cardId: string, stateId: string): Promise<void>;
 };
@@ -93,6 +101,9 @@ async function close(card: string, check: boolean, deps: Deps): Promise<number> 
     .filter(one => one.mergedAt && (named.test(one.title) || named.test(one.headRefName)))
     .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!))[0];
   const { proof, problems } = pull ? await judge(pull, deps) : { proof: null, problems: [`No merged pull request names ${card} in its title or branch.`] };
+  const linear = await deps.linear();
+  const found = await linear.card(card);
+  problems.push(...uatProblems(found));
   if (problems.length) {
     deps.say(`REFUSED  ${card}${pull ? `  pull request #${pull.number}` : ''}`);
     for (const problem of problems) deps.say(`  ${problem}`);
@@ -108,9 +119,7 @@ async function close(card: string, check: boolean, deps: Deps): Promise<number> 
     commented(pull.comments, 'proof review').at(-1)!.body.trim(),
     '_Reopen the card if this does not show it._',
   ].join('\n\n');
-  const linear = await deps.linear();
-  const found = await linear.card(card);
-  if (!found.comments.some(body => body.includes(EVIDENCE) && body.includes(pull.url))) await linear.comment(found.id, comment);
+  if (!found.comments.some(({ body }) => body.includes(EVIDENCE) && body.includes(pull.url))) await linear.comment(found.id, comment);
   await linear.move(found.id, found.states.find(state => state.type === 'completed')!.id);
   // For Todd, who may reopen the card.
   deps.say(`\n${comment}\n\nClosed ${card}.`);
@@ -123,7 +132,7 @@ async function audit(reopen: string[], deps: Deps): Promise<number> {
   const lacking: string[] = [];
   for (const card of new Set([...completed, ...reopen])) {
     const found = await linear.card(card);
-    if (found.comments.some(body => body.includes(EVIDENCE))) continue;
+    if (found.comments.some(({ body }) => body.includes(EVIDENCE))) continue;
     lacking.push(card);
     deps.say(`NO EVIDENCE  ${card}`);
     if (!reopen.includes(card) || found.state !== 'completed') continue;
@@ -171,7 +180,7 @@ async function deployed(commit: string, merge: string) {
   }
 }
 
-async function linearClient(): Promise<Linear> {
+export async function linearClient(): Promise<Linear> {
   const key = process.env.LINEAR_API_KEY || await onePassword('Julia Linear', 'LINEAR_API_KEY').catch(() => {
     throw new Error('no LINEAR_API_KEY, and 1Password has no "Julia Linear" item');
   });
@@ -187,8 +196,17 @@ async function linearClient(): Promise<Linear> {
   };
   return {
     async card(identifier) {
-      const { issue } = await ask(`query($id: String!) { issue(id: $id) { id state { type } comments(first: 250) { nodes { body } } team { states { nodes { id type } } } } }`, { id: identifier });
-      return { id: issue.id, state: issue.state.type, comments: issue.comments.nodes.map((node: { body: string }) => node.body), states: issue.team.states.nodes };
+      const { issue } = await ask(`query($id: String!) { issue(id: $id) { id title state { type } labels(first: 50) { nodes { name } } comments(first: 250) { nodes { body createdAt user { id } } } team { states { nodes { id type } } } } }`, { id: identifier });
+      return {
+        id: issue.id, title: issue.title, state: issue.state.type, states: issue.team.states.nodes,
+        labels: issue.labels.nodes.map((node: { name: string }) => node.name),
+        comments: issue.comments.nodes.map((node: { body: string; createdAt: string; user: { id: string } | null }) => ({ body: node.body, createdAt: node.createdAt, userId: node.user?.id ?? null })),
+      };
+    },
+    async inState(name) {
+      const { issues } = await ask(`query($state: String!) { issues(first: 250, filter: { state: { name: { eq: $state } }, team: { key: { eq: "JUL" } } }) { nodes { identifier } pageInfo { hasNextPage } } }`, { state: name });
+      if (issues.pageInfo.hasNextPage) throw new Error(`Linear has more than 250 cards in ${name}; not all were read`);
+      return issues.nodes.map((node: { identifier: string }) => node.identifier);
     },
     async completedSince(iso) {
       const { issues } = await ask(`query($since: DateTimeOrDuration!) { issues(first: 250, filter: { completedAt: { gt: $since }, team: { key: { eq: "JUL" } } }) { nodes { identifier } } }`, { since: iso });
