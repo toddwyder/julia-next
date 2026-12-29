@@ -17,9 +17,9 @@ test('Ounces and pounds become exact whole grams.', () => {
     ['28 g yeast', '454 g beef', '567 g flour', '1 (397 g) can tomatoes']);
 });
 
-test('A cup of an ingredient is said in grams only where the recipe gives the weight too.', () => {
-  assert.deepEqual(['1 cup flour', '1 cup (120 g) flour', '1 cup (4.5 oz) flour'].map(line => metric(line)),
-    ['237 ml flour', '120 g flour', '128 g flour']);
+test('In Metric a cup or spoon of an ingredient Julia is sure of is said as an estimate, "about 120 g"; the recipe\'s own weight always wins; unsure ones stay in ml.', () => {
+  assert.deepEqual(['1 cup flour', '1 cup (120 g) flour', '1 cup (4.5 oz) flour', '1 cup oil'].map(line => scaleLine(line, 1, 'metric', true)),
+    ['about 125 g flour', '120 g flour', '128 g flour', '237 ml oil']);
 });
 
 test('Things that are counted, such as 2 cloves and 3 slices, stay as they are.', () => {

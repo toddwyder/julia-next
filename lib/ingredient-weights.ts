@@ -64,13 +64,16 @@ const PER_CUP = new Map(WEIGHTS.flatMap(({ perCup, names }) => names.map(name =>
 // "cooked", "whipped", "chopped" and the like are left out on purpose.
 const AROUND = new Set(['of', 'unsalted', 'salted', 'softened', 'melted', 'chilled', 'cold', 'warm', 'lukewarm', 'boiling', 'firmly', 'packed', 'organic', 'fresh', 'uncooked', 'divided', 'optional']);
 // After a comma or in brackets, what the amount is for may be said too.
-const ASIDE = new Set([...AROUND, 'and', 'cooled', 'plus', 'more', 'for', 'to', 'dusting', 'serving', 'serve', 'the', 'topping', 'at', 'room', 'temperature', 'as', 'needed']);
+const ASIDE = new Set([...AROUND, 'and', 'cooled', 'plus', 'more', 'for', 'to', 'dusting', 'serving', 'serve', 'the', 'topping', 'at', 'room', 'temperature', 'as', 'needed', 'spooned', 'leveled', 'levelled']);
 
 const wordsIn = (text: string) => text.toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
+// "1 cup (2 sticks) butter" says the same butter twice; it is no other ingredient.
+const STICKS = /\(\s*[\d½¼¾\s./]+sticks?\s*\)/gi;
+
 /** Grams in a cup of the ingredient `words` names, or null when it is not sure. */
 export function gramsPerCup(words: string): number | null {
-  const [name, ...asides] = words.split(/[,;()]/);
+  const [name, ...asides] = words.replace(STICKS, ' ').split(/[,;()]/);
   if (!asides.every(aside => wordsIn(aside).every(word => ASIDE.has(word)))) return null;
   const said = wordsIn(name);
   // "for dusting" and the like may also follow the name with no comma.

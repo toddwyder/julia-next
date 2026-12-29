@@ -467,8 +467,9 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
       ? own ? said : `${chosen.low}${chosen.join && chosen.high ? `${chosen.join}${chosen.high}` : ''}${chosen.gap}${chosen.unit}`
       : (own ? mixed : null) ?? scaled(chosen.low, chosen.join, chosen.high, chosen.gap, chosen.unit, factor, system);
     if (converted === null) return line;
-    // A weight the recipe gives was chosen above, so what is weighed here has none.
-    const weight = weights && system === 'metric' && SPOONED.has(measureOf(unit))
+    // A weight the recipe gives, even one not chosen as in "(240 ml / 8 oz)", beats an estimate.
+    const given = others.some(other => unitOf(other.unit)?.kind === 'weight');
+    const weight = weights && !given && system === 'metric' && SPOONED.has(measureOf(unit))
       ? weighed(chosen, mixed === null ? null : matched, after, factor) : null;
     if (weight) {
       weights!.push({ said: weight.said, ml: weight.ml });

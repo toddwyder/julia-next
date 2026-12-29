@@ -24,6 +24,8 @@ test('cups and spoons of a sure ingredient are said as estimated grams', () => {
     ['1 cup white rice', 'about 185 g white rice'],
     ['1 cup rolled oats', 'about 80 g rolled oats'],
     ['1 cup of sugar', 'about 200 g of sugar'],
+    ['1 cup (2 sticks) unsalted butter', 'about 225 g (2 sticks) unsalted butter'],
+    ['1 cup all-purpose flour (spooned and leveled)', 'about 125 g all-purpose flour (spooned and leveled)'],
     ['- 1 cup flour, plus more for dusting', '- about 125 g flour, plus more for dusting'],
   ]);
 });
@@ -49,6 +51,8 @@ test("the recipe's own weight always wins", () => {
     ['1 cup / 130g flour', '130 g flour'],
     ['1 cup flour, about 130 g', '237 ml flour, about 130 g'],
     ['1 cup flour or 130 g', '237 ml flour or 130 g'],
+    ['1 cup (240 ml / 8 oz) milk', '240 ml milk'],
+    ['1 cup butter (2 sticks / 8 oz)', '237 ml butter (2 sticks / 8 oz)'],
   ]);
 });
 
