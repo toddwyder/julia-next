@@ -11,7 +11,6 @@ import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } f
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
 import { wordAmount } from '../../lib/word-amount';
-import { amountFirst } from '../../lib/amount-first';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { errorCode } from '../../lib/report-recipe-event';
 import { keepScreenAwake } from '../../lib/wake-lock';
@@ -134,7 +133,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   const amounts = recipe.content.kind === 'linked' ? scaledLinked(recipe.content, factor, system, true) : null;
   const written = recipe.content.kind === 'written' ? recipe.content : null;
   const reading = written?.reading;
-  const writtenList = (times: number, units: System, words = written?.ingredients ?? '') => written ? <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={scaledLines(words, times, units, true)} factor={times} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div> : null;
+  const writtenList = (times: number, units: System) => written ? <div data-testid={reading ? 'recipe-ingredients-written' : 'recipe-ingredients'} className={styles.writtenIngredients}><WrittenLines text={scaledLines(written.ingredients, times, units, true)} factor={times} rowClass={styles.writtenIngredient} pictures={writtenPictures(reading)} /></div> : null;
 
   useEffect(() => {
     const storage = browserRecipeStorage();
@@ -265,7 +264,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           : reading ? <>
             <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor, system, written!.ingredients).ingredients} factor={factor} baskets /></div>
             <details className={styles.writtenCookIngredients}><summary>Ingredients as written{!changed ? '' : system === 'written' ? ' (not scaled)' : factor === 1 ? ' (not converted)' : ' (not scaled or converted)'}</summary>{writtenList(1, 'written')}</details>
-          </> : writtenList(factor, system, written!.ingredients.split('\n').map(amountFirst).join('\n'))}
+          </> : writtenList(factor, system)}
       </section> : null}
 
       <section aria-labelledby="preparation-heading">

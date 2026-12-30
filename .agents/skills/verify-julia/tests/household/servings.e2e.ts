@@ -4,7 +4,7 @@ import { expect } from 'e2e';
 import { SAMPLE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
 
 import { keep, review } from '../decisions/library';
-import { TODD, resetHousehold, signIn, storedRecipes } from './household';
+import { TODD, resetHousehold, signIn } from './household';
 
 // What scaling says beside the amounts, on a recipe that gives no yield and no
 // reading: the stand-in does not know it, so only its ingredient lines scale.
@@ -129,24 +129,4 @@ test('cook mode lists a read recipe\'s scaled ingredients with the same amounts,
   // Cook mode's own list still says each amount last.
   expect(await browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients"] li')].map(row => row.textContent)))
     .toEqual(listed.map(({ amount, rest }) => rest + amount));
-});
-
-test('a recipe kept as written reads amount first on the recipe screen, doubled too, and keeps its words', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await signIn(browser, TODD);
-  await app.open('/recipes/new');
-  await screen.getByLabel('Recipe Title').fill('Kept As Written');
-  await screen.getByLabel('Ingredients').fill('flour 1/2 cup\n2 cups milk');
-  await screen.getByLabel('Instructions').fill('Stir together.');
-  await screen.getByRole('button', { name: 'Save Recipe' }).click();
-  const list = () => browser.evaluate(() => document.querySelector('[data-testid="recipe-ingredients"]').textContent);
-  await expect(screen.getByTestId('recipe-ingredients')).toContainText('1/2 cup flour');
-  expect(await list()).toBe('1/2 cup flour\n2 cups milk');
-  await screen.getByRole('group', { name: 'Servings' }).getByRole('button', { name: 'Double' }).click();
-  await expect(screen.getByTestId('recipe-ingredients')).toContainText('4 cups');
-  expect(await list()).toBe('1 cup flour\n4 cups milk');
-  expect((await storedRecipes())[0].fields.ingredients.stringValue).toBe('flour 1/2 cup\n2 cups milk');
-  // Cook mode's list reads as before.
-  await screen.getByRole('button', { name: 'Start cooking' }).click();
-  await screen.getByText('Ingredients, scaled').click();
-  expect(await list()).toBe('flour 1/2 cup\n4 cups milk');
 });
