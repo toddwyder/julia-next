@@ -399,3 +399,16 @@ test('real recipe lines keep their own weight, and say no eighth of a cup', () =
   const reading = { version: 1 as const, ingredients: [{ id: 'a', line: 0, quantity: 2.125, unit: 'cup', name: 'all-purpose flour', notes: null }], steps: [] };
   assert.equal(scaledReading(reading, 1, 'metric', bare).ingredients[0].amount, 'about 265 g');
 });
+
+// The JUL-515 audit: doubling "2 c plus 2 tbsp flour" left the line as written.
+test('a mixed amount that starts with a bare c is scaled as cups, in every system', () => {
+  for (const line of ['2 c plus 2 tbsp flour', '2 c. plus 2 tbsp. flour', '2 c + 2 tbsp flour', '2 c and 2 tbsp flour']) {
+    assert.equal(scaleLine(line, 2, 'written'), '4¼ cups flour', line);
+    assert.equal(scaleLine(line, 2, 'imperial'), '4¼ cups flour', line);
+    assert.equal(scaleLine(line, 2, 'metric'), '1,006 ml flour', line);
+    assert.equal(scaleLine(line, 2, 'metric', true), 'about 530 g flour', line);
+    assert.equal(scaleLine(line, 1, 'metric'), '503 ml flour', line);
+  }
+  // Still possibly Celsius, so left as written.
+  for (const line of ['200 c plus 2 tbsp water', 'Heat to 90 c plus 2 tbsp water', '2 c plus 2 eggs']) assert.equal(scaleLine(line, 2, 'metric'), line);
+});

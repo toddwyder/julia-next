@@ -487,7 +487,8 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     const said = mixed === null ? matched.slice(0, matched.length - (more?.length ?? 0)) : matched;
     after = line.slice(lead.length + said.length);
     const following = line.slice(lead.length + matched.length - (more?.length ?? 0) - (unit.length + 1));
-    if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
+    // "2 c plus 2 tbsp" is cups: no temperature has spoons added to it.
+    if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !mixedParts(matched) && !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
     // "1 cup (120 g)" gives the amount twice: one of the two is said.
     let chosen: Said = { low, join, high, gap, unit };
     // What follows "plus" is an amount of its own, with its own brackets.
