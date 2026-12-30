@@ -8,8 +8,11 @@ export const KEEP_HOME = join(homedir(), '.local', 'share', 'julia-keep-sync');
 export const PYTHON = join(KEEP_HOME, 'venv', 'bin', 'python');
 const HELPER = join(import.meta.dirname, 'keep', 'helper.py');
 
-/** What went wrong, as the events name it. `rejected` is the one only a person can put right. */
-export type KeepProblem = 'rejected' | 'list-not-found' | 'failed';
+/**
+ * What went wrong, as the events name it. Only a person can put two of them right: `not-signed-in`,
+ * where there is no sign-in yet, and `rejected`, where Google refused the one there is.
+ */
+export type KeepProblem = 'not-signed-in' | 'rejected' | 'list-not-found' | 'failed';
 export class KeepError extends Error {
   problem: KeepProblem;
   constructor(problem: KeepProblem) {
