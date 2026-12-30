@@ -1,8 +1,13 @@
 // The shopping changes this device has made and not yet seen settle. Firestore keeps a queued
 // write over a reload and sends it, but drops a refused one without a word to the new page. So
 // each change is noted here, and a later page asks the household whether it arrived.
+//
+// A page that is left at once may not even have queued its writes: Firestore stores them one by
+// one, after the call returns. So an added item is noted whole, to be written again.
+import type { ShoppingItem } from './list.ts';
+
 export type Op = 'add' | 'tick' | 'undo' | 'clear';
-export type Unsent = { key: string; uid: string; page: string; id: string; op: Op };
+export type Unsent = { key: string; uid: string; page: string; id: string; op: Op; item?: ShoppingItem };
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -33,9 +38,9 @@ export function forgetChanges(store: Store, changes: Pick<Unsent, 'key'>[]) {
 }
 
 /** Notes a change, and returns what to call once its write has settled either way. */
-export function noteChange(store: Store, uid: string, id: string, op: Op, page: string = PAGE): () => void {
+export function noteChange(store: Store, uid: string, id: string, op: Op, page: string = PAGE, item?: ShoppingItem): () => void {
   const key = crypto.randomUUID();
-  save(store, [...all(store), { key, uid, page, id, op }]);
+  save(store, [...all(store), { key, uid, page, id, op, item }]);
   return () => forgetChanges(store, [{ key }]);
 }
 
@@ -49,6 +54,23 @@ export function discardUnsent(store: Store): number {
   const { length } = all(store);
   save(store, []);
   return length;
+}
+
+/**
+ * Writes again the added items of an earlier page that this device never stored. One it did
+ * store, or has since seen cleared, is left alone: `stored` answers for it. One it never
+ * stored was never sent, so writing it cannot bring back an item someone cleared.
+ */
+export async function writeLost(changes: Pick<Unsent, 'item'>[], stored: (id: string) => Promise<unknown>, write: (item: ShoppingItem) => void): Promise<void> {
+  await Promise.all(changes.map(async ({ item }) => {
+    if (!item) return;
+    try {
+      await stored(item.id);
+    } catch {
+      // unreported: not being on this device is the answer asked for
+      write(item);
+    }
+  }));
 }
 
 /**
@@ -75,8 +97,8 @@ export function refusedChanges(changes: Pick<Unsent, 'id' | 'op'>[], item: (id: 
  * Runs a write under its note. `refused` hears of a failure, also one thrown at once, as a
  * database that has stopped working does where a refused write would reject.
  */
-export function tracked(store: Store, uid: string, id: string, op: Op, write: () => Promise<void>, refused: (thrown: unknown) => void): Promise<void> {
-  const settled = noteChange(store, uid, id, op);
+export function tracked(store: Store, uid: string, id: string, op: Op, write: () => Promise<void>, refused: (thrown: unknown) => void, item?: ShoppingItem): Promise<void> {
+  const settled = noteChange(store, uid, id, op, PAGE, item);
   let written: Promise<void>;
   try {
     written = write();
