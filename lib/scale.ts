@@ -336,7 +336,8 @@ function preferred(all: Said[], system: System): Said {
   return all.find(one => of(one).of === 'us') ?? all[0];
 }
 
-const ONE = String.raw`(?:(?:about|approx\.?)\s+)?${QUANTITY}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?`;
+// "120g/ml" is one figure, read as the weight: the "ml" after it has no number of its own.
+const ONE = String.raw`(?:(?:about|approx\.?)\s+)?${QUANTITY}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?(?:(?<=\d\s*g)\s*\/\s*ml(?![\p{L}]))?`;
 // "(120 g)", "(8 oz/225 g)" or "/ 120 g", straight after an amount; `LATER` is the same in
 // brackets further on, after the ingredient's name: "1 cup flour (120 g)".
 const asidesIn = (open: string, close: string) => {
@@ -520,7 +521,11 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     const weight = weights && !given && !poured && system === 'metric' && SPOONED.has(measureOf(unit))
       ? weighed(chosen, mixed === null ? null : matched, after, factor) : null;
     if (weights && (given || weight)) {
-      const ml = figures.flatMap(one => unitOf(one.unit)?.kind === 'volume' ? [numberOf(one.low) * unitOf(one.unit)!.size] : []);
+      // "2 cups + 2 Tablespoons" is one volume, all of it, in place of its first part.
+      const parts: Said[] = mixed === null ? figures.slice(0, 1) : saidIn(matched);
+      const volume = (all: Said[]) => all.flatMap(one => unitOf(one.unit)?.kind === 'volume' ? [numberOf(one.low) * unitOf(one.unit)!.size] : []);
+      const own = volume(parts);
+      const ml = [...own.length ? [own.reduce((sum, one) => sum + one, 0)] : [], ...volume(figures.slice(1))];
       weights.push({ said: weight?.said ?? converted, ml });
     }
     if (weight) after = weight.rest;
@@ -548,11 +553,26 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
  * as written. `estimate` also says cups and spoons as estimated weights, in metric.
  */
 export function scaleLine(line: string, factor: number, system: System = 'written', estimate = false): string {
-  if (factor === 1 && system === 'written') return line;
+  if (factor === 1 && system === 'written') return noEighthCups(line);
   // At the recipe's own size, Imperial leaves such an amount as the recipe wrote it.
   const words = plain(line, factor !== 1 || system !== 'imperial');
   const said = scaleOpening(words, factor, system, estimate ? [] : undefined);
-  return said === words ? line : said;
+  return noEighthCups(said === words ? line : said);
+}
+
+// "2 1/8 cups", "⅜ cup", "1/8 to 1/4 cup": an amount in cups, or a range of them.
+const IN_CUPS = new RegExp(`(?<![\\d/.,])${QUANTITY}(\\s*)(cups?|c)(?![\\p{L}])\\.?`, 'giu');
+const isEighth = (words?: string) => words !== undefined && Math.abs(numberOf(words) * 8 % 2 - 1) < 0.03;
+
+/**
+ * `text` with no eighth of a cup in it, which no measuring cup holds: "2⅛ cups" is
+ * "2 cups + 2 tablespoons". Every other word and amount stays as it is.
+ */
+export function noEighthCups(text: string): string {
+  const words = plain(text);
+  const said = words.replace(IN_CUPS, (all, low, join, high, gap, unit) =>
+    isEighth(low) || isEighth(high) ? scaled(low, join, high, gap, unit, 1, 'written') ?? all : all);
+  return said === words ? text : said;
 }
 
 /** The grams for the amount that opens `line`, at `factor` times the recipe; null when there are none to say. */

@@ -334,7 +334,7 @@ test('an amount written "2 and 1/8" reads, scales and converts like "2 1/8"', ()
     ['2 and 1/8 cups flour, plus 1 and 1/2 tbsp for dusting', '2 1/8 cups flour, plus 1 1/2 tbsp for dusting'],
   ];
   for (const [and, plain] of pairs) for (const factor of [0.5, 1, 2]) for (const system of ['written', 'metric', 'imperial'] as const) {
-    // At the recipe's own size, written and Imperial show the recipe's words.
+    // At the recipe's own size, written and Imperial show the recipe's words, and these differ.
     if (factor === 1 && system !== 'metric') continue;
     assert.equal(scaleLine(and, factor, system, true), scaleLine(plain, factor, system, true), `${and} x${factor} ${system}`);
   }
@@ -342,8 +342,9 @@ test('an amount written "2 and 1/8" reads, scales and converts like "2 1/8"', ()
   assert.equal(scaleLine(pairs[1][0], 1, 'metric', true), '266 g all-purpose flour, spooned & leveled');
   assert.equal(scaleLine(pairs[2][0], 1, 'metric', true), 'about 300 g granulated sugar');
   assert.equal(scaleLine('1 and 1/2 cups oil', 1, 'metric', true), '355 ml oil');
-  assert.equal(scaleLine(pairs[0][0], 1, 'imperial'), pairs[0][0]);
-  assert.equal(scaleLine(pairs[1][0], 1, 'imperial'), '2 and 1/8 cups (9½ oz) all-purpose flour, spooned & leveled');
+  // But no eighth of a cup: it reads as 2 tablespoons.
+  assert.equal(scaleLine(pairs[0][0], 1, 'imperial'), '2 cups + 2 tablespoons all-purpose flour, spooned & leveled');
+  assert.equal(scaleLine(pairs[1][0], 1, 'imperial'), '2 cups + 2 tablespoons (9½ oz) all-purpose flour, spooned & leveled');
   assert.equal(scaleLine('1 and 1/16 teaspoons salt', 2), scaleLine('1 1/16 teaspoons salt', 2));
   // Two fractions joined by "and" are two amounts, not one number.
   assert.equal(scaleLine('1/2 and 1/2 cups milk', 2), '1 and 1/2 cups milk');
@@ -362,4 +363,39 @@ test('a reading of an amount written "2 and 1/8" says its grams in the list and 
       assert.deepEqual([pieces.find(piece => piece.amount)?.amount, rows![0].amount], [said[i], said[i]]);
     }
   }
+});
+
+// JUL-506: five lines of the household's own recipes, as the recipes write them, with their readings.
+test('real recipe lines keep their own weight, and say no eighth of a cup', () => {
+  // line, reading quantity, unit, name, notes; then as written and in grams at half, original and double.
+  const real = [
+    ['2 cups + 2 Tablespoons (266g) all-purpose flour (spooned & leveled)', 2.125, 'cup', 'all-purpose flour', 'spooned & leveled',
+      ['1 cup + 1 tablespoon', '2 cups + 2 tablespoons', '4¼ cups'], ['133 g', '266 g', '532 g']],
+    ['3/4 cup (180g/ml) ice water, plus more as needed', 0.75, 'cup', 'ice water', 'plus more as needed',
+      ['¼ cup + 2 tablespoons', '¾ cup', '1½ cups'], ['90 g', '180 g', '360 g']],
+    ['2 Tablespoons (30g/ml) fresh lemon juice', 2, 'tablespoon', 'lemon juice', 'fresh',
+      ['1 tablespoon', '2 tablespoons', '¼ cup'], ['15 g', '30 g', '60 g']],
+    ['1/2 cup (120g/ml) buttermilk, cold', 0.5, 'cup', 'buttermilk', 'cold',
+      ['¼ cup', '½ cup', '1 cup'], ['60 g', '120 g', '240 g']],
+    ['1/3 cup (80g/ml) heavy cream*, at room temperature', 0.333, 'cup', 'heavy cream', 'at room temperature',
+      ['2½ tablespoons + ½ teaspoon', '⅓ cup', '⅔ cup'], ['40 g', '80 g', '160 g']],
+  ] as const;
+  for (const [ingredients, quantity, unit, name, notes, asWritten, grams] of real) {
+    const reading = { version: 1 as const,
+      ingredients: [{ id: 'a', line: 0, quantity, unit, name, notes }],
+      steps: [{ line: 0, uses: [{ ingredientId: 'a', share: 1 }] }] };
+    const instruction = `Add the ${name}.`;
+    for (const [i, factor] of [0.5, 1, 2].entries()) for (const system of ['written', 'imperial', 'metric'] as const) {
+      const said = system === 'metric' ? grams[i] : asWritten[i];
+      const { pieces, rows } = cookStep({ ingredients, steps: instruction, reading }, { id: 'written-0', instruction }, factor, system);
+      assert.deepEqual([scaledReading(reading, factor, system, ingredients).ingredients[0].amount, pieces.find(piece => piece.amount)?.amount, rows![0].amount],
+        [said, said, said], `${ingredients} x${factor} ${system}`);
+    }
+    // The line itself, as a recipe with no reading shows it.
+    assert.ok(scaleLine(ingredients, 1, 'metric', true).startsWith(`${grams[1]} `), ingredients);
+  }
+  // Without its weight the flour line is estimated from all of it, not from its 2 cups alone.
+  const bare = '2 cups + 2 Tablespoons all-purpose flour (spooned & leveled)';
+  const reading = { version: 1 as const, ingredients: [{ id: 'a', line: 0, quantity: 2.125, unit: 'cup', name: 'all-purpose flour', notes: null }], steps: [] };
+  assert.equal(scaledReading(reading, 1, 'metric', bare).ingredients[0].amount, 'about 265 g');
 });

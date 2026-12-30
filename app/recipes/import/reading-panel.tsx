@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 
 import { shareWords } from '../../../lib/import-review';
-import { readingAmounts } from '../../../lib/recipe-display';
+import { scaledReading } from '../../../lib/scaled-recipe';
 import type { IngredientEdit } from '../../../lib/recipe-edit';
 import { isHeading, linesOf, type Reading } from '../../../lib/recipe-reading/shape';
 import { flagsFor } from '../../../lib/recipe-reading/validate';
@@ -42,7 +42,7 @@ export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdi
   const stepWords = words(text.steps);
   const flags = flagsFor(edited, text) as Flag[];
   const flagsOn = (list: string, line: number) => flags.filter(flag => flag.list === list && flag.line === line);
-  const amounts = readingAmounts(edited);
+  const amounts = scaledReading(edited, 1);
   const names = new Map(edited.ingredients.map(({ id, name }) => [id, name] as const));
 
   return <section className={styles.reading} aria-labelledby="reading-heading" data-testid="reading">
