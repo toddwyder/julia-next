@@ -72,6 +72,18 @@ test('a live check in progress stops once, at 40,000 reads', async () => {
   assert.deepEqual(reports, ['over-limit']);
 });
 
+// backup and smoke stop by ending the process, so whatever is still to be sent then is lost.
+test('a stop sends its report before it ends the run', async () => {
+  for (const [values, code] of [[[100, 40_000], 'over-limit'], [[100, new Error('answered 403')], 'unread']] as const) {
+    const order: string[] = [];
+    const report = async (sent: string) => { await sleep(5); order.push(sent); };
+    const end = await watchReads({ read: reading([...values]), report, say: () => {}, every: 1, onStop: () => order.push('exit') });
+    await sleep(60);
+    end();
+    assert.deepEqual(order, [code, 'exit']);
+  }
+});
+
 test('a live check in progress stops when the reads stay unreadable, not on one lost answer', async () => {
   const lost = new Error('timed out');
   assert.deepEqual((await watched([100, lost, lost, 100, lost, lost, 100])).stops, []);

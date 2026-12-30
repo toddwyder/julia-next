@@ -224,7 +224,9 @@ async function pressButton(context: BrowserContext, base: string, link: string, 
 // asks nobody to sign in, so the test household's token goes with it: the reading is counted in
 // today's AI reads by it, and an uncounted one is refused.
 async function letThrough(context: BrowserContext, base: string, gate: string): Promise<void> {
-  const { idToken } = await signIn(await password(false));
+  const secret = await password(false);
+  secrets.push(secret);
+  const { idToken } = await signIn(secret);
   secrets.push(idToken);
   const added = { [HEADER]: gate, authorization: `Bearer ${idToken}` };
   await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), ...added } }));

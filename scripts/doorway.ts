@@ -196,8 +196,9 @@ export async function watchReads({ onStop, say = console.log, every = 60_000, pr
   const end = () => { ended = true; clearTimeout(timer); };
   const stop = async (code: 'unread' | 'over-limit', reason: string) => {
     end();
-    onStop(reason);
+    // Reported first: onStop may end the process.
     await report(code);
+    onStop(reason);
   };
   const look = async () => {
     try {
