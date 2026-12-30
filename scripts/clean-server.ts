@@ -137,6 +137,10 @@ function clean(applying: boolean) {
 }
 
 async function main(mode: Mode): Promise<number> {
+  // Nothing is measured out here for `--apply`: a measurement that fails must be reported.
+  if (mode === 'apply' || mode === 'after-merge') {
+    return applyAndRecord(mode, { state, space, printSpace, clean: () => clean(true), report: reportCleanFailure });
+  }
   const before = diskNow();
   if (mode === 'check') {
     const planned = plan(config);
@@ -148,12 +152,9 @@ async function main(mode: Mode): Promise<number> {
     console.log(alert ?? `Disk alert: running. ${join(state, 'status.json')} holds what it last saw.`);
     return before.warning || alert || overdue.length ? 1 : planned.unreadable.length ? 2 : 0;
   }
-  if (mode === 'dry-run') {
-    const { exit } = clean(false);
-    console.log(`\n${before.summary}. Nothing was removed; run with --apply to remove.`);
-    return exit;
-  }
-  return applyAndRecord(mode, { state, space, printSpace, clean: () => clean(true), report: reportCleanFailure });
+  const { exit } = clean(false);
+  console.log(`\n${before.summary}. Nothing was removed; run with --apply to remove.`);
+  return exit;
 }
 
 try {
