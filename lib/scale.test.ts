@@ -323,3 +323,43 @@ test('a yield with a decimal comma is read as one', () => {
   assert.equal(servingsOf({ kind: 'written', yield: '1,000 cookies' }), 1000);
   assert.equal(scaleLine('1,5 onions', 2), '3 onions');
 });
+
+// JUL-506: "2 and 1/8" was read as "2", so nothing converted, scaled or kept its weight.
+test('an amount written "2 and 1/8" reads, scales and converts like "2 1/8"', () => {
+  const pairs = [
+    ['2 and 1/8 cups all-purpose flour, spooned & leveled', '2 1/8 cups all-purpose flour, spooned & leveled'],
+    ['2 and 1/8 cups (266g) all-purpose flour, spooned & leveled', '2 1/8 cups (266g) all-purpose flour, spooned & leveled'],
+    ['1 and 1/2 cups granulated sugar', '1 1/2 cups granulated sugar'],
+    ['2 and ⅛ cups flour', '2 ⅛ cups flour'],
+    ['2 and 1/8 cups flour, plus 1 and 1/2 tbsp for dusting', '2 1/8 cups flour, plus 1 1/2 tbsp for dusting'],
+  ];
+  for (const [and, plain] of pairs) for (const factor of [0.5, 1, 2]) for (const system of ['written', 'metric', 'imperial'] as const) {
+    // At the recipe's own size, written and Imperial show the recipe's words.
+    if (factor === 1 && system !== 'metric') continue;
+    assert.equal(scaleLine(and, factor, system, true), scaleLine(plain, factor, system, true), `${and} x${factor} ${system}`);
+  }
+  assert.equal(scaleLine(pairs[0][0], 1, 'metric', true), 'about 265 g all-purpose flour, spooned & leveled');
+  assert.equal(scaleLine(pairs[1][0], 1, 'metric', true), '266 g all-purpose flour, spooned & leveled');
+  assert.equal(scaleLine(pairs[2][0], 1, 'metric', true), 'about 300 g granulated sugar');
+  assert.equal(scaleLine('1 and 1/2 cups oil', 1, 'metric', true), '355 ml oil');
+  assert.equal(scaleLine(pairs[0][0], 1, 'imperial'), pairs[0][0]);
+  assert.equal(scaleLine(pairs[1][0], 1, 'imperial'), '2 and 1/8 cups (9½ oz) all-purpose flour, spooned & leveled');
+  assert.equal(scaleLine('1 and 1/16 teaspoons salt', 2), scaleLine('1 1/16 teaspoons salt', 2));
+  // Two fractions joined by "and" are two amounts, not one number.
+  assert.equal(scaleLine('1/2 and 1/2 cups milk', 2), '1 and 1/2 cups milk');
+});
+
+test('a reading of an amount written "2 and 1/8" says its grams in the list and in cook mode', () => {
+  for (const [weight, said] of [['', ['about 135 g', 'about 265 g', 'about 530 g']], [' (266g)', ['133 g', '266 g', '532 g']]] as const) {
+    const ingredients = `2 and 1/8 cups${weight} all-purpose flour, spooned & leveled`;
+    const reading = { version: 1 as const,
+      ingredients: [{ id: 'a', line: 0, quantity: 2.125, unit: 'cup', name: 'all-purpose flour', notes: 'spooned & leveled' }],
+      steps: [{ line: 0, uses: [{ ingredientId: 'a', share: 1 }] }] };
+    const instruction = 'Whisk the all-purpose flour.';
+    for (const [i, factor] of [0.5, 1, 2].entries()) {
+      assert.equal(scaledReading(reading, factor, 'metric', ingredients).ingredients[0].amount, said[i]);
+      const { pieces, rows } = cookStep({ ingredients, steps: instruction, reading }, { id: 'written-0', instruction }, factor, 'metric');
+      assert.deepEqual([pieces.find(piece => piece.amount)?.amount, rows![0].amount], [said[i], said[i]]);
+    }
+  }
+});
