@@ -11,6 +11,10 @@
 // A card labelled "Julia product" also needs a "## UAT steps" comment and, after it, a comment from
 // Todd saying "UAT passed" (`scripts/uat-plan.ts`).
 //
+// A "Julia product" card further needs its frozen done list shown line by line, in the Proof's
+// "### Done list" and in the reviewer's "### Line by line" and "### Are these real recipes?", and no
+// picture of a practice recipe. `pnpm ready-for-todd` asks all of this before Todd is asked.
+//
 // A pull request that saved a run of the card before the work (`scripts/card-run.ts`) also needs the
 // same run on the live site after the merge.
 //
@@ -27,12 +31,12 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { linearAuthorization } from './linear-access.ts';
-import { afterProblems, recordFile, stepsFile, LIVE, type RunRecord } from './card-run-plan.ts';
+import { afterProblems, practicePages, recordFile, stepsFile, LIVE, type RunRecord } from './card-run-plan.ts';
 import { afterFile } from './card-run.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { secrets } from './observe-read.ts';
-import { commented, fixPushes, parseProof, reviewProblems, type Comment, type Commit, type Proof, type Push } from './proof-plan.ts';
-import { uatProblems, type CardComment } from './uat-plan.ts';
+import { commented, doneList, fixPushes, lineProblems, parseProof, reviewProblems, type Comment, type Commit, type Proof, type Push } from './proof-plan.ts';
+import { PRODUCT, uatProblems, type CardComment } from './uat-plan.ts';
 
 export { LIVE };
 /** Marks the evidence comment, so that a rerun does not post it twice and the audit can find it. */
@@ -43,7 +47,7 @@ export type PullRequest = {
   mergedAt: string | null; mergeCommit: { oid: string } | null; comments: Comment[];
 };
 export type Card = {
-  id: string; title: string; labels: string[]; comments: CardComment[]; state: string; states: { id: string; type: string }[];
+  id: string; title: string; description: string; labels: string[]; comments: CardComment[]; state: string; states: { id: string; type: string; name: string }[];
 };
 export type Linear = {
   card(identifier: string): Promise<Card>;
@@ -103,7 +107,8 @@ export async function judge(pull: PullRequest, deps: Deps): Promise<{ proof: Pro
   return { proof, problems };
 }
 
-async function close(card: string, check: boolean, deps: Deps): Promise<number> {
+/** Everything a card needs to close but Todd's own part, which `scripts/uat-plan.ts` judges. */
+export async function assess(card: string, deps: Deps) {
   const named = new RegExp(`\\b${card}(?!\\d)`, 'i');
   const pull = (await deps.pulls(card))
     .filter(one => one.mergedAt && (named.test(one.title) || named.test(one.headRefName)))
@@ -113,6 +118,19 @@ async function close(card: string, check: boolean, deps: Deps): Promise<number> 
   if (saved) problems.push(...afterProblems(card, saved.after, saved.steps, !!saved.after && await deps.deployed(saved.after.commit, pull.mergeCommit!.oid)));
   const linear = await deps.linear();
   const found = await linear.card(card);
+  let onlyTodd: string[] = [];
+  if (pull && found.labels.includes(PRODUCT)) {
+    const practice = practicePages(proof!.evidence.map(one => one.line));
+    problems.push(...practice.map(line => `A practice recipe is not evidence: ${line}`));
+    const lines = lineProblems({ done: doneList(found), body: pull.body, evidence: proof!.evidence, comments: pull.comments });
+    problems.push(...lines.problems);
+    onlyTodd = lines.onlyTodd;
+  }
+  return { pull, proof, problems, onlyTodd, linear, found };
+}
+
+async function close(card: string, check: boolean, deps: Deps): Promise<number> {
+  const { pull, proof, problems, linear, found } = await assess(card, deps);
   problems.push(...uatProblems(found));
   if (problems.length) {
     deps.say(`REFUSED  ${card}${pull ? `  pull request #${pull.number}` : ''}`);
@@ -203,9 +221,9 @@ export async function linearClient(): Promise<Linear> {
   };
   return {
     async card(identifier) {
-      const { issue } = await ask(`query($id: String!) { issue(id: $id) { id title state { type } labels(first: 50) { nodes { name } } comments(first: 250) { nodes { body createdAt user { id } } } team { states { nodes { id type } } } } }`, { id: identifier });
+      const { issue } = await ask(`query($id: String!) { issue(id: $id) { id title description state { type } labels(first: 50) { nodes { name } } comments(first: 250) { nodes { body createdAt user { id } } } team { states { nodes { id type name } } } } }`, { id: identifier });
       return {
-        id: issue.id, title: issue.title, state: issue.state.type, states: issue.team.states.nodes,
+        id: issue.id, title: issue.title, description: issue.description ?? '', state: issue.state.type, states: issue.team.states.nodes,
         labels: issue.labels.nodes.map((node: { name: string }) => node.name),
         comments: issue.comments.nodes.map((node: { body: string; createdAt: string; user: { id: string } | null }) => ({ body: node.body, createdAt: node.createdAt, userId: node.user?.id ?? null })),
       };
