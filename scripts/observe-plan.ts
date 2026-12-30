@@ -18,9 +18,11 @@ export type Command = {
   failOnErrors: boolean;
   /** Show test events too, which are left out otherwise. */
   tests?: boolean;
+  /** Only what the test site (JUL-511) reported. */
+  testSite?: boolean;
 };
 
-export const USAGE = 'usage: pnpm observe [--since 24h] [--issue <id>] [--axiom] [--tests]  |  pnpm observe --since 1h --fail-on-errors';
+export const USAGE = 'usage: pnpm observe [--since 24h] [--issue <id>] [--axiom] [--tests]  |  pnpm observe --site test [--since 24h]  |  pnpm observe --since 1h --fail-on-errors';
 
 const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
 
@@ -38,11 +40,17 @@ export function parseArgs(args: string[]): Command {
     if (arg === '--axiom') command.axiomOnly = true;
     else if (arg === '--fail-on-errors') command.failOnErrors = true;
     else if (arg === '--tests') command.tests = true;
+    else if (arg === '--site' && rest[index + 1] === 'test') { command.testSite = true; index += 1; }
     else if (arg === '--since') command.since = parseSince(rest[index += 1] ?? '');
     else if (arg === '--issue' && /^\d+$/.test(rest[index + 1] ?? '')) command.issue = rest[index += 1];
     else throw new Error(USAGE);
   }
   if (command.failOnErrors && (command.since === undefined || command.issue || command.axiomOnly)) throw new Error(USAGE);
+  if (command.testSite) {
+    if (command.failOnErrors || command.issue || command.tests) throw new Error(USAGE);
+    // The test site sends nothing to Sentry.
+    command.axiomOnly = true;
+  }
   return command;
 }
 
@@ -150,9 +158,13 @@ export function axiomRequest(apl: string, since: number) {
   };
 }
 
-export const countsApl = (tests = false) => `['${AXIOM_DATASET}'] ${tests ? '' : REAL_ONLY} | summarize n=count(), last=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", "") | order by event asc, n desc`;
+/** Real events only, every event with `tests`, or only the test site's. */
+export type Which = 'real' | 'all' | 'test-site';
+const KEPT: Record<Which, string> = { real: REAL_ONLY, all: '', 'test-site': '| where column_ifexists("test", "") == "julia-test"' };
+
+export const countsApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | summarize n=count(), last=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", "") | order by event asc, n desc`;
 /** Boot events are frequent and say nothing beyond their count. */
-export const latestApl = (tests = false) => `['${AXIOM_DATASET}'] ${tests ? '' : REAL_ONLY} | where event != "julia-next.boot" | order by _time desc | limit 200`;
+export const latestApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | where event != "julia-next.boot" | order by _time desc | limit 200`;
 
 export type Row = Record<string, unknown>;
 
