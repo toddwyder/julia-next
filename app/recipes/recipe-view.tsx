@@ -10,6 +10,7 @@ import { scaledCookStep, scaledLines, scaledLinked, scaledReading, type Linked }
 import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
+import { wordAmount } from '../../lib/word-amount';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { errorCode } from '../../lib/report-recipe-event';
 import { keepScreenAwake } from '../../lib/wake-lock';
@@ -81,17 +82,24 @@ function StepUses({ rows, factor }: { rows: Row[]; factor: number }) {
 // Each row reads as a cook says it, "2 cups flour". Cook mode's own list keeps the amount at the far side.
 function IngredientRows({ rows, factor, baskets = false, amountLast = false }: { rows: Row[]; factor: number; baskets?: boolean; amountLast?: boolean }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
-    {rows.map(row => row.heading ? <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li> : <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
-      {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
-      <span>
-        {!amountLast && row.amount && !followsName(row.amount) ? <><strong>{row.amount}</strong> </> : null}
-        {row.name}
-        {!amountLast && row.amount && followsName(row.amount) ? <> <strong>{row.amount}</strong></> : null}
-        {row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}
-        <SeasonNote name={row.name} factor={factor} />
-      </span>
-      {amountLast ? <strong className={styles.amount}>{row.amount}</strong> : null}
-    </li>)}
+    {rows.map(row => {
+      if (row.heading) return <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li>;
+      const words = amountLast || row.amount ? null : wordAmount(row.name, row.notes);
+      const amount = amountLast ? '' : words?.amount ?? row.amount ?? '';
+      const after = followsName(amount);
+      return <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
+        {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
+        <span>
+          {amount && !after ? <><strong>{amount}</strong> </> : null}
+          {words?.name ?? row.name}
+          {amount && after ? <> <strong>{amount}</strong></> : null}
+          {words ? <span className={styles.ingredientNotes}>{words.rest}</span>
+            : row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}
+          <SeasonNote name={row.name} factor={factor} />
+        </span>
+        {amountLast ? <strong className={styles.amount}>{row.amount}</strong> : null}
+      </li>;
+    })}
   </ul>;
 }
 

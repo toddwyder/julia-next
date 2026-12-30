@@ -126,4 +126,7 @@ test('cook mode lists a read recipe\'s scaled ingredients with the same amounts,
   await screen.getByRole('button', { name: 'Start cooking' }).click();
   await screen.getByText('Ingredients, scaled').click();
   expect(await rows()).toEqual(listed);
+  // Cook mode's own list still says each amount last.
+  expect(await browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients"] li')].map(row => row.textContent)))
+    .toEqual(listed.map(({ amount, rest }) => rest + amount));
 });
