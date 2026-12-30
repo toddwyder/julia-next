@@ -59,7 +59,7 @@ export async function run(args: string[], { token, say = console.log as (line: s
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const args = process.argv.slice(2).filter(arg => arg !== '--');
-    await run(args, { token: await accessToken('publish-rules'), rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') });
+    await run(args, { token: await accessToken(), rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') });
   } catch (error) {
     console.error(`publish-rules failed: ${(error as Error).message}`);
     process.exitCode = 1;

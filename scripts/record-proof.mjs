@@ -15,7 +15,6 @@ import { scratchDir } from './scratch-dir.mjs';
 
 import { chromium, expect } from '@playwright/test';
 import { serviceAccountToken } from './provision-firebase.mjs';
-import { HOUSEHOLD, notAllowed } from '../lib/site.ts';
 import { cert, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
@@ -70,8 +69,6 @@ export function proofKeyFile(projectId, read = existsSync) {
 // each run starts from fresh, verified users made with the service account.
 export async function freshIdentities(keyJson, emails, pass) {
   const projectId = keyJson.project_id;
-  // This deletes users and recipes.
-  if (projectId === HOUSEHOLD) throw new Error(notAllowed('record-proof'));
   const app = initializeApp({ credential: cert(keyJson), projectId }, `record-proof-${projectId}`);
   const auth = getAuth(app);
   for (const email of Object.values(emails)) {

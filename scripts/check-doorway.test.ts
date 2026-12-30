@@ -14,6 +14,7 @@ test('each way around the doorway is found', () => {
     ["await fetch('https://firestore.googleapis.com/v1/projects/x')", /address of its own/],
     ["import { getFirestore } from 'firebase-admin/firestore';", /Firebase library/],
     ['const app = initializeApp(config);', /Firebase library/],
+    ["import { accessToken } from './firebase-session.mjs';", /owner's sign-in/],
     ['const model = geminiModel({ apiKey });', /connects to Gemini/],
     ['await fetch(`https://generativelanguage.googleapis.com/v1beta/models`)', /connects to Gemini/],
     ["process.env.JULIA_BUILD_JOB = 'live-site';", /sets the job of a build/],

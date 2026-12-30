@@ -46,7 +46,7 @@ const SEED: Record<string, { id: string }[]> = { testRecipes: SEED_RECIPES, test
 async function setup(secret: string) {
   let token = 'owner';
   if (!EMULATED) {
-    token = await (await import('./firebase-session.mjs')).accessToken('smoke');
+    token = await (await import('./firebase-session.mjs')).accessToken();
     const { ensurePasswordSignIn } = await import('./provision-firebase.mjs');
     console.log(`password sign-in: ${await ensurePasswordSignIn({ id: PROJECT }, token)}`);
   }

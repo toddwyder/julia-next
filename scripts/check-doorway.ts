@@ -28,14 +28,29 @@ export const RULES: Rule[] = [
       'lib/firebase-project.ts',
       // The provisioning job.
       'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts',
-      // Each refuses the household's project.
-      'scripts/prove-household-rules.ts', 'scripts/record-proof.mjs',
+      // Refuses the household's project.
+      'scripts/prove-household-rules.ts',
+      // Signs in with the proof project's own key.
+      'scripts/record-proof.mjs',
     ],
   },
   {
     what: 'opens a database with a Firebase library',
     pattern: /['"]firebase-admin[/'"]|\binitializeApp\(|\binitializeFirestore\(/,
     allowed: ['lib/firebase.ts', 'scripts/prove-household-rules.ts', 'scripts/record-proof.mjs'],
+  },
+  {
+    what: "takes the owner's sign-in, which opens any project",
+    pattern: /firebase-session/,
+    allowed: [
+      // backup, restore and keep-sync name their job to `connect`.
+      'scripts/backup-firestore.ts',
+      // The day's read count, which is not the database.
+      'scripts/firestore-usage.ts',
+      'scripts/smoke.ts', 'scripts/publish-rules.ts',
+      // The provisioning job.
+      'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts', 'scripts/setup-test-vercel.ts',
+    ],
   },
   {
     what: 'connects to Gemini',

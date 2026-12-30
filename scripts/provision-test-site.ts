@@ -101,7 +101,7 @@ async function ensureSignIn(token: string, supportEmail: string) {
 
 async function main() {
   const { values } = parseArgs({ options: { domain: { type: 'string' }, email: { type: 'string' }, check: { type: 'boolean' } } });
-  const token = await accessToken('provisioning');
+  const token = await accessToken();
   if (values.check) return console.log(JSON.stringify(await signInState(token)));
   const owner = cliSession().email;
   console.log(`project: ${await ensureProject(PROJECT, token)}`);
