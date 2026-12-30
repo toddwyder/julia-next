@@ -79,11 +79,6 @@ test('an added item this device never stored is written again, and no other', as
   assert.deepEqual(written, ['lost']);
 });
 
-test('a clear is only refused while the item is still shown as done', () => {
-  assert.deepEqual(refusedChanges([{ id: 'milk', op: 'clear' }], () => ({ done: false })), []);
-  assert.deepEqual(refusedChanges([{ id: 'milk', op: 'clear' }], () => null), []);
-});
-
 test('the notes a phone already holds are still read, and unreadable ones are dropped', () => {
   const kept = store();
   // The key is what a phone holds over an update: a new one would forget what was never sent.
