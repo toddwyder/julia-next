@@ -1,3 +1,8 @@
+import { refuseWrongSettings } from './lib/site.ts';
+
+// Read at build and by `next start`, so the test site is neither built nor served on wrong settings.
+refuseWrongSettings(process.env);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.JULIA_VERIFY_DIST_DIR ?? '.next',

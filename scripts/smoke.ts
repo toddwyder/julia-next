@@ -6,6 +6,9 @@
 //                        seed recipes and the salt staple written afresh
 //   pnpm smoke           each run; JULIA_VERIFY_URL names another address
 //
+//   pnpm smoke --test-site [--setup]   the same on the test site's project (JUL-511), where the
+//         account also has to be refused by the real household's project
+//
 // --setup makes the password at random and keeps it in ~/.local/state/julia-secrets/test-household,
 // for its owner only; it is never printed. With that file gone, --setup makes another and resets the
 // account. --setup also needs this machine's Firebase CLI session. Exit 0: passed. 1: a step failed.
@@ -18,12 +21,16 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
+import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
+import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
 import { firestoreFields, SEED_RECIPES, SEED_STAPLES } from './smoke-seed.ts';
 
 const LIVE = 'https://julia-next-hazel.vercel.app';
-const PROJECT = FIREBASE_WEB_CONFIG!.projectId;
-const API_KEY = FIREBASE_WEB_CONFIG!.apiKey;
+const TEST_SITE = process.argv.includes('--test-site');
+const CONFIG = TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!;
+const PROJECT = CONFIG.projectId;
+const API_KEY = CONFIG.apiKey;
 const AUTH = EMULATED ? `http://${EMULATOR.authHost}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
 const FIRESTORE = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
 const DOCUMENTS = `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents`;
@@ -46,7 +53,7 @@ async function call(url: string, { method = 'GET', token, body }: { method?: str
 async function password(make: boolean): Promise<string> {
   const folder = join(homedir(), '.local/state/julia-secrets');
   // An emulator run never reads or replaces the live one.
-  const file = join(folder, EMULATED ? 'test-household-emulator' : 'test-household');
+  const file = join(folder, EMULATED ? 'test-household-emulator' : TEST_SITE ? `test-household-${PROJECT}` : 'test-household');
   const kept = await readFile(file, 'utf8').then(text => text.trim(), error => {
     if (error.code === 'ENOENT') return '';
     throw error;
@@ -69,8 +76,8 @@ async function setup(secret: string) {
   let token = 'owner';
   if (!EMULATED) {
     token = await (await import('./firebase-session.mjs')).accessToken();
-    const { ensurePasswordSignIn, HOUSEHOLD } = await import('./provision-firebase.mjs');
-    console.log(`password sign-in: ${await ensurePasswordSignIn(HOUSEHOLD, token)}`);
+    const { ensurePasswordSignIn } = await import('./provision-firebase.mjs');
+    console.log(`password sign-in: ${await ensurePasswordSignIn({ id: PROJECT }, token)}`);
   }
   const admin = async (url: string, method: string, body: unknown) => {
     const { status, answer } = await call(url, { method, token, body });
@@ -133,6 +140,15 @@ async function wall({ idToken: token }: Session) {
   }
 }
 
+/** The test site's account is nobody to the real household's project. */
+async function apart({ idToken: token }: Session) {
+  for (const path of ['household/members', 'recipes?pageSize=1', 'testRecipes?pageSize=1']) {
+    const { status } = await call(`${FIRESTORE}/v1/projects/${HOUSEHOLD_PROJECT}/databases/(default)/documents/${path}`, { token });
+    console.log(`project ${HOUSEHOLD_PROJECT}, GET ${path.split('?')[0]} with a ${PROJECT} sign-in: ${status}`);
+    if (status !== 401 && status !== 403) throw new Error('the real project did not refuse the test site\'s sign-in');
+  }
+}
+
 /** Signs a browser in by writing what the Firebase SDK keeps there, then opens the shopping list. */
 async function look(session: Session) {
   const shots = join(homedir(), '.local/state/julia-proof/smoke', new Date().toISOString().replace(/[:.]/g, '-'));
@@ -189,16 +205,19 @@ async function look(session: Session) {
 
 try {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
-  if (args.join() !== '' && args.join() !== '--setup') throw new Error('usage: pnpm smoke [--setup]');
+  if (args.some(arg => arg !== '--setup' && arg !== '--test-site')) throw new Error('usage: pnpm smoke [--test-site] [--setup]');
+  const setUp = args.includes('--setup');
   // A password or a token goes only to the live site with the real project, or to this machine with emulators.
-  if (EMULATED ? !isLocal(base) || [EMULATOR.authHost, EMULATOR.firestoreHost].some(host => !isLocal(`http://${host}`)) : base !== LIVE) {
+  // The test site has no fixed address yet, so its account goes only to a server on this machine.
+  if (EMULATED ? TEST_SITE || !isLocal(base) || [EMULATOR.authHost, EMULATOR.firestoreHost].some(host => !isLocal(`http://${host}`)) : TEST_SITE ? !isLocal(base) && !setUp : base !== LIVE) {
     throw new Error(`refused: ${base} with ${EMULATED ? 'the emulators' : `the real project ${PROJECT}`}`);
   }
-  const secret = await password(args[0] === '--setup');
-  if (args[0] === '--setup') await setup(secret);
+  const secret = await password(setUp);
+  if (setUp) await setup(secret);
   const session = await signIn(secret);
   await empty(session);
-  if (args[0] !== '--setup') {
+  if (TEST_SITE) await apart(session);
+  if (!setUp) {
     await wall(session);
     await look(session);
   }
