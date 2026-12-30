@@ -7,9 +7,9 @@
 //                                                                      deploy hook, then log out
 //   node scripts/setup-test-vercel.ts --publish <commit>               later publishing, with a kept login
 //
-// --route hook needs the `julia-test` branch on GitHub already. It prints whether a push to a
-// preview branch built anything in the test project; if it did, or the hook does not build,
-// that route does not hold and the repository is to be disconnected.
+// --route hook needs the `julia-test` branch on GitHub already. It logs out only if a push to a
+// preview branch built nothing in the test project and the hook did build. Otherwise it fails and
+// keeps the login, to disconnect the repository or publish from this server instead.
 // A rerun updates what is there. Exit 0: done. 1: a step failed.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,17 +69,24 @@ function publish(id: string, ref: string) {
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const deployments = (id: string) => call('GET', `/v6/deployments?projectId=${id}&limit=20`).deployments as { uid: string; meta?: { githubCommitRef?: string } }[];
 
-async function connectWithHook(id: string) {
+/** Whether the route held: no preview build in the test project, and the hook builds. */
+async function connectWithHook(id: string): Promise<boolean> {
   vercel(['git', 'connect', REPOSITORY, '--project', id, '--yes']);
   vercel(['project', 'update', TEST_PROJECT, '--git-branch', BRANCH]);
   call('PATCH', `/v9/projects/${id}`, { previewDeploymentsDisabled: true });
 
   const probe = `preview/jul-511-probe-${Date.now()}`;
-  execFileSync('git', ['push', 'origin', `HEAD:refs/heads/${probe}`], { cwd: ROOT, stdio: 'pipe' });
+  // A commit of its own: a commit already on GitHub builds nothing, which would prove nothing.
+  const commit = execFileSync('git', ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'probe'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  execFileSync('git', ['push', 'origin', `${commit}:refs/heads/${probe}`], { cwd: ROOT, stdio: 'pipe' });
+  let held: boolean;
   try {
     await wait(90_000);
-    const built = deployments(id).filter(one => one.meta?.githubCommitRef === probe).length;
-    console.log(`a push to a preview branch made ${built} deployment(s) in ${TEST_PROJECT}${built ? ': THIS ROUTE DOES NOT HOLD' : ''}`);
+    const made = (project: string) => deployments(project).filter(one => one.meta?.githubCommitRef === probe).length;
+    const [built, real] = [made(id), made(REAL.id)];
+    // The real Julia building it shows that the push was one Vercel acts on.
+    held = built === 0 && real > 0;
+    console.log(`a push to a preview branch made ${built} deployment(s) in ${TEST_PROJECT} and ${real} in ${REAL.name}`);
   } finally {
     execFileSync('git', ['push', 'origin', '--delete', probe], { cwd: ROOT, stdio: 'pipe' });
   }
@@ -94,7 +101,9 @@ async function connectWithHook(id: string) {
   const before = deployments(id).length;
   if (!(await fetch(url, { method: 'POST' })).ok) throw new Error('the deploy hook refused');
   await wait(30_000);
-  console.log(`the deploy hook made ${deployments(id).length - before} deployment(s); its address is in ${file}`);
+  const hooked = deployments(id).length - before;
+  console.log(`the deploy hook made ${hooked} deployment(s); its address is in ${file}`);
+  return held && hooked > 0;
 }
 
 async function main() {
@@ -132,7 +141,7 @@ async function main() {
   if (!health.ok) throw new Error('the test site does not answer');
 
   if (values.route === 'hook') {
-    await connectWithHook(id);
+    if (!await connectWithHook(id)) throw new Error(`THE HOOK ROUTE DOES NOT HOLD. The login is kept in ${LOGIN_FOLDER} until that is decided`);
     vercel(['logout']);
     console.log('logged out');
   } else {
