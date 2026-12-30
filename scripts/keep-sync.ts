@@ -29,7 +29,7 @@ import { connect, HOUSEHOLD_PROJECT, projectId, type Database } from './backup-f
 import { lookEvery, readAccount, writeAccount, type Account } from './keep-account.ts';
 import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
 import { askKeep, deviceFor, KeepError } from './keep-helper.ts';
-import { dueReport, type Reported } from './keep-report.ts';
+import { dueReport, failureOf, type Reported } from './keep-report.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
 
@@ -124,9 +124,10 @@ async function round() {
     if (saved.had.length) await askKeep({ op: 'clear', ...request, items: saved.had });
     status = { ...status, lastSyncAt: new Date().toISOString(), needsPerson: false };
   } catch (thrown) {
-    problem = thrown instanceof KeepError ? thrown.problem : 'failed';
+    const failure = failureOf(thrown);
+    problem = failure.problem;
     console.error(`keep sync: ${thrown instanceof Error ? thrown.message : 'failed'}`);
-    if (status && (problem === 'rejected' || problem === 'not-signed-in')) status = { ...status, needsPerson: true };
+    if (status && failure.needsPerson) status = { ...status, needsPerson: true };
   }
   try {
     if (status) await writeStatus(await household(), status);
