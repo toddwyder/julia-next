@@ -57,6 +57,12 @@ test('a refusal among the last 5 deployments ends 4', async () => {
   }
 });
 
+test('a refusal more than 24 hours old does not, however few came after it', async () => {
+  const said = await run([made(1), made(30, 'main', { errorCode: 'api-deployments-free-per-day' })], NOW);
+  assert.equal(said.code, 0);
+  assert.doesNotMatch(said.line, /refused/);
+});
+
 test('an ordinary build failure, or a refusal older than the last 5, does not', async () => {
   const failed = made(1, 'main', { state: 'ERROR', errorMessage: 'Command "pnpm build" exited with 1' });
   const old = made(9, 'main', { errorCode: 'api-deployments-free-per-day' });

@@ -10,7 +10,7 @@
 //   pnpm vercel-cap
 //
 // It ends 0 below 70, 3 at 70 to 89 (getting close), 4 at 90 or more (nearly full) or when one of
-// the last 5 deployments was refused for the limit, and 2 when it could not read Vercel. A failed
+// the last 5 deployments of those 24 hours was refused for the limit, and 2 when it could not read Vercel. A failed
 // read is also sent to Axiom, where `pnpm observe` shows it as `outcome=failed` with
 // `stage=vercel-cap` for Vercel or `stage=vercel-cap-github` for GitHub; JULIA_VERCEL_CAP_TEST=1
 // marks that event as a test.
@@ -134,7 +134,7 @@ export function report(deployments: Deployment[], now: number, github?: number[]
   }
 
   let code: 0 | 3 | 4 = 0;
-  if (newestFirst.slice(0, 5).some(refused)) {
+  if (recent.slice(0, 5).some(refused)) {
     code = 4;
     parts.push(`Vercel refused a recent deployment for its limit, ${PAUSE}`, ALWAYS);
   } else if (count >= NEARLY_FULL) {
