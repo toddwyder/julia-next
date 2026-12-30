@@ -39,7 +39,8 @@
     "ready-for-todd": "node scripts/ready-for-todd.ts",
     "may-auto-merge": "node scripts/may-auto-merge.ts",
     "free-slot": "node scripts/free-slot.ts",
-    "install-free-slot": "node scripts/free-slot-install.ts"
+    "install-free-slot": "node scripts/free-slot-install.ts",
+    "mutation-audit": "pnpm --package=@stryker-mutator/core@10.3.0 --package=@stryker-mutator/tap-runner@10.3.0 dlx stryker run scripts/stryker.config.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.20.0",
