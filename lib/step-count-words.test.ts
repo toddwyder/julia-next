@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { Reading } from './recipe-reading/shape.js';
+import { scaledCookStep } from './scaled-recipe.ts';
+
+// What cook mode prints for one step: the amounts in the words, as recipe-view.tsx draws them.
+function said(quantity: number, name: string, instruction: string, factor = 1, unit: string | null = null): string {
+  const ingredients = `${quantity} ${unit ?? ''} ${name}`;
+  const reading: Reading = {
+    version: 1,
+    ingredients: [{ id: 'a', line: 0, quantity, unit, name, notes: null }],
+    steps: [{ line: 0, uses: [{ ingredientId: 'a', share: 1 }] }],
+  };
+  return scaledCookStep({ ingredients, steps: instruction, reading }, { id: 'written-0', instruction }, factor).pieces
+    .map(piece => !piece.amount ? piece.text : piece.after ? ` (${piece.amount})` : `${piece.amount} `).join('');
+}
+
+test('a counted ingredient agrees with its amount at half, original and double', () => {
+  // [name as read, the step's word, one, many], each in a recipe for one, two and three.
+  const counted: [string, string, string][] = [
+    ['egg', 'egg', 'eggs'], ['garlic clove', 'garlic clove', 'garlic cloves'], ['onion', 'onion', 'onions'],
+    ['red onion', 'red onion', 'red onions'], ['tomato', 'tomato', 'tomatoes'], ['tortilla', 'tortilla', 'tortillas'],
+    ['lime', 'lime', 'limes'], ['bay leaf', 'bay leaf', 'bay leaves'], ['egg yolk', 'egg yolk', 'egg yolks'],
+  ];
+  const amounts: Record<number, string[]> = { 1: ['½', '1', '2'], 2: ['1', '2', '4'], 3: ['1½', '3', '6'] };
+  for (const [name, one, many] of counted) for (const [quantity, shown] of Object.entries(amounts)) {
+    [0.5, 1, 2].forEach((factor, i) => {
+      const word = ['½', '1'].includes(shown[i]) ? one : many;
+      // The step may have been written either way; "bay leaf" is only found as written.
+      for (const written of name === 'bay leaf' ? [one] : [one, many]) {
+        assert.equal(said(Number(quantity), name, `Add the ${written} and stir.`, factor), `Add ${shown[i]} ${word} and stir.`, `${quantity} ${name} x ${factor}`);
+      }
+    });
+  }
+});
+
+test('only the counted word changes', () => {
+  assert.equal(said(2, 'egg', 'Whisk the beaten egg, then pour.'), 'Whisk 2 beaten eggs, then pour.');
+  assert.equal(said(3, 'egg', 'Crack the egg into a bowl.', 0.5), 'Crack 1½ eggs into a bowl.');
+  // The ingredient's word here belongs to another thing.
+  assert.equal(said(2, 'egg', 'Brush with the egg wash.'), 'Brush with 2 egg wash.');
+  assert.equal(said(2, 'onion', 'Fry the onion rings.'), 'Fry 2 onion rings.');
+  // A part of the whole keeps its sentence.
+  assert.equal(said(2, 'egg', 'Add half the egg.'), 'Add half the egg (2).');
+  // A measured ingredient is not counted.
+  assert.equal(said(2, 'egg white', 'Fold in the egg white.', 1, 'cup'), 'Fold in 2 cups egg white.');
+  assert.equal(said(1, 'asparagus', 'Trim the asparagus.', 0.5), 'Trim ½ asparagus.');
+});
