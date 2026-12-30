@@ -73,9 +73,8 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
     subscribe: listener => {
       const watch = arrivals();
       const stopWaiting = onReturned(watch.restart);
-      const list = freshList(db, from, thrown => report('shopping-sync', thrown));
       const stop = onSnapshot(
-        list.query,
+        freshList(db, from),
         { includeMetadataChanges: true },
         snapshot => {
           const items = snapshot.docs.map(stored => stored.data()).filter(isShoppingItem);
@@ -90,7 +89,6 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       return () => {
         stopWaiting();
         stop();
-        list.release();
       };
     },
     add: item => told('add', item.id, () => setDoc(at(item.id), item), item),

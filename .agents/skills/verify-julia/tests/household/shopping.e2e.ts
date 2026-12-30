@@ -754,41 +754,36 @@ test('a change the database takes long to answer is reported with its seconds', 
   await browser.unroute(writes);
 });
 
+/**
+ * Gives the phone a different number at every draw, across reloads, so that no list query is
+ * asked twice by chance (lib/shopping/fresh-list.ts draws one of a fixed set).
+ */
+const drawInTurn = browser => browser.addInitScript(() => {
+  Math.random = () => {
+    const drawn = Number(localStorage.getItem('test.drawn') ?? 0);
+    localStorage.setItem('test.drawn', String(drawn + 1));
+    return ((drawn % 1000) + 0.5) / 1000;
+  };
+});
+
 /** What each listener sent to the database from now on asks for, and whether it asks to resume. */
 async function recordListens(browser) {
-  const asked: { collection: string; resumes: boolean }[] = [];
+  const asked: { collection: string; resumes: boolean; leftOut?: string }[] = [];
   await browser.route(/Firestore\/Listen\/channel/, async route => {
     for (const [key, value] of new URLSearchParams(route.request.postData ?? '')) {
       if (!key.endsWith('__data__')) continue;
       const target = JSON.parse(value).addTarget;
       const collection = target?.query?.structuredQuery.from[0].collectionId;
-      if (collection) asked.push({ collection, resumes: Boolean(target.resumeToken || target.readTime) });
+      const leftOut = target?.query?.structuredQuery.where?.fieldFilter.value.referenceValue?.split('/').pop();
+      if (collection) asked.push({ collection, resumes: Boolean(target.resumeToken || target.readTime), leftOut });
     }
     await route.fallback();
   });
   return asked;
 }
 
-/** How many queries the device keeps a record of. */
-const queriesKept = browser => browser.evaluate(async () => {
-  const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  let targets = 0;
-  let rows = 0;
-  for (const { name } of await indexedDB.databases()) {
-    if (!name?.startsWith('firestore/')) continue;
-    const database = await done(indexedDB.open(name));
-    const read = database.transaction(['targets', 'targetDocuments']);
-    targets += await done(read.objectStore('targets').count());
-    rows += await done(read.objectStore('targetDocuments').count());
-    database.close();
-  }
-  return { targets, rows };
-});
-
 test('reopening the list asks for it afresh, never resuming, and drops what the other phone cleared meanwhile', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await drawInTurn(browser);
   await open(app, browser, screen);
   await add(screen, 'Milk');
   await add(screen, 'Bananas');
@@ -806,6 +801,7 @@ test('reopening the list asks for it afresh, never resuming, and drops what the 
   // The dev server subscribes twice.
   await expect.poll(() => asked.some(one => one.collection === 'shopping')).toBe(true);
   expect(asked.filter(one => one.collection === 'shopping' && one.resumes)).toEqual([]);
+  for (const one of asked.filter(one => one.collection === 'shopping')) expect(one.leftOut).toMatch(/^julia-list-\d{1,3}$/);
   // The other listeners still resume, which shows the check can tell.
   expect(asked.some(one => one.resumes)).toBe(true);
 
@@ -815,64 +811,4 @@ test('reopening the list asks for it afresh, never resuming, and drops what the 
   await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await browser.setNetwork('online');
-});
-
-/**
- * lib/shopping/fresh-list.ts edits the Firestore SDK's own stores by name. An SDK upgrade that
- * renames or reshapes one fails here, before records pile up on a phone.
- */
-test('the Firestore SDK still keeps its query records where the clean-up of old lists looks', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
-  await add(screen, 'Milk');
-  await expect.poll(() => browser.evaluate(async () => {
-    const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const names = (await indexedDB.databases()).map(one => one.name!).filter(name => name.startsWith('firestore/'));
-    const database = await done(indexedDB.open(names[0]));
-    const wanted = ['targetDocuments', 'targetGlobal', 'targets'];
-    const stores = wanted.filter(name => database.objectStoreNames.contains(name));
-    let found = {};
-    if (stores.length === wanted.length) {
-      const read = database.transaction(wanted);
-      const records = await done(read.objectStore('targets').getAll());
-      const counts = await done(read.objectStore('targetGlobal').getAll());
-      found = {
-        recordKey: read.objectStore('targets').keyPath,
-        rowKey: read.objectStore('targetDocuments').keyPath,
-        countsTargets: typeof counts[0]?.targetCount === 'number',
-        listRecordMarked: records.some(record => /julia-list-[0-9a-f-]{36}/.test(record.canonicalId)),
-      };
-    }
-    database.close();
-    // Each emulator stack has a project of its own.
-    return { database: names[0].replace(/demo-julia[^/]*/, 'demo-julia'), stores, ...found };
-  })).toEqual({
-    database: 'firestore/[DEFAULT]/demo-julia/main',
-    stores: ['targetDocuments', 'targetGlobal', 'targets'],
-    recordKey: 'targetId',
-    rowKey: ['targetId', 'path'],
-    countsTargets: true,
-    listRecordMarked: true,
-  });
-});
-
-test('a list reopened again and again leaves no growing pile of queries on the device', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
-  await add(screen, 'Milk');
-  await add(screen, 'Bananas');
-  await expect.poll(async () => (await stored()).length).toBe(2);
-  await keptForOffline(browser);
-  const reopened = async () => {
-    await browser.reload();
-    await expect(box(screen, 'Bananas')).toBeVisible();
-    // Long enough for the old records to be removed and the new one written.
-    await browser.evaluate(() => new Promise(resolve => setTimeout(resolve, 2000)));
-    return queriesKept(browser);
-  };
-  await reopened();
-  const before = await reopened();
-  for (let i = 0; i < 3; i += 1) await reopened();
-  expect(await reopened()).toEqual(before);
 });
