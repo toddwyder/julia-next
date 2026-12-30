@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { commandRefusal, googleRefusal, operationRefusal, Refusal, safeMessage } from './safe-error.ts';
+import { commandRefusal, googleRefusal, operationRefusal, Refusal, safeMessage, signedIn } from './safe-error.ts';
 
 // Dummy values, each shaped like a kind of secret the test site's scripts hold.
 const SECRETS = ['AIzaSyDUMMY-key-0123456789', 'ya29.DUMMY-access-token', 'DUMMY-password-hunter2', 'DUMMYHOOK'];
@@ -29,11 +29,21 @@ test('a refusal keeps the operation and the status, and none of what came with t
   clean(safeMessage(new Refusal('worded here')));
 });
 
+test('a refused sign-in says its status and nothing Firebase sent', () => {
+  const echoed = { error: { message: `INVALID_PASSWORD ${SAID}` } };
+  assert.throws(() => signedIn(400, echoed), thrown => {
+    assert.equal(safeMessage(thrown), 'the test account could not sign in (status 400); run: pnpm smoke --setup');
+    clean(`${(thrown as Error).message} ${(thrown as Error).stack}`);
+    return true;
+  });
+  assert.deepEqual(signedIn(200, { idToken: 'x' }), { idToken: 'x' });
+});
+
 test('the scripts that hold keys print a failure only through safeMessage', () => {
-  for (const name of ['setup-test-vercel.ts', 'provision-test-site.ts', 'publish-test-site.ts']) {
+  for (const name of ['setup-test-vercel.ts', 'provision-test-site.ts', 'publish-test-site.ts', 'smoke.ts']) {
     const source = readFileSync(join(import.meta.dirname, name), 'utf8');
-    const raw = source.split('\n').filter(line => /console\.\w+\(.*(\.message|\.stderr|\.stdout|\.stack|\(thrown as)/.test(line));
+    const raw = source.split('\n').filter(line => /console\.\w+\(.*(\.message|\.stderr|\.stdout|\.stack|\((thrown|error) as)/.test(line));
     assert.deepEqual(raw, [], name);
-    assert.match(source, /console\.error\(safeMessage\(thrown\)\)/, name);
+    assert.match(source, /safeMessage\((thrown|error)\)/, name);
   }
 });
