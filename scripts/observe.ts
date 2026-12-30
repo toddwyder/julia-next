@@ -10,7 +10,7 @@
 // The listing ends with the day's Firestore document reads against the free 50,000 and when they
 // start again (scripts/firestore-usage.ts); with --site test, the test site's project.
 //
-// It reads its own tokens from 1Password. It ends 2 when it could not read what was asked for,
+// It reads its tokens from ~/.config/julia-agents/keys.json, or else 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
