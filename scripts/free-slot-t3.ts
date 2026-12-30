@@ -75,7 +75,7 @@ export function openT3(file: string) {
       for (const row of rows) {
         const thread = text(row.child_thread_id);
         const finished = millis(row.completed_at);
-        if (row.status === 'running' || (finished >= since && liveRun(thread))) tasks.push(task(row));
+        if (row.status === 'running' || liveRun(thread)) tasks.push(task(row));
         if (row.status === 'running' || !isBuilder({ driver: text(row.driver), title: text(row.child_title) })) continue;
         if (!COORDINATOR.test(text(row.parent_title))) continue;
         lastFinish = Math.max(lastFinish, finished);
