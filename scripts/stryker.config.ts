@@ -13,8 +13,8 @@ const AREAS: Record<string, Area> = {
     mutate: ['lib/scale.ts', 'lib/units.ts', 'lib/word-amount.ts', 'lib/step-count-words.ts', 'lib/scaled-recipe.ts',
       'lib/step-amounts.js', 'lib/ingredient-weights.ts', 'lib/recipe-reading/pluralize.js'],
     tests: ['lib/scale.test.ts', 'lib/units.test.ts', 'lib/word-amount.test.ts', 'lib/step-count-words.test.ts',
-      'lib/step-amounts.test.mjs', 'lib/ingredient-weights.test.ts', 'lib/recipe-display.test.mjs',
-      'lib/recipe-reading/pluralize.test.mjs', 'lib/shopping/from-recipe.test.ts', 'lib/shopping/list.test.ts',
+      'lib/step-amounts.test.ts', 'lib/ingredient-weights.test.ts', 'lib/recipe-display.test.mjs',
+      'lib/recipe-reading/pluralize.test.ts', 'lib/shopping/from-recipe.test.ts', 'lib/shopping/list.test.ts',
       '.agents/skills/verify-julia/tests/decisions/{units,servings,onions}.test.ts'],
   },
 };

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { Reading } from './recipe-reading/shape.js';
-import { scaledCookStep } from './scaled-recipe.ts';
+import { scaledCookStep, scaledReading } from './scaled-recipe.ts';
 
 // What cook mode prints for one step: the amounts in the words, as recipe-view.tsx draws them.
 function said(quantity: number, name: string, instruction: string, factor = 1, unit: string | null = null): string {
@@ -53,4 +53,51 @@ test('only the counted word changes', () => {
   // A measured ingredient is not counted.
   assert.equal(said(2, 'egg white', 'Fold in the egg white.', 1, 'cup'), 'Fold in 2 cups egg white.');
   assert.equal(said(1, 'asparagus', 'Trim the asparagus.', 0.5), 'Trim ½ asparagus.');
+});
+
+test('words that only look like plurals or other names', () => {
+  assert.equal(said(1, 'mushroom', 'Slice the mushroom.', 2), 'Slice 2 mushrooms.');
+  assert.equal(said(1, 'biscuit', 'Crumble the biscuit.', 2), 'Crumble 2 biscuits.');
+  assert.equal(said(2, 'brownie', 'Top the brownies.', 0.5), 'Top 1 brownie.');
+  assert.equal(said(1, 'egg', 'Beat the Egg.', 2), 'Beat 2 Eggs.');
+  assert.equal(said(1, 'egg', 'Brush with the egg-wash', 2), 'Brush with 2 egg-wash');
+  assert.equal(said(1, 'egg', 'Brush with the egg-wash.', 2), 'Brush with 2 egg-wash.');
+});
+
+test('a read recipe at another size agrees its rows and keeps what has no number', () => {
+  const reading: Reading = {
+    version: 1,
+    ingredients: [
+      { id: 'a', line: 0, quantity: 1, unit: null, name: 'egg', notes: null },
+      { id: 'b', line: 1, quantity: null, unit: null, name: 'salt', notes: 'to taste' },
+      { id: 'c', line: 2, quantity: 1, unit: 'cup', name: 'flour', notes: 'plus ⅛ cup for dusting' },
+      { id: 'd', line: 3, quantity: 1, unit: 'clove', name: 'garlic', notes: null },
+      { id: 'h', line: 4, quantity: null, unit: null, name: 'For the glaze:', notes: 'heading' },
+    ],
+    steps: [{ line: 0, uses: [{ ingredientId: 'a', share: 1 }, { ingredientId: 'c', share: null }] }],
+  };
+  const text = '1 egg\nsalt to taste\n1 cup flour\n1 clove garlic (5 g)\nFor the glaze:';
+  const { ingredients, steps } = scaledReading(reading, 2, 'metric', text);
+  assert.deepEqual([ingredients[0].name, ingredients[1].notes, ingredients[3].amount], ['eggs', 'to taste', '2 cloves']);
+  assert.equal(steps.get('written-0')![1].amount, '');
+  assert.deepEqual([ingredients[4].name, ingredients[4].heading], ['For the glaze:', true]);
+  const written = scaledReading(reading, 1);
+  assert.equal(written.steps.get('written-0')![0].amount, '1');
+  assert.equal(written.ingredients[2].notes, 'plus 2 tablespoons for dusting');
+});
+
+test('cook mode gives each ingredient its own amount, and keeps a written recipe\'s in imperial', () => {
+  const reading: Reading = {
+    version: 1,
+    ingredients: [
+      { id: 'a', line: 0, quantity: 1, unit: 'cup', name: 'flour', notes: '120 g' },
+      { id: 'b', line: 1, quantity: 1, unit: 'cup', name: 'water', notes: null },
+    ],
+    steps: [{ line: 0, uses: [{ ingredientId: 'a', share: 1 }, { ingredientId: 'b', share: 1 }] }],
+  };
+  const instruction = 'Mix the water and flour.';
+  const amounts = (content: { ingredients: string; steps: string; reading?: Reading }, system: 'metric' | 'imperial') =>
+    scaledCookStep(content, { id: 'written-0', instruction }, 1, system).pieces.flatMap(piece => piece.amount ?? []);
+  assert.deepEqual(amounts({ ingredients: '1 cup flour\n1 cup water', steps: instruction, reading }, 'metric'), ['about 235 g', '120 g']);
+  assert.deepEqual(amounts({ ingredients: '1 cup flour\n1 cup water', steps: instruction }, 'imperial'), ['1 cup', '1 cup']);
 });
