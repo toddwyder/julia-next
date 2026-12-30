@@ -17,6 +17,11 @@ const AREAS: Record<string, Area> = {
       'lib/recipe-reading/pluralize.test.ts', 'lib/shopping/from-recipe.test.ts', 'lib/shopping/list.test.ts',
       '.agents/skills/verify-julia/tests/decisions/{units,servings,onions}.test.ts'],
   },
+  shopping: {
+    mutate: ['lib/shopping/*.ts', '!lib/shopping/*.test.ts'],
+    tests: ['lib/shopping/*.test.ts', 'lib/ingredient-weights.test.ts',
+      '.agents/skills/verify-julia/tests/decisions/eighth-cup.test.ts'],
+  },
 };
 
 const area = AREAS[process.env.AREA ?? ''];

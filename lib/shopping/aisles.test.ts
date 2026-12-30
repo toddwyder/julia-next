@@ -26,6 +26,7 @@ const EXPECTED: [string, string][] = [
   ['crisps', 'snacks'], ['milk chocolate', 'snacks'], ['peanut butter cookies', 'snacks'],
   ['toilet paper', 'household'], ['dish soap', 'household'], ['toothpaste', 'household'], ['cat food', 'household'],
   ['birthday candles', 'household'], ['gizmo', 'misc'], ['', 'misc'], ['pineapple', 'produce'], ['buttermilk', 'dairy'], ['licorice', 'snacks'],
+  ['peppers', 'produce'], ['red peppers', 'produce'], ['bay leaves', 'baking'], ['tinned peaches', 'canned'],
 ];
 
 test('the built-in word list picks the aisle', () => {
