@@ -1,22 +1,24 @@
 // Makes the test site's Vercel project (JUL-511), connects the repository to it and publishes the
-// `julia-test` branch by a deploy hook, in one run after one login that the account's owner approves
-// in a browser. No key passes through anybody. The login sees the whole account, the real Julia
-// too, so it does not stay: it is logged out when the run succeeds, and otherwise by a cleanup that
-// runs 110 minutes after the login is asked for, or as soon as the server starts again. Until then
-// it is there only to fix this script and run it again.
+// `julia-test` branch by a deploy hook, in one sitting after one login that the account's owner
+// approves in a browser. No key passes through anybody. The login sees the whole account, the real
+// Julia too, so it does not stay. scripts/test-site-login.ts is the one operation that ends it, and
+// the times below all count from the sitting's one start: the login has 15 minutes, setup stops
+// writing at 85, a cleanup that could not finish is tried again from 90, and at 110 the login is
+// deleted. A restart empties it, and the next start reports anything still owed.
 //
-//   node scripts/setup-test-vercel.ts --login     arm the cleanup, then log in (prints the link; 15 minutes)
-//   node scripts/setup-test-vercel.ts             set up, publish, check, log out
-//   node scripts/setup-test-vercel.ts --logout    give up: disconnect the repository and log out
+//   node scripts/setup-test-vercel.ts --login         arm the cleanup, then log in (prints the link)
+//   node scripts/setup-test-vercel.ts                 set up, publish, check, log out
+//   node scripts/setup-test-vercel.ts --logout        give up: disconnect the repository if owed, log out
+//   node scripts/setup-test-vercel.ts --disconnected  after disconnecting it on vercel.com by hand
 //
 // The `julia-test` branch has to be on GitHub already, and a run adds an empty commit to it, to show
-// that a plain push deploys nothing. If any step after connecting the repository fails, or the
-// logout at the end cannot be confirmed, the repository is disconnected at once, so that pushes to other branches cannot use up
-// Vercel's 100 deployments a day. A rerun updates what is there. Later publishing is
-// scripts/publish-test-site.ts, which needs no login. Exit 0: done. 1: a step failed, and
-// `pnpm observe` shows it as stage=test-site-setup.
-import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+// that a plain push deploys nothing. A setup that fails ends the sitting: it disconnects the
+// repository and logs out. A disconnect that fails keeps the login until it can be tried again.
+// A rerun updates what is there. Later publishing is scripts/publish-test-site.ts, which needs no
+// login. `pnpm vercel-cap` afterwards shows that both projects are counted. Exit 0: done. 1: a step
+// failed, and `pnpm observe` shows it as stage=test-site-setup or test-site-cleanup.
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -25,11 +27,14 @@ import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { accessToken } from './firebase-session.mjs';
 import { PROJECT as REAL } from './live-check-plan.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
+import { servesDirectly } from './fixed-address.ts';
 import { onePassword } from './observe-read.ts';
 import { aiKeyValue } from './provision-test-site.ts';
 import { ensureAuthorisedDomain } from './provision-firebase.mjs';
 import { callHook, HOOK_FILE, reportFailure } from './publish-test-site.ts';
 import { commandRefusal, Refusal, safeMessage } from './safe-error.ts';
+import { armCleanup, cleanup, command, forget, readSession, saveSession } from './test-site-login.ts';
+import type { Session } from './test-site-login.ts';
 
 export const TEST_PROJECT = 'julia-next-test';
 const BRANCH = 'julia-test';
@@ -37,8 +42,25 @@ const REPOSITORY = 'https://github.com/toddwyder/julia-next.git';
 // Google's free allowance for the current Flash model in the test project: 20 requests a day.
 const READS_PER_DAY = '20';
 const ROOT = join(import.meta.dirname, '..');
-export const LOGIN_FOLDER = join(homedir(), '.local/state/julia-secrets/vercel-test-site');
-const UNIT = 'julia-test-vercel-logout';
+const STATE = join(homedir(), '.local/state/julia-secrets');
+const RECORD = join(STATE, 'test-site-session.json');
+// The exact address the owner is given, kept so that a rerun cannot move to another one.
+const ADDRESS_FILE = join(STATE, 'test-site-address');
+const MINUTE = 60_000;
+
+/** A new sitting's record, with every time counted from now. */
+export function newSitting(vercelPath: string, now = Date.now()): Session {
+  const runtime = process.env.XDG_RUNTIME_DIR ?? `/run/user/${userInfo().uid}`;
+  return {
+    name: 'julia-test-vercel', vercel: vercelPath, project: TEST_PROJECT, teamId: REAL.teamId,
+    folder: join(runtime, 'julia-test-vercel-login'), record: RECORD, script: join(STATE, 'test-site-cleanup.mts'),
+    units: join(homedir(), '.config/systemd/user'), hookFile: HOOK_FILE,
+    loginBy: now + 15 * MINUTE, setupBy: now + 85 * MINUTE, cleanupBy: now + 110 * MINUTE,
+    retries: [90, 95, 100, 104].map(minutes => now + minutes * MINUTE),
+    limit: 30, grace: 5, disconnectDue: false, closing: false, unresolved: false,
+    axiom: { dataset: AXIOM_DATASET },
+  };
+}
 
 type Variable = { key: string; value: string; secret?: boolean };
 type Project = {
@@ -55,17 +77,22 @@ export function environment(variables: Variable[]) {
   return variables.map(({ key, value, secret }) => ({ key, value, type: secret ? 'sensitive' : 'plain', target: ['production'] }));
 }
 
-/** Runs the Vercel CLI on the kept login and on nothing else. A secret goes in `input`, never in `args`. */
-export function vercel(args: string[], input?: string): string {
-  const env = { ...process.env };
-  delete env.VERCEL_TOKEN;
-  try {
-    return execFileSync('vercel', [...args, '--global-config', LOGIN_FOLDER, '--non-interactive'], {
-      input, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 20_000_000, stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  } catch (thrown) {
-    throw commandRefusal('vercel', args, thrown);
-  }
+/** The sitting's record, if setup may still write with it. */
+function open(record = RECORD): Session {
+  const session = readSession(record);
+  if (!session || session.closing || !existsSync(session.folder)) throw new Refusal('there is no login to set up with: node scripts/setup-test-vercel.ts --login');
+  if (Date.now() >= session.setupBy) throw new Refusal('this sitting is too old to set anything up: node scripts/setup-test-vercel.ts --logout');
+  return session;
+}
+
+/** Runs the Vercel CLI for setup. A secret goes in `input`, never in `args`. */
+export function vercel(args: string[], input?: string, record = RECORD): string {
+  const session = open(record);
+  const seconds = Math.max(1, Math.min(60, Math.floor((session.setupBy - Date.now()) / 1000)));
+  const done = command(session, args, { seconds, input });
+  // Neither the arguments' values nor the CLI's words: only the command and the numbers.
+  if (done.status !== 0) throw commandRefusal('vercel', args, done);
+  return done.stdout;
 }
 const succeeds = (args: string[]) => {
   try {
@@ -77,139 +104,46 @@ const succeeds = (args: string[]) => {
 };
 const inTeam = ['--scope', REAL.teamId];
 
-const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
-/** Matches any command still working on that login folder, for `pkill -f`. */
-const usingFolder = (folder: string, command = '') => `${command}--global-config ${folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`;
-
-export type Cleanup = { vercelPath: string; folder: string; units: string; unit: string; script: string; limit?: string };
-const CLEANUP = (vercelPath: string): Cleanup => ({
-  vercelPath, folder: LOGIN_FOLDER, unit: UNIT, units: join(homedir(), '.config/systemd/user'),
-  script: join(dirname(LOGIN_FOLDER), 'vercel-test-site-cleanup.sh'),
-});
-
-/**
- * What the cleanup runs: stop anything using the login, disconnect, log out, delete. Each command is
- * cut off, so a stalled one cannot keep the login. It is a shell file of its own so that it does not
- * depend on this checkout still being there, and it removes itself and its units when it is done.
- */
-export function cleanupScript({ vercelPath, folder, units, unit, script, limit = '60s' }: Cleanup): string {
-  const bounded = (args: string) => `timeout -k 5s ${limit} ${quoted(vercelPath)} ${args} --non-interactive --global-config ${quoted(folder)}`;
-  const stop = `pkill -KILL -f -- ${quoted(usingFolder(folder))}`;
-  return [
-    '#!/bin/sh',
-    `PATH=${quoted(process.env.PATH ?? '')}; export PATH`,
-    stop,
-    bounded(`git disconnect --project ${TEST_PROJECT} --scope ${REAL.teamId} --yes`),
-    bounded('logout'),
-    stop,
-    `rm -rf -- ${quoted(folder)}`,
-    `systemctl --user stop ${unit}.timer`,
-    `systemctl --user disable ${unit}.service`,
-    `rm -f -- ${quoted(join(units, `${unit}.service`))} ${quoted(join(units, `${unit}.timer`))} ${quoted(script)}`,
-    'systemctl --user daemon-reload',
-    'exit 0',
-    '',
-  ].join('\n');
-}
-
-/**
- * Arms the cleanup before there is anything to clean: a timer for `after`, and a service that the
- * server's next start runs at once, since a timer's wait does not live through a restart.
- */
-export function armCleanup(cleanup: Cleanup, after = '110min'): void {
-  const { units, unit, script } = cleanup;
-  mkdirSync(units, { recursive: true });
-  mkdirSync(dirname(script), { recursive: true, mode: 0o700 });
-  writeFileSync(script, cleanupScript(cleanup), { mode: 0o700 });
-  writeFileSync(join(units, `${unit}.service`), [
-    '[Unit]', 'Description=Logs out the test site\'s Vercel login (JUL-511)',
-    '[Service]', 'Type=oneshot', `ExecStart=/bin/sh "${script}"`,
-    '[Install]', 'WantedBy=default.target', '',
-  ].join('\n'));
-  writeFileSync(join(units, `${unit}.timer`), [
-    '[Unit]', 'Description=Logs out the test site\'s Vercel login in time (JUL-511)',
-    '[Timer]', `OnActiveSec=${after}`, 'AccuracySec=1s', '',
-  ].join('\n'));
-  for (const args of [['daemon-reload'], ['enable', `${unit}.service`], ['restart', `${unit}.timer`]]) {
-    execFileSync('systemctl', ['--user', ...args], { stdio: 'pipe' });
-  }
-  if (!cleanupArmed(unit)) throw new Refusal('the cleanup is not armed, so nobody was asked to log in');
-}
-
-const systemctl = (...args: string[]) => spawnSync('systemctl', ['--user', ...args], { stdio: 'ignore' }).status === 0;
-/** Both halves: the timer for the deadline, and the service for a restart. */
-const cleanupArmed = (unit = UNIT) => systemctl('is-active', '--quiet', `${unit}.timer`) && systemctl('is-enabled', '--quiet', `${unit}.service`);
-
-function disarmCleanup(): void {
-  const { units, unit, script } = CLEANUP('');
-  systemctl('stop', `${unit}.timer`);
-  systemctl('disable', `${unit}.service`);
-  for (const file of [join(units, `${unit}.service`), join(units, `${unit}.timer`), script]) rmSync(file, { force: true });
-  systemctl('daemon-reload');
-}
-
-function login(): void {
-  // An earlier login is ended first, so that a new deadline never keeps an old one longer.
-  if (existsSync(LOGIN_FOLDER)) logout();
+async function login(): Promise<void> {
+  const kept = readSession(RECORD);
+  if (kept?.unresolved || kept?.disconnectDue) throw new Refusal(`an earlier sitting still owes a disconnect of ${TEST_PROJECT}: run --logout, or disconnect it on vercel.com and run --disconnected`);
+  // A retry keeps the sitting's first start, so it never lasts longer.
+  if (kept && Date.now() >= kept.loginBy) throw new Refusal('this sitting\'s 15 minutes to log in are over: node scripts/setup-test-vercel.ts --logout');
   // Without this the server would not start the cleanup after a restart until somebody signed in.
   const linger = execFileSync('loginctl', ['show-user', userInfo().username, '--property=Linger'], { encoding: 'utf8' });
   if (linger.trim() !== 'Linger=yes') throw new Refusal('this user\'s services do not start at boot (loginctl enable-linger), so nobody was asked to log in');
-  const vercelPath = execFileSync('which', ['vercel'], { encoding: 'utf8' }).trim();
-  armCleanup(CLEANUP(vercelPath));
-  mkdirSync(LOGIN_FOLDER, { recursive: true, mode: 0o700 });
-  console.log('the cleanup is armed: 110 minutes from now, or at the next server start');
-  const env = { ...process.env };
-  delete env.VERCEL_TOKEN;
-  // Cut off long before the cleanup is due, the whole process group, so no login is written after it.
-  const done = spawnSync('timeout', ['-k', '10s', '15m', 'vercel', 'login', '--global-config', LOGIN_FOLDER], { stdio: ['ignore', 'inherit', 'inherit'], env });
-  if (!cleanupArmed()) {
-    logout();
-    throw new Refusal('the cleanup ran while the login was open, so the login was ended');
-  }
-  if (done.status !== 0) throw new Refusal('the login did not finish');
-}
-
-let disconnected = false;
-/** Takes the repository off the test project, so that no push can use up deployments. */
-function disconnect(): void {
-  if (disconnected) return;
-  disconnected = succeeds(['git', 'disconnect', '--project', TEST_PROJECT, ...inTeam, '--yes']);
-  console.log(disconnected
-    ? 'the repository is disconnected from the test project'
-    : `COULD NOT DISCONNECT THE REPOSITORY: disconnect it from ${TEST_PROJECT} on vercel.com`);
-}
-
-/** Logs out, checks that the CLI no longer knows anybody there, and deletes the folder. */
-export function logout(): void {
-  spawnSync('pkill', ['-KILL', '-f', '--', usingFolder(LOGIN_FOLDER, 'login ')]);
-  const gone = succeeds(['logout']) && !succeeds(['whoami']);
-  // Unconfirmed is a failed setup: disconnect while there may still be a login that can.
-  if (!gone) disconnect();
-  rmSync(LOGIN_FOLDER, { recursive: true, force: true });
-  disarmCleanup();
-  if (!gone) throw new Refusal(`the login folder is deleted, but the logout could not be confirmed: end the session at vercel.com/account/tokens`);
-  console.log('logged out: `vercel whoami` fails there, and the login folder is deleted');
+  const session = kept ?? newSitting(execFileSync('which', ['vercel'], { encoding: 'utf8' }).trim());
+  session.closing = false;
+  if (!armCleanup(session)) throw new Refusal('the cleanup is not armed, so nobody was asked to log in');
+  mkdirSync(session.folder, { recursive: true, mode: 0o700 });
+  console.log('the cleanup is armed; approve the link within 15 minutes');
+  // Cut off with its children inside the 15 minutes, the grace included.
+  const seconds = Math.max(1, Math.floor((session.loginBy - Date.now()) / 1000) - session.grace - 5);
+  if (command(session, ['login'], { seconds, show: true }).status !== 0) throw new Refusal('the login did not finish');
 }
 
 /**
- * Connects the repository and runs everything that needs it connected. Whatever fails from here
- * on, the logout at the end included, the repository is disconnected again.
+ * Connects the repository and runs what needs it connected. The record owes a disconnect from before
+ * the connect is asked for until the work is accepted, and then the sitting ends, however it went.
  */
-export async function whileConnected(work: () => Promise<void>): Promise<void> {
-  disconnected = false;
-  const interrupted = () => { disconnect(); process.exit(1); };
+export async function whileConnected(work: () => Promise<void>, record = RECORD): Promise<void> {
+  const owe = (due: boolean) => saveSession({ ...open(record), disconnectDue: due });
+  const interrupted = () => { void cleanup(record).finally(() => process.exit(1)); };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   for (const signal of signals) process.once(signal, interrupted);
   try {
-    vercel(['git', 'connect', REPOSITORY, '--project', TEST_PROJECT, ...inTeam, '--yes']);
+    owe(true);
+    vercel(['git', 'connect', REPOSITORY, '--project', TEST_PROJECT, ...inTeam, '--yes'], undefined, record);
     await work();
+    owe(false);
   } catch (thrown) {
-    disconnect();
-    rmSync(HOOK_FILE, { force: true });
+    await cleanup(record);
     throw thrown;
   } finally {
     for (const signal of signals) process.removeListener(signal, interrupted);
   }
+  if (await cleanup(record) !== 'done') throw new Refusal('setup was accepted, but the login could not be ended: see pnpm observe');
+  console.log('logged out, and the login is deleted');
 }
 
 const call = <Answer>(method: string, path: string, body?: unknown): Answer => JSON.parse(vercel(
@@ -229,24 +163,6 @@ const read = (id: string) => call<Project>('GET', `/v9/projects/${id}`);
 const deployments = (id: string) => call<{ deployments: Deployment[] }>('GET', `/v6/deployments?projectId=${id}&limit=20`).deployments;
 const git = (...args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-/** Pushes a new commit to a preview branch: the test project must build nothing, the real one must. */
-async function probe(id: string) {
-  const branch = `preview/jul-511-probe-${Date.now()}`;
-  // A commit of its own: a commit already on GitHub builds nothing, which would prove nothing.
-  const commit = git('commit-tree', `origin/${BRANCH}^{tree}`, '-p', `origin/${BRANCH}`, '-m', 'probe');
-  git('push', 'origin', `${commit}:refs/heads/${branch}`);
-  try {
-    await wait(90_000);
-    const made = (project: string) => deployments(project).filter(one => one.meta?.githubCommitRef === branch).length;
-    const [test, real] = [made(id), made(REAL.id)];
-    console.log(`a push to a preview branch made ${test} deployment(s) in ${TEST_PROJECT} and ${real} in ${REAL.name}`);
-    // The real Julia building it shows that the push was one Vercel acts on.
-    if (test !== 0 || real === 0) throw new Refusal('a preview push is not shown to leave the test project alone');
-  } finally {
-    git('push', 'origin', '--delete', branch);
-  }
-}
-
 /** The id Vercel marks a hook's deployments with: the last part of the hook's address. */
 export const hookId = (url: string) => new URL(url).pathname.split('/').at(-1)!;
 
@@ -255,15 +171,6 @@ export function hookDeployment(known: Set<string>, listed: Deployment[], id: str
   const made = listed.filter(one => !known.has(one.uid));
   if (made.some(one => one.meta?.deployHookId !== id)) throw new Refusal('a deployment that the deploy hook did not make appeared');
   return made[0];
-}
-
-/** Whether what `/api/health` answered says it is that commit. */
-export function servesCommit(health: string, sha: string): boolean {
-  try {
-    return JSON.parse(health).commit === sha;
-  } catch {
-    return false;
-  }
 }
 
 /** Adds an empty commit to the release line by a plain push, which must deploy nothing. */
@@ -294,18 +201,29 @@ async function publishByHook(id: string, sha: string, url: string) {
   throw new Refusal('the deploy hook made no finished deployment in ten minutes');
 }
 
-/** Waits until the fixed address answers with that commit: it moves a little after the build. */
+/** The one address for the test site, the same on every run. */
+function address(names: string[]): string {
+  const kept = existsSync(ADDRESS_FILE) ? readFileSync(ADDRESS_FILE, 'utf8').trim() : '';
+  const wanted = kept || `${TEST_PROJECT}.vercel.app`;
+  const found = names.find(name => name === wanted) ?? (kept ? undefined : names.find(name => name.endsWith('.vercel.app')));
+  if (!found) throw new Refusal(kept ? `the project no longer has the address ${kept}` : 'the project has no vercel.app address');
+  return found;
+}
+
+/** Waits until the fixed address serves the commit: it moves a little after the build. */
 async function serves(domain: string, sha: string) {
   for (let tries = 0; tries < 12; tries += 1) {
-    const health = await fetch(`https://${domain}/api/health`, { signal: AbortSignal.timeout(30_000) }).catch(() => null);
-    if (health?.ok && servesCommit(await health.text(), sha)) return console.log(`https://${domain}/api/health serves ${sha.slice(0, 8)}`);
+    if (await servesDirectly(`https://${domain}`, sha)) {
+      writeFileSync(ADDRESS_FILE, `${domain}\n`);
+      return console.log(`https://${domain}/api/health serves ${sha.slice(0, 8)}`);
+    }
     await wait(10_000);
   }
   throw new Refusal('the fixed address does not serve the published commit');
 }
 
 async function setUp() {
-  if (!cleanupArmed() || !succeeds(['whoami'])) throw new Refusal('log in first: node scripts/setup-test-vercel.ts --login');
+  if (!succeeds(['whoami'])) throw new Refusal('log in first: node scripts/setup-test-vercel.ts --login');
   // Everything that can fail without Vercel fails before anything is made there.
   git('fetch', '--quiet', 'origin', BRANCH);
   const token = await accessToken();
@@ -335,7 +253,6 @@ async function setUp() {
     if (connected.link?.productionBranch !== BRANCH || connected.previewDeploymentsDisabled !== true) {
       throw new Refusal('Vercel did not keep the production branch or did not turn preview deployments off');
     }
-    await probe(id);
 
     const hook = () => read(id).link?.deployHooks?.find(one => one.ref === BRANCH)?.url;
     if (!hook()) vercel(['deploy-hooks', 'create', BRANCH, '--git-branch', BRANCH, '--project', TEST_PROJECT, ...inTeam]);
@@ -348,22 +265,25 @@ async function setUp() {
     await publishByHook(id, sha, url);
 
     const domains = call<{ domains: { name: string }[] }>('GET', `/v9/projects/${id}/domains`).domains;
-    const domain = domains.find(one => one.name.endsWith('.vercel.app'))?.name;
-    if (!domain) throw new Refusal('the project has no vercel.app address');
+    const domain = address(domains.map(one => one.name));
     console.log(`sign-in from ${domain}: ${await ensureAuthorisedDomain({ id: projectId }, token, domain)}`);
     await serves(domain, sha);
-    // It never reads the login: what counts is the stored token and GitHub's records.
-    console.log(execFileSync('node', [join(ROOT, 'scripts/vercel-cap.ts')], { encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim());
-    logout();
   });
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { login: { type: 'boolean' }, logout: { type: 'boolean' } } });
+  const { values } = parseArgs({ options: { login: { type: 'boolean' }, logout: { type: 'boolean' }, disconnected: { type: 'boolean' } } });
   if (values.login) return login();
+  if (values.disconnected) {
+    const session = readSession(RECORD);
+    if (!session?.unresolved) throw new Refusal('nothing is waiting for a disconnect by hand');
+    return forget(session);
+  }
   if (values.logout) {
-    disconnect();
-    return logout();
+    const outcome = await cleanup(RECORD);
+    console.log(`test site login: ${outcome}`);
+    if (outcome !== 'done') process.exitCode = 1;
+    return;
   }
   await setUp();
 }
@@ -371,7 +291,6 @@ async function main() {
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   main().catch(async thrown => {
     console.error(safeMessage(thrown));
-    if (existsSync(LOGIN_FOLDER)) console.error(`the login is still there to fix this and run it again; the cleanup logs it out (node scripts/setup-test-vercel.ts --logout does it now)`);
     await reportFailure('test-site-setup');
     process.exitCode = 1;
   });
