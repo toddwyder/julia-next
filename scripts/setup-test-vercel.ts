@@ -1,7 +1,7 @@
 // Makes the test site's Vercel project (JUL-511) and publishes it for the first time, in one run
 // after one login that the account's owner approves in a browser. No key passes through anybody.
 //
-//   vercel login --global-config ~/.local/state/julia-vercel-test
+//   vercel login --global-config ~/.local/state/julia-secrets/vercel-test-site
 //   node scripts/setup-test-vercel.ts --ref <commit> --route deploy    publish from this server; keeps the login
 //   node scripts/setup-test-vercel.ts --ref <commit> --route hook      connect the repository, publish by a
 //                                                                      deploy hook, then log out
@@ -88,7 +88,7 @@ async function connectWithHook(id: string) {
   const hooks = call('GET', `/v9/projects/${id}`).link?.deployHooks as { name: string; url: string }[] | undefined;
   const url = hooks?.find(one => one.name === BRANCH)?.url;
   if (!url) throw new Error('the deploy hook was made but its address could not be read');
-  const file = join(LOGIN_FOLDER, '..', 'julia-test-deploy-hook');
+  const file = join(LOGIN_FOLDER, '..', 'test-site-deploy-hook');
   writeFileSync(file, `${url}\n`, { mode: 0o600 });
   chmodSync(file, 0o600);
   const before = deployments(id).length;

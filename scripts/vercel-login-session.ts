@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const LOGIN_FOLDER = join(homedir(), '.local/state/julia-vercel-test');
+export const LOGIN_FOLDER = join(homedir(), '.local/state/julia-secrets/vercel-test-site');
 
 export const loggedIn = () => existsSync(join(LOGIN_FOLDER, 'auth.json'));
 
