@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 
 import { run as checkProof } from './check-proof.ts';
-import { realDeps, run as autoMerge } from './may-auto-merge.ts';
+import { guard, realDeps } from './may-auto-merge.ts';
 import { run as scanForSecrets } from './secret-scan.ts';
 
 // `archive/` branches are kept on purpose as a record of finished or abandoned work.
@@ -89,7 +89,7 @@ export async function main(): Promise<void> {
   if (await checkProof()) process.exitCode = 1;
   if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
     const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
-    if (await autoMerge([String(event.pull_request.number), '--guard'], realDeps)) process.exitCode = 1;
+    if (await guard(event, realDeps)) process.exitCode = 1;
   }
   try {
     const { branches, warnings } = await checkBranchPullRequests();

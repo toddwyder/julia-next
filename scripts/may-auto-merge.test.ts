@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
+import { guard, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
 
 const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const BODY = '## Proof\n### Real action\nRan it.\n### Evidence\n- /tmp/a.png\n### Why this proves it is done\nIt shows it.\n### Not proven\nNothing else.';
@@ -94,12 +94,20 @@ test('a failure to read or to switch off is reported and ends 2, even when the r
   assert.equal(await run(['7', '--revoke'], stuck), 2);
 });
 
-test('--guard fails only an uncleared head with auto-merge on, and leaves a bot alone', async () => {
+const event = (sha: string) => ({ pull_request: { number: 7, head: { sha } } });
+
+test('the guard fails only an uncleared head with auto-merge on, and leaves a bot alone', async () => {
   const unreviewed = { autoMerge: true, comments: [] };
   const on = deps(pull(unreviewed));
-  assert.equal(await run(['7', '--guard'], on), 1);
+  assert.equal(await guard(event(HEAD), on), 1);
   assert.deepEqual(on.calls, []);
-  assert.equal(await run(['7', '--guard'], deps(pull({ ...unreviewed, autoMerge: false }))), 0);
-  assert.equal(await run(['7', '--guard'], deps(pull({ ...unreviewed, bot: true }))), 0);
-  assert.equal(await run(['7', '--guard'], deps(pull({ autoMerge: true }))), 0);
+  assert.equal(await guard(event(HEAD), deps(pull({ ...unreviewed, autoMerge: false }))), 0);
+  assert.equal(await guard(event(HEAD), deps(pull({ ...unreviewed, bot: true }))), 0);
+  assert.equal(await guard(event(HEAD), deps(pull({ autoMerge: true }))), 0);
+});
+
+test('the guard judges the commit its run was started by, when GitHub still answers with the one before', async () => {
+  // The pushed commit is unreviewed; the answer is the head before it, which its review clears.
+  const stale = pull({ autoMerge: true });
+  assert.equal(await guard(event('f'.repeat(40)), deps(stale)), 1);
 });

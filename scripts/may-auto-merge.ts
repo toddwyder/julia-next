@@ -3,9 +3,9 @@
 //   pnpm may-auto-merge 123 --enable    and if so turn auto-merge on for the reviewed commit only
 //   pnpm may-auto-merge 123 --revoke    turn auto-merge off unless the newest review clears this head
 //
-// CI asks the third question on every pull request run (scripts/check-branch-pr.ts): with auto-merge
-// on and a head the newest review does not clear, the required check fails, so GitHub cannot merge
-// it. A bot's pull request is left alone: Renovate merges its own small updates this way.
+// CI asks the third question on every pull request run (scripts/check-branch-pr.ts), about the commit
+// that started the run: with auto-merge on, the required check fails unless GitHub answers with that
+// commit and the newest review clears it, so GitHub cannot merge an unreviewed push. A bot's pull request is left alone: Renovate merges its own small updates this way.
 //
 // It may when the newest "## Proof review" comment has a "Reviewed commit: <sha>" line naming the
 // head and nothing under "### Fixes within the approved sentence", the description's Proof section
@@ -69,7 +69,14 @@ export function mergeProblems(pull: Pull): string[] {
 }
 
 /** Whether auto-merge is on for a head that may not be merged without a person. */
-const unclearedProblems = (pull: Pull) => pull.autoMerge && !pull.bot ? headProblems(pull) : [];
+const unclearedProblems = (pull: Pull, runHead?: string) => {
+  if (!pull.autoMerge || pull.bot) return [];
+  // Just after a push GitHub can still answer with the head before it, and that head's clean review.
+  const stale = runHead && runHead !== pull.headRefOid
+    ? [`This run is for ${runHead.slice(0, 8)}, and GitHub answered with ${pull.headRefOid.slice(0, 8)}.`]
+    : [];
+  return [...stale, ...headProblems(pull)];
+};
 
 export type Deps = {
   pull(number: number): Promise<Pull>;
@@ -80,16 +87,18 @@ export type Deps = {
 };
 
 export async function run(args: string[], deps: Deps): Promise<number> {
-  const [number = '', flag, extra] = args.filter(arg => arg !== '--');
-  if (!/^\d+$/.test(number) || (flag && !['--enable', '--revoke', '--guard'].includes(flag)) || extra) {
-    deps.say('usage: pnpm may-auto-merge <pull request number> [--enable | --revoke | --guard]');
+  const [number = '', flag, runHead, extra] = args.filter(arg => arg !== '--');
+  // `--guard` takes the commit its run was started by, and nothing else takes one.
+  const shaped = flag === '--guard' ? /^[0-9a-f]{40}$/.test(runHead ?? '') : [undefined, '--enable', '--revoke'].includes(flag) && !runHead;
+  if (!/^\d+$/.test(number) || !shaped || extra) {
+    deps.say('usage: pnpm may-auto-merge <pull request number> [--enable | --revoke | --guard <full sha>]');
     return 2;
   }
   let stage: 'auto-merge-read' | 'auto-merge-write' = 'auto-merge-read';
   try {
     const pull = await deps.pull(Number(number));
     if (flag === '--revoke' || flag === '--guard') {
-      const problems = unclearedProblems(pull);
+      const problems = unclearedProblems(pull, runHead);
       if (!problems.length) {
         deps.say(pull.autoMerge ? `Auto-merge stays on at ${pull.headRefOid.slice(0, 8)}.` : 'Auto-merge is off.');
         return 0;
@@ -122,6 +131,10 @@ export async function run(args: string[], deps: Deps): Promise<number> {
     return 2;
   }
 }
+
+/** The guard as CI runs it, from the event that started the run. */
+export const guard = (event: { pull_request: { number: number; head: { sha: string } } }, deps: Deps) =>
+  run([String(event.pull_request.number), '--guard', event.pull_request.head.sha], deps);
 
 async function gh(args: string[]): Promise<string> {
   const { stdout } = await promisify(execFile)('gh', args, { timeout: 60_000, maxBuffer: 32 * 1024 * 1024 })
