@@ -11,11 +11,12 @@ Both counts are on the same ten files (as of commit 65602901), 1,049 changes, in
 
 ## Not proven
 
-- `lib/shopping/household.ts` (131 changes) is not covered by any test the audit runs. Whether the browser tests would
-  catch them was not measured.
+- The counts include `lib/shopping/household.ts` (131 changes), which had no test then. It now has its own area and
+  report, `docs/audits/mutation-household.md`, so its changes are not listed below.
 - The reasons below are grouped; they were not each checked by hand.
 
-Run again from the repository root: `AREA=shopping pnpm mutation-audit`. It takes a few minutes.
+Run again from the repository root: `AREA=shopping pnpm mutation-audit`, which leaves `household.ts` out. It takes a
+few minutes.
 
 ## `lib/shopping/aisle-order.ts` (1)
 
@@ -78,142 +79,6 @@ Run again from the repository root: `AREA=shopping pnpm mutation-audit`. It take
 - 63:41 `''` to `"Stryker was here!"`
 - 64:21 `quantity === null` to `false`
 - 65:51 `''` to `"Stryker was here!"`
-
-## `lib/shopping/household.ts` (131)
-
-### The household's Firestore list: no test this audit runs touches it, since that needs the Firestore emulator. A household member could meet these; this gap is open.
-
-- 13:47 `{ add: 'shopping-add', tick: 'shopping-tick', undo: 'shoppin` to `{}`
-- 13:54 `'shopping-add'` to `""`
-- 13:76 `'shopping-tick'` to `""`
-- 13:99 `'shopping-undo'` to `""`
-- 13:123 `'shopping-clear'` to `""`
-- 14:16 `false` to `true`
-- 20:120 `'shopping'` to `""`
-- 20:132 `{` to `{}`
-- 21:7 `checking || !leftovers(store, uid).length` to `true`
-- 21:7 `checking || !leftovers(store, uid).length` to `false`
-- 21:7 `checking || !leftovers(store, uid).length` to `checking && !leftovers(store, uid).length`
-- 21:19 `!leftovers(store, uid).length` to `leftovers(store, uid).length`
-- 22:14 `true` to `false`
-- 23:7 `{` to `{}`
-- 24:44 `id => getDocFromCache(doc(db, from, id))` to `() => undefined`
-- 24:94 `{` to `{}`
-- 26:7 `setDoc(doc(db, from, item.id), item).catch(() => {});` to `;`
-- 30:44 `[...new Set(changes.map(change => change.id))]` to `[]`
-- 30:68 `change => change.id` to `() => undefined`
-- 30:107 `{` to `{}`
-- 34:5 `forgetChanges(store, changes);` to `;`
-- 35:54 `id => held.get(id) ?? null` to `() => undefined`
-- 35:60 `held.get(id) ?? null` to `held.get(id) && null`
-- 35:105 `{ code: 'not-applied' }` to `{}`
-- 35:113 `'not-applied'` to `""`
-- 36:20 `{` to `{}`
-- 38:9 `(thrown as { code?: string }).code !== 'permission-denied'` to `true`
-- 38:9 `(thrown as { code?: string }).code !== 'permission-denied'` to `false`
-- 38:9 `(thrown as { code?: string }).code !== 'permission-denied'` to `(thrown as { code?: string; }).code === 'permission-denied'`
-- 38:48 `'permission-denied'` to `""`
-- 39:5 `forgetChanges(store, leftovers(store, uid));` to `;`
-- 40:12 `'shopping-sync'` to `""`
-- 41:13 `{` to `{}`
-- 42:16 `false` to `true`
-- 46:104 `'shopping'` to `""`
-- 46:130 `'staples'` to `""`
-- 46:154 `'aisles'` to `""`
-- 46:176 `'aisleOrder'` to `""`
-- 46:206 `{` to `{}`
-- 48:16 `from === 'shopping'` to `true`
-- 48:16 `from === 'shopping'` to `false`
-- 48:16 `from === 'shopping'` to `from !== 'shopping'`
-- 48:25 `'shopping'` to `""`
-- 48:46 `'keepSync'` to `""`
-- 48:58 `'status'` to `""`
-- 49:14 `(id: string) => doc(db, from, id)` to `() => undefined`
-- 51:37 `'household'` to `""`
-- 53:16 `(op: Op, id: string, write: () => Promise<void>, item?: Shop` to `() => undefined`
-- 54:54 `thrown => report(REPORTED[op], thrown)` to `() => undefined`
-- 57:83 `{` to `{}`
-- 58:9 `{` to `{}`
-- 60:22 `{` to `{}`
-- 61:7 `report(action, thrown);` to `;`
-- 65:10 `{` to `{}`
-- 66:13 `true` to `false`
-- 68:16 `listener => onSnapshot(` to `() => undefined`
-- 70:7 `{ includeMetadataChanges: true }` to `{}`
-- 70:33 `true` to `false`
-- 71:7 `snapshot => listener.items(snapshot.docs.map(stored => store` to `() => undefined`
-- 71:34 `snapshot.docs.map(stored => stored.data()).filter(isShopping` to `snapshot.docs.map(stored => stored.data())`
-- 71:52 `stored => stored.data()` to `() => undefined`
-- 72:17 `{` to `{}`
-- 73:16 `'shopping-sync'` to `""`
-- 74:9 `listener.error();` to `;`
-- 77:10 `item => told('add', item.id, () => setDoc(at(item.id), item)` to `() => undefined`
-- 77:23 `'add'` to `""`
-- 77:39 `() => setDoc(at(item.id), item)` to `() => undefined`
-- 78:30 `{` to `{}`
-- 82:11 `!done` to `done`
-- 82:11 `!done` to `true`
-- 82:11 `!done` to `false`
-- 82:30 `'undo'` to `""`
-- 82:47 `() => setDoc(at(item.id), { ...item, done })` to `() => undefined`
-- 82:73 `{ ...item, done }` to `{}`
-- 83:19 `'tick'` to `""`
-- 83:36 `() => updateDoc(at(item.id), { done }).catch(thrown =>` to `() => undefined`
-- 83:65 `{ done }` to `{}`
-- 83:81 `thrown =>` to `() => undefined`
-- 84:41 `async () => (await getDocFromServer(at(item.id))).exists()` to `() => undefined`
-- 86:13 `id => told('clear', id, () => deleteDoc(at(id)).catch(async ` to `() => undefined`
-- 86:24 `'clear'` to `""`
-- 86:37 `() => deleteDoc(at(id)).catch(async thrown => {` to `() => undefined`
-- 86:83 `{` to `{}`
-- 88:11 `(await getDocFromServer(at(id))).data()?.done !== false` to `true`
-- 88:11 `(await getDocFromServer(at(id))).data()?.done !== false` to `false`
-- 88:11 `(await getDocFromServer(at(id))).data()?.done !== false` to `(await getDocFromServer(at(id))).data()?.done === false`
-- 88:11 `(await getDocFromServer(at(id))).data()?.done` to `(await getDocFromServer(at(id))).data().done`
-- 88:61 `false` to `true`
-- 90:23 `listener => onSnapshot(` to `() => undefined`
-- 92:7 `{ includeMetadataChanges: true }` to `{}`
-- 92:33 `true` to `false`
-- 93:7 `snapshot => listener.staples(oldestStapleFirst(snapshot.docs` to `() => undefined`
-- 93:54 `snapshot.docs.map(stored => stored.data()).filter(isStapleRe` to `snapshot.docs.map(stored => stored.data())`
-- 93:72 `stored => stored.data()` to `() => undefined`
-- 94:17 `{` to `{}`
-- 95:16 `'shopping-staples'` to `""`
-- 96:9 `listener.error();` to `;`
-- 99:16 `staple => reported('shopping-staples', () => setDoc(doc(db, ` to `() => undefined`
-- 99:35 `'shopping-staples'` to `""`
-- 99:55 `() => setDoc(doc(db, staplesFrom, staple.id), staple)` to `() => undefined`
-- 100:19 `id => reported('shopping-staples', () => deleteDoc(doc(db, s` to `() => undefined`
-- 100:34 `'shopping-staples'` to `""`
-- 100:54 `() => deleteDoc(doc(db, staplesFrom, id))` to `() => undefined`
-- 101:22 `listener => onSnapshot(` to `() => undefined`
-- 103:7 `snapshot => listener(aisleMemory(snapshot.docs.map(stored =>` to `() => undefined`
-- 103:58 `stored => stored.data()` to `() => undefined`
-- 104:7 `thrown => report('shopping-aisle', thrown)` to `() => undefined`
-- 104:24 `'shopping-aisle'` to `""`
-- 106:32 `{` to `{}`
-- 108:23 `'shopping-aisle'` to `""`
-- 108:41 `() => setDoc(doc(db, aislesFrom, kept.id), kept)` to `() => undefined`
-- 110:26 `listener => onSnapshot(` to `() => undefined`
-- 112:7 `snapshot => listener(readOrder(snapshot.data()?.order))` to `() => undefined`
-- 112:38 `snapshot.data()?.order` to `snapshot.data().order`
-- 113:7 `thrown => report('shopping-aisle-order', thrown)` to `() => undefined`
-- 113:24 `'shopping-aisle-order'` to `""`
-- 115:20 `order => reported('shopping-aisle-order', () => (isStandard(` to `() => undefined`
-- 115:38 `'shopping-aisle-order'` to `""`
-- 115:62 `() => (isStandard(order) ? deleteDoc(walked) : setDoc(walked` to `() => undefined`
-- 115:124 `{ order }` to `{}`
-- 116:16 `{` to `{}`
-- 117:22 `(listener: (status: KeepStatus | null) => void) => onSnapsho` to `() => undefined`
-- 119:9 `{ includeMetadataChanges: true }` to `{}`
-- 119:35 `true` to `false`
-- 120:21 `{` to `{}`
-- 122:15 `snapshot.metadata.fromCache && navigator.onLine` to `true`
-- 122:15 `snapshot.metadata.fromCache && navigator.onLine` to `false`
-- 122:15 `snapshot.metadata.fromCache && navigator.onLine` to `snapshot.metadata.fromCache || navigator.onLine`
-- 124:11 `listener(isKeepStatus(status) ? status : null);` to `;`
-- 126:9 `thrown => report('keep-sync', thrown)` to `() => undefined`
-- 126:26 `'keep-sync'` to `""`
 
 ## `lib/shopping/keep.ts` (2)
 

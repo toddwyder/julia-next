@@ -18,10 +18,12 @@ const AREAS: Record<string, Area> = {
       '.agents/skills/verify-julia/tests/decisions/{units,servings,onions}.test.ts'],
   },
   shopping: {
-    mutate: ['lib/shopping/*.ts', '!lib/shopping/*.test.ts'],
-    tests: ['lib/shopping/*.test.ts', 'lib/ingredient-weights.test.ts',
+    mutate: ['lib/shopping/*.ts', '!lib/shopping/*.test.ts', '!lib/shopping/household.ts'],
+    tests: ['lib/shopping/{aisle-order,aisles,from-recipe,keep,list,memory,practice,source,unsent}.test.ts', 'lib/ingredient-weights.test.ts',
       '.agents/skills/verify-julia/tests/decisions/eighth-cup.test.ts'],
   },
+  // Its tests start a Firestore emulator, so it is an area of its own.
+  household: { mutate: ['lib/shopping/household.ts'], tests: ['lib/shopping/household.test.ts'] },
 };
 
 const area = AREAS[process.env.AREA ?? ''];
