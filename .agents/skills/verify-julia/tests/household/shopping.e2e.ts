@@ -753,3 +753,85 @@ test('a change the database takes long to answer is reported with its seconds', 
   expect(slow(events)[0].count >= 12).toBe(true);
   await browser.unroute(writes);
 });
+
+/** What each listener sent to the database from now on asks for, and whether it asks to resume. */
+async function recordListens(browser) {
+  const asked: { collection: string; resumes: boolean }[] = [];
+  await browser.route(/Firestore\/Listen\/channel/, async route => {
+    for (const [key, value] of new URLSearchParams(route.request.postData ?? '')) {
+      if (!key.endsWith('__data__')) continue;
+      const target = JSON.parse(value).addTarget;
+      const collection = target?.query?.structuredQuery.from[0].collectionId;
+      if (collection) asked.push({ collection, resumes: Boolean(target.resumeToken || target.readTime) });
+    }
+    await route.fallback();
+  });
+  return asked;
+}
+
+/** How many queries the device keeps a record of. */
+const queriesKept = browser => browser.evaluate(async () => {
+  const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  let targets = 0;
+  let rows = 0;
+  for (const { name } of await indexedDB.databases()) {
+    if (!name?.startsWith('firestore/')) continue;
+    const database = await done(indexedDB.open(name));
+    const read = database.transaction(['targets', 'targetDocuments']);
+    targets += await done(read.objectStore('targets').count());
+    rows += await done(read.objectStore('targetDocuments').count());
+    database.close();
+  }
+  return { targets, rows };
+});
+
+test('reopening the list asks for it afresh, never resuming, and drops what the other phone cleared meanwhile', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await add(screen, 'Bananas');
+  await expect.poll(async () => (await stored()).length).toBe(2);
+  await keptForOffline(browser);
+  await browser.reload();
+  await expect(box(screen, 'Milk')).toBeVisible();
+  await app.open('about:blank');
+  await otherPhoneClears('Milk');
+
+  const asked = await recordListens(browser);
+  await app.open('/shopping');
+  await expect(box(screen, 'Milk')).toHaveCount(0);
+  await expect(box(screen, 'Bananas')).toBeVisible();
+  // The dev server subscribes twice.
+  await expect.poll(() => asked.some(one => one.collection === 'shopping')).toBe(true);
+  expect(asked.filter(one => one.collection === 'shopping' && one.resumes)).toEqual([]);
+  // The other listeners still resume, which shows the check can tell.
+  expect(asked.some(one => one.resumes)).toBe(true);
+
+  // What was dropped stays dropped in the copy on the device.
+  await browser.setNetwork('offline');
+  await browser.reload();
+  await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
+  await expect(box(screen, 'Milk')).toHaveCount(0);
+  await browser.setNetwork('online');
+});
+
+test('a list reopened again and again leaves no growing pile of queries on the device', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await add(screen, 'Bananas');
+  await expect.poll(async () => (await stored()).length).toBe(2);
+  await keptForOffline(browser);
+  const reopened = async () => {
+    await browser.reload();
+    await expect(box(screen, 'Bananas')).toBeVisible();
+    // Long enough for the old records to be removed and the new one written.
+    await browser.evaluate(() => new Promise(resolve => setTimeout(resolve, 2000)));
+    return queriesKept(browser);
+  };
+  await reopened();
+  const before = await reopened();
+  for (let i = 0; i < 3; i += 1) await reopened();
+  expect(await reopened()).toEqual(before);
+});

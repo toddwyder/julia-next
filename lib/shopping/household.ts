@@ -4,6 +4,7 @@
 import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
 import { isStandard, readOrder } from './aisle-order.ts';
+import { freshList } from './fresh-list.ts';
 import { isKeepStatus, type KeepStatus } from './keep.ts';
 import { isShoppingItem, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
@@ -72,8 +73,9 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
     subscribe: listener => {
       const watch = arrivals();
       const stopWaiting = onReturned(watch.restart);
+      const list = freshList(db, from, thrown => report('shopping-sync', thrown));
       const stop = onSnapshot(
-        collection(db, from),
+        list.query,
         { includeMetadataChanges: true },
         snapshot => {
           const items = snapshot.docs.map(stored => stored.data()).filter(isShoppingItem);
@@ -88,6 +90,7 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       return () => {
         stopWaiting();
         stop();
+        list.release();
       };
     },
     add: item => told('add', item.id, () => setDoc(at(item.id), item), item),
