@@ -1,6 +1,6 @@
-import { collection, doc, getDoc, getDocs, orderBy, query, runTransaction } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, orderBy, query, runTransaction, type Firestore } from 'firebase/firestore';
 
-import { isRecipe, recipeRecord } from './recipe-record.js';
+import { isRecipe, recipeRecord, type Recipe } from './recipe-record.js';
 
 export { newRecipeId } from './recipe-record.js';
 
@@ -12,26 +12,17 @@ export const LIBRARY_KEY = 'julia.recipes.v1';
 export const LIBRARY_VERSION = 1;
 
 /**
- * @typedef {import('./recipe-record.js').Recipe} Recipe
- * @typedef {import('firebase/firestore').Firestore} Firestore
- */
-
-/**
  * Stores a recipe under `id`, or returns the recipe already stored there. The
  * check and the write are one transaction, so a double tap, or a retry after a
- * connection dropped mid-save, leaves exactly one complete recipe.
- * @param {Firestore} db
- * @param {string} id
- * @param {{ title?: unknown, ingredients?: unknown, steps?: unknown, yield?: unknown, totalMinutes?: unknown, source?: unknown, reading?: unknown }} fields
- * @param {string} [createdAt]
- * @returns {Promise<Recipe>}
+ * connection dropped mid-save, leaves exactly one complete recipe. `library` is
+ * the collection the signed-in account keeps its recipes in (lib/test-household.ts).
  */
-export async function saveRecipe(db, id, fields = {}, createdAt = new Date().toISOString()) {
+export async function saveRecipe(db: Firestore, id: string, fields: Parameters<typeof recipeRecord>[1] = {}, createdAt = new Date().toISOString(), library = 'recipes'): Promise<Recipe> {
   const recipe = recipeRecord(id, fields, createdAt);
-  const ref = doc(db, 'recipes', id);
+  const ref = doc(db, library, id);
   return runTransaction(db, async transaction => {
     const stored = await transaction.get(ref);
-    if (stored.exists()) return /** @type {Recipe} */ (stored.data());
+    if (stored.exists()) return stored.data() as Recipe;
     transaction.set(ref, recipe);
     return recipe;
   });
@@ -40,36 +31,26 @@ export async function saveRecipe(db, id, fields = {}, createdAt = new Date().toI
 /**
  * Recipes newest first. `search` matches any part of a title, ignoring case;
  * an empty or whitespace-only search returns everything.
- * @param {Firestore} db
- * @param {string} [search]
- * @returns {Promise<Recipe[]>}
  */
-export async function listRecipes(db, search = '') {
+export async function listRecipes(db: Firestore, search = ''): Promise<Recipe[]> {
   const needle = String(search).trim().toLowerCase();
   const snapshot = await getDocs(query(collection(db, 'recipes'), orderBy('createdAt', 'desc')));
-  const recipes = snapshot.docs.map(stored => /** @type {Recipe} */ (stored.data()));
+  const recipes = snapshot.docs.map(stored => stored.data() as Recipe);
   if (needle === '') return recipes;
   return recipes.filter(recipe => recipe.title.toLowerCase().includes(needle));
 }
 
-/**
- * @param {Firestore} db
- * @param {string} id
- * @returns {Promise<Recipe | null>}
- */
-export async function getRecipe(db, id) {
+export async function getRecipe(db: Firestore, id: string): Promise<Recipe | null> {
   const stored = await getDoc(doc(db, 'recipes', id));
-  return stored.exists() ? /** @type {Recipe} */ (stored.data()) : null;
+  return stored.exists() ? stored.data() as Recipe : null;
 }
 
 /**
  * Reads the recipes this browser kept before sign-in. Unreadable or unknown
  * data throws: a caller that cannot understand what is on the device must
  * never remove it.
- * @param {{ getItem: (key: string) => string | null }} storage
- * @returns {Recipe[]}
  */
-export function readBrowserRecipes(storage) {
+export function readBrowserRecipes(storage: Pick<Storage, 'getItem'>): Recipe[] {
   const stored = storage.getItem(LIBRARY_KEY);
   if (stored === null || stored === undefined) return [];
   let document;
@@ -88,12 +69,10 @@ export function readBrowserRecipes(storage) {
 /**
  * Moves this browser's recipes into the household library, then removes them
  * from the browser. Each recipe keeps its id, so a move that is interrupted and
- * run again, or run from two tabs at once, stores each recipe once.
- * @param {Firestore} db
- * @param {{ getItem: (key: string) => string | null, removeItem: (key: string) => void }} storage
- * @returns {Promise<number>} how many recipes this browser held
+ * run again, or run from two tabs at once, stores each recipe once. Answers
+ * how many recipes this browser held.
  */
-export async function moveBrowserRecipes(db, storage) {
+export async function moveBrowserRecipes(db: Firestore, storage: Pick<Storage, 'getItem' | 'removeItem'>): Promise<number> {
   const recipes = readBrowserRecipes(storage);
   for (const recipe of recipes) await saveRecipe(db, recipe.id, recipe, recipe.createdAt);
   storage.removeItem(LIBRARY_KEY);

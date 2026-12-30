@@ -105,6 +105,10 @@ test('until a size or a unit is chosen every ingredient amount is shown as writt
   await app.open('/recipes/demo-crackers');
   await expect(ingredient(browser, 'flour')).toContainText('2 cups');
   await expect(ingredient(browser, 'water')).toContainText('⅔ cup');
+  await expect(ingredient(browser, 'water')).toContainText('⅔ cup Water');
+  // An amount in words goes where a cook says it.
+  await expect(ingredient(browser, 'dusting')).toContainText('a little Flour for rolling');
+  await expect(ingredient(browser, 'topping')).toContainText('Flaky sea salt to taste');
   await expect(screen.getByText('Serves 4')).toBeVisible();
   await expect(screen.getByRole('button', 'More servings')).toBeVisible();
   await expect(screen.getByRole('button', 'Original')).toHaveCount(1);

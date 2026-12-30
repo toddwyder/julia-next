@@ -29,6 +29,7 @@
     "prove:household-rules": "node scripts/prove-household-rules.ts",
     "login:firebase": "node scripts/firebase-login-link.mjs",
     "provision:firebase": "node scripts/provision-firebase.mjs",
+    "publish:rules": "node scripts/publish-rules.ts",
     "proof:record": "node scripts/record-proof.mjs",
     "decisions": "node .agents/skills/verify-julia/tests/decisions/index.ts",
     "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts",
