@@ -1,6 +1,6 @@
 ---
 name: verify-recipes-formally
-description: "Check the household recipe library's save-once and move-once promises against every ordering of saves, retries, interrupted moves and two tabs at once, using a TLA+ model and the TLC checker. Use when changing lib/recipes.js, app/recipes/new/page.jsx, app/recipes/import/, app/recipes/household-gate.tsx, firestore.rules, or anything about when a recipe id is made, reused or when the browser's copy is removed."
+description: "Check the household recipe library's save-once and move-once promises against every ordering of saves, retries, interrupted moves and two tabs at once, using a TLA+ model and the TLC checker. Use when changing lib/recipes.ts, app/recipes/new/page.jsx, app/recipes/import/, app/recipes/household-gate.tsx, firestore.rules, or anything about when a recipe id is made, reused or when the browser's copy is removed."
 ---
 
 # Verify the recipe library formally
@@ -21,7 +21,7 @@ node scripts/check-recipes-model.mjs
 Three lines come back, and the run only exits 0 when all three are `ok`:
 
 ```
-ok   shipped.cfg                    the design in lib/recipes.js keeps both promises: both promises hold in every reachable state
+ok   shipped.cfg                    the design in lib/recipes.ts keeps both promises: both promises hold in every reachable state
 ok   fresh-id-on-every-write.cfg    a new id on every write stores one recipe twice: SaveOnce catches it
 ok   clear-before-upload.cfg        emptying the browser before the uploads answer loses recipes: NoLoss catches it
 ```
@@ -47,10 +47,10 @@ Confirmed to describe these files at commit `c812689`. Move that commit forward 
 
 | Model part (`formal/recipes/Recipes.tla`) | Code it stands for |
 | --- | --- |
-| `WriteIds`, `Submit` | `app/recipes/new/page.jsx`: the id is made once by `useState(() => newRecipeId())` and reused by every submit; `app/recipes/import/page.tsx` `openReview`: the id is made once per review and reused by every Keep; `lib/recipes.js` `saveRecipe` |
-| `Create` | `lib/recipes.js` `saveRecipe` transaction: read the document, return it if it exists, otherwise create it |
-| `Upload`, `WriteIds` under a move | `lib/recipes.js` `moveBrowserRecipes`: `saveRecipe(db, recipe.id, recipe, recipe.createdAt)` keeps each recipe's own id and date |
-| `Clear` | `lib/recipes.js` `moveBrowserRecipes`: `storage.removeItem(LIBRARY_KEY)` runs only after the loop of uploads |
+| `WriteIds`, `Submit` | `app/recipes/new/page.jsx`: the id is made once by `useState(() => newRecipeId())` and reused by every submit; `app/recipes/import/page.tsx` `openReview`: the id is made once per review and reused by every Keep; `lib/recipes.ts` `saveRecipe` |
+| `Create` | `lib/recipes.ts` `saveRecipe` transaction: read the document, return it if it exists, otherwise create it |
+| `Upload`, `WriteIds` under a move | `lib/recipes.ts` `moveBrowserRecipes`: `saveRecipe(db, recipe.id, recipe, recipe.createdAt)` keeps each recipe's own id and date |
+| `Clear` | `lib/recipes.ts` `moveBrowserRecipes`: `storage.removeItem(LIBRARY_KEY)` runs only after the loop of uploads |
 | `BrowserRecipes`, `tabs {1, 2}` | one browser's stored recipes, moved by `app/recipes/household-gate.tsx` after sign-in, from one or two tabs |
 | `NoLoss`, `Stored` | `readBrowserRecipes` throws rather than returning data it cannot read, so a move never removes what it did not understand |
 | `SaveOnce` | `firestore.rules`: `allow create` only, no `update` or `delete`, so the second writer cannot rewrite the first |

@@ -66,3 +66,28 @@ test('the test household reads under the same count as the household, and is tol
     assert.deepEqual(await readAs(person), { message: 'Today’s reading limit is reached. Try again tomorrow.', outcome: 'daily-limit' });
   }
 });
+
+test('with the day’s count unavailable the test account is refused before the AI is asked; the household still reads', async () => {
+  await household.admin(db => setDoc(doc(db, 'testHousehold', 'members'), { emails: [TEST_EMAIL] }));
+  const real = globalThis.fetch;
+  // Only the count fails: the membership lists still answer.
+  globalThis.fetch = async (input, init) => /\/documents(\/usage\/|:commit)/.test(String(input)) ? new Response(null, { status: 503 }) : real(input, init);
+  let asked = 0;
+  try {
+    const text = { ingredients: SAMPLE_RECIPE.ingredients, steps: SAMPLE_RECIPE.steps };
+    const readAs = async (person: Person) => {
+      const { response, event } = await handleRecipeReading(
+        new Request('http://julia.example/api/recipe-reading', { method: 'POST', body: JSON.stringify(text), headers: { authorization: `Bearer ${signedIn(person)}` } }),
+        { env: { GEMINI_API_KEY: 'not-a-real-key' }, fetchImpl: async (): Promise<never> => { asked += 1; throw new TypeError('no network in this test'); } },
+      );
+      return { status: response.status, message: (await response.json()).message as string, outcome: event?.outcome };
+    };
+
+    assert.deepEqual(await readAs({ uid: 'smoke', email: TEST_EMAIL }), { status: 503, message: 'Julia could not count today’s readings, so she did not read this one. Try again in a moment.', outcome: 'uncounted' });
+    assert.equal(asked, 0);
+    assert.equal((await readAs(TODD)).outcome, 'no-reply');
+    assert.equal(asked, 1);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

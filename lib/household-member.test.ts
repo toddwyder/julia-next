@@ -18,7 +18,7 @@ function signedInAs({ uid, email }: Person, { verified = true } = {}) {
   const claims = { iss: `https://securetoken.google.com/${household.projectId}`, aud: household.projectId, sub: uid, user_id: uid, iat: now, auth_time: now, exp: now + 3600, email, email_verified: verified, firebase: { identities: {}, sign_in_provider: 'google.com' } };
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(claims)}.`;
 }
-const ask = (authorization?: string) => householdMemberStatus(new Request('http://julia.example/', { headers: authorization ? { authorization } : {} }));
+const ask = async (authorization?: string) => (await householdMemberStatus(new Request('http://julia.example/', { headers: authorization ? { authorization } : {} }))).status;
 
 test('only a member of the household may have a page read for them', async () => {
   assert.equal(await ask(`Bearer ${signedInAs(KATINA)}`), 200);
