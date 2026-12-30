@@ -6,7 +6,9 @@
 //   AREA=amounts pnpm mutation-audit
 //   AREA=amounts pnpm mutation-audit --mutate lib/scale.ts
 // The report is written to /tmp/julia-mutation/<area>/report.json.
-type Area = { mutate: string[]; tests: string[] };
+import { networkInterfaces } from 'node:os';
+
+type Area = { mutate: string[]; tests: string[]; offline?: boolean };
 
 const AREAS: Record<string, Area> = {
   amounts: {
@@ -24,14 +26,27 @@ const AREAS: Record<string, Area> = {
   },
   // Its tests start a Firestore emulator, so it is an area of its own.
   household: { mutate: ['lib/shopping/household.ts'], tests: ['lib/shopping/household.test.ts'] },
+  // Its commands run as child processes, which Stryker's coverage does not see: the tap runner would
+  // call those breaks untested. So each break runs the test files in this order until one fails. A break
+  // can also remove what keeps restore off the household project: `offline`.
+  backup: {
+    mutate: ['scripts/backup.ts', 'scripts/backup-firestore.ts', 'scripts/backup-format.ts', 'scripts/backup-lock.ts', 'scripts/restore.ts'],
+    tests: ['scripts/backup.test.ts', '.agents/skills/verify-julia/tests/decisions/backup.test.ts', 'scripts/backup-restore.test.ts'],
+    offline: true,
+  },
 };
 
 const area = AREAS[process.env.AREA ?? ''];
 if (!area) throw new Error(`Name the area to audit: AREA=${Object.keys(AREAS).join('|')}`);
+if (area.offline && Object.values(networkInterfaces()).flat().some(card => !card?.internal)) {
+  throw new Error('This area runs only with no network and no Firebase sign-in, as in: docker run --network none, with an empty HOME');
+}
 const scratch = `/tmp/julia-mutation/${process.env.AREA}`;
 
 export default {
-  testRunner: 'tap',
+  ...(area.offline
+    ? { testRunner: 'command', commandRunner: { command: area.tests.map(file => `node --test --test-timeout=60000 --test-reporter=dot ${file}`).join(' && ') } }
+    : { testRunner: 'tap' }),
   plugins: ['@stryker-mutator/tap-runner'],
   tap: {
     testFiles: area.tests,
@@ -39,7 +54,7 @@ export default {
     nodeArgs: ['--max-old-space-size=512', '--test', '--test-isolation=none', '--test-reporter=tap'],
   },
   mutate: area.mutate,
-  coverageAnalysis: 'perTest',
+  coverageAnalysis: area.offline ? 'off' : 'perTest',
   reporters: ['clear-text', 'progress', 'json'],
   jsonReporter: { fileName: `${scratch}/report.json` },
   tempDirName: `${scratch}/sandbox`,
@@ -49,6 +64,6 @@ export default {
   thresholds: { high: 100, low: 100, break: null },
   ignorePatterns: ['.impeccable', '.next', '.artifacts', '.e2e'],
   timeoutMS: 60000,
-  // One at a time: the server is shared.
-  concurrency: 1,
+  // The server is shared. The offline area is slow enough to take two, inside its container's memory cap.
+  concurrency: area.offline ? 2 : 1,
 };
