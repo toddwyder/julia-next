@@ -1,7 +1,9 @@
 # Mutation audit (JUL-515): what `lib/scale.ts` still misses, and why
 
 Each line is one change Stryker made that no test noticed, with the reason it stays untested.
-Run again: `AREA=amounts pnpm mutation-audit --mutate lib/scale.ts`.
+Run again from the repository root: `AREA=amounts pnpm mutation-audit --mutate lib/scale.ts`. It takes about half an hour,
+so run it only when the server has memory to spare. StrykerJS is fetched by `pnpm dlx`; `scripts/stryker.config.ts`
+names the areas.
 
 ## Spellings and short forms: the change only matters for a spelling no saved amount has, or gives the same word.
 
