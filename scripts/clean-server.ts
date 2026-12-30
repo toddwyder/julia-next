@@ -28,10 +28,11 @@ import { statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { disk, encodePath, exitFor, ghCommand, ghEnvironment, parseArgs, parsePulls, parseWorktrees, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
+import { disk, encodePath, ghCommand, ghEnvironment, parseArgs, parsePulls, parseWorktrees, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
+import { applyAndRecord } from './clean-server-apply.ts';
 import { reportCleanFailure } from './clean-server-report.ts';
 import { apply, git, plan, type Config } from './clean-server-run.ts';
-import { logEvent, readJson, stateDir, writeJson, type CleanerRun } from './disk-state.ts';
+import { readJson, stateDir, writeJson } from './disk-state.ts';
 import { homeScratchDir, scratchDir, SHARED_DISK, standardScratchDirs } from './scratch-dir.mjs';
 
 /** The alert's timer runs every 15 minutes, so three missed runs mean it has stopped. */
@@ -134,28 +135,6 @@ function clean(applying: boolean) {
   return { ...result, exit: result.unreadable.length || result.failed.length ? 2 : result.needsHuman.length ? 1 : 0 };
 }
 
-/** A clean that is written down: a run that throws is failed, one that is killed is left unfinished. */
-async function recorded(mode: Mode): Promise<number> {
-  const file = join(state, 'cleaner.json');
-  const run: CleanerRun = { startedAt: Date.now(), mode };
-  writeJson(file, run);
-  try {
-    const result = clean(true);
-    for (const { path, why } of result.removed) logEvent(state, `removed ${path} (${why})`);
-    for (const line of [...result.refused, ...result.needsHuman]) logEvent(state, `kept ${line}`);
-    const error = result.failed[0] ?? result.unreadable[0];
-    writeJson(file, { ...run, finishedAt: Date.now(), exit: result.exit, error });
-    logEvent(state, `clean-finished exit=${result.exit} removed=${result.removed.length}${error ? ` error: ${error}` : ''}`);
-    if (error) await reportCleanFailure(result.failed.length ? 'not-removed' : 'unreadable');
-    return exitFor(mode, result.exit);
-  } catch (error) {
-    writeJson(file, { ...run, finishedAt: Date.now(), exit: 2, error: (error as Error).message });
-    logEvent(state, `clean-failed: ${(error as Error).message}`);
-    await reportCleanFailure('threw');
-    throw error;
-  }
-}
-
 async function main(mode: Mode): Promise<number> {
   const before = diskNow();
   if (mode === 'check') {
@@ -173,10 +152,7 @@ async function main(mode: Mode): Promise<number> {
     console.log(`\n${before.summary}. Nothing was removed; run with --apply to remove.`);
     return exit;
   }
-  const start = space();
-  const exit = await recorded(mode);
-  printSpace(start);
-  return exit;
+  return applyAndRecord(mode, { state, space, printSpace, clean: () => clean(true), report: reportCleanFailure });
 }
 
 try {
