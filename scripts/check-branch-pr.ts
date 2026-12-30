@@ -19,6 +19,9 @@ const isArchive = (name: string) => name.startsWith('archive/');
 const isPreview = (name: string) => name.startsWith('preview/');
 const PREVIEW_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
+// `julia-test` is the release line of the test site (JUL-511), built from main and never merged back.
+const TEST_SITE_LINE = 'julia-test';
+
 type Branch = { name: string; commit?: { sha: string } };
 type Pull = { state: string; base?: { ref: string }; head?: { ref: string; repo?: { full_name: string } | null } };
 type GitHub = { apiUrl: string; repository: string; token: string };
@@ -27,7 +30,7 @@ export function branchesWithoutOpenPullRequests({ branches, pulls, repository }:
   const covered = new Set(pulls
     .filter(pull => pull.state === 'open' && pull.base?.ref === 'main' && pull.head?.repo?.full_name === repository)
     .map(pull => pull.head!.ref));
-  return branches.map(branch => branch.name).filter(name => name !== 'main' && !isArchive(name) && !isPreview(name) && !covered.has(name)).sort();
+  return branches.map(branch => branch.name).filter(name => name !== 'main' && name !== TEST_SITE_LINE && !isArchive(name) && !isPreview(name) && !covered.has(name)).sort();
 }
 
 async function github(path: string, { apiUrl, repository, token }: GitHub): Promise<unknown> {
