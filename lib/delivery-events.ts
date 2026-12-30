@@ -50,7 +50,7 @@ export async function sendAxiomEvent(name: string, keys: string[], fields: Recor
  */
 export async function captureApplicationError(error: unknown, context: { routePath?: string; routeType?: string }, { env = process.env, fetchImpl, sentryImpl, transport }: Options = {}): Promise<Delivery> {
   // The test site sends Sentry nothing, where every issue counts against the real Julia. Its server
-  // errors go to Axiom, marked as its own, for `pnpm observe --test-site`: the route, never the words.
+  // errors go to Axiom, marked as its own, for `pnpm observe --site test`: the route, never the words.
   if (isTestSite(env)) {
     return sendAxiomEvent('julia-next.application-error', ['outcome', 'action', 'code', 'commit', 'test'], {
       outcome: 'failed', action: context.routeType, code: context.routePath, commit: env.VERCEL_GIT_COMMIT_SHA, ...testTag(env),
