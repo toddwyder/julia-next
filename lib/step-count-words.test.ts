@@ -41,6 +41,10 @@ test('a counted ingredient agrees with its amount at half, original and double',
 test('only the counted word changes', () => {
   assert.equal(said(1, 'egg', 'Whisk the beaten egg, then pour.', 2), 'Whisk 2 beaten eggs, then pour.');
   assert.equal(said(3, 'egg', 'Crack the eggs into a bowl.', 0.5), 'Crack 1½ eggs into a bowl.');
+  // An adverb after the word is not another name.
+  assert.equal(said(1, 'egg', 'Beat the egg very well.', 2), 'Beat 2 eggs very well.');
+  assert.equal(said(2, 'egg', 'Beat the eggs very well.', 0.5), 'Beat 1 egg very well.');
+  assert.equal(said(1, 'egg', 'Whisk the egg just until combined.', 2), 'Whisk 2 eggs just until combined.');
   // The ingredient's word here belongs to another thing.
   assert.equal(said(1, 'egg', 'Brush with the egg wash.', 2), 'Brush with 2 egg wash.');
   assert.equal(said(1, 'onion', 'Fry the onion rings.', 2), 'Fry 2 onion rings.');

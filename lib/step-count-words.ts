@@ -12,7 +12,7 @@ const COUNT = new RegExp(`^(?:${ONE_NUMBER}\\s*(?:-|–|to|or)\\s*)?(${ONE_NUMBE
 
 // What may follow the word when it is the thing counted. Anything else may make
 // it part of another name, as in "egg wash" or "onion rings", which is left alone.
-const ENDS_NAME = /^(?:\s*$|\s*[,.;:!?()—–]|\s+(?:and|or|but|to|into|in|on|onto|with|then|until|till|over|under|at|for|from|of|off|out|up|down|as|if|so|while|before|after|by|around|between|through|together|well|one|a|an|the|is|are|was|were|back|aside|again|small|fine|thin|lengthwise|crosswise|flat|open|apart|halfway|\p{L}+ly)(?![\p{L}'’-]))/iu;
+const ENDS_NAME = /^(?:\s*$|\s*[,.;:!?()—–]|\s+(?:and|or|but|to|into|in|on|onto|with|then|till|over|under|at|for|from|of|off|out|up|down|as|if|so|while|before|after|by|around|between|through|together|well|one|a|an|the|is|are|was|were|back|aside|again|small|fine|thin|lengthwise|crosswise|flat|open|apart|halfway|very|just|until|too|also|first|now|once|only|straight|right|quite|all|more|still|even|briefly|hard|\p{L}+ly)(?![\p{L}'’-]))/iu;
 
 // Words whose final "s" is no plural, and singulars the general rule misses.
 const NOT_PLURAL = /(?:ss|us|is)$/i;
