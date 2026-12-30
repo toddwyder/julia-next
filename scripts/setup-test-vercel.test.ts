@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { environment, hookDeployment, hookId, newSitting } from './setup-test-vercel.ts';
+import { environment, hookDeployment, hookId, loginSeconds, newSitting } from './setup-test-vercel.ts';
 import { sitting, skip } from './test-site-sitting.ts';
 
 test('the test project gets production settings only, and secrets are stored unreadable', () => {
@@ -32,6 +32,13 @@ test('every time in a sitting counts from its start, and ends within two hours',
   assert.deepEqual([minutes(at.loginBy), minutes(at.setupBy), at.retries.map(minutes), minutes(at.cleanupBy)], [15, 85, [90, 95, 100, 104], 110]);
   // A run of the cleanup is over before the next is due: four commands and the report.
   assert.ok(4 * (at.limit + at.grace) + 70 < 4 * 60);
+});
+
+test('no login, first or retried, can run past the time the sitting gives it', () => {
+  const at = newSitting('vercel', 0);
+  // The run, its stop and its removal, the last two each a grace long, all fit before `loginBy`.
+  for (const now of [0, 600_000, at.loginBy - 12_000]) assert.ok(now + (loginSeconds(at, now) + 2 * at.grace) * 1000 < at.loginBy);
+  for (const now of [at.loginBy - 11_000, at.loginBy - 1000, at.loginBy]) assert.throws(() => loginSeconds(at, now), /15 minutes to log in are over/);
 });
 
 // What the dummy does, what the work after connecting does, and how the sitting ends.

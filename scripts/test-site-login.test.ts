@@ -21,6 +21,22 @@ test('a login that ignores TERM is ended in its time, and so is the child that w
   assert.equal(existsSync(join(session.folder, 'late')), false);
 });
 
+for (const [how, end] of [['exits well', 'exit 0'], ['has to be killed', 'sleep 30']]) {
+  test(`a login that writes its file while being cut off and ${how} leaves no login behind`, { skip }, t => {
+    const { session, ran } = sitting(t, `case "$1" in login) trap "" TERM; sleep 2.3; echo late > $at/login/auth.json; ${end};; esac`, { grace: 2 });
+    assert.notEqual(command(session, ['login'], { seconds: 2 }).status, 0);
+    assert.equal(existsSync(join(session.folder, 'auth.json')), false);
+    assert.ok(ran().includes('logout --non-interactive'), ran().join());
+  });
+}
+
+test('a login that ends well and in time is kept', { skip }, t => {
+  const { session, ran } = sitting(t, 'exit 0');
+  assert.equal(command(session, ['login'], { seconds: 5 }).status, 0);
+  assert.equal(existsSync(join(session.folder, 'auth.json')), true);
+  assert.equal(ran().length, 1);
+});
+
 test('at the deadline the login is deleted before any command, however they stall, and the link stays on record', { skip }, t => {
   const { session, ran, run, now } = sitting(t, 'trap "" TERM; sleep 30', { disconnectDue: true, cleanupBy: Date.now() - 1 });
   const started = Date.now();

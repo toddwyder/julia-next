@@ -104,11 +104,18 @@ const succeeds = (args: string[]) => {
 };
 const inTeam = ['--scope', REAL.teamId];
 
+/** The seconds a login may run so that it, its stop and its removal are all over by `loginBy`. */
+export function loginSeconds({ loginBy, grace }: Session, now = Date.now()): number {
+  const seconds = Math.floor((loginBy - now) / 1000) - 2 * grace - 1;
+  if (seconds < 1) throw new Refusal('this sitting\'s 15 minutes to log in are over: node scripts/setup-test-vercel.ts --logout');
+  return seconds;
+}
+
 async function login(): Promise<void> {
   const kept = readSession(RECORD);
   if (kept?.unresolved || kept?.disconnectDue) throw new Refusal(`an earlier sitting still owes a disconnect of ${TEST_PROJECT}: run --logout, or disconnect it on vercel.com and run --disconnected`);
   // A retry keeps the sitting's first start, so it never lasts longer.
-  if (kept && Date.now() >= kept.loginBy) throw new Refusal('this sitting\'s 15 minutes to log in are over: node scripts/setup-test-vercel.ts --logout');
+  if (kept) loginSeconds(kept);
   // Without this the server would not start the cleanup after a restart until somebody signed in.
   const linger = execFileSync('loginctl', ['show-user', userInfo().username, '--property=Linger'], { encoding: 'utf8' });
   if (linger.trim() !== 'Linger=yes') throw new Refusal('this user\'s services do not start at boot (loginctl enable-linger), so nobody was asked to log in');
@@ -117,9 +124,9 @@ async function login(): Promise<void> {
   if (!armCleanup(session)) throw new Refusal('the cleanup is not armed, so nobody was asked to log in');
   mkdirSync(session.folder, { recursive: true, mode: 0o700 });
   console.log('the cleanup is armed; approve the link within 15 minutes');
-  // Cut off with its children inside the 15 minutes, the grace included.
-  const seconds = Math.max(1, Math.floor((session.loginBy - Date.now()) / 1000) - session.grace - 5);
-  if (command(session, ['login'], { seconds, show: true }).status !== 0) throw new Refusal('the login did not finish');
+  if (command(session, ['login'], { seconds: loginSeconds(session), show: true }).status !== 0) {
+    throw new Refusal('the login did not finish in time, and nothing of it is kept: if the link was approved, end that session at vercel.com/account/tokens');
+  }
 }
 
 /**
