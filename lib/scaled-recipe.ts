@@ -7,7 +7,7 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { CONTAINER, converts, lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
+import { CONTAINER, converts, lineWeight, noEighthCups, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -20,6 +20,13 @@ type Measure = { value: number; unit: string };
 type Measured = { us: Measure; metric?: Measure } | { text: string };
 export type Linked = { baseServings: number; ingredients: { id: string; name: string; amount: Measured }[]; steps: { id: string; portions: { ingredientId: string; share: number }[] }[] };
 type Match = { key: string; id: string | number; amount: string };
+
+/** Each thing that shows an amount, a row or a cook mode piece, with no eighth of a cup in it. */
+const measurable = <T extends { amount?: string; notes?: string | null }>(all: T[]): T[] => all.map(one => ({
+  ...one,
+  ...(one.amount ? { amount: noEighthCups(one.amount) } : {}),
+  ...(one.notes ? { notes: noEighthCups(one.notes) } : {}),
+}));
 
 /** The ingredient text at `factor` times the recipe, in `system`; `estimate` adds estimated weights. */
 export function scaledLines(text: string, factor: number, system: System = 'written', estimate = false): string {
@@ -43,7 +50,9 @@ function readWeight(line: string, quantity: number, unit: string | null, times: 
  */
 export function scaledReading(reading: Reading, factor: number, system: System = 'written', text?: string): { ingredients: Row[]; steps: Map<string, Row[]> } {
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
-  if (factor === 1 && system === 'written') return shown;
+  const said = (ingredients: Row[], steps: [string, Row[]][]) =>
+    ({ ingredients: measurable(ingredients), steps: new Map(steps.map(([id, rows]) => [id, measurable(rows)])) });
+  if (factor === 1 && system === 'written') return said(shown.ingredients, [...shown.steps]);
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
   const lines = system === 'metric' ? text?.split('\n') : undefined;
   const sized = (notes: string | null | undefined, unit: string | null) =>
@@ -67,17 +76,19 @@ export function scaledReading(reading: Reading, factor: number, system: System =
     // A note that repeats the amount in another measure would stand unscaled beside the grams.
     return { ...row, name: named, amount: weight || (range?.amount ?? amount.text), notes: weight && after ? withoutAmounts(after) : after };
   };
-  const steps = new Map(reading.steps.map((step): [string, Row[]] => {
+  const steps = reading.steps.map((step): [string, Row[]] => {
     const id = `written-${step.line}`;
     return [id, shown.steps.get(id)!.map((row, i) => scaled(row, step.uses[i].share))];
-  }));
-  return { ingredients: shown.ingredients.map(row => scaled(row, 1)), steps };
+  });
+  return said(shown.ingredients.map(row => scaled(row, 1)), steps);
 }
 
 /** `projectAmounts` for a linked recipe at `factor` times the recipe, in `system`; `estimate` adds estimated weights. */
 export function scaledLinked(content: Linked, factor: number, system: System = 'written', estimate = false) {
   const shown: { ingredients: Row[]; steps: { stepId: string; ingredients: Row[] }[] } = projectAmounts(content as never, { servings: content.baseServings, units: 'us' });
-  if (factor === 1 && system === 'written') return shown;
+  const said = (ingredients: Row[], steps: typeof shown.steps) =>
+    ({ ingredients: measurable(ingredients), steps: steps.map(step => ({ ...step, ingredients: measurable(step.ingredients) })) });
+  if (factor === 1 && system === 'written') return said(shown.ingredients, shown.steps);
   const byId = new Map(content.ingredients.map(ingredient => [ingredient.id, ingredient]));
   const scaled = (row: Row, share: number): Row => {
     const { amount, name } = byId.get(row.ingredientId)!;
@@ -91,10 +102,10 @@ export function scaledLinked(content: Linked, factor: number, system: System = '
     if (perCup) return { ...row, amount: aboutGrams([value * share * factor * size!.size], perCup) };
     return { ...row, amount: scaleAmount(value * share, unit, factor, system).text };
   };
-  return {
-    ingredients: shown.ingredients.map(row => scaled(row, 1)),
-    steps: shown.steps.map((step, index) => ({ ...step, ingredients: step.ingredients.map((row, i) => scaled(row, content.steps[index].portions[i].share)) })),
-  };
+  return said(
+    shown.ingredients.map(row => scaled(row, 1)),
+    shown.steps.map((step, index) => ({ ...step, ingredients: step.ingredients.map((row, i) => scaled(row, content.steps[index].portions[i].share)) })),
+  );
 }
 
 /**
@@ -104,12 +115,12 @@ export function scaledLinked(content: Linked, factor: number, system: System = '
  */
 export function scaledCookStep(content: Written, step: Step, factor: number, system: System = 'written'): { pieces: Piece[]; rows?: Row[] } {
   const cooked = placedCookStep(content, step, factor, system);
-  return { ...cooked, pieces: agreeCounts(cooked.pieces) };
+  return { pieces: measurable(agreeCounts(cooked.pieces)), ...(cooked.rows ? { rows: measurable(cooked.rows) } : {}) };
 }
 
 function placedCookStep(content: Written, step: Step, factor: number, system: System): { pieces: Piece[]; rows?: Row[] } {
   // Where no line changes, such as a US recipe in imperial, cook mode is as written.
-  if (factor === 1 && (system === 'written' || !content.reading && scaledLines(content.ingredients, 1, system) === content.ingredients)) return cookStep(content, step);
+  if (factor === 1 && (system === 'written' || !content.reading && scaledLines(content.ingredients, 1, system) === scaledLines(content.ingredients, 1))) return cookStep(content, step);
   if (!content.reading) return { pieces: [{ text: step.instruction }] };
   // Where an amount goes is decided by the recipe as written.
   const { pieces, rows } = cookStep(content, step);

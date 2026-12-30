@@ -214,7 +214,7 @@ test('an amount that is no number holds Keep back, and reading again is said bef
   await browser.locator(under(sugar, 'Amount')).fill('3/4');
   await expect(screen.getByTestId('reading')).toContainText('The amount 0.75 is not written in this line.');
   await browser.locator(under(sugar, 'Name')).fill('caster sugar');
-  await expect(screen.getByTestId('reading')).toContainText('caster sugar: uses half (⅜ cup)');
+  await expect(screen.getByTestId('reading')).toContainText('caster sugar: uses half (¼ cup + 2 tablespoons)');
   await expect(screen.getByTestId('keep-note')).toContainText('There is 1 red flag above');
   await shoot(app, browser, 'reading-edited', '[data-testid="reading"]');
   await browser.locator(iconButton(butter)).click();

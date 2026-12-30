@@ -33,7 +33,7 @@ test('an ingredient put right on the review screen cooks with the measure it was
   await box('Name').fill('caster sugar');
   await keepAndCook(browser, screen);
   const [first] = await cookedSteps(browser, screen, 1);
-  expect(first).toEqual({ says: 'Beat 1 cup butter with half the sugar (⅜ cup) until pale.', uses: ['1 cup butter, unsalted, softened', '⅜ cup caster sugar'] });
+  expect(first).toEqual({ says: 'Beat 1 cup butter with half the sugar (¼ cup + 2 tablespoons) until pale.', uses: ['1 cup butter, unsalted, softened', '¼ cup + 2 tablespoons caster sugar'] });
 });
 
 // With no reading the older matcher writes the amounts into the words.

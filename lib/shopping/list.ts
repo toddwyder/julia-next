@@ -1,5 +1,5 @@
 import { pluralizeName } from '../recipe-reading/pluralize.js';
-import { scaleAmount } from '../scale.ts';
+import { noEighthCups, scaleAmount } from '../scale.ts';
 import { unitOf } from '../units.ts';
 import { STANDARD_ORDER, type AisleOrder } from './aisle-order.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
@@ -79,7 +79,8 @@ function total(items: ShoppingItem[]): string {
 function lineOf(key: string, items: ShoppingItem[]): Line {
   const [first] = items;
   const { aisle, done } = first;
-  if (items.length === 1) return { key, name: first.name, aisle, done, amount: first.amount ?? '', items };
+  // What was put on the list before may still say an eighth of a cup, in its amount or its name.
+  if (items.length === 1) return { key, name: noEighthCups(first.name), aisle, done, amount: noEighthCups(first.amount ?? ''), items };
   const counted = first.unit === '' && items.reduce((sum, item) => sum + item.quantity!, 0) > 1;
   return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount: total(items), items };
 }
@@ -99,7 +100,7 @@ export function combine(items: ShoppingItem[]): Line[] {
 }
 
 /** The recipes a row came from, each with its own amount. */
-export const sourcesOf = (items: ShoppingItem[]) => items.flatMap(item => (item.recipe === undefined ? [] : [{ id: item.id, recipe: item.recipe, amount: item.amount ?? '' }]));
+export const sourcesOf = (items: ShoppingItem[]) => items.flatMap(item => (item.recipe === undefined ? [] : [{ id: item.id, recipe: item.recipe, amount: noEighthCups(item.amount ?? '') }]));
 
 /**
  * The list as the screen shows it: each aisle that has something, in the order they are walked,
