@@ -200,13 +200,18 @@ const MORE = String.raw`(?:(?:\s*\+\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${U
 const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d+(?![\d.]|\s*(?:g|kg|ml|l|oz|lb)\b)|×|(?:inch|in\b|cm\b|°))/u;
 const PART = new RegExp(`(${NUMBER})\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
 
-// Fraction slashes, minus signs and "1-1/2" written the one way the rest reads.
-const plain = (text: string) => text
+// "2 and 1/8" is one number. "1/2 and 1/4" is two amounts, and stays two.
+const AND_FRACTION = /(?<![\d/.,])(\d+)\s+and\s+(?=(?:\d\/\d|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])(?![\d/]))/gi;
+
+// Fraction slashes, minus signs, "1-1/2" and "1 and 1/2" written the one way the
+// rest reads. `join` is false where the recipe's own "and" is to be shown.
+const plain = (text: string, join = true) => text
   .replace(/\u2044/g, '/')
   .replace(/(?<=[\d½¼¾⅓⅔⅛⅜⅝⅞]\s*)\u2212(?=\s*[\d½¼¾⅓⅔⅛⅜⅝⅞])/g, '-')
   .replace(/(?<![\d/.])(\d+)-(?=[1-7]\/[2-8](?!\d))/g, '$1 ')
   // "1,5" is one and a half; "1,000" is a thousand.
-  .replace(/(?<![\d.,])(\d+),(\d{1,2})(?![,.]?\d)/g, '$1.$2');
+  .replace(/(?<![\d.,])(\d+),(\d{1,2})(?![,.]?\d)/g, '$1.$2')
+  .replace(AND_FRACTION, join ? '$1 ' : '$&');
 
 // Past this, a number is nothing anyone cooks with, and it is left as written.
 const LIMIT = 100_000;
@@ -544,7 +549,8 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
  */
 export function scaleLine(line: string, factor: number, system: System = 'written', estimate = false): string {
   if (factor === 1 && system === 'written') return line;
-  const words = plain(line);
+  // At the recipe's own size, Imperial leaves such an amount as the recipe wrote it.
+  const words = plain(line, factor !== 1 || system !== 'imperial');
   const said = scaleOpening(words, factor, system, estimate ? [] : undefined);
   return said === words ? line : said;
 }
