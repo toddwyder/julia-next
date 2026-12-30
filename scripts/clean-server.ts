@@ -9,7 +9,7 @@
 // It removes, after 2 days untouched, verify-julia run folders that no run.json names, and worktrees
 // under the T3 worktree folder that hold nothing but what is made again and whose commits GitHub
 // shows it has: every commit its HEAD reflog and ORIG_HEAD name, and either a branch whose merged or
-// closed pull request ends at its HEAD, or a detached HEAD on GitHub's main, in a pull request or at
+// closed pull request ends at its HEAD, or a detached HEAD that no open pull request ends at, on GitHub's main, in a pull request or at
 // a branch tip. A worktree whose pull request merged goes an hour after the merge and its last
 // change, and its HEAD may then be behind the pull request's or on main.
 // `clean-server-scratch.ts` says what else it removes and when. Everything else is only listed: as

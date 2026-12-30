@@ -89,7 +89,7 @@ const BROWSER_TEST_OUTPUT = '.agents/skills/verify-julia/.e2e/';
  * one of the listed folders is rebuildable by definition, hand-written files included.
  */
 export const isRebuildable = (entry: string) => entry === BROWSER_TEST_OUTPUT ||
-  /^(node_modules\/|\.next\/|formal\/\.tools\/|formal\/recipes\/states\/|formal\/recipes\/Recipes_TTrace_[^/]+|next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/.test(entry);
+  /^(node_modules\/|\.next\/|formal\/\.tools\/|formal\/recipes\/states\/|next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/.test(entry);
 
 export const REPOSITORY = 'toddwyder/julia-next';
 const PULL_LIMIT = 10_000;

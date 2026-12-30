@@ -483,7 +483,7 @@ function filesUnder(folder: string): string[] {
  * Removing a worktree deletes git's own folder for it, and with it the last mention of some commits.
  * Those commits, or why the folder keeps the worktree whatever they are.
  */
-export function ownRecord(own: string, origin: string[]): string | { from: string; sha: string }[] {
+export function ownRecord(own: string): string | { from: string; sha: string }[] {
   if (UNDER_WAY.some(name => exists(join(own, name)))) return 'a merge, rebase or bisect is half done';
   if (filesUnder(join(own, 'refs')).length || exists(join(own, 'reftable'))) return 'it has refs of its own';
   if (filesUnder(join(own, 'logs')).join() !== 'HEAD') return 'its HEAD reflog is missing, or it has other reflogs';
@@ -494,14 +494,12 @@ export function ownRecord(own: string, origin: string[]): string | { from: strin
     if (!/^[0-9a-f]{40}$/.test(sha)) return 'its ORIG_HEAD cannot be read';
     named.push({ from: 'ORIG_HEAD', sha });
   }
-  // What `git fetch` in this worktree last brought in, which may be named nowhere else. What came
-  // from origin is GitHub's, even if it has since rewritten that branch. git leaves `.git` off.
-  const fromOrigin = origin.map(url => ` of ${url.replace(/\.git$/, '')}`);
+  // What `git fetch` in this worktree last brought in, which may be named nowhere else.
   const fetched = join(own, 'FETCH_HEAD');
   for (const line of exists(fetched) ? readFileSync(fetched, 'utf8').split('\n').filter(Boolean) : []) {
     const sha = /^([0-9a-f]{40})\t/.exec(line)?.[1];
     if (!sha) return 'its FETCH_HEAD cannot be read';
-    if (!fromOrigin.some(end => line.endsWith(end))) named.push({ from: 'FETCH_HEAD', sha });
+    named.push({ from: 'FETCH_HEAD', sha });
   }
   for (const line of readFileSync(join(own, 'logs', 'HEAD'), 'utf8').split('\n').filter(Boolean)) {
     const shas = /^([0-9a-f]{40}) ([0-9a-f]{40}) /.exec(line);
@@ -587,7 +585,7 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
   if (ignored.length) return why(`ignored files would be lost: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`);
   // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
   if (git(tree.path, 'ls-files', '-v', '-z').split('\0').some(line => /^([a-z]|S) /.test(line))) return why('files marked for git to ignore edits to');
-  const named = ownRecord(git(tree.path, 'rev-parse', '--absolute-git-dir').trim(), config.origin);
+  const named = ownRecord(git(tree.path, 'rev-parse', '--absolute-git-dir').trim());
   if (typeof named === 'string') return why(named);
   if (trees.some(other => other.path.startsWith(tree.path + sep))) return why('another worktree is inside it');
   const verdict = judge(config, tree.path, root, true);
@@ -623,7 +621,11 @@ function decide(config: Config, tree: Worktree, trees: Worktree[], pulls: Pull[]
   if (tree.branch) {
     const unfinished = pullRefusal(tree, pulls, githubMerged(config));
     if (unfinished) return why(unfinished);
-  } else if (!onGitHub(tree.head)) return why('GitHub does not show its commit on main, in a pull request or at a branch tip');
+  } else {
+    const open = pulls.find(pull => pull.state === 'OPEN' && pull.headRefOid === tree.head);
+    if (open) return why(`PR #${open.number} is open`);
+    if (!onGitHub(tree.head)) return why('GitHub does not show its commit on main, in a pull request or at a branch tip');
+  }
   const rest = restFor(tree, pulls);
   if (rest.tooSoon) return why(rest.tooSoon);
   if (Date.now() - local.newest < rest.idle) return why(rest.recent);
@@ -697,8 +699,17 @@ function listReports(config: Config, result: Plan) {
 
 export function plan(config: Config): Plan {
   const result: Plan = { targets: [], needsHuman: [], fresh: [], unreadable: [], refused: [] };
-  listTargets(config, result);
-  listReports(config, result);
+  // A question GitHub did not answer keeps a thing, and is also something this run could not read.
+  const asking: Config = { ...config, ask: path => {
+    try {
+      return config.ask(path);
+    } catch (error) {
+      if (!notFound(error)) result.unreadable.push(`GitHub did not answer ${path}: ${message(error)}`);
+      throw error;
+    }
+  } };
+  listTargets(asking, result);
+  listReports(asking, result);
   return result;
 }
 

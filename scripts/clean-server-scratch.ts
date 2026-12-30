@@ -238,6 +238,16 @@ function inCheckout(folder: string, project: string): boolean {
   return false;
 }
 
+const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const argument = (flag: string) => new RegExp(`(^|\\0)--${flag}[=\\0]${ID}(\\0|$)`);
+const [NEW_ID, RESUMED_ID] = [argument('session-id'), argument('resume')];
+
+/**
+ * Whether a Claude command line says which session folder is its own. `--resume` also takes a name,
+ * and a fork writes under a new id, not the one it resumed.
+ */
+const saysItsId = (command: string) => NEW_ID.test(command) || (RESUMED_ID.test(command) && !command.split('\0').includes('--fork-session'));
+
 /**
  * A process naming the session, or a Claude session working in its checkout that does not say which
  * folder is its own, by an id on its command line or a folder it holds open. Any other process in
@@ -250,7 +260,7 @@ function sessionRunning(processes: Holdings, folder: string, project: string, se
   const unplaced = processes.processes.find(({ name, held, command }) =>
     name === 'claude' &&
     held.some(([why, open]) => why === 'its working folder is inside' && open !== undefined && inCheckout(open, project)) &&
-    !/(^|\0)--(session-id|resume)[=\0][^-\0]/.test(command) &&
+    !saysItsId(command) &&
     !held.some(([why, open]) => why !== 'its environment names it' && open !== undefined && open !== inside && within(open, inside)));
   return unplaced ? `a Claude session running in its checkout does not say which folder is its (pid ${unplaced.pid})` : null;
 }
@@ -525,7 +535,7 @@ function entryKept(config: Config, tree: Worktree, pulls: Pull[] | null): string
   if (statSync(tree.path, { throwIfNoEntry: false })) return 'its folder is there';
   const record = recordOf(config, tree.path);
   if (!record) return "git's record of it was not found";
-  const named = ownRecord(record, config.origin);
+  const named = ownRecord(record);
   if (typeof named === 'string') return named;
   // The folder is gone, but what was staged in it is still in git's index there, and nowhere else.
   if (git(config.repo, '--git-dir', record, 'diff-index', '--cached', '--name-only', tree.head).trim()) return 'it has staged changes';
