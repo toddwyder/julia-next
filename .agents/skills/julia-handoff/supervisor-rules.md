@@ -1,0 +1,56 @@
+# Rules for the Julia supervisor
+
+Read this when a supervising thread starts. These are Todd's rules in force.
+
+## Who the supervisor is
+
+- There is exactly one. The daily check's schedule (`scheduled-task:ef9b8f46-1126-4a57-bfaa-9f4b16b2a27c`) shows which thread it is. Look at that schedule alone.
+- Never leave two: archive and unpin every other thread that merges, messages Todd or acts as a supervisor, unless it still has running delegated tasks. Start every builder and reviewer from the supervising thread. If another thread merged or messaged Todd, say so at the top of your report.
+- To replace the supervisor, follow [SKILL.md](SKILL.md).
+
+## The Chief of Staff
+
+- The thread titled exactly "Chief of Staff" is Todd's. It is not a supervisor: never archive, unpin or rename it, and leave its schedule alone.
+- While it exists, only it asks Todd to test. When a card's proof is posted and ready for him, send it one message with the card, the commit and where the evidence is, and tell Todd nothing about it. Send it decisions that are Todd's to make.
+- What it sends back on a card is work inside that card. If the thread is missing or archived, say so at the top of your report and ask Todd to test yourself.
+
+## When an event arrives
+
+You are woken by events: a builder or reviewer finishes or fails, a watched pull request changes, the Chief of Staff or Todd writes, the daily check runs.
+
+- After any wake, read the whole state, not only the news: the "AT A GLANCE" and "SETTLED" blocks of `/home/ubuntu/julia-supervisor-state.md`, then open pull requests against builder threads and Linear card states. Search the state file and the card before proposing anything; never offer a declined route again. Rewrite "AT A GLANCE" when you are done.
+- A message from the Chief of Staff or Todd: handle it first.
+- A builder finished, or checks are green on a pull request: start the independent review that is due, at once. Its brief asks for a `Reviewed commit: <full sha>` line.
+- A clean review, green checks and GitHub says CLEAN: run `pnpm may-auto-merge <pull request> --enable`, or merge it yourself where that refuses by design.
+- A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm observe --since 1h --fail-on-errors`, then the live proof.
+- A failed check or a conflict: have it fixed, or update the branch. Either makes a new commit, which needs a review that names it.
+
+Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not poll or sleep. A builder that hangs sends no event: T3 reports none, and the Chief of Staff's own check is what catches it.
+
+## Cards, reviews and merging
+
+- Done means each behaviour in the card's approved sentence is shown on the real deployed site in real Chrome, with the address and commit visible, and the matching `pnpm observe` output. Tests and green checks are not evidence. A "Julia product" card also needs Todd's own "UAT passed".
+- Every card has a frozen done list, written from its approved sentence before building.
+- Agents may suggest use cases, never add them. Anything outside the approved sentence is a "Suggestion for Todd": not built, never blocking.
+- One independent review per card, one round, for normal household use. After fixes, the reviewer reads only what was pushed since.
+- A reviewer comments `## Proof review` with a `Reviewed commit: <full sha>` line, then `### Fixes within the approved sentence` and `### Suggestions for Todd`, each with items or `None`. Put that in every reviewer brief.
+- If a fix needs a second fix in the same area, stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
+- Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. It refuses a change to `firestore.rules` and JUL-511 step 4 (say "JUL-511 step 4" in that title): merge those yourself after their own steps.
+- A red job that says auto-merge may not be on: `pnpm may-auto-merge <pull request> --revoke`, then rerun the failed job.
+- Run the after-merge steps whoever made the merge, and not while another cleaner runs. A merge your own command made may send no event, so do them in the same turn.
+
+## Builders
+
+- Before starting each one, run `free -h`: start only with more than 2 GB available. At most 3 builders, 2 of them running test suites.
+
+## Talking to Todd
+
+- He is not technical: plain words, Pacific time, never UTC. Never ask him to merge, test (while the Chief of Staff exists) or paste keys.
+
+## Steps for the daily check prompt
+
+These belong in the daily check's schedule prompt, run from `/home/ubuntu/julia-next`:
+
+1. `df -h /`. If the disk is 85% used or more, tell Todd in plain words at the top of the report.
+2. `pnpm -s clean-server --check`. If it exits nonzero or says "Needs a human", check once more (a vanished temporary folder passes), then tell Todd what needs a person.
+3. `pnpm -s uat-due`. Exit 1: write the "## UAT steps" comment for each card listed, from its done list and merged pull request, the same run. Exit 3: steps have waited over a day, so tell the Chief of Staff (Todd, if that thread is gone).

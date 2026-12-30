@@ -1,26 +1,30 @@
 // The household's shopping list: one Firestore document per item at shopping/{id} (the test
 // household's at testShopping/{id}). Plain writes,
 // never transactions, which fail offline; Firestore queues these and sends them later.
-import { collection, deleteDoc, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
 import { isStandard, readOrder } from './aisle-order.ts';
 import { isKeepStatus, type KeepStatus } from './keep.ts';
-import { isShoppingItem } from './list.ts';
+import { isShoppingItem, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingFailure, type ShoppingSource } from './source.ts';
-import { forgetChanges, latestChanges, leftovers, refusedChanges, tickRefused, tracked, type Op } from './unsent.ts';
+import { forgetChanges, latestChanges, leftovers, refusedChanges, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
 
 const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear' };
 let checking = false;
 
 /**
- * Reports the changes of an earlier page that the household refused. Waits, with no signal
- * too, until the queued writes have been answered.
+ * Sends what an earlier page was left too soon to queue, then reports its changes that the
+ * household refused. The report waits, with no signal too, until the queued writes are answered.
  */
 export async function checkUnsent(db: Firestore, store: Storage, uid: string, report: ShoppingSource['report'], from = 'shopping') {
   if (checking || !leftovers(store, uid).length) return;
   checking = true;
   try {
+    await writeLost(leftovers(store, uid), id => getDocFromCache(doc(db, from, id)), item => {
+      // unreported: a refused one is missing below, and reported there
+      setDoc(doc(db, from, item.id), item).catch(() => {});
+    });
     await waitForPendingWrites(db);
     const changes = leftovers(store, uid);
     const held = new Map(await Promise.all([...new Set(changes.map(change => change.id))].map(async id => {
@@ -46,8 +50,8 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
   /** The household's one aisle order. No document means the standard order. */
   const walked = doc(db, orderFrom, 'household');
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
-  const told = (op: Op, id: string, write: () => Promise<void>) =>
-    tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown));
+  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem) =>
+    tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item);
   const changing = latestChanges();
   /** Reports a refused staple, aisle or aisle order change. A database that has stopped working throws at once. */
   const reported = async (action: ShoppingFailure, write: () => Promise<void>) => {
@@ -70,7 +74,7 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
         listener.error();
       },
     ),
-    add: item => told('add', item.id, () => setDoc(at(item.id), item)),
+    add: item => told('add', item.id, () => setDoc(at(item.id), item), item),
     setDone: (item, done) => {
       const superseded = changing(item.id);
       // Un-ticking writes the whole item, so one the other phone has cleared meanwhile comes back,

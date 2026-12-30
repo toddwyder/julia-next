@@ -5,6 +5,7 @@ This file holds what is specific to Julia, the household recipe app.
 ## Work
 - Run `pnpm decisions` first: it prints the owner's product decisions, which are tests in `.agents/skills/verify-julia/tests/decisions/`. Ask the owner before changing a decision test.
 - Which tool runs what is written in `package.json`.
+- `pnpm may-auto-merge <pull request>` says whether GitHub may finish a pull request by itself, and `--enable` turns that on for the reviewed commit only; `scripts/may-auto-merge.ts` says when.
 - `pnpm secret-scan` fails on a committed secret, and CI runs it on every pull request. Run it with `--staged` before committing anything that came near a key, because CI only sees what is already pushed; `scripts/secret-scan.ts` says the rest.
 - `pnpm live-check` drives import, review and cook mode with the real AI. No check enforces running it; `scripts/live-check.ts` says when and how.
 - `pnpm daily-check` runs the live check once a day on a fixed list of links and says which passed. Exit 1 needs a builder, and `scripts/daily-check.ts` lists the other codes.

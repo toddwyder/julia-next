@@ -44,9 +44,9 @@ function fixture(t: TestContext) {
   git(base, 'init', '-q', '-b', 'main', main);
   git(base, 'init', '-q', '--bare', origin);
   git(main, 'remote', 'add', 'origin', origin);
-  write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n.e2e*\n');
+  write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n.e2e*\nformal/.tools/\nformal/recipes/Recipes_TTrace_*\nformal/recipes/states/\n');
   // Tracked, so git lists what is ignored beneath each folder and not the folder itself.
-  for (const folder of ['.agents/skills/verify-julia', 'other']) write(join(main, folder, 'tracked'));
+  for (const folder of ['.agents/skills/verify-julia', 'formal/recipes', 'other']) write(join(main, folder, 'tracked'));
   git(main, 'add', '-A');
   git(main, 'commit', '-q', '-m', 'first');
   git(main, 'push', '-q', 'origin', 'main');
@@ -68,6 +68,15 @@ function fixture(t: TestContext) {
   /** What the questions about commits are answered with. An unknown commit is not found. */
   const ask = (path: string): unknown => {
     asked.push(path);
+    const pair = /compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(path);
+    if (pair) {
+      try {
+        git(main, 'merge-base', '--is-ancestor', pair[1], pair[2]);
+        return { status: pair[1] === pair[2] ? 'identical' : 'ahead' };
+      } catch {
+        return { status: 'diverged' };
+      }
+    }
     if (path.includes('/matching-refs/')) return [...tips].map((sha, n) => ({ ref: `refs/heads/b${n}`, object: { sha } }));
     const sha = /[0-9a-f]{40}/.exec(path)![0];
     if (![onMain, prHeads, inPulls, tips].some(set => set.has(sha))) throw new Error('HTTP 404');
@@ -207,7 +216,7 @@ test('a branch worktree goes only on the word of its pull request', t => {
   f.pulls.pop();
   const open = f.finished('open');
   f.pulls.push({ ...f.pulls[1], number: 9, state: 'OPEN' });
-  kept(f, later, /not the PR's head/);
+  kept(f, later, /commits that merged PR #1 does not/);
   kept(f, open, /PR #9 is open/);
   kept(f, none, /no merged or closed PR/);
 });
@@ -1157,4 +1166,158 @@ test("another project's provider log is kept, and so is one whose thread cannot 
 test('after a merge only a clean that failed ends the command badly', () => {
   assert.equal(parseArgs(['--apply', '--after-merge']), 'after-merge');
   assert.deepEqual([0, 1, 2].map(exit => exitFor('after-merge', exit)), [0, 0, 2]);
+});
+
+/** A checkout as a builder leaves it: GitHub added a commit to its branch before the squash merge. */
+function squashMerged(f: Fixture, name: string, mergedHoursAgo: number) {
+  const path = f.finished(name);
+  const pull = f.pulls.at(-1)!;
+  pull.headRefOid = git(path, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'update branch').trim();
+  pull.mergedAt = new Date(Date.now() - mergedHoursAgo * HOUR).toISOString();
+  f.prHeads.add(pull.headRefOid);
+  f.inPulls.add(head(path));
+  return path;
+}
+
+const GENERATED = ['formal/.tools/tla2tools.jar', 'formal/recipes/states/x', 'next-env.d.ts'];
+
+test('a checkout merged over an hour ago goes, with a behind branch, a linked node_modules and model checker output', t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'done', 2);
+  for (const name of GENERATED) write(join(path, name));
+  write(join(f.main, 'node_modules', 'kept'));
+  symlinkSync(join(f.main, 'node_modules'), join(path, 'node_modules'));
+  age(f.base, 2);
+  const result = apply(f.config, plan(f.config));
+  assert.equal(existsSync(path), false, result.refused.join('\n'));
+  assert.equal(existsSync(join(f.main, 'node_modules', 'kept')), true, 'what the link pointed at stays');
+});
+
+test('a checkout changed a moment ago names the reason that applies, not only its age', async t => {
+  const f = fixture(t);
+  const open = f.finished('open');
+  f.pulls.at(-1)!.state = 'OPEN';
+  const unmerged = squashMerged(f, 'unmerged', 2);
+  git(unmerged, 'commit', '-q', '--allow-empty', '-m', 'after the merge');
+  const edited = squashMerged(f, 'edited', 2);
+  write(join(edited, 'other', 'tracked'), 'changed');
+  const busy = squashMerged(f, 'busy', 2);
+  const early = squashMerged(f, 'early', 0.5);
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setInterval(() => {}, 1000)'], { cwd: busy, env: {} as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise(ready => child.stdout.once('data', ready));
+  age(f.base, 2);
+  const config = { ...f.config, pids: () => [String(child.pid)] };
+  const result = apply(config, plan(config));
+  const expected: [string, RegExp][] = [
+    [open, /PR #1 is open/], [unmerged, /commits that merged PR #2 does not/], [edited, /uncommitted changes/],
+    [busy, /a process is using it/], [early, /merged less than an hour ago/],
+  ];
+  for (const [path, reason] of expected) {
+    assert.equal(existsSync(path), true, path);
+    assert.match(about(result.refused, `${path}: worktree`)[0] ?? '', reason);
+  }
+});
+
+/** A process as `/proc` shows it, without starting one. */
+function fakeProcess(f: Fixture, pid: string, comm: string, cwd: string, args: string[] = []) {
+  const dir = join(f.base, 'proc', pid);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'comm'), `${comm}\n`);
+  writeFileSync(join(dir, 'cmdline'), args.join('\0'));
+  writeFileSync(join(dir, 'environ'), '');
+  writeFileSync(join(dir, 'maps'), '');
+  symlinkSync(cwd, join(dir, 'cwd'));
+}
+
+const NAMED = '11111111-2222-4333-8444-555555555555';
+
+/** Old sessions of the main checkout, cleaned from the main checkout while `processes` run. */
+function mainSessions(t: TestContext, processes: (f: Fixture) => void) {
+  const f = everything(t);
+  const session = (name: string) => f.folder(join(f.sessions, encodePath(f.main), name), false);
+  const paths = { left: session('left-session'), named: session(NAMED), current: session('this-session') };
+  processes(f);
+  const pids = existsSync(join(f.base, 'proc')) ? readdirSync(join(f.base, 'proc')) : [];
+  age(f.base, 30);
+  const config = { ...f.config, proc: join(f.base, 'proc'), pids: () => pids };
+  const result = apply(config, plan(config));
+  const gone = Object.entries(paths).filter(([, path]) => !existsSync(path)).map(([name]) => name);
+  return { gone, result, paths };
+}
+
+test('a service working in the main checkout keeps no old session, and only the current one stays', t => {
+  const { gone } = mainSessions(t, f => fakeProcess(f, '5', 'MainThread', f.main, ['node', 'scripts/keep-sync.ts']));
+  assert.deepEqual(gone, ['left', 'named']);
+});
+
+test('a Claude session keeps the folder it names, and no other', t => {
+  const { gone, result, paths } = mainSessions(t, f => fakeProcess(f, '5', 'claude', f.main, ['claude', `--resume=${NAMED}`]));
+  assert.deepEqual(gone, ['left']);
+  assert.match(about(result.refused, paths.named)[0], /names its session \(pid 5/);
+});
+
+test('a Claude session that does not say which folder is its keeps them all', t => {
+  const { gone, result, paths } = mainSessions(t, f => fakeProcess(f, '5', 'claude', f.main, ['claude']));
+  assert.deepEqual(gone, []);
+  assert.match(about(result.refused, paths.left)[0], /does not say which folder is its \(pid 5/);
+});
+
+test("a look at a finished checkout, as `git status` takes, does not start its hour again", t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'looked-at', 2);
+  age(f.base, 2);
+  const record = adminDir(path);
+  write(join(record, 'index.lock'));
+  rmSync(join(record, 'index.lock'));
+  lutimesSync(join(record, 'index'), new Date(), new Date());
+  assert.deepEqual(targets(f.config), [path]);
+});
+
+
+for (const [how, args] of [
+  ['by name', ['claude', '--resume', 'Thursday review']],
+  ['by the id it forked from', ['claude', `--resume=${NAMED}`, '--fork-session']],
+] as const) {
+  test(`a Claude session resumed ${how} does not say which folder is its, so all stay`, t => {
+    const { gone } = mainSessions(t, f => fakeProcess(f, '5', 'claude', f.main, [...args]));
+    assert.deepEqual(gone, []);
+  });
+}
+
+test('a detached checkout at the head of an open pull request is kept', t => {
+  const f = fixture(t);
+  const path = f.review('open-review');
+  f.pulls.push({ number: 7, headRefName: 'work', headRefOid: head(path), state: 'OPEN', isCrossRepository: false });
+  kept(f, path, /PR #7 is open/);
+});
+
+for (const [row, mark] of [['for merge', ''], ['not for merge', 'not-for-merge']] as const) {
+  test(`a fetch from origin ${row} that only FETCH_HEAD records, of a commit GitHub does not show, keeps the checkout`, t => {
+    const f = fixture(t);
+    const path = squashMerged(f, 'fetched', 2);
+    const gone = git(path, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'since rewritten').trim();
+    write(join(adminDir(path), 'FETCH_HEAD'), `${gone}\t${mark}\tbranch 'x' of ${f.origin.replace(/\.git$/, '')}\n`);
+    kept(f, path, /FETCH_HEAD names a commit GitHub does not show/);
+  });
+}
+
+test('a model-checker trace keeps a finished checkout, since an edit to it cannot be told from TLC output', t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'traced', 2);
+  const trace = join(path, 'formal', 'recipes', 'Recipes_TTrace_1798596895.tla');
+  write(trace, 'reduced by hand');
+  kept(f, path, /ignored files would be lost: formal\/recipes\/Recipes_TTrace_1798596895\.tla/);
+});
+
+test('a comparison GitHub does not answer is something the clean could not read, not only a kept checkout', t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'unanswered', 2);
+  const config = { ...f.config, ask: (question: string) => {
+    if (question.includes('/compare/')) throw new Error('HTTP 502');
+    return f.config.ask(question);
+  } };
+  const result = f.clean(config);
+  assert.equal(existsSync(path), true);
+  assert.match(result.unreadable.join(), /GitHub did not answer .*compare.*HTTP 502/);
 });
