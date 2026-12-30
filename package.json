@@ -34,7 +34,8 @@
     "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts",
     "repeat-e2e": "node scripts/repeat-e2e.ts",
     "close-card": "node scripts/close-card.ts",
-    "uat-due": "node scripts/uat-due.ts"
+    "uat-due": "node scripts/uat-due.ts",
+    "may-auto-merge": "node scripts/may-auto-merge.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.20.0",
