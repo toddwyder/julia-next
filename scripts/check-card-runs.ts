@@ -3,10 +3,7 @@
 // scripts/check-branch-pr.ts runs it in CI.
 import { readFile } from 'node:fs/promises';
 
-import { cardIn, runProblems } from './card-run-plan.ts';
-
-type File = { filename: string; previous_filename?: string };
-const paths = (files: File[]) => files.flatMap(file => [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]);
+import { cardIn, ownChangedSince, pathsOf, runProblems, type OwnFile } from './card-run-plan.ts';
 
 export async function run({ env = process.env, fetchImpl = fetch, say = console.log as (line: string) => void, root = '.' } = {}): Promise<number> {
   if (env.GITHUB_EVENT_NAME !== 'pull_request') return 0;
@@ -21,21 +18,28 @@ export async function run({ env = process.env, fetchImpl = fetch, say = console.
   const pull = await ask(`pulls/${number}`);
   // A dependency bot has no card and no builder to run one.
   if (pull.user?.type === 'Bot') return 0;
-  const files: File[] = [];
+  const files: OwnFile[] = [];
   for (let page = 1; ; page += 1) {
-    const found: File[] = await ask(`pulls/${number}/files?per_page=100&page=${page}`);
+    const found: OwnFile[] = await ask(`pulls/${number}/files?per_page=100&page=${page}`);
     files.push(...found);
     if (found.length < 100) break;
   }
+  const compare = async (range: string) => {
+    const found = await ask(`compare/${range}`);
+    // GitHub lists at most 300, so a longer list may hide a change to the app.
+    if ((found.files?.length ?? 0) >= 300) throw new Error(`Too much changed in ${range} to tell; run it again`);
+    return { base: found.merge_base_commit?.sha as string, files: (found.files ?? []) as OwnFile[] };
+  };
   const problems = await runProblems({
     card: cardIn(pull.title, pull.head.ref),
-    files: paths(files),
+    files: pathsOf(files),
     read: path => readFile(`${root}/${path}`, 'utf8').catch(() => null),
     changedSince: async commit => {
-      const { files: since = [] } = await ask(`compare/${commit}...${pull.head.sha}`);
-      // GitHub lists at most 300, so a longer list may hide a change to the app.
-      if (since.length >= 300) throw new Error(`Too much changed since ${commit} to tell; run it again`);
-      return paths(since);
+      // Against the branch by name, which is main as it is now, so that a merge of main adds nothing.
+      const atRun = await compare(`${pull.base.ref}...${commit}`);
+      const now = await compare(`${pull.base.ref}...${pull.head.sha}`);
+      const main = atRun.base === now.base ? [] : pathsOf((await compare(`${atRun.base}...${now.base}`)).files);
+      return ownChangedSince(atRun.files, now.files, main);
     },
   });
   if (!problems.length) {

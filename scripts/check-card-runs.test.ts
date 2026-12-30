@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { LIVE, outcomeOf, recordFile, runProblems, stepsFile, stepsHash, type Change, type RunRecord } from './card-run-plan.ts';
+import { LIVE, outcomeOf, recordFile, runProblems, stepsFile, stepsHash, type Change, type OwnFile, type RunRecord } from './card-run-plan.ts';
 import { run } from './check-card-runs.ts';
 import { parseArgs } from './live-check-plan.ts';
 
@@ -48,7 +48,7 @@ test('only the saved records satisfy the check', async () => {
     [{ second: branch({ outcome: 'failed' }) }, /did not pass/],
     [{ second: branch({ pages: ['https://preview.example/recipes/smoke-seed-soup'] }) }, /practice recipe/],
     [{ second: branch({ steps: stepsHash('other steps') }) }, /not made with/],
-    [{ later: ['app/recipes/recipe-view.tsx'] }, /The app changed after the run on bbbbbbbb \(app\/recipes\/recipe-view\.tsx\)/],
+    [{ later: ['app/recipes/recipe-view.tsx'] }, /own app files changed after the run on bbbbbbbb \(app\/recipes\/recipe-view\.tsx\)/],
   ];
   for (const [over, expected] of refused) assert.match((await runProblems(change(over))).join('\n'), expected);
   assert.deepEqual(await runProblems(change({ first: record({ outcome: 'passed', answered: 'Fix the wording case.' }) })), []);
@@ -66,27 +66,74 @@ let folder: string;
 before(async () => { folder = await mkdtemp(join(tmpdir(), 'card-runs-test-')); });
 after(() => rm(folder, { recursive: true, force: true }));
 
-test('CI reads the pull request from GitHub and the records from the checkout; a bot is exempt', async () => {
+/**
+ * The check as CI runs it, on a pull request whose run was saved at bbbbbbbb and whose head is cccccccc.
+ * `atRun` and `atHead` are what GitHub says the pull request itself changes at each, against main then
+ * (merge base m1) and main now; `main` is what arrived from main between the two.
+ */
+async function check({ atRun = [] as OwnFile[], atHead = [] as OwnFile[], main = [] as OwnFile[], user = 'User' } = {}) {
   const event = join(folder, 'event.json');
   await writeFile(event, '{"pull_request":{"number":7}}');
   for (const [name, value] of [[stepsFile('JUL-9'), STEPS], [recordFile('JUL-9', 'before'), JSON.stringify(record())], [recordFile('JUL-9', 'branch'), JSON.stringify(branch())]]) {
     await mkdir(dirname(join(folder, name)), { recursive: true });
     await writeFile(join(folder, name), value);
   }
-  const check = (user: string, since: string) => {
-    const asked: string[] = [];
-    return run({
-      env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'o/r' } as unknown as NodeJS.ProcessEnv,
-      root: folder,
-      say: line => asked.push(line),
-      fetchImpl: (async (url: string) => Response.json(
-        url.includes('/compare/') ? { files: [{ filename: since }] }
-          : url.includes('/files') ? ['lib/scale.ts', recordFile('JUL-9', 'before'), recordFile('JUL-9', 'branch')].map(filename => ({ filename }))
-            : { title: 'fix: grams (JUL-9)', user: { type: user }, head: { ref: 'x', sha: 'cccccccc' } },
-      )) as typeof fetch,
-    });
+  const answers: [RegExp, unknown][] = [
+    [/\/compare\/main\.\.\.bbbbbbbb$/, { merge_base_commit: { sha: 'm1' }, files: atRun }],
+    [/\/compare\/main\.\.\.cccccccc$/, { merge_base_commit: { sha: main.length ? 'm2' : 'm1' }, files: atHead }],
+    [/\/compare\/m1\.\.\.m2$/, { files: main }],
+    [/\/files\?/, ['lib/scale.ts', recordFile('JUL-9', 'before'), recordFile('JUL-9', 'branch')].map(filename => ({ filename }))],
+    [/\/pulls\/7$/, { title: 'fix: grams (JUL-9)', user: { type: user }, head: { ref: 'x', sha: 'cccccccc' }, base: { ref: 'main' } }],
+  ];
+  const said: string[] = [];
+  const code = await run({
+    env: { GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'o/r' } as unknown as NodeJS.ProcessEnv,
+    root: folder,
+    say: line => said.push(line),
+    fetchImpl: (async (url: string) => {
+      const answer = answers.find(([address]) => address.test(url));
+      return answer ? Response.json(answer[1]) : new Response(null, { status: 404 });
+    }) as typeof fetch,
+  });
+  return { code, said: said.join('\n') };
+}
+
+const file = (filename: string, sha: string, patch?: string, status = 'modified'): OwnFile => ({ filename, sha, patch, status });
+const scale = file('lib/scale.ts', 's1', '@@ -1,3 +1,3 @@\n a\n-cups\n+grams\n b');
+
+test('CI reads the pull request from GitHub and the records from the checkout; a bot is exempt', async () => {
+  const app = file('app/page.tsx', 'p1', '@@ -1 +1 @@\n-a\n+b');
+  const codes = [
+    await check({ atRun: [scale], atHead: [scale, file('README.md', 'r1')] }),
+    await check({ atRun: [scale], atHead: [scale, app] }),
+    await check({ atRun: [scale], atHead: [scale, app], user: 'Bot' }),
+  ].map(one => one.code);
+  assert.deepEqual(codes, [0, 1, 0]);
+});
+
+test('other cards’ work arriving from main after a run passes, also in a file the pull request changes', async () => {
+  // Main added lines above the pull request's own in lib/scale.ts, and changed a file of its own.
+  const moved = file('lib/scale.ts', 's2', '@@ -9,3 +9,3 @@\n z\n-cups\n+grams\n b');
+  const main = [file('lib/scale.ts', 'm'), file('app/settings/voice/page.tsx', 'v')];
+  assert.deepEqual(await check({ atRun: [scale], atHead: [moved], main }), { code: 0, said: 'Card runs: complete.' });
+});
+
+test('the pull request’s own later app change is refused and named, with main merged in or not', async () => {
+  const main = [file('lib/scale.ts', 'm'), file('app/settings/voice/page.tsx', 'v')];
+  const list = file('lib/shopping/list.ts', 'l1', '@@ -1 +1 @@\n-a\n+b');
+  const further = file('lib/scale.ts', 's3', '@@ -1,3 +1,3 @@\n a\n-cups\n+ounces\n b');
+  const refused = async (given: Parameters<typeof check>[0], named: string) => {
+    const { code, said } = await check(given);
+    assert.equal(code, 1);
+    assert.ok(said.includes(`This pull request’s own app files changed after the run on bbbbbbbb (${named}).`), said);
   };
-  assert.deepEqual([await check('User', 'README.md'), await check('User', 'app/page.tsx'), await check('Bot', 'app/page.tsx')], [0, 1, 0]);
+  await refused({ atRun: [scale], atHead: [further, list], main }, 'lib/scale.ts, lib/shopping/list.ts');
+  // Taken back out of the pull request.
+  await refused({ atRun: [scale, list], atHead: [scale] }, 'lib/shopping/list.ts');
+  // A line moved within a file main left alone reads the same line by line; the file itself does not.
+  await refused({ atRun: [list], atHead: [{ ...list, sha: 'l2' }], main: [file('app/settings/voice/page.tsx', 'v')] }, 'lib/shopping/list.ts');
+  // A picture has no lines to compare.
+  await refused({ atRun: [file('public/a.png', 'i1')], atHead: [file('public/a.png', 'i2')], main }, 'public/a.png');
 });
 
 test('live-check takes a card instead of links, on the live site or on the change', () => {
