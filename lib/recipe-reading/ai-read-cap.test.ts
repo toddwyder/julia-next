@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
-import { householdEmulator, TODD } from '../household-emulator.ts';
+import { doc, setDoc } from 'firebase/firestore';
+import { householdEmulator, TODD, type Person } from '../household-emulator.ts';
+import { TEST_EMAIL } from '../test-household.ts';
 import { readingAnswer } from '../import-review.js';
 import { SAMPLE_RECIPE } from './stand-in.js';
 
@@ -12,9 +14,9 @@ const { handleRecipeReading } = await import('./handle-request.ts');
 after(() => household.stop());
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-function signedIn() {
+function signedIn({ uid, email }: Person = TODD) {
   const now = Math.floor(Date.now() / 1000);
-  const claims = { iss: `https://securetoken.google.com/${household.projectId}`, aud: household.projectId, sub: TODD.uid, user_id: TODD.uid, iat: now, auth_time: now, exp: now + 3600, email: TODD.email, email_verified: true, firebase: { identities: {}, sign_in_provider: 'google.com' } };
+  const claims = { iss: `https://securetoken.google.com/${household.projectId}`, aud: household.projectId, sub: uid, user_id: uid, iat: now, auth_time: now, exp: now + 3600, email, email_verified: true, firebase: { identities: {}, sign_in_provider: 'google.com' } };
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(claims)}.`;
 }
 
@@ -44,4 +46,23 @@ test('the third read of a day with a limit of 2 asks no AI and says so; midnight
   // Midnight Pacific time starts a new day.
   assert.equal((await readAt('2026-12-27T08:01:00Z')).outcome, 'no-reply');
   assert.equal(asked, 3);
+});
+
+test('the test household reads under the same count as the household, and is told when it is used up', async () => {
+  await household.admin(db => setDoc(doc(db, 'testHousehold', 'members'), { emails: [TEST_EMAIL] }));
+  const text = { ingredients: SAMPLE_RECIPE.ingredients, steps: SAMPLE_RECIPE.steps };
+  const readAs = async (person: Person) => {
+    const { response, event } = await handleRecipeReading(
+      new Request('http://julia.example/api/recipe-reading', { method: 'POST', body: JSON.stringify(text), headers: { authorization: `Bearer ${signedIn(person)}` } }),
+      { env: { GEMINI_API_KEY: 'not-a-real-key', AI_READS_PER_DAY: '2' }, fetchImpl: async (): Promise<never> => { throw new TypeError('no network in this test'); }, now: () => Date.parse('2026-11-02T20:00:00Z') },
+    );
+    return { message: (await response.json()).message as string, outcome: event?.outcome };
+  };
+  const tester = { uid: 'smoke', email: TEST_EMAIL };
+
+  assert.equal((await readAs(tester)).outcome, 'no-reply');
+  assert.equal((await readAs(TODD)).outcome, 'no-reply');
+  for (const person of [tester, TODD]) {
+    assert.deepEqual(await readAs(person), { message: 'Today’s reading limit is reached. Try again tomorrow.', outcome: 'daily-limit' });
+  }
 });

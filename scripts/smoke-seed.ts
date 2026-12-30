@@ -12,7 +12,7 @@ function recipe(id: string, title: string, createdAt: string, listed: Ingredient
     ingredients: listed.map(([, , , , line]) => line).join('\n'),
     steps: step,
     createdAt,
-    // Read already, so no screen has to ask the AI, which the test account may not do.
+    // Read already, so no screen has to ask the AI about a seed recipe.
     reading: {
       version: 1,
       ingredients: listed.map(([quantity, unit, name, icon], line) => ({ id: `i${line}`, line, quantity, unit, name, notes: null, icon })),
