@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ingredientsFrom, readIngredient, stepWithAmounts } from './step-amounts.js';
+import { ingredientsFrom, namedIngredients, readIngredient, stepWithAmounts, unnamedRows } from './step-amounts.js';
 
-const show = (step, ingredients) => stepWithAmounts(step, ingredientsFrom(ingredients)).map(p => p.text ?? (p.after ? ` (${p.amount})` : `${p.amount} `)).join('');
+const show = (step: string, ingredients: string) => stepWithAmounts(step, ingredientsFrom(ingredients)).map(p => p.text ?? (p.after ? ` (${p.amount})` : `${p.amount} `)).join('');
 const BAKE = '1 cup all-purpose flour\n1 tsp salt\n2 large eggs\n1 cup brown sugar\n1/2 cup white sugar\n3 tbsp olive oil\n1 cup butter, divided\nsalt, to taste';
 
 test('reads the amount and the name of an ingredient line', () => {
@@ -32,14 +32,13 @@ test('a step that names nothing, and no ingredients, come back whole', () => {
   assert.equal(show('Combine the flour.', ''), 'Combine the flour.');
 });
 
-import { namedIngredients, unnamedRows } from './step-amounts.js';
 
 test('a linked step puts its listed amounts inline and keeps any it could not place', () => {
   const rows = [{ ingredientId: 'a', name: 'Chickpeas', amount: '1 can' }, { ingredientId: 'b', name: 'Extra-virgin olive oil', amount: '2 tbsp' }, { ingredientId: 'c', name: 'Lemon', amount: '1' }];
   const named = namedIngredients(rows);
   const pieces = stepWithAmounts('Toss the chickpeas with the oil.', named);
   assert.equal(pieces.map(p => p.text ?? (p.after ? ` (${p.amount})` : `${p.amount} `)).join(''), 'Toss 1 can chickpeas with 2 tbsp oil.');
-  assert.deepEqual(unnamedRows(rows, named, pieces).map(r => r.name), ['Lemon']);
+  assert.deepEqual(unnamedRows(rows, named, pieces).map((r: { name: string }) => r.name), ['Lemon']);
 });
 
 test('the amount follows a word that belongs to the ingredient', () => {
@@ -118,4 +117,58 @@ test('a measure word in the step is still an amount the step gives', () => {
   assert.equal(show('Drizzle olive oil over the top.', '2 tbsp olive oil'), 'Drizzle 2 tbsp olive oil over the top.');
   assert.equal(show('Add a drizzle of olive oil.', '2 tbsp olive oil'), 'Add a drizzle of olive oil.');
   assert.equal(show('Add pinch salt.', '1 pinch salt'), 'Add pinch salt.');
+});
+
+const said = (list: string, rows: [string, string?][]) => {
+  for (const [step, shown = step] of rows) assert.equal(show(step, list), shown, step);
+};
+
+test('a number elsewhere in the step, or brackets later on, do not take the amount away', () => {
+  said(BAKE, [
+    ['Heat to 350 degrees, then add flour.', 'Heat to 350 degrees, then add 1 cup flour.'],
+    ['Rest 10 minutes. Add flour.', 'Rest 10 minutes. Add 1 cup flour.'],
+    ['Put the flour in a bowl (any bowl).', 'Put 1 cup flour in a bowl (any bowl).'],
+    ['Add the salt and reserved juice.', 'Add 1 tsp salt and reserved juice.'],
+    ['Add 2 large eggs.'],
+    ['Add 2 of the eggs.'],
+    ['Add 2 of the large eggs.'],
+  ]);
+});
+
+test('a capital at the start of a sentence reads like any other word', () => {
+  said(BAKE, [
+    ['Half the olive oil goes in the pan.', 'Half the olive oil (3 tbsp) goes in the pan.'],
+    ['The olive oil goes in first.', '3 tbsp olive oil goes in first.'],
+    ['Some olive oil helps.'],
+    ['Pinch of salt, then stir.'],
+  ]);
+});
+
+test('words around the name that the ingredient line or the step brings', () => {
+  said('2 tbsp butter, unsalted', [['Melt unsalted butter.', 'Melt 2 tbsp unsalted butter.']]);
+  said('1 cup whole-wheat flour', [['Add wheat flour.', 'Add 1 cup wheat flour.']]);
+  said('2 cups flour', [['Sift the fine flour.', 'Sift the fine flour (2 cups).']]);
+  said('6 tbsp butter', [['Add the fine melted butter.', 'Add the fine melted butter (6 tbsp).']]);
+  said('1 cup sauce', [['Add the sauce.', 'Add 1 cup sauce.']]);
+  said('2 tbsp soy sauce', [['Stir in the soy.', 'Stir in 2 tbsp soy.']]);
+  said('2 eggs , beaten', [['Add the eggs.', 'Add 2 eggs.']]);
+  said('- [ ] 1 tsp salt', [['Add the salt.', 'Add 1 tsp salt.']]);
+  said('Juice of half a lemon', [['Add the lemon juice.']]);
+});
+
+test('each ingredient gets its own amount, once, the longest name first', () => {
+  said('1 cup sugar\n1/2 cup brown sugar', [['Add the brown sugar.', 'Add 1/2 cup brown sugar.']]);
+  said('1 egg\n1 cup brown sugar', [['Add the brown sugar and beat until the sugar dissolves.', 'Add 1 cup brown sugar and beat until the sugar dissolves.']]);
+  said('1 cup frozen berries\n1 goji berry', [['Add the berries.']]);
+});
+
+test('"nuts" means the one nut listed, and nothing that only has "nut" in its name', () => {
+  for (const nut of ['almonds', 'walnuts', 'pecans', 'hazelnuts', 'cashews', 'pistachios', 'peanuts', 'macadamias']) {
+    said(`1 cup ${nut}`, [['Fold in the nuts.', 'Fold in 1 cup nuts.']]);
+  }
+  for (const other of ['coconut', 'nutmeg']) said(`1 tsp ${other}`, [['Fold in the nuts.']]);
+});
+
+test('an amount to reserve part of is said whole, after the name', () => {
+  said('1 cup stock, reserve half', [['Add the stock.', 'Add the stock (1 cup, reserve half).']]);
 });

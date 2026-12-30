@@ -158,3 +158,48 @@ test('"oz" beside millilitres is fluid ounces, not a weight', () => {
     assert.equal(bothScreens('1 cup milk (240 ml / 8 oz)', 'milk', notes).join(' ').includes(' g'), false, String(notes));
   }
 });
+
+test('every ingredient the table names is weighed, by any of its names', () => {
+  const cups: [string[], number][] = [
+    [['flour', 'all purpose flour', 'plain flour', 'white flour', 'unbleached flour', 'unbleached all purpose flour'], 125],
+    [['bread flour'], 135], [['whole wheat flour', 'wholemeal flour'], 120],
+    [['sugar', 'granulated sugar', 'white sugar', 'white granulated sugar'], 200],
+    [['brown sugar', 'light brown sugar', 'dark brown sugar'], 220],
+    [['powdered sugar', 'confectioners\' sugar', 'confectioners’ sugar', 'icing sugar'], 120],
+    [['butter'], 225], [['honey'], 340], [['maple syrup', 'pure maple syrup'], 315], [['molasses'], 335], [['light corn syrup'], 340],
+    [['milk', 'whole milk'], 245], [['buttermilk'], 245], [['heavy cream', 'heavy whipping cream', 'whipping cream'], 240],
+    [['sour cream'], 230], [['plain yogurt', 'plain whole milk yogurt'], 245], [['water'], 235],
+    [['olive oil', 'extra virgin olive oil'], 215], [['vegetable oil', 'canola oil', 'coconut oil'], 220],
+    [['white rice', 'long grain white rice', 'brown rice', 'long grain brown rice'], 185],
+    [['rolled oats', 'old fashioned oats', 'old fashioned rolled oats', 'quick oats', 'quick cooking oats'], 80],
+    [['cocoa powder', 'unsweetened cocoa powder'], 85], [['cornstarch', 'corn starch'], 130], [['cornmeal'], 120],
+    [['peanut butter', 'smooth peanut butter', 'creamy peanut butter'], 260],
+    [['chocolate chips', 'semisweet chocolate chips', 'semi sweet chocolate chips'], 170],
+    [['chopped walnuts'], 115], [['raisins'], 145], [['grated parmesan', 'grated parmesan cheese'], 100],
+    [['shredded cheddar', 'shredded cheddar cheese'], 115], [['shortening', 'vegetable shortening', 'lard'], 205],
+    [['tomato paste'], 260], [['soy sauce'], 255], [['white vinegar', 'distilled white vinegar'], 240],
+    [['cider vinegar', 'apple cider vinegar'], 240], [['table salt'], 290],
+    [['baking soda', 'baking powder'], 220], [['cinnamon', 'ground cinnamon'], 125], [['vanilla extract', 'pure vanilla extract'], 210],
+  ];
+  for (const [names, grams] of cups) for (const name of names) assert.equal(estimate(`1 cup ${name}`), `about ${grams} g ${name}`);
+});
+
+test('words that do not change what is in the cup keep the estimate', () => {
+  for (const word of ['salted', 'chilled', 'cold', 'warm', 'lukewarm', 'boiling', 'organic', 'fresh', 'uncooked', 'divided', 'optional']) {
+    assert.match(estimate(`1 cup ${word} milk`), /^about 245 g/, word);
+  }
+  table([
+    ['1 cup firmly packed brown sugar', 'about 220 g firmly packed brown sugar'],
+    ['1/2 cup (1 stick) butter', 'about 115 g (1 stick) butter'],
+    ['1 cup flour for dusting', 'about 125 g flour for dusting'],
+  ]);
+  for (const aside of ['melted and cooled', 'to serve', 'for serving', 'for the topping', 'at room temperature', 'as needed', 'levelled']) {
+    assert.match(estimate(`1 cup butter, ${aside}`), /^about 225 g/, aside);
+  }
+  for (const fat of ['coconut oil', 'shortening', 'vegetable shortening', 'lard']) assert.match(estimate(`1 cup melted ${fat}`), /^about/, fat);
+});
+
+test('a written recipe\'s shopping list is not given estimates either', () => {
+  const recipe = { id: 'r', title: 'r', content: { kind: 'written' as const, ingredients: '1 cup flour' } };
+  assert.equal(JSON.stringify(itemsFromRecipe(recipe, 2, 'metric')).includes('about'), false);
+});

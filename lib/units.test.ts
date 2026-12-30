@@ -134,3 +134,58 @@ test('a choice the device will not keep lasts while the page is open', () => {
   saveSystem(working, 'metric');
   assert.equal(readSystem(working), 'metric');
 });
+
+test('imperial leaves a line written in US measures alone', () => {
+  for (const line of ['1 tsp salt', '8 fl oz stock', '1 pint milk', '1 quart stock', '1 gallon water', '1 lb butter', '3 tsp salt', '0.5 lb butter']) assert.equal(imperial(line), line);
+});
+
+test('metric says pints, quarts and fluid oz, and prefers the recipe\'s own litres and kilograms', () => {
+  assert.equal(metric('1 pint milk'), '473 ml milk');
+  assert.equal(metric('1 quart stock'), '946 ml stock');
+  assert.equal(metric('8 fluid oz milk'), '237 ml milk');
+  assert.equal(metric('4 cups (1 l) water'), '1,000 ml water');
+  assert.equal(metric('2.2 lb (1 kg) potatoes'), '1,000 g potatoes');
+});
+
+test('temperatures a step gives in other ways', () => {
+  assert.equal(temperatureNote('Bake at 180°C or 350°F.', 'metric'), null);
+  assert.equal(temperatureNote('Bake at 250 degrees.', 'metric'), '250 degrees is 120°C.');
+  assert.equal(temperatureNote('Cool to 40°C.', 'imperial'), '40°C is 105°F.');
+  assert.equal(temperatureNote('Warm the milk to 45 celsius.', 'imperial'), '45 celsius is 115°F.');
+  assert.equal(temperatureNote('Bake at 180°C.', 'written'), null);
+  assert.equal(temperatureNote('Bake at 350°F. Finish under the grill at 200°C.', 'metric'), '350°F is 175°C.');
+  assert.equal(temperatureNote('Bake at 425°F. Lower to 350°F.', 'metric'), '425°F is 220°C. 350°F is 175°C.');
+});
+
+test('the chosen units are still chosen after a reload', () => {
+  const held = new Map<string, string>();
+  const storage = { getItem: (key: string) => held.get(key) ?? null, setItem: (key: string, value: string) => void held.set(key, value) };
+  saveSystem(storage, 'imperial');
+  assert.equal(readSystem(storage), 'imperial');
+  // The key is what a phone that chose earlier holds: a new one would forget every choice.
+  assert.equal(held.get('julia.recipe-ui.v1:units'), 'imperial');
+  held.set('julia.recipe-ui.v1:units', 'metric');
+  assert.equal(readSystem(storage), 'metric');
+});
+
+test('a linked recipe with no metric figure of its own is estimated only where asked and sure', () => {
+  const content = {
+    baseServings: 2, steps: [],
+    ingredients: [
+      { id: 'f', name: 'flour', amount: { us: { value: 1, unit: 'cup' } } },
+      { id: 's', name: 'baking soda', amount: { us: { value: 1, unit: 'tsp' } } },
+      { id: 'o', name: 'oil', amount: { us: { value: 1, unit: 'cup' } } },
+      { id: 'm', name: 'milk', amount: { us: { value: 1, unit: 'pint' } } },
+    ],
+  };
+  const amounts = (servings: number, system: 'metric' | 'imperial', estimate: boolean) =>
+    scaledLinked(content, servings / 2, system, estimate).ingredients.map(row => row.amount);
+  assert.deepEqual(amounts(4, 'metric', true), ['about 250 g', 'about 9 g', '473 ml', '946 ml']);
+  assert.deepEqual(amounts(2, 'metric', false), ['237 ml', '5 ml', '237 ml', '473 ml']);
+  assert.deepEqual(amounts(2, 'imperial', true), ['1 cup', '1 tsp', '1 cup', '1 pint']);
+  assert.equal(amounts(4, 'imperial', true).join().includes('about'), false);
+  for (const unit of ['cups', 'tablespoon', 'tablespoons', 'tbsp', 'teaspoon', 'teaspoons']) {
+    const flour = { ...content, ingredients: [{ id: 'f', name: 'flour', amount: { us: { value: 2, unit } } }] };
+    assert.match(scaledLinked(flour, 1, 'metric', true).ingredients[0].amount!, /^about/, unit);
+  }
+});
