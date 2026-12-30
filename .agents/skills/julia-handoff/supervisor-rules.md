@@ -34,6 +34,8 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 - Agents may suggest use cases, never add them. Anything outside the approved sentence is a "Suggestion for Todd": not built, never blocking.
 - One independent review per card, one round, for normal household use. After fixes, the reviewer reads only what was pushed since.
 - A reviewer comments `## Proof review` with a `Reviewed commit: <full sha>` line, then `### Fixes within the approved sentence` and `### Suggestions for Todd`, each with items or `None`. Put that in every reviewer brief.
+- A product card's reviewer also opens every picture of the Proof's done list and writes `### Line by line` (`- 1: Yes, <picture names>` or `No` with why: does it show the line, on the live site, with real recipes?) and `### Are these real recipes?` (`Yes` or `No`). Put the question "Are these real recipes?" in every reviewer brief.
+- A card moves to UAT and gets its `## UAT steps` only with `pnpm ready-for-todd JUL-n --post <file>`, never by hand.
 - If a fix needs a second fix in the same area, stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
 - Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. It refuses a change to `firestore.rules` and JUL-511 step 4 (say "JUL-511 step 4" in that title): merge those yourself after their own steps.
 - A red job that says auto-merge may not be on: `pnpm may-auto-merge <pull request> --revoke`, then rerun the failed job.
@@ -53,4 +55,4 @@ These belong in the daily check's schedule prompt, run from `/home/ubuntu/julia-
 
 1. `df -h /`. If the disk is 85% used or more, tell Todd in plain words at the top of the report.
 2. `pnpm -s clean-server --check`. If it exits nonzero or says "Needs a human", check once more (a vanished temporary folder passes), then tell Todd what needs a person.
-3. `pnpm -s uat-due`. Exit 1: write the "## UAT steps" comment for each card listed, from its done list and merged pull request, the same run. Exit 3: steps have waited over a day, so tell the Chief of Staff (Todd, if that thread is gone).
+3. `pnpm -s uat-due`. Exit 1: for each card listed NOT READY, have what `pnpm ready-for-todd` names fixed; for each with no steps, write them from its done list and merged pull request and post them with `pnpm ready-for-todd JUL-n --post <file>`, the same run. Exit 3: steps have waited over a day, so tell the Chief of Staff (Todd, if that thread is gone).
