@@ -1179,7 +1179,7 @@ function squashMerged(f: Fixture, name: string, mergedHoursAgo: number) {
   return path;
 }
 
-const GENERATED = ['formal/.tools/tla2tools.jar', 'formal/recipes/states/x', 'formal/recipes/Recipes_TTrace_1.tla', 'next-env.d.ts'];
+const GENERATED = ['formal/.tools/tla2tools.jar', 'formal/recipes/states/x', 'next-env.d.ts'];
 
 test('a checkout merged over an hour ago goes, with a behind branch, a linked node_modules and model checker output', t => {
   const f = fixture(t);
@@ -1230,11 +1230,13 @@ function fakeProcess(f: Fixture, pid: string, comm: string, cwd: string, args: s
   symlinkSync(cwd, join(dir, 'cwd'));
 }
 
+const NAMED = '11111111-2222-4333-8444-555555555555';
+
 /** Old sessions of the main checkout, cleaned from the main checkout while `processes` run. */
 function mainSessions(t: TestContext, processes: (f: Fixture) => void) {
   const f = everything(t);
   const session = (name: string) => f.folder(join(f.sessions, encodePath(f.main), name), false);
-  const paths = { left: session('left-session'), named: session('named-session'), current: session('this-session') };
+  const paths = { left: session('left-session'), named: session(NAMED), current: session('this-session') };
   processes(f);
   const pids = existsSync(join(f.base, 'proc')) ? readdirSync(join(f.base, 'proc')) : [];
   age(f.base, 30);
@@ -1250,7 +1252,7 @@ test('a service working in the main checkout keeps no old session, and only the 
 });
 
 test('a Claude session keeps the folder it names, and no other', t => {
-  const { gone, result, paths } = mainSessions(t, f => fakeProcess(f, '5', 'claude', f.main, ['claude', '--resume=named-session']));
+  const { gone, result, paths } = mainSessions(t, f => fakeProcess(f, '5', 'claude', f.main, ['claude', `--resume=${NAMED}`]));
   assert.deepEqual(gone, ['left']);
   assert.match(about(result.refused, paths.named)[0], /names its session \(pid 5/);
 });
@@ -1272,11 +1274,50 @@ test("a look at a finished checkout, as `git status` takes, does not start its h
   assert.deepEqual(targets(f.config), [path]);
 });
 
-test("a branch this project's GitHub has since rewritten, fetched in passing, does not keep a checkout", t => {
+
+for (const [how, args] of [
+  ['by name', ['claude', '--resume', 'Thursday review']],
+  ['by the id it forked from', ['claude', `--resume=${NAMED}`, '--fork-session']],
+] as const) {
+  test(`a Claude session resumed ${how} does not say which folder is its, so all stay`, t => {
+    const { gone } = mainSessions(t, f => fakeProcess(f, '5', 'claude', f.main, [...args]));
+    assert.deepEqual(gone, []);
+  });
+}
+
+test('a detached checkout at the head of an open pull request is kept', t => {
   const f = fixture(t);
-  const path = squashMerged(f, 'fetched', 2);
-  const gone = git(path, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'rebased away by a bot').trim();
-  write(join(adminDir(path), 'FETCH_HEAD'), `${gone}\tnot-for-merge\tbranch 'dependabot/x' of ${f.origin.replace(/\.git$/, '')}\n`);
-  age(f.base, 2);
-  assert.deepEqual(targets(f.config), [path]);
+  const path = f.review('open-review');
+  f.pulls.push({ number: 7, headRefName: 'work', headRefOid: head(path), state: 'OPEN', isCrossRepository: false });
+  kept(f, path, /PR #7 is open/);
+});
+
+for (const [row, mark] of [['for merge', ''], ['not for merge', 'not-for-merge']] as const) {
+  test(`a fetch from origin ${row} that only FETCH_HEAD records, of a commit GitHub does not show, keeps the checkout`, t => {
+    const f = fixture(t);
+    const path = squashMerged(f, 'fetched', 2);
+    const gone = git(path, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'since rewritten').trim();
+    write(join(adminDir(path), 'FETCH_HEAD'), `${gone}\t${mark}\tbranch 'x' of ${f.origin.replace(/\.git$/, '')}\n`);
+    kept(f, path, /FETCH_HEAD names a commit GitHub does not show/);
+  });
+}
+
+test('a model-checker trace keeps a finished checkout, since an edit to it cannot be told from TLC output', t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'traced', 2);
+  const trace = join(path, 'formal', 'recipes', 'Recipes_TTrace_1798596895.tla');
+  write(trace, 'reduced by hand');
+  kept(f, path, /ignored files would be lost: formal\/recipes\/Recipes_TTrace_1798596895\.tla/);
+});
+
+test('a comparison GitHub does not answer is something the clean could not read, not only a kept checkout', t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'unanswered', 2);
+  const config = { ...f.config, ask: (question: string) => {
+    if (question.includes('/compare/')) throw new Error('HTTP 502');
+    return f.config.ask(question);
+  } };
+  const result = f.clean(config);
+  assert.equal(existsSync(path), true);
+  assert.match(result.unreadable.join(), /GitHub did not answer .*compare.*HTTP 502/);
 });
