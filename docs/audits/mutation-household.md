@@ -28,12 +28,10 @@ about 25 minutes.
 - 83:81 `thrown =>` to `() => undefined`
 - 84:41 `async () => (await getDocFromServer(at(item.id))).exists()` to `() => undefined`
 
-## The guard against two checks at once starts off either way.
+## The browser spec `a change the database refuses after the page was closed is still reported` drives this; not repeated here. It is what `checkUnsent` is for.
+No two-phone test calls `checkUnsent`. Starting with `checking` as `true` (14:16) means it never runs.
 
 - 14:16 `false` to `true`
-
-## The browser spec `a change the database refuses after the page was closed is still reported` drives this; not repeated here. It is what `checkUnsent` is for.
-
 - 20:120 `'shopping'` to `""`
 - 20:132 `{` to `{}`
 - 21:7 `checking || !leftovers(store, uid).length` to `true`

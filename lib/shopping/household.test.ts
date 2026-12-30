@@ -1,5 +1,6 @@
 // The household's real list, lib/shopping/household.ts, as two phones use it, against this run's own
-// Firestore emulator and the real firestore.rules. The browser specs (tests/household/shopping.e2e.ts)
+// Firestore emulator and the real firestore.rules. The browser specs
+// (.agents/skills/verify-julia/tests/household/shopping.e2e.ts)
 // drive one phone, with the other person's changes written past the rules; here both are the app.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
@@ -13,9 +14,9 @@ import type { ShoppingSource, Staple } from './source.ts';
 
 let household: Awaited<ReturnType<typeof householdEmulator>>;
 const stops: (() => void)[] = [];
+const kept = new Map<string, string>();
 before(async () => {
   household = await householdEmulator();
-  const kept = new Map<string, string>();
   // What the list asks of the browser: somewhere to note changes not yet sent, and word of the page
   // going away and coming back.
   const listening = { addEventListener: () => {}, removeEventListener: () => {} };
@@ -27,6 +28,7 @@ before(async () => {
 after(() => household?.stop());
 beforeEach(async () => {
   stops.splice(0).forEach(stop => stop());
+  kept.clear();
   await household.clear();
 });
 
