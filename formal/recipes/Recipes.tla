@@ -1,12 +1,12 @@
 ----------------------------- MODULE Recipes -----------------------------
 \* A model of the two promises the household library makes with Firestore.
 \*
-\*   saveRecipe (lib/recipes.js, app/recipes/new/page.jsx) — one form, one
+\*   saveRecipe (lib/recipes.ts, app/recipes/new/page.jsx) — one form, one
 \*   recipe. The form's own id is fixed when the page opens, so a save that is
 \*   answered by the library but whose answer never arrives can be tried again
 \*   and still leaves one recipe.
 \*
-\*   moveBrowserRecipes (lib/recipes.js) — each recipe this browser already
+\*   moveBrowserRecipes (lib/recipes.ts) — each recipe this browser already
 \*   holds keeps its own id, and the browser copy is removed only after every
 \*   upload has answered, so a move that is interrupted, and run again, or run
 \*   from two tabs at once, neither duplicates a recipe nor loses one.

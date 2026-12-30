@@ -242,7 +242,7 @@ test('the test account reads and writes nothing of the real household, even if p
   await stored('r1');
   await household.admin(db => setDoc(doc(db, 'household', 'members'), { emails: [TODD.email, TEST_EMAIL] }));
   const db = household.as(SMOKE);
-  for (const path of ['household/members', 'recipes/r1', 'shopping/i1', 'usage/ai-reads-2026-10-27']) {
+  for (const path of ['household/members', 'recipes/r1', 'shopping/i1']) {
     await assertFails(getDoc(doc(db, path)));
   }
   await assertFails(getDocs(collection(db, 'recipes')));
@@ -250,6 +250,20 @@ test('the test account reads and writes nothing of the real household, even if p
   await assertFails(setDoc(doc(db, 'recipes', 'r2'), recipe('r2')));
   await assertFails(setDoc(doc(db, 'shopping', 'i2'), item('i2')));
   await assertFails(deleteDoc(doc(db, 'shopping', 'i1')));
+});
+
+test('the test account counts its readings on the same daily count, one at a time, and only that', async () => {
+  await testListed();
+  const db = household.as(SMOKE);
+  const day = doc(db, 'usage', 'ai-reads-2026-10-27');
+  await assertSucceeds(getDoc(day));
+  await assertSucceeds(setDoc(day, { count: 1 }));
+  await assertSucceeds(setDoc(day, { count: 2 }));
+  await assertFails(setDoc(day, { count: 1 }));
+  await assertFails(setDoc(day, { count: 9 }));
+  await assertFails(deleteDoc(day));
+  await assertFails(getDoc(doc(db, 'usage', 'other')));
+  await assertFails(getDoc(doc(household.as(SMOKE, { verified: false }), 'usage', 'ai-reads-2026-10-27')));
 });
 
 test('a household member sees nothing of the test household', async () => {

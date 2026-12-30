@@ -37,5 +37,5 @@ Press `Import` in the masthead, or beside `Add recipe` under the search box on a
 - Next keeps a page's state while another page is on screen. Leaving Import forgets the half-finished import, so it is not there on return.
 - `/api/recipe-import` reads 127.0.0.1 only when the app runs against the emulators. A local server started with `JULIA_PREVIEW_DEMO=1` alone refuses it, like every other private address.
 - For a refused page the Internet Archive is asked for a saved copy (`lib/other-sources.ts`), but only when the link is a plain public one: https, no sign-in, no query beyond the listed tracking keys, and a path of plain words and numbers. A local run against the emulators does not ask it, and no test stands in for it: `pnpm live-check` with a refused link is what drives that path, and `--button` drives the bookmark button on a real site.
-- On a preview anyone may ask for a page to be read. Elsewhere only a household member may.
+- On a preview anyone may ask for a page to be read. Elsewhere only a household member or the test household (`lib/test-household.ts`) may, and both count against one daily limit.
 - Whether a real site lets Julia read it depends on where the server is, so check that on a preview, not on a local server.
