@@ -65,8 +65,10 @@ test('an ordinary build failure, or a refusal older than the last 5, does not', 
 
 
 /** An account as Vercel lists it: newest first, in pages, one project only when the URL asks. */
-function account(list: (Deployment & { projectId: string })[], pageSize: number): Vercel {
+function account(list: (Deployment & { projectId: string })[], pageSize: number, recorded: number[] = []): Vercel {
   return {
+    github: async page => recorded.toSorted((a, b) => b - a).slice((page - 1) * 100, page * 100)
+      .map(at => ({ created_at: new Date(at).toISOString(), creator: { login: 'vercel[bot]' } })),
     token: async () => 'token',
     get: async url => {
       const asked = new URL(url).searchParams;
@@ -92,11 +94,44 @@ test('an unreadable Vercel ends 2 and is reported, and a report that fails chang
   let reported = 0;
   const down: Vercel = {
     token: async () => 'token',
+    github: async () => [],
     get: async () => { throw new Error('api.vercel.com/v6/deployments answered 403'); },
-    unreadable: async () => { reported += 1; },
+    unreadable: async stage => { assert.equal(stage, 'vercel-cap'); reported += 1; },
   };
   const answer = { line: 'Could not read Vercel: api.vercel.com/v6/deployments answered 403', code: 2 };
   assert.deepEqual(await capRun(down, NOW), answer);
   assert.equal(reported, 1);
   assert.deepEqual(await capRun({ ...down, unreadable: async () => { throw new Error('no Axiom'); } }, NOW), answer);
+});
+
+const listed = (count: number) => account(Array.from({ length: count }, () => ({ ...made(1), name: 'julia-next', projectId: 'p' })), 100);
+
+test('the larger of Vercel and GitHub decides, and both are printed', async () => {
+  // 120 records over two pages, 20 of them older than the window.
+  const recorded = [...Array.from({ length: 100 }, () => NOW - 2 * HOUR), ...Array.from({ length: 20 }, () => NOW - 30 * HOUR)];
+  const said = await capRun({ ...listed(37), github: account([], 100, recorded).github }, NOW);
+  assert.match(said.line, /: 100 of 100; Vercel lists 37, GitHub records 100 \(difference 63\), using 100; next slot frees 2026-12-28 10:00 UTC; by project julia-next \(37\);/);
+  assert.equal(said.code, 4);
+
+  const fewer = await capRun({ ...listed(70), github: account([], 100, recorded.slice(0, 5)).github }, NOW);
+  assert.match(fewer.line, /: 70 of 100; Vercel lists 70, GitHub records 5 \(difference 65\), using 70;/);
+  assert.equal(fewer.code, 3);
+});
+
+test('only what Vercel recorded on GitHub counts', async () => {
+  const other = { created_at: new Date(NOW - HOUR).toISOString(), creator: { login: 'someone' } };
+  const said = await capRun({ ...listed(1), github: async () => [other, other] }, NOW);
+  assert.match(said.line, /Vercel lists 1, GitHub records 0 /);
+});
+
+test('when GitHub cannot be read, Vercel\u2019s count is used, said and reported', async () => {
+  const stages: string[] = [];
+  const said = await capRun({
+    ...listed(90),
+    github: async () => { throw new Error('gh: HTTP 502'); },
+    unreadable: async stage => { stages.push(stage); },
+  }, NOW);
+  assert.match(said.line, /: 90 of 100; GitHub could not be read \(gh: HTTP 502\), using Vercel's 90;/);
+  assert.equal(said.code, 4);
+  assert.deepEqual(stages, ['vercel-cap-github']);
 });
