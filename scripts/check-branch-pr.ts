@@ -1,9 +1,12 @@
 // Requires an open pull request to main for every branch. CI asks it, where the branch and the
 // checkout are the same thing. (The scorecard check that lived here was removed on 7 Nov 2026.)
 //
-// Run as a command, through check-branch-pr.mjs, it also runs the secret scan and the Proof check. The CI job that runs this is the one that still
+// Run as a command, through check-branch-pr.mjs, it also runs the secret scan, the Proof check and the auto-merge guard. The CI job that runs this is the one that still
 // runs when only documents changed, and builders cannot add a step of its own to the workflow.
+import { readFile } from 'node:fs/promises';
+
 import { run as checkProof } from './check-proof.ts';
+import { guard, realDeps } from './may-auto-merge.ts';
 import { run as scanForSecrets } from './secret-scan.ts';
 
 // `archive/` branches are kept on purpose as a record of finished or abandoned work.
@@ -84,6 +87,10 @@ export async function main(): Promise<void> {
   // First, so that nothing the branch check does can keep the scan from running.
   process.exitCode = await scanForSecrets([], '.');
   if (await checkProof()) process.exitCode = 1;
+  if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
+    const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
+    if (await guard(event, realDeps)) process.exitCode = 1;
+  }
   try {
     const { branches, warnings } = await checkBranchPullRequests();
     for (const warning of warnings) console.log(`::warning title=Old preview branch::${warning}`);
