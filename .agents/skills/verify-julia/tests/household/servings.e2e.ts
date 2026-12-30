@@ -109,14 +109,18 @@ test('a yield in dozens counts the cookies', { tags: ['household'] }, async ({ a
   await expect(screen.getByTestId('recipe-ingredients')).toContainText('4 eggs');
 });
 
-test('cook mode lists a read recipe\'s scaled ingredients exactly as the recipe screen does', { tags: ['household'] }, async ({ app, browser, screen }) => {
+test('cook mode lists a read recipe\'s scaled ingredients with the same amounts, names and notes as the recipe screen', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await signIn(browser, TODD);
   await review(app, screen, SAMPLE_RECIPE);
   await expect(screen.getByTestId('reading')).toBeVisible();
   await keep(browser, screen);
   await browser.reload();
   await screen.getByRole('group', { name: 'Servings' }).getByRole('button', { name: 'Double' }).click();
-  const rows = () => browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients"] li')].map(row => row.textContent));
+  // The recipe screen says the amount first and cook mode's list says it last, so the two are compared apart.
+  const rows = () => browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients"] li')].map(row => {
+    const amount = row.querySelector('strong')?.textContent ?? '';
+    return { amount, rest: row.textContent.replace(amount, '').trim() };
+  }));
   await expect(screen.getByTestId('recipe-ingredients')).toContainText('4 cups');
   const listed = await rows();
   await screen.getByRole('button', { name: 'Start cooking' }).click();

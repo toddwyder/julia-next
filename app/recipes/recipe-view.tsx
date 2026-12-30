@@ -42,6 +42,9 @@ function SeasonNote({ name, factor }: { name: string; factor: number }) {
   return note ? <span className={styles.scaleNote}>{note}</span> : null;
 }
 
+// Amounts in words such as "to taste" are said after the name; "a little" goes before it.
+const followsName = (amount: string) => /^(?:to|as) /i.test(amount);
+
 // `pictures` gives a line its own picture in place of the basket, or none at all.
 function WrittenLines({ text, rowClass, pictures, factor = 1 }: { text: string; rowClass: string; pictures?: Map<number, string>; factor?: number }) {
   return text.split('\n').map((line, index) => {
@@ -75,11 +78,19 @@ function StepUses({ rows, factor }: { rows: Row[]; factor: number }) {
   </ul>;
 }
 
-function IngredientRows({ rows, factor, baskets = false }: { rows: Row[]; factor: number; baskets?: boolean }) {
+// Each row reads as a cook says it, "2 cups flour". Cook mode's own list keeps the amount at the far side.
+function IngredientRows({ rows, factor, baskets = false, amountLast = false }: { rows: Row[]; factor: number; baskets?: boolean; amountLast?: boolean }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
     {rows.map(row => row.heading ? <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li> : <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
       {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
-      <span>{row.name}{row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}<SeasonNote name={row.name} factor={factor} /></span><strong className={styles.amount}>{row.amount}</strong>
+      <span>
+        {!amountLast && row.amount && !followsName(row.amount) ? <><strong>{row.amount}</strong> </> : null}
+        {row.name}
+        {!amountLast && row.amount && followsName(row.amount) ? <> <strong>{row.amount}</strong></> : null}
+        {row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}
+        <SeasonNote name={row.name} factor={factor} />
+      </span>
+      {amountLast ? <strong className={styles.amount}>{row.amount}</strong> : null}
     </li>)}
   </ul>;
 }
@@ -286,7 +297,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <details className={styles.writtenCookIngredients}>
             <summary>{factor !== 1 ? 'Ingredients, scaled' : system === 'written' ? 'Ingredients as written' : `Ingredients, ${system}`}</summary>
             {/* At another size a read recipe has one list, the recipe screen's own. */}
-            {reading && changed ? <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor, system, written!.ingredients).ingredients} factor={factor} /></div> : writtenList(factor, system)}
+            {reading && changed ? <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor, system, written!.ingredients).ingredients} factor={factor} amountLast /></div> : writtenList(factor, system)}
           </details>
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
