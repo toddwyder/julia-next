@@ -14,8 +14,10 @@ chrome.action.onClicked.addListener(async tab => {
     console.error(error);
   }
   const key = crypto.randomUUID();
-  // A page too big to hold here still has its recipe data.
-  await chrome.storage.session.set({ [key]: page }).catch(() => chrome.storage.session.set({ [key]: { ...page, html: undefined } }));
+  // A page too big to hold here still has its recipe data. Without either, Julia says that no page came.
+  await chrome.storage.session.set({ [key]: page })
+    .catch(() => chrome.storage.session.set({ [key]: { ...page, html: undefined } }))
+    .catch(console.error);
   await chrome.tabs.create({ url: `${JULIA}/recipes/import#clip=${encodeURIComponent(page.url)}&sent=${key}`, index: tab.index + 1 });
 });
 

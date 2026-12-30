@@ -18,9 +18,9 @@ test('the file offered opens as a zip holding each file whole', () => {
   assert.equal(script, readFileSync(new URL('../chrome-extension/julia.js', import.meta.url), 'utf8'));
 });
 
-test('the extension may see only the tab it is pressed on, and Julia', () => {
+test('the extension may see only the tab it is pressed on, and Julia’s Import screen', () => {
   const manifest = JSON.parse(extensionFiles('https://julia.example')['manifest.json'].toString());
   assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);
   assert.equal(manifest.host_permissions, undefined);
-  assert.deepEqual(manifest.content_scripts[0].matches, ['https://julia.example/*']);
+  assert.deepEqual(manifest.content_scripts[0].matches, ['https://julia.example/recipes/import*']);
 });

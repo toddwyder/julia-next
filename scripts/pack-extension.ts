@@ -20,7 +20,7 @@ export function extensionFiles(address: string = LIVE): Record<string, Buffer> {
   const { origin, protocol, hostname } = new URL(address);
   const source = (name: string) => readFileSync(join(root, 'chrome-extension', name), 'utf8');
   return {
-    'manifest.json': Buffer.from(source('manifest.json').replace('JULIA_PAGES', `${protocol}//${hostname}/*`)),
+    'manifest.json': Buffer.from(source('manifest.json').replace('JULIA_PAGES', `${protocol}//${hostname}/recipes/import*`)),
     'background.js': Buffer.from(source('background.js').replace('JULIA_ADDRESS', origin)),
     'julia.js': Buffer.from(source('julia.js')),
     'read-page.js': Buffer.from(`(${READ_PAGE})();\n`),
