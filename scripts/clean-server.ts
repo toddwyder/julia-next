@@ -28,9 +28,9 @@ import { statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { disk, encodePath, exitFor, ghCommand, ghEnvironment, parseArgs, parsePulls, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
+import { disk, encodePath, exitFor, ghCommand, ghEnvironment, parseArgs, parsePulls, parseWorktrees, sessionPrefixes, size, type Mode } from './clean-server-plan.ts';
 import { reportCleanFailure } from './clean-server-report.ts';
-import { apply, plan, type Config } from './clean-server-run.ts';
+import { apply, git, plan, type Config } from './clean-server-run.ts';
 import { logEvent, readJson, stateDir, writeJson, type CleanerRun } from './disk-state.ts';
 import { homeScratchDir, scratchDir, SHARED_DISK, standardScratchDirs } from './scratch-dir.mjs';
 
@@ -92,7 +92,9 @@ function folderBytes(path: string): number | undefined {
 
 /** The disk and the folders that fill it, for the lines before and after a clean. */
 function space() {
-  const folders = [config.worktreeHome, join(config.sessions, encodePath(config.repo)), config.sessions];
+  // git lists the main checkout first.
+  const main = parseWorktrees(git(config.repo, 'worktree', 'list', '--porcelain', '-z'))[0].path;
+  const folders = [config.worktreeHome, join(config.sessions, encodePath(main)), config.sessions];
   const fs = statfsSync('/');
   return { used: (fs.blocks - fs.bfree) * fs.bsize, disk: diskNow().summary, folders: folders.map(path => ({ path, bytes: folderBytes(path) })) };
 }
