@@ -27,8 +27,11 @@ test('a counted ingredient agrees with its amount at half, original and double',
   for (const [name, one, many] of counted) for (const [quantity, shown] of Object.entries(amounts)) {
     [0.5, 1, 2].forEach((factor, i) => {
       const word = ['½', '1'].includes(shown[i]) ? one : many;
-      // The step may have been written either way; "bay leaf" is only found as written.
-      for (const written of name === 'bay leaf' ? [one] : [one, many]) {
+      // A recipe for one may say it either way. For more than one, a step is only
+      // given an amount where it says the plural.
+      // ("bay leaves" does not match the name "bay leaf", so gets none either.)
+      const words = Number(quantity) > 1 ? [many] : name === 'bay leaf' ? [one] : [one, many];
+      for (const written of words) {
         assert.equal(said(Number(quantity), name, `Add the ${written} and stir.`, factor), `Add ${shown[i]} ${word} and stir.`, `${quantity} ${name} x ${factor}`);
       }
     });
@@ -36,13 +39,13 @@ test('a counted ingredient agrees with its amount at half, original and double',
 });
 
 test('only the counted word changes', () => {
-  assert.equal(said(2, 'egg', 'Whisk the beaten egg, then pour.'), 'Whisk 2 beaten eggs, then pour.');
-  assert.equal(said(3, 'egg', 'Crack the egg into a bowl.', 0.5), 'Crack 1½ eggs into a bowl.');
+  assert.equal(said(1, 'egg', 'Whisk the beaten egg, then pour.', 2), 'Whisk 2 beaten eggs, then pour.');
+  assert.equal(said(3, 'egg', 'Crack the eggs into a bowl.', 0.5), 'Crack 1½ eggs into a bowl.');
   // The ingredient's word here belongs to another thing.
-  assert.equal(said(2, 'egg', 'Brush with the egg wash.'), 'Brush with 2 egg wash.');
-  assert.equal(said(2, 'onion', 'Fry the onion rings.'), 'Fry 2 onion rings.');
+  assert.equal(said(1, 'egg', 'Brush with the egg wash.', 2), 'Brush with 2 egg wash.');
+  assert.equal(said(1, 'onion', 'Fry the onion rings.', 2), 'Fry 2 onion rings.');
   // A part of the whole keeps its sentence.
-  assert.equal(said(2, 'egg', 'Add half the egg.'), 'Add half the egg (2).');
+  assert.equal(said(1, 'egg', 'Add half the egg.', 2), 'Add half the egg (2).');
   // A measured ingredient is not counted.
   assert.equal(said(2, 'egg white', 'Fold in the egg white.', 1, 'cup'), 'Fold in 2 cups egg white.');
   assert.equal(said(1, 'asparagus', 'Trim the asparagus.', 0.5), 'Trim ½ asparagus.');

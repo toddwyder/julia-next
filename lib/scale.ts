@@ -219,7 +219,7 @@ export const tooBig = (value: number) => !(value <= LIMIT);
 
 const VULGAR: Record<string, number> = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8, '⅙': 1 / 6, '⅚': 5 / 6, '⅕': 1 / 5, '⅖': 2 / 5, '⅗': 3 / 5, '⅘': 4 / 5 };
 
-function numberOf(words: string): number {
+export function numberOf(words: string): number {
   return words.replaceAll(',', '').replace(/([½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])/, ' $1').trim().split(/\s+/).reduce((total, part) => {
     if (part in VULGAR) return total + VULGAR[part];
     const [top, bottom] = part.split('/');
@@ -273,7 +273,7 @@ const FOODS = 'flour|sugar|water|milk|buttermilk|stock|broth|rice|oil|butter|cre
 const BEFORE_FOOD = new RegExp(`^\\.?\\s+(?:of\\s+)?(?:(?:${FOOD_ADJECTIVES})[\\s-]+){0,3}(?:${FOODS})(?![\\p{L}])`, 'iu');
 
 /** `word` as said of `quantity` of the thing: "egg" and "eggs". */
-function agreeWord(word: string, quantity: number): string {
+export function agreeWord(word: string, quantity: number): string {
   const piece = PIECE.get(word.toLowerCase());
   if (piece) return quantity > 1 ? PIECES.get(piece)! : piece;
   const singular = [word.replace(/ies$/, 'y'), word.replace(/es$/, ''), word.replace(/s$/, '')]
