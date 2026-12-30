@@ -220,9 +220,14 @@ async function pressButton(context: BrowserContext, base: string, link: string, 
   return julia;
 }
 
-// The secret goes to the reading route and nowhere else, not to every host the page calls.
+// The secret goes to the reading route and nowhere else, not to every host the page calls. The preview
+// asks nobody to sign in, so the test household's token goes with it: the reading is counted in
+// today's AI reads by it, and an uncounted one is refused.
 async function letThrough(context: BrowserContext, base: string, gate: string): Promise<void> {
-  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
+  const { idToken } = await signIn(await password(false));
+  secrets.push(idToken);
+  const added = { [HEADER]: gate, authorization: `Bearer ${idToken}` };
+  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), ...added } }));
 }
 
 /** What one journey saw, filled in as it goes so that a failed one still has it. */
