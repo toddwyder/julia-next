@@ -9,9 +9,9 @@
 // as needing a look; none are ever made up.
 //
 // It can be stopped and run again: what is already in the files is not asked for again, except
-// that `--retry` asks once more for originals that were unreachable or timed out.
+// a Samsung Food page that was unreachable and, with `--retry`, an original that was, or timed out.
 // A site that refuses three times running is left alone. Those pages need the household's own browser.
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -67,9 +67,9 @@ const shownDirections = (html: string) => Array.from((/<div id="instructions".*?
 export function readCard(id: string, html: string): Card | null {
   const directions = shownDirections(html);
   for (const [, block] of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>(.*?)<\/script>/gs)) {
-    let data: Record<string, any>;
+    let data: Record<string, any> | null;
     try { data = JSON.parse(block); } catch { continue; }
-    if (data['@type'] !== 'Recipe') continue;
+    if (data?.['@type'] !== 'Recipe') continue;
     return {
       id, status: 'ok', title: String(data.name ?? ''), ingredients: [data.recipeIngredient ?? []].flat().map(String),
       directions, servings: data.recipeYield, original: originalPage(data.author?.url) ?? shownOriginal(html),
@@ -150,6 +150,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error('Usage: node scripts/samsung-food.ts <links.json> <folder> [--retry]');
     process.exit(2);
   }
+  mkdirSync(folder, { recursive: true });
   const [cardFile, originalFile] = ['cards.jsonl', 'originals.jsonl'].map(name => join(folder, name));
   await readCards(JSON.parse(readFileSync(links, 'utf8')) as string[], cardFile);
   await readOriginals(readLines<Card>(cardFile), originalFile, process.argv.includes('--retry'));
