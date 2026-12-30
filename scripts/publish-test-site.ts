@@ -1,5 +1,6 @@
 // Publishes a commit to the test site (JUL-511): pushes it to the test site's branch and waits until
-// the fixed address serves it. No Vercel login or token is used.
+// the fixed address serves it. The push itself uses no Vercel login or token; the stop below reads the
+// 1Password Vercel token to count the day's deployments.
 //
 //   node scripts/publish-test-site.ts [ref]     the ref is HEAD unless named
 //
