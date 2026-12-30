@@ -450,7 +450,7 @@
 .apSectionHeading { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 30px 0 16px; color: var(--ap-sage-deep); font: 22px var(--ap-caps); font-variant: small-caps; letter-spacing: .06em; }
 .headingRule { width: 32px; border-top: 1px solid var(--ap-sage-deep); border-bottom: 1px solid var(--ap-sage-deep); height: 5px; }
 .fullIngredients { list-style: none; padding: 6px 12px; margin: 0; border: 1.5px solid var(--ap-umber); border-radius: 6px; background: #efe2cf; }
-.fullIngredients li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 2px; border-bottom: 1px solid #dcc8ad; font-size: 19px; line-height: 1.5; }
+.fullIngredients li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 2px; border-bottom: 1px solid #dcc8ad; font-size: 19px; line-height: 1.5; }
 .fullIngredients li:last-child { border-bottom: 0; }
 .fullIngredients img { width: 56px; height: 56px; object-fit: contain; mix-blend-mode: multiply; }
 .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 18px; }
@@ -572,9 +572,8 @@
   .readControls { gap: 8px; margin: 14px 0 20px; }
   .servesLabel { font-size: 18px; }
   .fullIngredients { padding: 6px 10px; }
-  .fullIngredients li { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; padding: 12px 0; font-size: 18px; }
+  .fullIngredients li { grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 12px 0; font-size: 18px; }
   .fullIngredients img { width: 44px; height: 44px; }
-  .fullIngredients .amount { font-size: 17px; }
   .portionIngredients li { font-size: 17px; gap: 8px; }
   .portionIngredients .amount { font-size: 17px; }
   .instruction { font-size: 20px; line-height: 1.65; margin: 0 6px; }

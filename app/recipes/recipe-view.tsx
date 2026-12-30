@@ -10,6 +10,7 @@ import { scaledCookStep, scaledLines, scaledLinked, scaledReading, type Linked }
 import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
+import { wordAmount } from '../../lib/word-amount';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
 import { errorCode } from '../../lib/report-recipe-event';
 import { keepScreenAwake } from '../../lib/wake-lock';
@@ -41,6 +42,9 @@ function SeasonNote({ name, factor }: { name: string; factor: number }) {
   const note = seasonNote(name, factor);
   return note ? <span className={styles.scaleNote}>{note}</span> : null;
 }
+
+// Amounts in words such as "to taste" are said after the name; "a little" goes before it.
+const followsName = (amount: string) => /^(?:to|as) /i.test(amount);
 
 // `pictures` gives a line its own picture in place of the basket, or none at all.
 function WrittenLines({ text, rowClass, pictures, factor = 1 }: { text: string; rowClass: string; pictures?: Map<number, string>; factor?: number }) {
@@ -75,12 +79,27 @@ function StepUses({ rows, factor }: { rows: Row[]; factor: number }) {
   </ul>;
 }
 
-function IngredientRows({ rows, factor, baskets = false }: { rows: Row[]; factor: number; baskets?: boolean }) {
+// Each row reads as a cook says it, "2 cups flour". Cook mode's own list keeps the amount at the far side.
+function IngredientRows({ rows, factor, baskets = false, amountLast = false }: { rows: Row[]; factor: number; baskets?: boolean; amountLast?: boolean }) {
   return <ul className={baskets ? styles.fullIngredients : styles.portionIngredients}>
-    {rows.map(row => row.heading ? <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li> : <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
-      {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
-      <span>{row.name}{row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}<SeasonNote name={row.name} factor={factor} /></span><strong className={styles.amount}>{row.amount}</strong>
-    </li>)}
+    {rows.map(row => {
+      if (row.heading) return <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li>;
+      const words = amountLast || row.amount ? null : wordAmount(row.name, row.notes);
+      const amount = amountLast ? '' : words?.amount ?? row.amount ?? '';
+      const after = followsName(amount);
+      return <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
+        {baskets ? <img src={iconSrc(row.icon)} width="56" height="56" alt="" /> : null}
+        <span>
+          {amount && !after ? <><strong>{amount}</strong> </> : null}
+          {words?.name ?? row.name}
+          {amount && after ? <> <strong>{amount}</strong></> : null}
+          {words ? <span className={styles.ingredientNotes}>{words.rest}</span>
+            : row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}
+          <SeasonNote name={row.name} factor={factor} />
+        </span>
+        {amountLast ? <strong className={styles.amount}>{row.amount}</strong> : null}
+      </li>;
+    })}
   </ul>;
 }
 
@@ -286,7 +305,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <details className={styles.writtenCookIngredients}>
             <summary>{factor !== 1 ? 'Ingredients, scaled' : system === 'written' ? 'Ingredients as written' : `Ingredients, ${system}`}</summary>
             {/* At another size a read recipe has one list, the recipe screen's own. */}
-            {reading && changed ? <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor, system, written!.ingredients).ingredients} factor={factor} /></div> : writtenList(factor, system)}
+            {reading && changed ? <div data-testid="recipe-ingredients"><IngredientRows rows={scaledReading(reading, factor, system, written!.ingredients).ingredients} factor={factor} amountLast /></div> : writtenList(factor, system)}
           </details>
           <section key={currentStep.id} ref={element => { if (element) elements.current.set(currentStep.id, element); else elements.current.delete(currentStep.id); }}
             tabIndex={0} aria-label={`Step ${currentIndex + 1}`} aria-current="step" className={styles.writtenCookStep}>
