@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -29,6 +30,16 @@ for (const [how, end] of [['exits well', 'exit 0'], ['has to be killed', 'sleep 
     assert.ok(ran().includes('logout --non-interactive'), ran().join());
   });
 }
+
+test('the logout of a late login prints nothing where the login is shown', { skip }, t => {
+  const { session } = sitting(t, 'case "$1" in login) exit 1;; logout) echo DUMMY-SAID; echo DUMMY-SAID >&2;; esac', { grace: 2 });
+  // As setup runs it: the login's output goes to whoever is watching.
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { command } from './scripts/test-site-login.ts';
+     command(${JSON.stringify(session)}, ['login'], { seconds: 5, show: true });`], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stdout + run.stderr, /DUMMY-SAID/);
+});
 
 test('a login that ends well and in time is kept', { skip }, t => {
   const { session, ran } = sitting(t, 'exit 0');

@@ -52,7 +52,7 @@ export function saveSession(session: Session): void {
  * wrote its file while being cut off too, is logged out if that is quick and deleted either way. It
  * runs whether or not anything is still waiting for the login.
  */
-const endLateLogin = ({ vercel, folder, grace }: Session) => `--property=ExecStopPost=/bin/sh -c 'test "$$SERVICE_RESULT" = success || { timeout -k ${grace * 0.2} ${grace * 0.6} "$$0" logout --non-interactive --global-config "$$1"; rm -rf -- "$$1"; }' "${vercel}" "${folder}"`;
+const endLateLogin = ({ vercel, folder, grace }: Session) => `--property=ExecStopPost=/bin/sh -c 'test "$$SERVICE_RESULT" = success || { timeout -k ${grace * 0.2} ${grace * 0.6} "$$0" logout --non-interactive --global-config "$$1" >/dev/null 2>&1; rm -rf -- "$$1"; }' "${vercel}" "${folder}"`;
 
 /** One Vercel CLI command on that login, cut off with its children after `seconds` and the grace. */
 export function command(session: Session, args: string[], { seconds, input, show }: { seconds: number; input?: string; show?: boolean }) {
