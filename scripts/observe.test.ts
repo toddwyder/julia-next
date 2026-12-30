@@ -88,7 +88,7 @@ test('a preview with no settings of its own reports to neither service', () => {
 
 test('observe and triage read production without the test events, unless observe is asked for them', () => {
   for (const query of [countsApl(), latestApl(), FAILURES_APL]) assert.ok(query.includes(`'] ${REAL_ONLY} |`), query);
-  for (const query of [countsApl(true), latestApl(true)]) assert.ok(!query.includes('is_test'), query);
+  for (const query of [countsApl('all'), latestApl('all')]) assert.ok(!query.includes('is_test'), query);
 });
 
 test('a tagged row and each named proof row are tests, and a real event beside one is not', () => {
@@ -113,4 +113,10 @@ test('the query says every way a row can be a test', () => {
     const asked = action ? `column_ifexists("action", "") == "${action}"` : 'isempty(column_ifexists("action", ""))';
     assert.ok(REAL_ONLY.includes(`(_time == datetime(${at}) and event == "${event}" and ${asked})`), at);
   }
+});
+
+test('--site test asks only for what the test site reported, and never for Sentry', () => {
+  assert.deepEqual(parseArgs(['--site', 'test']), { axiomOnly: true, failOnErrors: false, testSite: true });
+  for (const query of [countsApl('test-site'), latestApl('test-site')]) assert.ok(query.includes('column_ifexists("test", "") == "julia-test"'), query);
+  for (const args of [['--site', 'real'], ['--site', 'test', '--tests'], ['--site', 'test', '--since', '1h', '--fail-on-errors']]) assert.throws(() => parseArgs(args));
 });
