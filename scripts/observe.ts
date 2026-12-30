@@ -7,8 +7,14 @@
 //   pnpm observe --site test                     what the test site reported (JUL-511), marked [test site]
 //   pnpm observe --since 1h --fail-on-errors     ends 1 if production logged an error in the last hour
 //
+// The listing ends with the day's Firestore document reads against the free 50,000 and when they
+// start again (scripts/firestore-usage.ts); with --site test, the test site's project.
+//
 // It reads its own tokens from 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
+import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
+import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { describeReads, readsToday } from './firestore-usage.ts';
 import {
   AXIOM_DATASET, classify, countsApl, formatCounts, formatEvent, formatIssue, formatLatest,
   latestApl, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue, type Which,
@@ -64,6 +70,10 @@ async function axiomListing(since: number, which: Which) {
   if (latest.length) say(`\nlatest of each (boot left out)\n${marked(formatLatest(latest))}`);
 }
 
+async function readsListing(project: string) {
+  say(describeReads(project, await readsToday(project)));
+}
+
 function span(seconds: number): string {
   if (seconds % DAY === 0 && seconds > DAY) return `${seconds / DAY}d`;
   if (seconds % 3600 === 0) return `${seconds / 3600}h`;
@@ -84,6 +94,7 @@ async function main(command: Command): Promise<number> {
   const sources = [
     ...(command.axiomOnly ? [] : [() => sentryListing(command.since)]),
     () => axiomListing(command.since ?? DAY, command.testSite ? 'test-site' : command.tests ? 'all' : 'real'),
+    () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD_WEB_CONFIG.projectId),
   ];
   for (const [index, source] of sources.entries()) {
     if (index) say('');
