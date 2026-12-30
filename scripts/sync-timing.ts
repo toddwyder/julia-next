@@ -59,7 +59,7 @@ const project = await repeatTarget({ base: BASE }).catch(error => {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(2);
 });
-if (project !== TEST_SITE && !EMULATED) throw new Refusal(`${BASE} is an emulator build: set NEXT_PUBLIC_FIREBASE_EMULATOR=1 and its emulator settings.`);
+if ((project === TEST_SITE) === EMULATED) throw new Refusal(`NEXT_PUBLIC_FIREBASE_EMULATOR=1 and its emulator settings are for an emulator build, and ${BASE} is ${EMULATED ? 'the test site\'s' : 'one'}.`);
 const budget = await testSiteBudget(project);
 const { call, password, signIn, signInPage } = testSession(project === TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!);
 const LIST = `${EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com'}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents/testShopping`;
@@ -83,10 +83,15 @@ async function token() {
   return session.idToken;
 }
 
+/** How many items the last read of the list found, which is what the next one is likely to cost. */
+let held = 0;
 async function stored(): Promise<{ path: string; name: string; done: boolean; updated: number }[]> {
+  const expected = Math.max(1, held);
+  await budget.spend(expected);
   const { status, answer } = await call(`${LIST}?pageSize=300`, { token: await token() });
   if (status !== 200) throw new Error(`reading the test list answered ${status}`);
-  await budget.spend(Math.max(1, answer.documents?.length ?? 0));
+  held = answer.documents?.length ?? 0;
+  if (held > expected) await budget.spend(held - expected);
   return (answer.documents ?? []).map((document: any) => ({
     path: document.name.split('/').pop(), name: document.fields.name?.stringValue ?? '',
     done: Boolean(document.fields.done?.booleanValue), updated: Date.parse(document.updateTime),
@@ -154,9 +159,14 @@ async function open(name: string): Promise<Device> {
   return { name, browser, page };
 }
 
-async function list({ page }: Device) {
+/** A page that reads, counted before it is opened. */
+async function load(page: Page, path?: string) {
   await budget.spend(OPEN_READS);
-  if (page.url() !== `${BASE}/shopping`) await page.goto(`${BASE}/shopping`);
+  await (path ? page.goto(`${BASE}${path}`) : page.reload());
+}
+
+async function list({ page }: Device) {
+  if (page.url() !== `${BASE}/shopping`) await load(page, '/shopping');
   await page.getByRole('textbox', { name: 'Add an item' }).and(page.locator(':enabled')).waitFor();
   await page.getByText('Opening the shopping list...').waitFor({ state: 'detached' });
 }
@@ -243,7 +253,7 @@ try {
     const [a, b] = await fresh();
     for (let round = 0; round < Number(values.rounds); round += 1) {
       if (round % 20 === 19) await empty();
-      for (const device of [a, b]) await device.page.reload();
+      for (const device of [a, b]) await load(device.page);
       for (const device of [a, b]) await list(device);
       await add('first-reload', ...(round % 2 ? [b, a] : [a, b]) as [Device, Device], next());
     }
@@ -258,7 +268,7 @@ try {
       await add('first-new', a, b, next());
       await add('second', a, b, next());
       await add('reply', b, a, next());
-      for (const device of [a, b]) await device.page.reload();
+      for (const device of [a, b]) await load(device.page);
       for (const device of [a, b]) await list(device);
       const item = next();
       await add('first-reload', b, a, item);
@@ -279,15 +289,14 @@ try {
       }
       // A recipe's checklist, with the other phone on the list.
       await empty();
-      await budget.spend(OPEN_READS);
-      await a.page.goto(`${BASE}/recipes/${RECIPES[round % RECIPES.length]}`);
+      await load(a.page, `/recipes/${RECIPES[round % RECIPES.length]}`);
       await a.page.getByRole('button', { name: 'Add to shopping list' }).click();
       const confirm = a.page.getByRole('dialog').getByRole('button', { name: /^Add \d+ items?$/ }).and(a.page.locator(':enabled'));
       const rows = Number(/\d+/.exec(await confirm.innerText())![0]);
       const [tapped, arrived] = await (async () => {
         await a.page.evaluate(() => window.addEventListener('click', () => { (window as any).tapped = Date.now(); }, { capture: true, once: true }));
-        const waiting = when(b.page, { rows });
         await budget.spend(rows * 3);
+        const waiting = when(b.page, { rows });
         await confirm.click();
         return [await a.page.evaluate(() => (window as any).tapped as number), await waiting.catch(() => null)] as const; // unreported: recorded as never arriving
       })();
@@ -298,7 +307,7 @@ try {
       });
       await say(`${String(samples.length).padStart(3)} ${new Date(tapped).toISOString()} checklist ${rows} rows ${a.name} stored ${samples.at(-1)!.stored} arrived ${samples.at(-1)!.arrived}`);
       await save();
-      await a.page.goto(`${BASE}/shopping`);
+      await load(a.page, '/shopping');
       await list(a);
       await add('after-recipe', a, b, next());
     } catch (error) {

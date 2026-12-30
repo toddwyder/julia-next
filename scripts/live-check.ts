@@ -53,6 +53,8 @@ const work = join(scratchDir, 'live-check');
 const worktree = join(work, 'worktree');
 const secrets: string[] = [];
 const stop = new AbortController();
+/** Ends the watch on the day's reads, once nothing more of this run reads them. */
+let endWatch = () => {};
 const outcome: RunReport = { journeys: [], failure: null, cleanup: [], production: 'unchecked' };
 
 const say = (line: string) => console.log(redact(line, secrets));
@@ -367,6 +369,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   } finally {
     stop.signal.removeEventListener('abort', close);
     await browser.close().catch(() => {});
+    endWatch();
   }
   return failed;
 }
@@ -393,13 +396,14 @@ async function liveRun(card: string, run: RunKind, answered?: string): Promise<b
   } finally {
     stop.signal.removeEventListener('abort', close);
     await browser.close().catch(() => {});
+    endWatch();
   }
 }
 
 async function main(args: Command): Promise<boolean> {
   // Before anything is made. Cleaning up reads nothing from the database, so it is never refused.
   if (!args.cleanup) {
-    await watchReads({ say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
+    endWatch = await watchReads({ say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
   }
   if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered);
   const api = vercel(await onePassword('Vercel Personal Access Token'));
