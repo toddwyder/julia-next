@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Read my recipes</title>
+<style>
+  body { font: 1.125rem/1.6 Georgia, serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; color: #2b211a; background: #f6f1e5; }
+  button { font: inherit; padding: 0.5rem 1.25rem; color: #fff; background: #9c4a3c; border: 0; border-radius: 4px; cursor: pointer; }
+  button[hidden] { display: none; }
+</style>
+<h1>Read my recipes</h1>
+<p>This reads your saved list on Samsung Food, then the recipes on sites that block Julia, one page at a time. It saves one file in your Downloads folder. Nothing goes into Julia.</p>
+<p><button id="start">Start</button></p>
+<p id="state" role="status"></p>
+<script src="list.js"></script>
+</html>
