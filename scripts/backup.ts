@@ -139,7 +139,7 @@ async function backUp(asked: ReturnType<typeof options>, folder: Folder, out: st
   const capturedAt = new Date().toISOString();
   const local = asked.emulator !== undefined || asked.project !== HOUSEHOLD_PROJECT;
   const endWatch = local ? () => {} : await enterHousehold('backup', { say: line => console.error(line) });
-  const database = await connect(asked.project, 'backup', asked.emulator);
+  const database = await connect(asked.project, asked.emulator, 'backup');
   const documents = await readDatabase(database).finally(endWatch);
   const recipes = recipeCount(documents);
   report.recipes = recipes;

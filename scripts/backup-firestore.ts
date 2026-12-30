@@ -1,6 +1,6 @@
 // Reading and writing a whole Firestore database over its REST API, for backup and restore.
 import { FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
-import { admit, HOUSEHOLD, type Job } from '../lib/site.ts';
+import { admit, HOUSEHOLD } from '../lib/site.ts';
 import { libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
 import { canonical, documentsRoot, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
@@ -34,7 +34,7 @@ export function localEmulator(value: string | undefined): string | undefined {
  * The emulator, or else the real project, signed in with the Firebase CLI session
  * that provisioning uses (scripts/firebase-session.mjs).
  */
-export async function connect(project: string, job: Job, emulator?: string): Promise<Database> {
+export async function connect(project: string, emulator?: string, job = ''): Promise<Database> {
   if (emulator === undefined && project === HOUSEHOLD) admit(job);
   if (emulator === undefined) return { project, origin: FIRESTORE_ORIGIN, token: await accessToken() };
   return { project, origin: `http://${localEmulator(emulator)}`, token: 'owner' };
