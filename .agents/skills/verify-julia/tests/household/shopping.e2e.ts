@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
+import { MARKS } from '../../../../../lib/shopping/fresh-list.ts';
 import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
@@ -758,13 +759,13 @@ test('a change the database takes long to answer is reported with its seconds', 
  * Gives the phone a different number at every draw, across reloads, so that no list query is
  * asked twice by chance (lib/shopping/fresh-list.ts draws one of a fixed set).
  */
-const drawInTurn = browser => browser.addInitScript(() => {
+const drawInTurn = browser => browser.addInitScript(marks => {
   Math.random = () => {
     const drawn = Number(localStorage.getItem('test.drawn') ?? 0);
     localStorage.setItem('test.drawn', String(drawn + 1));
-    return ((drawn % 1000) + 0.5) / 1000;
+    return ((drawn % marks) + 0.5) / marks;
   };
-});
+}, MARKS);
 
 /** What each listener sent to the database from now on asks for, and whether it asks to resume. */
 async function recordListens(browser) {
