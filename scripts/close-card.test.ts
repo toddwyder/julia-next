@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { run as checkProof } from './check-proof.ts';
 import { LIVE, run, type Card, type Deps, type PullRequest } from './close-card.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
+import { stepsHash, type RunRecord } from './card-run-plan.ts';
 import type { Commit, Push } from './proof-plan.ts';
 import { OWNER, PRODUCT, type CardComment } from './uat-plan.ts';
 
@@ -38,6 +39,7 @@ function world(over: Partial<PullRequest> = {}, { card = { state: 'started', lab
     pulls: async () => [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, body: body(), comments: [review()], ...over }],
     pushes: async () => pushed,
     deployed: async () => true,
+    cardRun: async () => null,
     linear: async () => ({ card: async () => found, completedSince: async () => completed, inState: async () => [], comment: async (_, text) => { posted.push(text); }, move: async (_, state) => { moves.push(state); } }),
     say: line => said.push(line),
   };
@@ -111,4 +113,19 @@ test('a Julia product card closes only after the UAT steps and then a pass from 
   }
   assert.deepEqual((await close([steps, said('All good, UAT passed.', 3)])).moves, ['done']);
   assert.deepEqual((await close([], ['Tools'])).moves, ['done']);
+});
+
+test('a card that ran its case before the work closes only after the same run on the live site', async () => {
+  const after: RunRecord = { card: 'JUL-507', run: 'after', site: LIVE, commit: 'c9eb0511', at: '2026-12-28T07:00:00Z', steps: stepsHash('steps'), outcome: 'passed', seen: [], failure: null, pages: [] };
+  const close = async (saved: RunRecord | null) => {
+    const card = world();
+    card.deps.cardRun = async () => ({ steps: 'steps', after: saved });
+    return { code: await run(['JUL-507', '--check'], card.deps), text: card.text() };
+  };
+  assert.equal((await close(after)).code, 0);
+  for (const [saved, problem] of [[null, /No record/], [{ ...after, outcome: 'failed' }, /did not pass/], [{ ...after, steps: 'x' }, /other steps/]] as const) {
+    const refused = await close(saved);
+    assert.equal(refused.code, 1);
+    assert.match(refused.text, problem);
+  }
 });

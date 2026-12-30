@@ -1,0 +1,158 @@
+// A card's real case, as steps a browser takes, run three times with the same steps:
+//   pnpm live-check --card JUL-n --before       on the live site before the work: it must show the fault
+//                                               (for a new feature, fail to do it)
+//   pnpm live-check --card JUL-n --from HEAD    on your change, real recipes read by the real AI: it must pass
+//   pnpm live-check --card JUL-n --after        on the live site after the merge: it must pass
+//
+// The steps are scripts/card-runs/JUL-n/steps.ts, written before the work from the card's done list:
+//
+//   import type { Steps } from '../../card-run.ts';
+//   export default (async ({ page, keep, see }) => {
+//     await keep('https://the.recipe/the-card-is-about');   // for a fault, the one Todd had open
+//     await see('A cup of flour reads in grams', await page.getByText('about 125 g').isVisible());
+//   }) satisfies Steps;
+//
+// The case is a real recipe: a run that opens a practice recipe (smoke's seeds, a demo one) is refused.
+// Each `see` is one line of the done list and saves a picture. A thing not on the screen is
+// `see(line, false)`, never a thrown error: a run that throws could not be made and counts for nothing.
+// The steps run signed in as the test household on the live site, which every run shares and never
+// empties, and in an empty practice library on the change.
+//
+// The first two runs are saved beside the steps; commit them, the pull request check requires them
+// (scripts/card-run-plan.ts). The run after the merge is saved in ~/.local/state/julia-proof/JUL-n, where
+// `pnpm close-card` reads it. When the fault stays hidden before the work, ask the supervisor and save
+// their answer: pnpm live-check --card JUL-n --before --answered "<their words>".
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { Browser, BrowserContext, Page } from 'playwright';
+
+import { LIVE, outcomeOf, practicePages, recordFile, stepsFile, stepsHash, type RunKind, type RunRecord } from './card-run-plan.ts';
+
+export type CardRun = {
+  page: Page;
+  base: string;
+  /** Pastes a link or a recipe's text into Import, waits for the real AI's reading, presses Keep, and leaves the page on the recipe. */
+  keep(linkOrText: string): Promise<void>;
+  /** One claim of the card: whether the screen shows it, with a picture of the screen. */
+  see(line: string, ok: boolean): Promise<void>;
+  say(line: string): void;
+};
+export type Steps = (run: CardRun) => Promise<void>;
+
+const alerts = async (page: Page) => (await page.getByRole('alert').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
+
+// Signed in, the household's live connection never lets the network go idle.
+const settle = (page: Page) => page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+export async function pasteAndRead(page: Page, base: string, linkOrText: string): Promise<void> {
+  await page.goto(`${base}/recipes/import`);
+  // The box is emptied once the page has loaded, so a link typed before that is lost.
+  await settle(page);
+  await page.getByLabel('Paste a link, or the recipe’s text').fill(linkOrText);
+  await page.getByRole('button', { name: 'Read recipe' }).click();
+}
+
+/** Waits for the review screen; throws what Julia said instead. */
+export async function awaitReview(page: Page): Promise<void> {
+  const reading = page.getByRole('heading', { name: 'How Julia read it' });
+  // A recipe kept by an earlier run is read again, so that every run exercises the reading as it is now.
+  const again = page.getByRole('button', { name: 'Read the link again anyway' });
+  await reading.or(again).or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
+  if (await again.isVisible()) await again.click();
+  await reading.or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
+  if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
+}
+
+export async function keepReviewed(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await page.waitForURL(/\/recipes\/(?!import)[^/]+$/, { timeout: 30_000 })
+    .catch(async () => { throw new Error(`Keep did not open the recipe: ${await alerts(page)}`); });
+  await page.reload();
+  await page.getByTestId('recipe-title').waitFor();
+  await settle(page);
+}
+
+export const afterFile = (card: string) => join(homedir(), '.local/state/julia-proof', card, 'after.json');
+const tilde = (path: string) => path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path;
+
+export type Run = {
+  card: string;
+  run: RunKind;
+  root: string;
+  base: string;
+  /** The commit of the app the run sees. */
+  commit: string;
+  answered?: string;
+  browser: Browser;
+  /** Signs in, or lets a preview's reading through. */
+  prepare(context: BrowserContext, page: Page): Promise<void>;
+  say(line: string): void;
+  /** Takes the secrets out of an error before it is saved. */
+  redact(text: string): string;
+};
+
+/** Runs the card's steps, saves the record and returns it. */
+export async function runCard({ card, run, root, base, commit, answered, browser, prepare, say, redact }: Run): Promise<RunRecord> {
+  const source = resolve(root, stepsFile(card));
+  if (!existsSync(source)) throw new Error(`Write the card's steps first: ${stepsFile(card)} (scripts/card-run.ts says how)`);
+  const text = await readFile(source, 'utf8');
+  const steps: Steps = (await import(pathToFileURL(source).href)).default;
+  const folder = join(homedir(), '.local/state/julia-proof', card, `${run}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const seen: RunRecord['seen'] = [];
+  const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+  const page = await context.newPage();
+  const pages = new Set<string>();
+  // Also the app's own page changes, which load nothing.
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) pages.add(frame.url()); });
+  const shoot = async (name: string) => {
+    const path = join(folder, `${name}.png`);
+    await page.screenshot({ path, fullPage: true });
+    say(`  screenshot ${path}`);
+    return tilde(path);
+  };
+  let failure: string | null = null;
+  try {
+    await prepare(context, page);
+    await steps({
+      page, base, say,
+      async keep(linkOrText) {
+        await pasteAndRead(page, base, linkOrText);
+        await awaitReview(page);
+        await keepReviewed(page);
+      },
+      async see(line, ok) {
+        seen.push({ line, ok, picture: await shoot(String(seen.length + 1).padStart(2, '0')) });
+        say(`  ${ok ? 'SEEN    ' : 'NOT SEEN'} ${line}  (${page.url()} ${commit.slice(0, 8)})`);
+      },
+    });
+  } catch (error) {
+    failure = redact(error instanceof Error ? error.message.split('\n')[0] : String(error));
+    say(`  COULD NOT RUN: ${failure}`);
+    await shoot('failure').catch(() => {});
+  } finally {
+    await context.close().catch(() => {});
+  }
+  const record: RunRecord = {
+    card, run, site: run === 'branch' ? base : LIVE, commit, at: new Date().toISOString(), steps: stepsHash(text),
+    outcome: outcomeOf(seen, failure), seen, failure: failure ?? (seen.length ? null : 'the steps saw nothing'),
+    pages: [...pages],
+    ...(answered ? { answered } : {}),
+  };
+  const file = run === 'after' ? afterFile(card) : resolve(root, recordFile(card, run));
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, `${JSON.stringify(record, null, 2)}\n`);
+  say(`\n${card} ${run} run ${record.outcome.toUpperCase()}, saved in ${file}`);
+  const practice = practicePages(record.pages);
+  if (practice.length) say(`REFUSED: it ran on a practice recipe (${practice.join(', ')}). Use real recipes.`);
+  if (run === 'before' && record.outcome === 'passed' && !answered) say('The fault stayed hidden, so its cause is unknown. Ask the supervisor before you fix anything.');
+  return record;
+}
+
+/** Whether a run did what its place in the work asks of it. */
+export const usable = (record: RunRecord) => !practicePages(record.pages).length && (record.run === 'before'
+  ? record.outcome === 'failed' || (record.outcome === 'passed' && !!record.answered)
+  : record.outcome === 'passed');
