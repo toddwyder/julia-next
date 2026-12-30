@@ -8,10 +8,11 @@
 //
 // It removes, after 2 days untouched, verify-julia run folders that no run.json names, and worktrees
 // under the T3 worktree folder that hold nothing but what is made again and whose commits GitHub
-// shows it has: every commit its HEAD reflog and ORIG_HEAD name, and either a branch whose merged or
-// closed pull request ends at its HEAD, or a detached HEAD that no open pull request ends at, on GitHub's main, in a pull request or at
-// a branch tip. A worktree whose pull request merged goes an hour after the merge and its last
-// change, and its HEAD may then be behind the pull request's or on main.
+// shows it has: every commit its HEAD reflog, ORIG_HEAD and FETCH_HEAD name, and either a branch
+// whose merged or closed pull request ends at its HEAD, or a detached HEAD on GitHub's main, in a
+// pull request or at a branch tip, and at the head of no open one. A worktree whose pull request
+// merged goes an hour after the merge and its last change, and its HEAD may then be behind the pull
+// request's or on main.
 // `clean-server-scratch.ts` says what else it removes and when. Everything else is only listed: as
 // "Kept" if it is in a folder only agents write in, and "Needs a human" if a person could have made it.
 // It ends 1 when something needs a person (with --check, only for lines older than 3 days, or a disk
