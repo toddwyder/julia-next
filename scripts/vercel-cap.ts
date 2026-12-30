@@ -2,6 +2,9 @@
 // 24 hours, shared by every project of the account, so it counts them all and says how many each
 // made.
 //
+// The token in 1Password lists the real Julia's deployments only. While the test site's login is kept
+// on this server (scripts/setup-test-vercel.ts), that is used instead and lists every project.
+//
 // Vercel does not list a deployment that was deleted, and the limit may still count it. So the
 // deployment records Vercel's bot left on GitHub for the same 24 hours are read too (through `gh`),
 // and the larger of the two counts is used. When GitHub cannot be read, Vercel's is used and the
@@ -30,6 +33,7 @@ import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { PROJECT, redact } from './live-check-plan.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword, request, secrets } from './observe-read.ts';
+import { loggedIn, vercel } from './vercel-login-session.ts';
 
 const LIMIT = 100;
 const CLOSE = 70;
@@ -186,9 +190,11 @@ async function tellObserve(stage: string): Promise<void> {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // The stored token reaches the real Julia only. The test site's login, when one is kept, sees every project.
+  const session = loggedIn();
   const { line, code } = await run({
-    token: () => onePassword('Vercel Personal Access Token', 'credential'),
-    get: request,
+    token: session ? async () => '' : () => onePassword('Vercel Personal Access Token', 'credential'),
+    get: session ? async url => new Response(vercel(['api', new URL(url).pathname + new URL(url).search, '--raw'])) : request,
     github: githubDeployments,
     unreadable: tellObserve,
   }, Date.now());
