@@ -1,6 +1,18 @@
 # Mutation audit (JUL-515): what `lib/scale.ts` still misses, and why
 
 Each line is one change Stryker made that no test noticed, with the reason it stays untested.
+
+## Counts
+
+- Missed now: 206 of 1,693 changes to `lib/scale.ts`. The audit run found 209, and three asserts added after it catch
+  three of those, each checked by applying the change by hand.
+- Missed before: 418 of 1,658, on an older `lib/scale.ts`. It is not like for like with the count above.
+
+## Not proven
+
+- The like-for-like "before" count, main's tests against the same `lib/scale.ts`, is not run yet.
+- The confirming run of `pnpm mutation-audit` through `pnpm dlx` stopped before running any test, so the test runner is
+  unproven under that command. The counts above come from StrykerJS installed as a dev dependency.
 Run again from the repository root: `AREA=amounts pnpm mutation-audit --mutate lib/scale.ts`. It takes about half an hour,
 so run it only when the server has memory to spare. StrykerJS is fetched by `pnpm dlx`; `scripts/stryker.config.ts`
 names the areas.
