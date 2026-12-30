@@ -14,6 +14,7 @@ This file holds what is specific to Julia, the household recipe app.
 - Put temporary work of your own in a `julia-*` folder in `/tmp` or in the `julia-scratch` folder; `pnpm clean-server` removes it after 3 days, so keep nothing there that you need.
 - After every merge the supervisor runs `pnpm clean-server --apply --after-merge` in the main checkout. `pnpm clean-server` lists what agents left on the server and `--check` says when the disk is too full, something needs a person or the disk alert has stopped; `scripts/clean-server.ts` says the rest.
 - `pnpm install-disk-alert` sets up the timer that tells the owner's phone when the server disk fills; `scripts/disk-alert.ts` says when.
+- Once 70 of the day's 100 Vercel deployments are used, a push to a preview branch or `temp-live-check` and `scripts/publish-test-site.ts` are refused; `pnpm install-preview-stop` sets the hook up, and `scripts/preview-stop.ts` says the rest.
 - A card goes to Todd only through `pnpm ready-for-todd JUL-n --post <steps file>`; `scripts/ready-for-todd.ts` says what it asks.
 - `pnpm uat-due` lists the cards in UAT that are not ready for Todd, lack his click steps or have waited a day for his pass; `scripts/uat-due.ts` says the rest.
 - Vercel's free plan stops deployments for a day after 100, so `vercel.json` deploys only `main`, `temp-live-check` and branches whose name starts with the word preview and a slash. For a preview of a builder's work, push `HEAD` to a new branch named that way and delete the branch afterwards. `scripts/vercel-config.test.ts` guards this.

@@ -15,6 +15,7 @@
     "daily-check": "bun scripts/daily-check.ts",
     "observe": "bun scripts/observe.ts",
     "clean-server": "node scripts/clean-server.ts",
+    "install-preview-stop": "node scripts/install-preview-stop.ts",
     "install-disk-alert": "node scripts/install-disk-alert.ts",
     "triage": "bun scripts/triage.ts",
     "vercel-cap": "bun scripts/vercel-cap.ts",
