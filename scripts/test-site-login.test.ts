@@ -85,6 +85,9 @@ test('the timer itself runs the cleanup: it retries, and at the deadline the log
   t.after(() => { forget(retried.session); forget(failing.session); });
   for (const { session } of [retried, failing]) {
     assert.equal(armCleanup(session), true);
+    // No run is set before its time: one just ahead of the deadline would keep the login for good.
+    const set = [...readFileSync(join(units, `${session.name}.timer`), 'utf8').matchAll(/^OnCalendar=(.+) UTC$/gm)].map(match => Date.parse(`${match[1].replace(' ', 'T')}Z`));
+    [...session.retries, session.cleanupBy].forEach((time, index) => assert.ok(set[index] >= time && set[index] < time + 1000));
     // Enabled for the next server start as well as timed.
     assert.match(readFileSync(join(units, `${session.name}.service`), 'utf8'), /^WantedBy=default\.target$/m);
   }

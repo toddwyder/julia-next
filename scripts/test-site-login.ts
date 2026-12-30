@@ -160,7 +160,8 @@ export async function cleanup(record: string): Promise<Outcome> {
   return 'done';
 }
 
-const calendar = (time: number) => `${new Date(time).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+// Rounded up: a run that fired before the deadline would keep the login, with no run after it.
+const calendar = (time: number) => `${new Date(Math.ceil(time / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 
 /**
  * Arms the cleanup before there is a login: the timer for the retries and the deadline, and a
