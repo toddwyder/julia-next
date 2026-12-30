@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "oxlint",
     "typecheck": "next typegen && tsc --noEmit",
-    "check:repository": "bun scripts/check-new-files-typescript.ts && bun scripts/check-skill-names.mjs && bun scripts/check-agent-links.mjs && bun scripts/check-no-adr-folder.mjs && bun scripts/check-doc-models.mjs && bun scripts/check-font-sources.mjs --all && bun scripts/check-lockfiles.mjs && bun scripts/check-no-fakes.mjs && bun scripts/secret-scan.ts",
+    "check:repository": "bun scripts/check-new-files-typescript.ts && bun scripts/check-skill-names.mjs && bun scripts/check-agent-links.mjs && bun scripts/check-no-adr-folder.mjs && bun scripts/check-doc-models.mjs && bun scripts/check-font-sources.mjs --all && bun scripts/check-lockfiles.mjs && bun scripts/check-no-fakes.mjs && bun scripts/check-doorway.ts && bun scripts/secret-scan.ts",
     "secret-scan": "node scripts/secret-scan.ts",
     "live-check": "bun scripts/live-check.ts",
     "daily-check": "bun scripts/daily-check.ts",

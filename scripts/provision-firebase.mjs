@@ -445,7 +445,7 @@ export const HOUSEHOLD_WEB_CONFIG = {
 }
 
 export async function main() {
-  const token = await accessToken();
+  const token = await accessToken('provisioning');
   const summary = {};
 
   summary.householdProject = await ensureProject(HOUSEHOLD, token);

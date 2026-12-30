@@ -12,8 +12,7 @@
 //
 // It reads its own tokens from 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
-import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
-import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { HOUSEHOLD, TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { describeReads, readsToday } from './firestore-usage.ts';
 import {
   AXIOM_DATASET, classify, countsApl, formatCounts, formatEvent, formatIssue, formatLatest,
@@ -94,7 +93,7 @@ async function main(command: Command): Promise<number> {
   const sources = [
     ...(command.axiomOnly ? [] : [() => sentryListing(command.since)]),
     () => axiomListing(command.since ?? DAY, command.testSite ? 'test-site' : command.tests ? 'all' : 'real'),
-    () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD_WEB_CONFIG.projectId),
+    () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD),
   ];
   for (const [index, source] of sources.entries()) {
     if (index) say('');

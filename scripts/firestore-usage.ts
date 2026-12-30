@@ -28,7 +28,7 @@ export function pacificDay(now: Date): { date: string; start: Date; resets: Date
 export type Reading = { now?: Date; token?: () => Promise<string>; fetchImpl?: typeof fetch };
 
 /** Document reads of `project` since midnight Pacific. Throws when they cannot be read: never a guess. */
-export async function readsToday(project: string, { now = new Date(), token = accessToken, fetchImpl = fetch }: Reading = {}): Promise<number> {
+export async function readsToday(project: string, { now = new Date(), token = () => accessToken('observe'), fetchImpl = fetch }: Reading = {}): Promise<number> {
   const { start } = pacificDay(now);
   // Monitoring takes no window under a minute.
   const seconds = Math.max(60, Math.ceil((now.getTime() - start.getTime()) / 1000));

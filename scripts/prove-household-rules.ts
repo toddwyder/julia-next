@@ -18,6 +18,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { EMULATOR } from '../lib/firebase-project.ts';
+import { HOUSEHOLD, notAllowed } from '../lib/site.ts';
 
 const PROOF_MEMBER = 'proof-member@julia-proof.test';
 const PROOF_STRANGER = 'proof-stranger@julia-proof.test';
@@ -105,6 +106,8 @@ export function target(flag?: string, account = serviceAccount()) {
   if (flag !== 'project') return emulatorTarget();
   if (!account) throw new Error('A real-project run needs FIREBASE_SERVICE_ACCOUNT, GOOGLE_APPLICATION_CREDENTIALS, the key file pnpm run provision:firebase writes, or the key in the Julia Agents vault.');
   const projectId = account.project_id;
+  // Any service key may be named, and this adds members and recipes.
+  if (projectId === HOUSEHOLD) throw new Error(notAllowed('prove-household-rules'));
   return {
     name: `project ${projectId}`,
     projectId,

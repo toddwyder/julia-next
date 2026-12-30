@@ -79,7 +79,7 @@ async function tell(event: RecipeEvent) {
 let database: { held: Database; at: number } | undefined;
 async function household(): Promise<Database> {
   // A sign-in token lasts an hour.
-  if (!database || Date.now() - database.at > 0.75 * HOUR) database = { held: await connect(project, emulator), at: Date.now() };
+  if (!database || Date.now() - database.at > 0.75 * HOUR) database = { held: await connect(project, 'keep-sync', emulator), at: Date.now() };
   return database.held;
 }
 

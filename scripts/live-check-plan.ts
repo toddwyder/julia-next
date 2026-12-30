@@ -15,13 +15,15 @@ export const TEMP_BRANCH = 'temp-live-check';
 export const HEADER = 'x-live-test';
 export const AI_KEY = 'GEMINI_API_KEY';
 export const GATE_KEY = 'JULIA_AI_LIVE_TEST';
-const OUR_KEYS: readonly string[] = [AI_KEY, GATE_KEY];
+/** Names the preview's build as live-check's, so that it gets the household's project (lib/site.ts). */
+export const JOB_KEY = 'JULIA_JOB';
+const OUR_KEYS: readonly string[] = [AI_KEY, GATE_KEY, JOB_KEY];
 
 export type EnvVar = { id: string; key: string; target?: string | string[]; gitBranch?: string | null };
 export type Deployment = { uid: string; target?: string | null; meta?: { githubCommitRef?: string } };
 
 /** A preview-only value, and only for the temporary branch, so no other preview is built with it. */
-export function envRequest(key: typeof AI_KEY | typeof GATE_KEY, value: string) {
+export function envRequest(key: typeof AI_KEY | typeof GATE_KEY | typeof JOB_KEY, value: string) {
   return { key, value, type: 'encrypted', target: ['preview'], gitBranch: TEMP_BRANCH } as const;
 }
 

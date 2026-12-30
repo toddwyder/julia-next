@@ -8,7 +8,7 @@ import type { Page } from 'playwright';
 import type { Steps } from '../../card-run.ts';
 import { LIVE } from '../../card-run-plan.ts';
 import { call, password, signIn } from '../../test-session.ts';
-import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project.ts';
+import { FIRESTORE_ORIGIN, jobConfig } from '../../../lib/firebase-project.ts';
 
 const LINK = 'https://sallysbakingaddiction.com/millionaires-sandwich-cookies/';
 const WANT = {
@@ -25,10 +25,10 @@ const flour = (text: string, want: string) => said(text).toLowerCase().includes(
 async function clearList(page: Page, base: string) {
   if (base !== LIVE) return page.evaluate(() => window.localStorage.removeItem('julia.practice-shopping.v1'));
   const { idToken } = await signIn(await password(false));
-  const documents = `https://firestore.googleapis.com/v1/projects/${FIREBASE_WEB_CONFIG!.projectId}/databases/(default)/documents`;
+  const documents = `${FIRESTORE_ORIGIN}/v1/projects/${jobConfig('live-check').projectId}/databases/(default)/documents`;
   const { answer } = await call(`${documents}/testShopping?pageSize=300`, { token: idToken });
   for (const item of answer.documents ?? []) {
-    if (item.fields.recipe?.stringValue.includes('Sandwich Cookies')) await call(`https://firestore.googleapis.com/v1/${item.name}`, { method: 'DELETE', token: idToken });
+    if (item.fields.recipe?.stringValue.includes('Sandwich Cookies')) await call(`${FIRESTORE_ORIGIN}/v1/${item.name}`, { method: 'DELETE', token: idToken });
   }
 }
 

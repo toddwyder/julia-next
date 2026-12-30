@@ -233,7 +233,7 @@ async function setUp() {
   if (!succeeds(['whoami'])) throw new Refusal('log in first: node scripts/setup-test-vercel.ts --login');
   // Everything that can fail without Vercel fails before anything is made there.
   git('fetch', '--quiet', 'origin', BRANCH);
-  const token = await accessToken();
+  const token = await accessToken('provisioning');
   const { apiKey, authDomain, projectId, appId } = TEST_SITE_FIREBASE_CONFIG;
   const variables = environment([
     { key: 'JULIA_SITE', value: 'test' },

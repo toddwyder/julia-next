@@ -23,7 +23,7 @@ refuses a saved sign-in (`rejected`), it looks for a new one every 5 seconds: 72
 | `pnpm live-check`, card runs, `pnpm daily-check` | The test household's collections and the daily counts. Refused over 30,000 reads used, stopped at 40,000. |
 | `pnpm smoke` | The test household's collections, once a run. Run by hand. |
 | `pnpm restore` | By hand, after a loss. |
-| `scripts/sync-timing.ts` | None: it is refused there (`scripts/repeat-guard.ts`). |
+| `scripts/sync-timing.ts` | None: it is refused there (`scripts/doorway.ts`). |
 | `pnpm repeat-e2e`, the browser tests | None: emulators. |
 | `record-proof`, `prove-household-rules` | None: the proof project or emulators. |
 | `pnpm observe`, the read guard | None: Google's usage numbers are not document reads. |

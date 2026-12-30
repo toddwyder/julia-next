@@ -24,7 +24,7 @@ before(async () => {
   emulators = await startEmulators();
   project = emulators.stack.projectId;
   host = emulators.env.FIRESTORE_EMULATOR_HOST;
-  database = await connect(project, host);
+  database = await connect(project, 'backup', host);
 }, { timeout: 180_000 });
 after(() => emulators?.stop());
 

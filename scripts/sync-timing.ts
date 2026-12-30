@@ -4,7 +4,7 @@
 //
 // It repeats work, so it runs only on the test site or the emulator (with
 // NEXT_PUBLIC_FIREBASE_EMULATOR=1), never on anything built for the household's project, and on the
-// test site it stops itself at 20,000 reads a day (scripts/repeat-guard.ts).
+// test site it stops itself at 20,000 reads a day (scripts/doorway.ts).
 //
 // Each sample is one change on one browser: an item typed, a recipe's checklist, a tick or an un-tick.
 // It saves `samples.tsv` and `samples.json` with the time from the tap to the other browser showing it,
@@ -19,10 +19,10 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
 
-import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
+import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG, FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
-import { repeatTarget, TEST_SITE, testSiteBudget } from './repeat-guard.ts';
+import { repeatTarget, TEST_SITE, testSiteBudget } from './doorway.ts';
 import { Refusal } from './safe-error.ts';
 import { testSession, type Session } from './test-session.ts';
 
@@ -62,7 +62,7 @@ const project = await repeatTarget({ base: BASE }).catch(error => {
 if ((project === TEST_SITE) === EMULATED) throw new Refusal(`NEXT_PUBLIC_FIREBASE_EMULATOR=1 and its emulator settings are for an emulator build, and ${BASE} is ${EMULATED ? 'the test site\'s' : 'one'}.`);
 const budget = await testSiteBudget(project);
 const { call, password, signIn, signInPage } = testSession(project === TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!);
-const LIST = `${EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com'}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents/testShopping`;
+const LIST = `${FIRESTORE_ORIGIN}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents/testShopping`;
 const out = resolve(values.out);
 await mkdir(out, { recursive: true, mode: 0o700 });
 useJuliaTmp();

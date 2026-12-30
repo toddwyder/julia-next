@@ -22,12 +22,64 @@ const SETTINGS = {
 
 type Env = Record<string, string | undefined>;
 
+/** The household's Firebase project, where the real recipes and shopping list are. */
+export const HOUSEHOLD = HOUSEHOLD_WEB_CONFIG.projectId;
+
+/**
+ * The only jobs that may reach the household's project. A `watched` job is an agent's run that
+ * reads the database, so it keeps to the day's free allowance (scripts/doorway.ts).
+ */
+export const HOUSEHOLD_JOBS = {
+  'live-site': { watched: false },
+  'live-check': { watched: true },
+  smoke: { watched: true },
+  backup: { watched: true },
+  restore: { watched: false },
+  'keep-sync': { watched: false },
+  observe: { watched: false },
+  'publish-rules': { watched: false },
+  provisioning: { watched: false },
+} as const;
+export type Job = keyof typeof HOUSEHOLD_JOBS;
+
+export const notAllowed = (who: string) =>
+  `Refused: ${who} is not on the list of jobs that may reach the household's project ${HOUSEHOLD}. Use the emulator, or the test site's project ${TEST_SITE_FIREBASE_CONFIG.projectId}.`;
+
+export function admit(job: string): Job {
+  if (!Object.hasOwn(HOUSEHOLD_JOBS, job)) throw new Error(notAllowed(job || 'a job with no name'));
+  return job as Job;
+}
+
 /**
  * Said by name, or found on any Vercel project but the real one, so that a test project that has
  * lost JULIA_SITE is still not taken for the real Julia.
  */
 export const isTestSite = (env: Env) =>
   env.JULIA_SITE === 'test' || Boolean(env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID);
+
+/**
+ * Which job this Vercel deployment is, or null for every build and server that is not the real
+ * Julia. Only the settings Vercel itself gives the real project count: `JULIA_JOB` typed anywhere
+ * else names nothing. The one preview that counts is live-check's (scripts/live-check.ts).
+ */
+export function vercelJob(env: Env): 'live-site' | 'live-check' | null {
+  if (env.VERCEL !== '1' || env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID || isTestSite(env)) return null;
+  if (env.VERCEL_ENV === 'production') return 'live-site';
+  return env.VERCEL_ENV === 'preview' && env.JULIA_JOB === 'live-check' ? 'live-check' : null;
+}
+
+/**
+ * The same, asked while the app is built: it fails the build where the answer would be a guess,
+ * so that the real Julia is never served with another project's data.
+ */
+export function buildJob(env: Env): ReturnType<typeof vercelJob> {
+  if (env.VERCEL === '1' && (!env.VERCEL_ENV || !env.VERCEL_PROJECT_ID)) {
+    throw new Error('Refused: this Vercel build does not say which project and environment it is, so it cannot be told whether it is the real Julia.');
+  }
+  const job = vercelJob(env);
+  if (env.JULIA_JOB && env.JULIA_JOB !== job) throw new Error(notAllowed(`a build naming JULIA_JOB=${env.JULIA_JOB}`));
+  return job;
+}
 
 /**
  * The settings a running server is judged by: a build made as the test site stays the test site,

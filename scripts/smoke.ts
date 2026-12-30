@@ -19,21 +19,21 @@ import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
+import { AUTH_ORIGIN, EMULATED, EMULATOR, FIRESTORE_ORIGIN, jobConfig } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
 import { firestoreFields, SEED_RECIPES, SEED_STAPLES } from './smoke-seed.ts';
 import { googleRefusal, Refusal, safeMessage } from './safe-error.ts';
-import { AUTH, testSession, type Session } from './test-session.ts';
+import { enterHousehold } from './doorway.ts';
+import { testSession, type Session } from './test-session.ts';
 
 const LIVE = 'https://julia-next-hazel.vercel.app';
 const TEST_SITE = process.argv.includes('--test-site');
-const CONFIG = TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!;
+const CONFIG = TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : jobConfig('smoke');
 const PROJECT = CONFIG.projectId;
 const { call, password, signIn, signInPage } = testSession(CONFIG);
-const FIRESTORE = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
-const DOCUMENTS = `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents`;
+const DOCUMENTS = `${FIRESTORE_ORIGIN}/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 const isLocal = (address: string) => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(address).hostname);
 
@@ -46,7 +46,7 @@ const SEED: Record<string, { id: string }[]> = { testRecipes: SEED_RECIPES, test
 async function setup(secret: string) {
   let token = 'owner';
   if (!EMULATED) {
-    token = await (await import('./firebase-session.mjs')).accessToken();
+    token = await (await import('./firebase-session.mjs')).accessToken('smoke');
     const { ensurePasswordSignIn } = await import('./provision-firebase.mjs');
     console.log(`password sign-in: ${await ensurePasswordSignIn({ id: PROJECT }, token)}`);
   }
@@ -55,7 +55,7 @@ async function setup(secret: string) {
     if (status !== 200) throw googleRefusal(url, status, answer);
     return answer;
   };
-  const accounts = `${AUTH}/v1/projects/${PROJECT}/accounts`;
+  const accounts = `${AUTH_ORIGIN}/v1/projects/${PROJECT}/accounts`;
   const found = (await admin(`${accounts}:lookup`, 'POST', { email: [TEST_EMAIL] })).users?.[0];
   if (found && found.email !== TEST_EMAIL) throw new Refusal('the lookup answered with another account; nothing was changed');
   const account = { email: TEST_EMAIL, password: secret, emailVerified: true };
@@ -85,7 +85,7 @@ async function empty({ idToken: token }: Session) {
       if (!documents.length) break;
       for (const { name } of documents) {
         if (!new RegExp(`^projects/${PROJECT}/databases/\\(default\\)/documents/${collection}/[^/]+$`).test(name)) throw new Refusal(`refusing to delete a document that is not in ${collection} of ${PROJECT}`);
-        const gone = await call(`${FIRESTORE}/v1/${name}`, { method: 'DELETE', token });
+        const gone = await call(`${FIRESTORE_ORIGIN}/v1/${name}`, { method: 'DELETE', token });
         if (gone.status !== 200) throw new Refusal(`deleting from ${collection} answered ${gone.status}`);
         removed += 1;
       }
@@ -106,7 +106,7 @@ async function wall({ idToken: token }: Session) {
 /** The test site's account is nobody to the real household's project. */
 async function apart({ idToken: token }: Session) {
   for (const path of ['household/members', 'recipes?pageSize=1', 'testRecipes?pageSize=1']) {
-    const { status } = await call(`${FIRESTORE}/v1/projects/${HOUSEHOLD_PROJECT}/databases/(default)/documents/${path}`, { token });
+    const { status } = await call(`${FIRESTORE_ORIGIN}/v1/projects/${HOUSEHOLD_PROJECT}/databases/(default)/documents/${path}`, { token });
     console.log(`project ${HOUSEHOLD_PROJECT}, GET ${path.split('?')[0]} with a ${PROJECT} sign-in: ${status}`);
     if (status !== 401 && status !== 403) throw new Refusal('the real project did not refuse the test site\'s sign-in');
   }
@@ -153,6 +153,8 @@ try {
   if (EMULATED ? TEST_SITE || !isLocal(base) || [EMULATOR.authHost, EMULATOR.firestoreHost].some(host => !isLocal(`http://${host}`)) : TEST_SITE ? !isLocal(base) && !setUp : base !== LIVE) {
     throw new Refusal(`refused: ${base} with ${EMULATED ? 'the emulators' : `the real project ${PROJECT}`}`);
   }
+  // The test household lives in the household's project, and the test site's run asks it one refusal.
+  const endWatch = await enterHousehold('smoke');
   const secret = await password(setUp);
   if (setUp) await setup(secret);
   const session = await signIn(secret);
@@ -162,6 +164,7 @@ try {
     await wall(session);
     await look(session);
   }
+  endWatch();
   console.log('SMOKE PASSED');
 } catch (error) {
   console.error(`SMOKE FAILED: ${safeMessage(error)}`);

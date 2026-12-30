@@ -1,9 +1,11 @@
 // Reading and writing a whole Firestore database over its REST API, for backup and restore.
+import { FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
+import { HOUSEHOLD, type Job } from '../lib/site.ts';
 import { libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
 import { canonical, documentsRoot, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
 
-export const HOUSEHOLD_PROJECT = 'julia-home-261225';
+export const HOUSEHOLD_PROJECT = HOUSEHOLD;
 /**
  * Never read: the daily counts, which start again each day, the Keep sync's own records, and the test household's collections
  * (`pnpm smoke`), which are not the household's data.
@@ -32,8 +34,8 @@ export function localEmulator(value: string | undefined): string | undefined {
  * The emulator, or else the real project, signed in with the Firebase CLI session
  * that provisioning uses (scripts/firebase-session.mjs).
  */
-export async function connect(project: string, emulator?: string): Promise<Database> {
-  if (emulator === undefined) return { project, origin: 'https://firestore.googleapis.com', token: await accessToken() };
+export async function connect(project: string, job: Job, emulator?: string): Promise<Database> {
+  if (emulator === undefined) return { project, origin: FIRESTORE_ORIGIN, token: await accessToken(job) };
   return { project, origin: `http://${localEmulator(emulator)}`, token: 'owner' };
 }
 

@@ -23,7 +23,7 @@
 // `--before` or `--after` they run on the live site, which needs no preview and no secret.
 //
 // The preview and the live site use the household's database, so it does not start when more than
-// 30,000 of the day's 50,000 free reads are used, and stops at 40,000 (scripts/repeat-guard.ts).
+// 30,000 of the day's 50,000 free reads are used, and stops at 40,000 (scripts/doorway.ts).
 //
 // It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
 // could not be written.
@@ -36,7 +36,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
 import {
-  addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER,
+  addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER, JOB_KEY,
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
   writeReport, type Action, type Answer, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
@@ -44,7 +44,7 @@ import { LIVE, type RunKind } from './card-run-plan.ts';
 import { awaitReview, keepReviewed, pasteAndRead, runCard, usable } from './card-run.ts';
 import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
-import { watchReads } from './repeat-guard.ts';
+import { enterHousehold } from './doorway.ts';
 import { password, signIn, signInPage } from './test-session.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -322,7 +322,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
 
   const sha = await pushTempBranch();
   say(`Pushed ${TEMP_BRANCH} (${from} plus the header gate)`);
-  for (const [key, value] of [[AI_KEY, aiKey], [GATE_KEY, gate]] as const) {
+  for (const [key, value] of [[AI_KEY, aiKey], [GATE_KEY, gate], [JOB_KEY, 'live-check']] as const) {
     stopIfAsked();
     await api('POST', `/v10/projects/${PROJECT.id}/env`, envRequest(key, value));
   }
@@ -403,7 +403,7 @@ async function liveRun(card: string, run: RunKind, answered?: string): Promise<b
 async function main(args: Command): Promise<boolean> {
   // Before anything is made. Cleaning up reads nothing from the database, so it is never refused.
   if (!args.cleanup) {
-    endWatch = await watchReads({ say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
+    endWatch = await enterHousehold('live-check', { say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
   }
   if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered);
   const api = vercel(await onePassword('Vercel Personal Access Token'));

@@ -1,8 +1,11 @@
+// The one place that says which project and which Google addresses the app and our scripts use.
 // Firebase web config identifies the project; it is not a secret. Access is
-// decided by firestore.rules. NEXT_PUBLIC_FIREBASE_EMULATOR=1 points the app at
-// local emulators under a demo project instead.
+// decided by firestore.rules. With nothing chosen it is the test site's project (lib/site.ts):
+// only the real Julia's own build, or a job on the list there, gets the household's.
+// NEXT_PUBLIC_FIREBASE_EMULATOR=1 points the app at local emulators under a demo project instead.
 import firebaseJson from '../firebase.json' with { type: 'json' };
 import { HOUSEHOLD_WEB_CONFIG } from './firebase-household-config.js';
+import { admit, TEST_SITE_FIREBASE_CONFIG, type Job } from './site.ts';
 
 export const EMULATED = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1';
 
@@ -20,6 +23,9 @@ export const EMULATOR = {
   firestoreHost: process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST || byHand(firebaseJson.emulators.firestore),
 };
 
+export const FIRESTORE_ORIGIN = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
+export const AUTH_ORIGIN = EMULATED ? `http://${EMULATOR.authHost}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
+
 const DEMO = { apiKey: 'demo-key', authDomain: `${EMULATOR.projectId}.firebaseapp.com`, projectId: EMULATOR.projectId };
 
 type WebConfig = { apiKey: string; authDomain: string; projectId: string; appId?: string };
@@ -33,15 +39,25 @@ function fromEnv(): WebConfig | null {
   return apiKey && authDomain && projectId && appId ? { apiKey, authDomain, projectId, appId } : null;
 }
 
-export function resolveConfig({ emulated, envConfig, household }: { emulated: boolean; envConfig?: WebConfig | null; household?: WebConfig | null }): WebConfig | null {
+export function resolveConfig({ emulated, envConfig, fallback }: { emulated: boolean; envConfig?: WebConfig | null; fallback: WebConfig }): WebConfig {
   if (emulated) return DEMO;
-  return envConfig ?? household ?? null;
+  return envConfig ?? fallback;
 }
 
 export function usesProofProject(config: { projectId?: string } | null | undefined): boolean {
   return config?.projectId === PROOF_PROJECT_ID;
 }
 
-export const FIREBASE_WEB_CONFIG = resolveConfig({ emulated: EMULATED, envConfig: fromEnv(), household: HOUSEHOLD_WEB_CONFIG });
+// JULIA_BUILD_JOB is written into a build by next.config.mjs (lib/site.ts `buildJob`). A script that
+// imports this has none, so it is on the test site until it names its job with `jobConfig`.
+export const FIREBASE_WEB_CONFIG = resolveConfig({
+  emulated: EMULATED, envConfig: fromEnv(), fallback: process.env.JULIA_BUILD_JOB ? HOUSEHOLD_WEB_CONFIG : TEST_SITE_FIREBASE_CONFIG,
+});
+
+/** The household's settings, for a listed job; the emulators' in an emulator run. */
+export function jobConfig(job: Job): WebConfig {
+  admit(job);
+  return resolveConfig({ emulated: EMULATED, fallback: HOUSEHOLD_WEB_CONFIG });
+}
 
 export const ON_PROOF_PROJECT = usesProofProject(FIREBASE_WEB_CONFIG);

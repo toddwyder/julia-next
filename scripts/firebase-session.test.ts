@@ -41,7 +41,7 @@ test('the refresh token becomes an access token with the CLI client', async () =
     return { status: 200, json: async () => ({ access_token: 'access-1' }) };
   }) as unknown as typeof fetch;
   const options = { fetchImpl, path };
-  assert.equal(await accessToken(options), 'access-1');
+  assert.equal(await accessToken('observe', options), 'access-1');
   assert.ok(sent);
   assert.equal(sent.url, 'https://oauth2.googleapis.com/token');
   assert.equal(sent.body.get('grant_type'), 'refresh_token');
@@ -53,5 +53,5 @@ test('a refused refresh token says to log in again', async () => {
   const path = store({ user: { email: 'todd@example.test' }, tokens: { refresh_token: 'stale' } });
   const fetchImpl = (async () => ({ status: 400, json: async () => ({ error: 'invalid_grant' }) })) as unknown as typeof fetch;
   const options = { fetchImpl, path };
-  await assert.rejects(accessToken(options), /npx firebase login/);
+  await assert.rejects(accessToken('observe', options), /npx firebase login/);
 });

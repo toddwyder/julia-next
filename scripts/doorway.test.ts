@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { describeReads, pacificDay, readsToday } from './firestore-usage.ts';
-import { repeatTarget, testSiteBudget, watchReads } from './repeat-guard.ts';
+import { enterHousehold, repeatTarget, testSiteBudget, watchReads } from './doorway.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const HOUSEHOLD = 'julia-home-261225';
@@ -25,7 +25,7 @@ test('repeat work is refused on the household project, however it is named', asy
     [{ base: 'http://localhost:3513', project: TEST }, built(HOUSEHOLD)],
     [{ base: 'http://localhost:3513', config: HOUSEHOLD_WEB_CONFIG }, built(TEST)],
   ] as const) {
-    await assert.rejects(repeatTarget(target, probe), new RegExp(`the household's project ${HOUSEHOLD}\\. Use the emulator, or the test site's own project ${TEST}`), JSON.stringify(target));
+    await assert.rejects(repeatTarget(target, probe, quiet), new RegExp(`the household's project ${HOUSEHOLD}\\. Use the emulator, or the test site's own project ${TEST}`), JSON.stringify(target));
   }
 });
 
@@ -100,6 +100,23 @@ test('on the test site a repeating script stops itself at 20,000 reads a day, ov
   }
 });
 
+test('a job on the list is let in, and one that reads the database keeps to the day’s reads', async () => {
+  const refusals: string[] = [];
+  const report = async (code: string) => { refusals.push(code); };
+  const inside = { report, say: () => {}, emulated: false };
+  await assert.rejects(enterHousehold('timing' as never, inside), /Refused: timing is not on the list of jobs/);
+  await assert.rejects(enterHousehold('smoke', { ...inside, read: async () => 30_001 }), /more than the 30,000/);
+  assert.deepEqual(refusals, ['not-allowed', 'over-limit']);
+  (await enterHousehold('keep-sync', { ...inside, read: never }))();
+  (await enterHousehold('smoke', { ...inside, emulated: true, read: never }))();
+});
+
+test('a repeating script aimed at the household is reported', async () => {
+  const reports: string[] = [];
+  await assert.rejects(repeatTarget({ base: 'http://localhost:3513' }, built(HOUSEHOLD), async code => { reports.push(code); }));
+  assert.deepEqual(reports, ['not-allowed']);
+});
+
 const answering = (body: unknown, status = 200) => (async () => Response.json(body, { status })) as typeof fetch;
 const token = async () => 'token';
 
@@ -143,5 +160,5 @@ test('a script with a rounds, runs or reloads option goes through this guard', a
     if (!EXEMPT[name] && !/\brepeatTarget\(\{/.test(source)) unguarded.push(name);
   }
   assert.ok(found.includes('sync-timing.ts'), 'the check no longer finds the script that caused it');
-  assert.deepEqual(unguarded, [], 'call repeatTarget from scripts/repeat-guard.ts before any read, or say in EXEMPT why it cannot reach the household');
+  assert.deepEqual(unguarded, [], 'call repeatTarget from scripts/doorway.ts before any read, or say in EXEMPT why it cannot reach the household');
 });

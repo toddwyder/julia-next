@@ -2,6 +2,7 @@
 // it stores a refresh token, and this turns that into the access tokens the
 // Firebase and Google APIs want. Nothing here needs Todd at the keyboard twice.
 
+import { admit } from '../lib/site.ts';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +24,15 @@ export function cliSession(path = CONFIGSTORE) {
   return { email: stored.user?.email ?? '', refresh };
 }
 
-export async function accessToken({ fetchImpl = fetch, path } = {}) {
+export async function accessToken(job, { fetchImpl = fetch, path } = {}) {
+  // The session can open any of the owner's projects, so only a listed job is given a token.
+  try {
+    admit(job);
+  } catch (error) {
+    const { reportGuard } = await import('./doorway.ts');
+    await reportGuard('not-allowed');
+    throw error;
+  }
   const session = cliSession(path);
   const body = new URLSearchParams({
     client_id: clientId(),

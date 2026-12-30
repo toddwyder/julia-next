@@ -13,7 +13,7 @@ let base: string;
 
 before(async () => {
   emulators = await startEmulators();
-  database = await connect(emulators.stack.projectId, emulators.env.FIRESTORE_EMULATOR_HOST);
+  database = await connect(emulators.stack.projectId, 'keep-sync', emulators.env.FIRESTORE_EMULATOR_HOST);
   base = `${database.origin}/v1/${documentsRoot(database.project)}`;
 }, { timeout: 180_000 });
 after(() => emulators?.stop());
