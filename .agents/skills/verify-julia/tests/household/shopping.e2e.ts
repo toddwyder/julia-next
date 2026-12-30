@@ -817,6 +817,46 @@ test('reopening the list asks for it afresh, never resuming, and drops what the 
   await browser.setNetwork('online');
 });
 
+/**
+ * lib/shopping/fresh-list.ts edits the Firestore SDK's own stores by name. An SDK upgrade that
+ * renames or reshapes one fails here, before records pile up on a phone.
+ */
+test('the Firestore SDK still keeps its query records where the clean-up of old lists looks', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(() => browser.evaluate(async () => {
+    const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const names = (await indexedDB.databases()).map(one => one.name!).filter(name => name.startsWith('firestore/'));
+    const database = await done(indexedDB.open(names[0]));
+    const wanted = ['targetDocuments', 'targetGlobal', 'targets'];
+    const stores = wanted.filter(name => database.objectStoreNames.contains(name));
+    let found = {};
+    if (stores.length === wanted.length) {
+      const read = database.transaction(wanted);
+      const records = await done(read.objectStore('targets').getAll());
+      const counts = await done(read.objectStore('targetGlobal').getAll());
+      found = {
+        recordKey: read.objectStore('targets').keyPath,
+        rowKey: read.objectStore('targetDocuments').keyPath,
+        countsTargets: typeof counts[0]?.targetCount === 'number',
+        listRecordMarked: records.some(record => /julia-list-[0-9a-f-]{36}/.test(record.canonicalId)),
+      };
+    }
+    database.close();
+    return { database: names[0], stores, ...found };
+  })).toEqual({
+    database: 'firestore/[DEFAULT]/demo-julia/main',
+    stores: ['targetDocuments', 'targetGlobal', 'targets'],
+    recordKey: 'targetId',
+    rowKey: ['targetId', 'path'],
+    countsTargets: true,
+    listRecordMarked: true,
+  });
+});
+
 test('a list reopened again and again leaves no growing pile of queries on the device', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await open(app, browser, screen);
   await add(screen, 'Milk');
