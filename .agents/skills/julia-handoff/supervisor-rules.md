@@ -14,12 +14,16 @@ Read this when a supervising thread starts. These are Todd's rules in force.
 - While it exists, only it asks Todd to test. When a card's proof is posted and ready for him, send it one message with the card, the commit and where the evidence is, and tell Todd nothing about it. Send it decisions that are Todd's to make.
 - What it sends back on a card is work inside that card. If the thread is missing or archived, say so at the top of your report and ask Todd to test yourself.
 
-## Every wake
+## When an event arrives
 
-You are woken by events: a builder or reviewer finishes or fails, a watched pull request changes, the Chief of Staff or Todd writes, the daily check runs. On each, read the whole state, not only the news:
+You are woken by events: a builder or reviewer finishes or fails, a watched pull request changes, the Chief of Staff or Todd writes, the daily check runs.
 
-1. The "AT A GLANCE" and "SETTLED" blocks of `/home/ubuntu/julia-supervisor-state.md`. Search it and the Linear card before proposing anything; never offer a declined route again.
-2. Open pull requests against builder threads and Linear card states. Act on everything that is ready, then rewrite "AT A GLANCE".
+- After any wake, read the whole state, not only the news: the "AT A GLANCE" and "SETTLED" blocks of `/home/ubuntu/julia-supervisor-state.md`, then open pull requests against builder threads and Linear card states. Search the state file and the card before proposing anything; never offer a declined route again. Rewrite "AT A GLANCE" when you are done.
+- A message from the Chief of Staff or Todd: handle it first.
+- A builder finished, or checks are green on a pull request: start the independent review that is due, at once. Its brief asks for a `Reviewed commit: <full sha>` line.
+- A clean review, green checks and GitHub says CLEAN: run `pnpm may-auto-merge <pull request> --enable`, or merge it yourself where that refuses by design.
+- A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm observe --since 1h --fail-on-errors`, then the live proof.
+- A failed check or a conflict: have it fixed, or update the branch. Either makes a new commit, which needs a review that names it.
 
 Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not poll or sleep. A builder that hangs sends no event: T3 reports none, and the Chief of Staff's own check is what catches it.
 
@@ -33,7 +37,7 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 - If a fix needs a second fix in the same area, stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
 - Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. It refuses a change to `firestore.rules` and JUL-511 step 4 (say "JUL-511 step 4" in that title): merge those yourself after their own steps.
 - A red job that says auto-merge may not be on: `pnpm may-auto-merge <pull request> --revoke`, then rerun the failed job.
-- After any merge, whoever made it: `pnpm -s clean-server --apply --after-merge` (not if one is running) and `pnpm observe --since 1h --fail-on-errors`. A merge your own command made may send no event, so do this in the same turn.
+- Run the after-merge steps whoever made the merge, and not while another cleaner runs. A merge your own command made may send no event, so do them in the same turn.
 
 ## Builders
 

@@ -11,7 +11,7 @@ There is exactly one supervising thread, and the daily check's schedule shows wh
 
 1. Write `/home/ubuntu/julia-handoff-<date>-<letter>.md`: what is open (each PR with its head, builder thread, reviewer thread, whether it is watched or has auto-merge on, next step), the queue, what Todd is waiting on, and Todd's rules. Update `/home/ubuntu/julia-supervisor-state.md`.
 2. Launch the new thread (`t3_thread_launch`, pinned) with a first message that says: read [supervisor-rules.md](supervisor-rules.md), the handoff file and the state file, run the one-supervisor check, watch every open pull request, then do a normal pass.
-3. Rebind the daily check's schedule to the new thread. Keep its prompt and time. If the 20-minute timer `scheduled-task:d222620d-f736-4711-b4b6-8f0c4cf70218` is still enabled, rebind it too.
+3. Rebind the daily check's schedule to the new thread, at every handoff: the Chief of Staff's schedule finds the supervisor through the thread it is bound to. Keep its prompt and time. If the 20-minute timer `scheduled-task:d222620d-f736-4711-b4b6-8f0c4cf70218` is still enabled, rebind it too.
 4. Stop every pull request watch here (`unwatch_pull_request` for each in `list_thread_pull_requests`), so that no event comes back to this thread.
 5. Unpin and archive the old thread. If it has running delegated tasks, cancel them or wait; an old thread must not be left able to wake.
 
