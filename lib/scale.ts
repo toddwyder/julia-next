@@ -43,7 +43,7 @@ const WRITTEN: Record<Measure, { words: [string, string]; short: [string, string
 const SHORT = /^(?:tsps?|tbsps?|tbs|tbls|tbl|c|pts?|qt|oz|lbs?)$/i;
 
 // Words that count pieces of a thing, and so agree with the number.
-const PIECES = new Map(Object.entries({ clove: 'cloves', can: 'cans', tin: 'tins', pinch: 'pinches', dash: 'dashes', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', head: 'heads', bunch: 'bunches', packet: 'packets', package: 'packages', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
+const PIECES = new Map(Object.entries({ clove: 'cloves', piece: 'pieces', can: 'cans', tin: 'tins', pinch: 'pinches', dash: 'dashes', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', head: 'heads', bunch: 'bunches', packet: 'packets', package: 'packages', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
 const PIECE = new Map([...PIECES].flatMap(([one, many]) => [[one, one], [many, one]]));
 
 const EPSILON = 1e-9;
@@ -292,7 +292,7 @@ export function agreeWord(word: string, quantity: number): string {
 
 // The ingredient's own name in the rest of a counted line: what comes before any
 // note, without a package size such as "(14 oz)".
-const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+-\p{L}+\s+)*)([^,(;]*)([\s\S]*)$/u;
+const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-\p{L}+\s+)*)([^,(;]*)([\s\S]*)$/u;
 
 // How it is prepared follows what is counted: "eggs lightly beaten", "eggs at
 // room temperature". The noun is the last word before any of that.
@@ -616,6 +616,15 @@ export function lineWeight(line: string, factor: number): Weight | null {
   const weights: Weight[] = [];
   scaleOpening(plain(line), factor, 'metric', weights);
   return weights[0] ?? null;
+}
+
+// "2.5-inch piece, peeled": a reading has no "piece" unit, so the count's words are in the note.
+const PIECE_NOTE = /^((?:(?:[\d./½¼¾]+[\s-]*(?:inch|cm)|\([^)]*\))\s+)?)pieces?(?![\p{L}-])\s*(?:[,;]\s*|$)/iu;
+
+/** Where a note says the number counts pieces: the size, and the rest of the note. */
+export function notedPieces(notes: string | null | undefined, quantity: number): { words: string; rest: string | null } | null {
+  const found = PIECE_NOTE.exec(notes ?? '');
+  return found && { words: `${found[1]}${agreeWord('piece', quantity)}`, rest: notes!.slice(found[0].length) || null };
 }
 
 // ---- what a number alone cannot say

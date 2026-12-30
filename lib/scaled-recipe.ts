@@ -7,7 +7,7 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { CONTAINER, converts, isEgg, lineWeight, noEighthCups, noteAdditions, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
+import { CONTAINER, converts, isEgg, lineWeight, noEighthCups, noteAdditions, noteEquivalent, noteRange, notedPieces, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -74,6 +74,9 @@ export function scaledReading(reading: Reading, factor: number, system: System =
     // At the recipe's own size, what does not convert stays exactly as it was.
     if (factor === 1 && own && !range && !converts(quantity * share, unit, system)) return { ...row, notes: after };
     const amount = scaleAmount(said.quantity * share, said.unit, factor, system, egg);
+    // "2 2.5-inch pieces ginger": the plural goes on "piece", which is said with the number.
+    const pieces = unit === null && factor !== 1 ? notedPieces(after, amount.value) : null;
+    if (pieces) return { ...row, name, amount: `${amount.text} ${pieces.words}`, notes: pieces.rest };
     const named = unit === null ? pluralizeName(name, amount.value) : row.name;
     const weight = lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share);
     // A note that repeats the amount in another measure would stand unscaled beside the grams.
