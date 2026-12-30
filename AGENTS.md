@@ -41,7 +41,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | `docs/adr` stays retired. | `scripts/check-no-adr-folder.mjs` |
 | Agent-facing docs and card briefs name no specific model. | `scripts/check-doc-models.mjs`, `scripts/check-agent-brief.ts` |
 | A script with a rounds, runs or reloads option refuses the household project. | `scripts/doorway.test.ts` |
-| Code reaches the database and Gemini only through the doorway. | `scripts/check-doorway.ts` |
+| Code reaches the database and the AI only through the doorway. | `scripts/check-doorway.ts` |
 | Test runs pick their own emulator ports. | `scripts/check-emulator-ports.test.ts` |
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |
