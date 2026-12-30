@@ -1,21 +1,22 @@
-// Publishes the `julia-test` branch to the test site (JUL-511) by calling its deploy hook, which
-// can do that and nothing else. Run it after pushing `julia-test`. No Vercel login or token is used.
+// Publishes a commit to the test site (JUL-511): pushes it to the test site's branch and waits until
+// the fixed address serves it. No Vercel login or token is used.
 //
-//   node scripts/publish-test-site.ts
+//   node scripts/publish-test-site.ts [ref]     the ref is HEAD unless named
 //
-// The hook's address was left on this server by scripts/setup-test-vercel.ts and is never printed.
-// Exit 0: Vercel took the request. 1: it did not; `pnpm observe` shows that as stage=test-site-publish
-// (JULIA_TEST_SITE_TEST=1 marks the event as a test).
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+// Vercel builds no commit it has seen before, so what is pushed is an empty commit on top of the
+// ref, and the branch is replaced, not added to. Exit 0: the site serves it. 1: it does not, and
+// `pnpm observe` shows that as stage=test-site-publish (JULIA_TEST_SITE_TEST=1 marks it as a test).
+import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
+import { TEST_SITE_ADDRESS, TEST_SITE_BRANCH } from '../lib/site.ts';
+import { servesDirectly } from './fixed-address.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
 import { Refusal, safeMessage } from './safe-error.ts';
 
-export const HOOK_FILE = join(homedir(), '.local/state/julia-secrets/test-site-deploy-hook');
+const ROOT = join(import.meta.dirname, '..');
 
 /** Tells `pnpm observe` that setting up or publishing the test site failed. It never throws. */
 export async function reportFailure(stage: 'test-site-setup' | 'test-site-publish'): Promise<void> {
@@ -29,20 +30,29 @@ export async function reportFailure(stage: 'test-site-setup' | 'test-site-publis
   }
 }
 
-export async function callHook(file = HOOK_FILE): Promise<void> {
-  let url: string;
-  try {
-    url = readFileSync(file, 'utf8').trim();
-  } catch {
-    throw new Refusal(`there is no deploy hook in ${file}; scripts/setup-test-vercel.ts makes it`);
+export type Git = (...args: string[]) => string;
+const gitIn = (cwd: string): Git => (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** Pushes `ref`'s files to the test site's branch as a commit of their own, and answers with it. */
+export function push(ref: string, git: Git = gitIn(ROOT)): string {
+  const source = git('rev-parse', '--verify', `${ref}^{commit}`);
+  const commit = git('commit-tree', `${source}^{tree}`, '-p', source, '-m', `test site: publish ${source.slice(0, 8)}`);
+  git('push', '--quiet', '--force', 'origin', `${commit}:refs/heads/${TEST_SITE_BRANCH}`);
+  return commit;
+}
+
+async function main(): Promise<void> {
+  const commit = push(process.argv[2] ?? 'HEAD');
+  console.log(`pushed ${commit} to ${TEST_SITE_BRANCH}; waiting for Vercel`);
+  for (let tries = 0; tries < 60; tries += 1) {
+    if (await servesDirectly(`https://${TEST_SITE_ADDRESS}`, commit)) return console.log(`https://${TEST_SITE_ADDRESS} serves ${commit.slice(0, 8)}`);
+    await new Promise(done => setTimeout(done, 10_000));
   }
-  // A failure's own message can quote the address, so none of it is passed on.
-  const response = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(30_000) }).catch(() => null);
-  if (!response?.ok) throw new Refusal(`the deploy hook did not take the request (${response?.status ?? 'no answer'})`);
+  throw new Refusal(`https://${TEST_SITE_ADDRESS} did not serve ${commit.slice(0, 8)} within ten minutes`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  callHook().then(() => console.log('publishing the julia-test branch to the test site'), async thrown => {
+  main().catch(async thrown => {
     console.error(safeMessage(thrown));
     await reportFailure('test-site-publish');
     process.exitCode = 1;

@@ -49,3 +49,17 @@ test('an app on the emulators sends Sentry nothing, even saying it is production
     assert.deepEqual(touched, []);
   }
 });
+
+test("the test site's server errors go to Axiom, marked as its own, with the route and never the words", async () => {
+  let sent: Record<string, unknown>[] = [];
+  const result = await captureApplicationError(Error('recipe words'), { routePath: '/api/recipe-import', routeType: 'route' }, {
+    env: { JULIA_SITE: 'test', VERCEL_ENV: 'preview', AXIOM_TOKEN: 'token', AXIOM_DATASET: 'set' },
+    fetchImpl: async (_url: string, options: { body: string }) => {
+      sent = JSON.parse(options.body);
+      return Response.json({ ingested: 1, failed: 0 });
+    },
+  });
+  assert.equal(result.status, 'sent');
+  const { _time, ...event } = sent[0];
+  assert.deepEqual(event, { event: 'julia-next.application-error', outcome: 'failed', action: 'route', code: '/api/recipe-import', test: 'julia-test' });
+});

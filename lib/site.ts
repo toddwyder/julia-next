@@ -1,9 +1,14 @@
-// Which Julia this server is. The real site is the Vercel project below. The test site (JUL-511) is
-// a second Vercel project with a Firebase project of its own, so nothing done there reaches the
-// household's data. A build or a server of the test site refuses to start on any other settings.
+// Which Julia this server is. The real site is the production deployment of the Vercel project
+// below. The test site (JUL-511) is that project's one permanent branch, with settings of its own
+// that name a Firebase project of its own, so nothing done there reaches the household's data. A
+// build or a server of the test site refuses to start on any other settings.
 import { HOUSEHOLD_WEB_CONFIG } from './firebase-household-config.js';
 
 export const REAL_VERCEL_PROJECT_ID = 'prj_aLufIsVzqwHdoEbjY4SIY6RGAvsX';
+
+/** The branch whose pushes publish the test site, and the address Vercel keeps on it. */
+export const TEST_SITE_BRANCH = 'preview/test-site';
+export const TEST_SITE_ADDRESS = 'julia-next-test.vercel.app';
 
 /** The test site's Firebase project, as its web app names it. Not a secret. */
 export const TEST_SITE_FIREBASE_CONFIG = {
@@ -23,11 +28,12 @@ const SETTINGS = {
 type Env = Record<string, string | undefined>;
 
 /**
- * Said by name, or found on any Vercel project but the real one, so that a test project that has
- * lost JULIA_SITE is still not taken for the real Julia.
+ * Said by name, built from the test site's branch, or found on any Vercel project but the real one,
+ * so that a test site that has lost JULIA_SITE is still not taken for the real Julia or a demo.
  */
 export const isTestSite = (env: Env) =>
-  env.JULIA_SITE === 'test' || Boolean(env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID);
+  env.JULIA_SITE === 'test' || env.VERCEL_GIT_COMMIT_REF === TEST_SITE_BRANCH
+  || Boolean(env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID);
 
 /**
  * The settings a running server is judged by: a build made as the test site stays the test site,
