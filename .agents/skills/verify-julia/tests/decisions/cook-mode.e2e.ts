@@ -2,7 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { SAMPLE_RECIPE, TOFFEE_RECIPE } from '../../../../../lib/recipe-reading/stand-in.js';
-import { cookedSteps, emptyLibrary, enter, keepAndCook, review } from './library';
+import { cookedSteps, emptyLibrary, enter, keep, keepAndCook, review } from './library';
 
 test.beforeEach(emptyLibrary);
 
@@ -10,7 +10,17 @@ test('Amounts go in front of the ingredient: 1 cup flour, not flour (1 cup).', {
   await enter(browser);
   await review(app, screen, TOFFEE_RECIPE);
   await expect(screen.getByTestId('reading')).toBeVisible();
-  await keepAndCook(browser, screen);
+  await keep(browser, screen);
+  await browser.reload();
+  await expect(screen.getByTestId('recipe-ingredients')).toContainText('flour');
+  expect(await browser.evaluate(() => [...document.querySelectorAll('[data-testid="recipe-ingredients"] li > span')].map(row => row.textContent))).toEqual([
+    '⅓ cup dark brown sugar, packed',
+    '6 tablespoons butter, softened',
+    '1 cup flour, all-purpose',
+    '1 teaspoon baking soda',
+    '2 tablespoons olive oil, extra-virgin',
+  ]);
+  await screen.getByRole('button', { name: 'Start cooking' }).click();
   expect((await cookedSteps(browser, screen, 3)).map(step => step.says)).toEqual([
     'Beat 6 tablespoons butter and ⅓ cup brown sugar on medium-high speed.',
     'Whisk 1 cup all-purpose flour with 1 teaspoon baking soda.',
