@@ -46,7 +46,7 @@ test('a forced count refuses without reading Vercel, and can never allow', async
   const forced = await asked({ line: '', code: 0 }, { NODE_ENV: 'test', JULIA_PREVIEW_STOP_FORCE_COUNT: '70' });
   assert.match(forced.refusal!, /a forced count of 70/);
   assert.deepEqual([forced.told, forced.counted], [['over-limit test'], 0]);
-  assert.match((await asked({ line: '92 of 100', code: 4 }, { JULIA_PREVIEW_STOP_FORCE_COUNT: '1' })).refusal!, /92 of 100/);
+  assert.match((await asked({ line: '92 of 100', code: 4 }, { NODE_ENV: 'test', JULIA_PREVIEW_STOP_FORCE_COUNT: '1' })).refusal!, /92 of 100/);
 });
 
 test('the pre-push hook asks about preview branches only', t => {
