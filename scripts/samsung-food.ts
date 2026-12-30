@@ -5,13 +5,13 @@
 // <links.json> is a list of app.samsungfood.com/recipes/ addresses. Samsung Food keeps a recipe's
 // ingredients and a link to the page it came from, and has the directions only of a recipe somebody
 // typed in there, so each recipe is read twice: its Samsung Food page into <folder>/cards.jsonl, then the original page, for the
-// directions, into <folder>/originals.jsonl. A recipe whose original gives no directions is listed
-// as needing a look; none are ever made up.
+// directions, into <folder>/originals.jsonl. A recipe without whole directions is
+// listed in <folder>/left-out.json with the reason; none are ever made up.
 //
 // It can be stopped and run again: what is already in the files is not asked for again, except
 // a Samsung Food page that was unreachable and, with `--retry`, an original that was, or timed out.
 // A site that refuses three times running is left alone. Those pages need the household's own browser.
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -130,18 +130,36 @@ async function readOriginals(cards: Card[], file: string, retry: boolean) {
   await Promise.all(Array.from({ length: SITES_AT_ONCE }, readSites));
 }
 
-/** How each recipe came out: its directions found, or why not. */
-export function tally(cards: Card[], originals: Original[]): Record<string, number> {
+const FOUND = 'directions found';
+const ON_SAMSUNG_FOOD = 'directions on Samsung Food';
+/** What a site puts at the end of a recipe it shows only the start of. */
+const CUT_OFF = /sign up for full access/i;
+
+/** How a recipe came out: its directions found, or why not. */
+function outcomeOf(card: Card, original?: Original): string {
+  if (!('directions' in card)) return `card ${card.status}`;
+  if (card.directions.length) return ON_SAMSUNG_FOOD;
+  if (!card.original) return 'no link to an original';
+  if (original?.status !== 'recipe') return `original ${original?.status ?? 'not read'}`;
+  if (CUT_OFF.test(JSON.stringify(original.draft))) return 'original cut off by a sign-up wall';
+  return (original.draft as { steps?: string } | undefined)?.steps ? FOUND : 'original has no directions';
+}
+
+export type LeftOut = { title: string; link: string; original: string | null; why: string };
+
+/** How many recipes came out each way, and those with no whole directions, which stay out of Julia (the owner, 30 Dec). */
+export function results(cards: Card[], originals: Original[]): { counts: Record<string, number>; leftOut: LeftOut[] } {
   const read = new Map(originals.map(original => [original.id, original]));
   const counts: Record<string, number> = {};
+  const leftOut: LeftOut[] = [];
   for (const card of new Map(cards.map(one => [one.id, one])).values()) {
-    const original = read.get(card.id);
-    const steps = (original?.draft as { steps?: string } | undefined)?.steps;
-    const how = card.status !== 'ok' ? `card ${card.status}` : steps ? 'directions found' : 'directions' in card && card.directions.length ? 'directions on Samsung Food'
-      : 'original' in card && !card.original ? 'no link to an original' : original?.status === 'recipe' ? 'original has no directions' : `original ${original?.status ?? 'not read'}`;
-    counts[how] = (counts[how] ?? 0) + 1;
+    const why = outcomeOf(card, read.get(card.id));
+    counts[why] = (counts[why] ?? 0) + 1;
+    if (why === FOUND || why === ON_SAMSUNG_FOOD) continue;
+    const { title, original } = 'title' in card ? card : { title: '', original: null };
+    leftOut.push({ title, link: `https://app.samsungfood.com/recipes/${card.id}`, original, why });
   }
-  return counts;
+  return { counts, leftOut };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -154,5 +172,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const [cardFile, originalFile] = ['cards.jsonl', 'originals.jsonl'].map(name => join(folder, name));
   await readCards(JSON.parse(readFileSync(links, 'utf8')) as string[], cardFile);
   await readOriginals(readLines<Card>(cardFile), originalFile, process.argv.includes('--retry'));
-  console.log(JSON.stringify(tally(readLines<Card>(cardFile), readLines<Original>(originalFile)), null, 2));
+  const { counts, leftOut } = results(readLines<Card>(cardFile), readLines<Original>(originalFile));
+  writeFileSync(join(folder, 'left-out.json'), `${JSON.stringify(leftOut, null, 2)}\n`, { mode: 0o600 });
+  console.log(JSON.stringify(counts, null, 2));
+  console.log(`${leftOut.length} without whole directions, listed in ${join(folder, 'left-out.json')}`);
 }

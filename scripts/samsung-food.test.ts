@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { originalPage, readCard, recipeId, tally, type Card } from './samsung-food.ts';
+import { originalPage, readCard, recipeId, results, type Card } from './samsung-food.ts';
 
 const page = (recipe: object) => `<html><script type="application/ld+json">{"@type":"WebSite"}</script>
 <script data-x type="application/ld+json">${JSON.stringify({ '@type': 'Recipe', name: 'Dal', recipeIngredient: ['1 cup lentils'], ...recipe })}</script></html>`;
@@ -42,15 +42,25 @@ test('a recipe saved from a site names that site where its directions would be',
   assert.deepEqual(card, { id: '1c', status: 'ok', title: 'Brodo', ingredients: ['Broth:', '1 onion'], directions: [], original: 'https://a.example/brodo?id=2' });
 });
 
-test('a recipe without real directions is counted as such, never as found', () => {
-  const card = (id: string, more: object = {}): Card => ({ id, status: 'ok', title: id, ingredients: [], directions: [], original: 'https://a.example/', ...more });
+test('only a recipe with whole directions counts as found, and the others are listed with the reason', () => {
   const url = 'https://a.example/';
-  assert.deepEqual(tally(
-    [card('found'), card('empty'), card('refused'), card('unread'), card('orphan', { original: null }), { id: 'gone', status: '404' }],
+  const card = (id: string, more: object = {}): Card => ({ id, status: 'ok', title: id, ingredients: [], directions: [], original: url, ...more });
+  const { counts, leftOut } = results(
+    [card('found'), card('typed', { directions: ['Boil.'], original: null }), card('empty'), card('walled'), card('refused'), card('unread'), card('orphan', { original: null }), { id: 'gone', status: '404' }],
     [
       { id: 'found', url, status: 'recipe', draft: { steps: 'Simmer.' } },
       { id: 'empty', url, status: 'recipe', draft: { steps: '' } },
+      { id: 'walled', url, status: 'recipe', draft: { ingredients: '1 shallot\n... and more. Sign up for full access to all ingredients and instructions.', steps: 'Slice.' } },
       { id: 'refused', url, status: 'blocked' },
     ],
-  ), { 'directions found': 1, 'original has no directions': 1, 'original blocked': 1, 'original not read': 1, 'no link to an original': 1, 'card 404': 1 });
+  );
+  assert.deepEqual(counts, {
+    'directions found': 1, 'directions on Samsung Food': 1, 'original has no directions': 1, 'original cut off by a sign-up wall': 1,
+    'original blocked': 1, 'original not read': 1, 'no link to an original': 1, 'card 404': 1,
+  });
+  assert.deepEqual(leftOut.map(({ title, why }) => [title, why]), [
+    ['empty', 'original has no directions'], ['walled', 'original cut off by a sign-up wall'], ['refused', 'original blocked'],
+    ['unread', 'original not read'], ['orphan', 'no link to an original'], ['', 'card 404'],
+  ]);
+  assert.deepEqual(leftOut[2], { title: 'refused', link: 'https://app.samsungfood.com/recipes/refused', original: url, why: 'original blocked' });
 });
