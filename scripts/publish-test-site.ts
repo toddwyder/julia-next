@@ -4,8 +4,10 @@
 //   node scripts/publish-test-site.ts [ref]     the ref is HEAD unless named
 //
 // Vercel builds no commit it has seen before, so what is pushed is an empty commit on top of the
-// ref, and the branch is replaced, not added to. Exit 0: the site serves it. 1: it does not, and
-// `pnpm observe` shows that as stage=test-site-publish (JULIA_TEST_SITE_TEST=1 marks it as a test).
+// ref, and the branch is replaced, not added to. Once 70 of the day's deployments are used, or when
+// they cannot be counted, it is refused before anything is pushed (scripts/preview-stop.ts).
+// Exit 0: the site serves it. 1: it was refused, which `pnpm observe` shows as stage=preview-stop,
+// or it failed, shown as stage=test-site-publish (JULIA_TEST_SITE_TEST=1 marks that one as a test).
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
@@ -14,6 +16,7 @@ import { TEST_SITE_ADDRESS, TEST_SITE_BRANCH } from '../lib/site.ts';
 import { servesDirectly } from './fixed-address.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
+import { previewStop } from './preview-stop.ts';
 import { Refusal, safeMessage } from './safe-error.ts';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -41,18 +44,50 @@ export function push(ref: string, git: Git = gitIn(ROOT)): string {
   return commit;
 }
 
-async function main(): Promise<void> {
-  const commit = push(process.argv[2] ?? 'HEAD');
+type Publishing = {
+  git?: Git;
+  stop?: (what: string) => Promise<string | null>;
+  serves?: (origin: string, commit: string) => Promise<boolean>;
+  pause?: () => Promise<unknown>;
+};
+
+/**
+ * What the pre-push hook on this server said, if it is what stopped the push: it asks the same stop
+ * again, and has reported it.
+ */
+const hookRefusal = (thrown: unknown) => /^Refused: [\s\S]*?(?=\n(?:error:|fatal:)|$(?![\s\S]))/m.exec(String((thrown as { stderr?: unknown }).stderr ?? ''))?.[0].trim();
+
+/** Publishes `ref` and answers null once the site serves it, or why the stop refused it, already reported. */
+export async function publish(ref: string, {
+  git = gitIn(ROOT), stop = previewStop, serves = servesDirectly, pause = () => new Promise(done => setTimeout(done, 10_000)),
+}: Publishing = {}): Promise<string | null> {
+  const refusal = await stop('publishing the test site');
+  if (refusal) return refusal;
+  let commit: string;
+  try {
+    commit = push(ref, git);
+  } catch (thrown) {
+    const refused = hookRefusal(thrown);
+    if (refused) return refused;
+    throw thrown;
+  }
   console.log(`pushed ${commit} to ${TEST_SITE_BRANCH}; waiting for Vercel`);
   for (let tries = 0; tries < 60; tries += 1) {
-    if (await servesDirectly(`https://${TEST_SITE_ADDRESS}`, commit)) return console.log(`https://${TEST_SITE_ADDRESS} serves ${commit.slice(0, 8)}`);
-    await new Promise(done => setTimeout(done, 10_000));
+    if (await serves(`https://${TEST_SITE_ADDRESS}`, commit)) {
+      console.log(`https://${TEST_SITE_ADDRESS} serves ${commit.slice(0, 8)}`);
+      return null;
+    }
+    await pause();
   }
   throw new Refusal(`https://${TEST_SITE_ADDRESS} did not serve ${commit.slice(0, 8)} within ten minutes`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  main().catch(async thrown => {
+  publish(process.argv[2] ?? 'HEAD').then(refusal => {
+    if (!refusal) return;
+    console.error(refusal);
+    process.exitCode = 1;
+  }, async thrown => {
     console.error(safeMessage(thrown));
     await reportFailure('test-site-publish');
     process.exitCode = 1;

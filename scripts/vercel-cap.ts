@@ -154,7 +154,8 @@ export function report(deployments: Deployment[], now: number, github?: number[]
 
 const reasonFor = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export async function run(vercel: Vercel, now: number): Promise<{ line: string; code: 0 | 2 | 3 | 4 }> {
+/** `partial`: GitHub could not be read, so the count may be far too low. */
+export async function run(vercel: Vercel, now: number): Promise<{ line: string; code: 0 | 2 | 3 | 4; partial?: true }> {
   // A report that cannot be sent must not change the answer.
   const tell = (stage: 'vercel-cap' | 'vercel-cap-github') =>
     vercel.unreadable?.(stage).catch(() => console.error('Could not send the failure to Axiom'));
@@ -175,7 +176,7 @@ export async function run(vercel: Vercel, now: number): Promise<{ line: string; 
     await tell('vercel-cap-github');
     github = new Error(redact(reasonFor(error).split('\n')[0], secrets));
   }
-  return report(deployments, now, github, environments);
+  return { ...report(deployments, now, github, environments), ...(github instanceof Error && { partial: true as const }) };
 }
 
 async function githubDeployments(page: number): Promise<GithubDeployment[]> {
@@ -193,13 +194,15 @@ async function tellObserve(stage: string): Promise<void> {
   if (sent.status !== 'sent') throw new Error(`Axiom answered ${sent.status}`);
 }
 
+export const liveVercel: Vercel = {
+  token: () => onePassword('Vercel Personal Access Token', 'credential'),
+  get: request,
+  github: githubDeployments,
+  unreadable: tellObserve,
+};
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { line, code } = await run({
-    token: () => onePassword('Vercel Personal Access Token', 'credential'),
-    get: request,
-    github: githubDeployments,
-    unreadable: tellObserve,
-  }, Date.now());
+  const { line, code } = await run(liveVercel, Date.now());
   console.log(redact(line, secrets));
   process.exitCode = code;
 }
