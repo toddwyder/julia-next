@@ -201,7 +201,7 @@ const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d+(?![\d.]|\s*(?:g|kg|ml|l|oz|lb)\b)|×|(?:i
 const PART = new RegExp(`(${NUMBER})\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
 
 // "2 and 1/8" is one number. "1/2 and 1/4" is two amounts, and stays two.
-const AND_FRACTION = /(?<![\d/.,])(\d+)\s+and\s+(?=(?:\d\/\d|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])(?![\d/]))/gi;
+const AND_FRACTION = /(?<![\d/.,])(\d+)\s+and\s+(?=(?:\d{1,2}\/\d{1,2}|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])(?![\d/]))/gi;
 
 // Fraction slashes, minus signs, "1-1/2" and "1 and 1/2" written the one way the
 // rest reads. `join` is false where the recipe's own "and" is to be shown.

@@ -344,6 +344,7 @@ test('an amount written "2 and 1/8" reads, scales and converts like "2 1/8"', ()
   assert.equal(scaleLine('1 and 1/2 cups oil', 1, 'metric', true), '355 ml oil');
   assert.equal(scaleLine(pairs[0][0], 1, 'imperial'), pairs[0][0]);
   assert.equal(scaleLine(pairs[1][0], 1, 'imperial'), '2 and 1/8 cups (9½ oz) all-purpose flour, spooned & leveled');
+  assert.equal(scaleLine('1 and 1/16 teaspoons salt', 2), scaleLine('1 1/16 teaspoons salt', 2));
   // Two fractions joined by "and" are two amounts, not one number.
   assert.equal(scaleLine('1/2 and 1/2 cups milk', 2), '1 and 1/2 cups milk');
 });
