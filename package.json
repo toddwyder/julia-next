@@ -39,7 +39,8 @@
     "ready-for-todd": "node scripts/ready-for-todd.ts",
     "may-auto-merge": "node scripts/may-auto-merge.ts",
     "free-slot": "node scripts/free-slot.ts",
-    "install-free-slot": "node scripts/free-slot-install.ts"
+    "install-free-slot": "node scripts/free-slot-install.ts",
+    "mutation-audit": "stryker run stryker.config.mjs"
   },
   "dependencies": {
     "@sentry/node": "^11.20.0",
@@ -53,6 +54,8 @@
     "@e2e-dev/web": "^0.17.2",
     "@firebase/rules-unit-testing": "6.0.0",
     "@playwright/test": "1.65.1",
+    "@stryker-mutator/core": "^10.3.0",
+    "@stryker-mutator/tap-runner": "^10.3.0",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
