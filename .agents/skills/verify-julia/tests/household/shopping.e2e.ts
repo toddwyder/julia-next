@@ -846,7 +846,8 @@ test('the Firestore SDK still keeps its query records where the clean-up of old 
       };
     }
     database.close();
-    return { database: names[0], stores, ...found };
+    // Each emulator stack has a project of its own.
+    return { database: names[0].replace(/demo-julia[^/]*/, 'demo-julia'), stores, ...found };
   })).toEqual({
     database: 'firestore/[DEFAULT]/demo-julia/main',
     stores: ['targetDocuments', 'targetGlobal', 'targets'],
