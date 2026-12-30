@@ -30,11 +30,26 @@ export const isTestSite = (env: Env) =>
   env.JULIA_SITE === 'test' || Boolean(env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID);
 
 /**
+ * The settings a running server is judged by: a build made as the test site stays the test site,
+ * whatever the server is started with. `builtAs` is what next.config.mjs wrote into the build.
+ */
+export const startupSettings = (env: Env, builtAs: string | undefined): Env =>
+  builtAs === 'test' ? { ...env, JULIA_SITE: 'test' } : env;
+
+/**
  * Throws on a test site whose settings are not all the test project's. `env` is passed whole, so
  * that what is read is what the server was started with and not what the build wrote into the code.
  */
 export function refuseWrongSettings(env: Env): void {
-  if (!isTestSite(env)) return;
+  if (!isTestSite(env)) {
+    // The real Julia names no Firebase settings: its own are built in. So settings that name the
+    // real household, anywhere but its own Vercel project, are a test app given production's file.
+    const real = Object.entries(SETTINGS).filter(([name, key]) => env[name] === HOUSEHOLD_WEB_CONFIG[key]).map(([name]) => name);
+    if (real.length && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID) {
+      throw new Error(`Refused: ${real.join(', ')} name the real household, and this is not shown to be the real site.`);
+    }
+    return;
+  }
   const wrong = Object.entries(SETTINGS).flatMap(([name, key]) => {
     const value = env[name];
     if (!value) return [`${name} is missing`];

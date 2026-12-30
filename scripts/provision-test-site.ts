@@ -20,6 +20,7 @@ import { parseArgs } from 'node:util';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { accessToken, cliSession } from './firebase-session.mjs';
 import { deployRules, ensureAuthorisedDomain, ensureFirestore, ensureProject, ensureWebApp } from './provision-firebase.mjs';
+import { googleRefusal, operationRefusal, Refusal, safeMessage } from './safe-error.ts';
 
 const { projectId, appId } = TEST_SITE_FIREBASE_CONFIG;
 const PROJECT = { id: projectId, displayName: 'Julia test site' };
@@ -44,7 +45,7 @@ async function google(url: string, token: string, body?: unknown) {
     signal: AbortSignal.timeout(60_000),
   });
   const answer = await response.json().catch(() => ({})) as any;
-  if (!response.ok) throw new Error(`${new URL(url).pathname} answered ${response.status} ${answer.error?.status ?? ''}`);
+  if (!response.ok) throw googleRefusal(url, response.status, answer);
   return answer;
 }
 
@@ -65,13 +66,13 @@ export async function ensureAiKey(token: string): Promise<string> {
     const made = await find();
     if (made) return made;
   }
-  throw new Error('the AI key was not there a minute after it was asked for');
+  throw new Refusal('the AI key was not there a minute after it was asked for');
 }
 
 /** The key itself, for the one place that hands it to the test site. Never print it. */
 export async function aiKeyValue(token: string): Promise<string> {
   const { keyString } = await google(`https://apikeys.googleapis.com/v2/${await ensureAiKey(token)}/keyString`, token);
-  if (!keyString) throw new Error('the AI key has no value');
+  if (!keyString) throw new Refusal('the AI key has no value');
   return keyString;
 }
 
@@ -90,11 +91,11 @@ async function ensureSignIn(token: string, supportEmail: string) {
     },
   });
   for (let tries = 0; !operation.done; tries += 1) {
-    if (tries === 60) throw new Error('sign-in was still being set up after three minutes');
+    if (tries === 60) throw new Refusal('sign-in was still being set up after three minutes');
     await new Promise(resolve => setTimeout(resolve, 3000));
     operation = await google(`https://firebase.googleapis.com/v1beta1/${operation.name}`, token);
   }
-  if (operation.error) throw new Error(`sign-in could not be set up: ${operation.error.message}`);
+  if (operation.error) throw operationRefusal('sign-in could not be set up', operation.error);
   return 'on';
 }
 
@@ -106,11 +107,11 @@ async function main() {
   console.log(`project: ${await ensureProject(PROJECT, token)}`);
   const policy = await google(`https://cloudresourcemanager.googleapis.com/v1/projects/${projectId}:getIamPolicy`, token, {});
   const owners: string[] = policy.bindings?.find((binding: { role: string }) => binding.role === 'roles/owner')?.members ?? [];
-  if (!owners.includes(`user:${owner}`)) throw new Error(`${owner} does not own ${projectId}`);
+  if (!owners.includes(`user:${owner}`)) throw new Refusal(`${owner} does not own ${projectId}`);
   console.log(`owner: ${owner}`);
   console.log(`database: ${await ensureFirestore(PROJECT, token)}`);
   const web = await ensureWebApp(PROJECT, token) as { appId?: string };
-  if (web.appId !== appId) throw new Error(`the web app is ${web.appId}, not the one lib/site.ts names`);
+  if (web.appId !== appId) throw new Refusal(`the web app is not the one lib/site.ts names`);
   console.log(`rules: ${await deployRules(PROJECT, token)}`);
   console.log(`sign-in: ${await ensureSignIn(token, values.email ?? owner)}`);
   if (values.domain) console.log(`${values.domain}: ${await ensureAuthorisedDomain(PROJECT, token, values.domain)}`);
@@ -119,7 +120,7 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(thrown => {
-    console.error((thrown as Error).message);
+    console.error(safeMessage(thrown));
     process.exitCode = 1;
   });
 }

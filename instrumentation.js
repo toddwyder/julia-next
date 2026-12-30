@@ -1,6 +1,6 @@
 import { emitBootEvents } from './lib/boot-events.ts';
 import { captureApplicationError } from './lib/delivery-events.ts';
-import { refuseWrongSettings } from './lib/site.ts';
+import { refuseWrongSettings, startupSettings } from './lib/site.ts';
 
 // Next.js calls `register()` once per server runtime at startup. Only the
 // Node.js runtime has the environment this module reads, and only there is it
@@ -9,7 +9,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
 
   // Outside the try: a test site on wrong settings must not serve anything.
-  refuseWrongSettings(process.env);
+  refuseWrongSettings(startupSettings(process.env, process.env.JULIA_BUILT_AS));
 
   try {
     await emitBootEvents();

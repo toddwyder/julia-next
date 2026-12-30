@@ -2,9 +2,6 @@
 // 24 hours, shared by every project of the account, so it counts them all and says how many each
 // made.
 //
-// The token in 1Password lists the real Julia's deployments only. While the test site's login is kept
-// on this server (scripts/setup-test-vercel.ts), that is used instead and lists every project.
-//
 // Vercel does not list a deployment that was deleted, and the limit may still count it. So the
 // deployment records Vercel's bot left on GitHub for the same 24 hours are read too (through `gh`),
 // and the larger of the two counts is used. When GitHub cannot be read, Vercel's is used and the
@@ -33,7 +30,6 @@ import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { PROJECT, redact } from './live-check-plan.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword, request, secrets } from './observe-read.ts';
-import { loggedIn, vercel } from './vercel-login-session.ts';
 
 const LIMIT = 100;
 const CLOSE = 70;
@@ -53,7 +49,7 @@ export type Deployment = {
   meta?: { githubCommitRef?: string };
 };
 
-export type GithubDeployment = { created_at: string; creator?: { login?: string } | null };
+export type GithubDeployment = { created_at: string; creator?: { login?: string } | null; environment?: string };
 
 export type Vercel = {
   token: () => Promise<string>;
@@ -88,16 +84,17 @@ async function deploymentsSince(vercel: Vercel, since: number): Promise<Deployme
   throw new Error('Vercel has more pages of deployments than were read');
 }
 
-/** When Vercel's bot recorded each deployment on GitHub since `since`. */
-async function githubSince(vercel: Vercel, since: number): Promise<number[]> {
-  const made: number[] = [];
+/** When Vercel's bot recorded each deployment on GitHub since `since`, and under which environment. */
+async function githubSince(vercel: Vercel, since: number): Promise<{ at: number; environment: string }[]> {
+  const made: { at: number; environment: string }[] = [];
   for (let page = 1; page <= 20; page += 1) {
     const records = await vercel.github(page);
     if (!Array.isArray(records) || records.some(one => Number.isNaN(Date.parse(one.created_at)))) {
       throw new Error('GitHub answered without a list of dated deployments');
     }
-    made.push(...records.filter(one => one.creator?.login === 'vercel[bot]').map(one => Date.parse(one.created_at)));
-    if (records.length < 100 || records.some(one => Date.parse(one.created_at) <= since)) return made.filter(at => at > since);
+    made.push(...records.filter(one => one.creator?.login === 'vercel[bot]')
+      .map(one => ({ at: Date.parse(one.created_at), environment: one.environment ?? 'unknown' })));
+    if (records.length < 100 || records.some(one => Date.parse(one.created_at) <= since)) return made.filter(one => one.at > since);
   }
   throw new Error('GitHub has more pages of deployments than were read');
 }
@@ -113,7 +110,7 @@ const refused = (one: Deployment) =>
   one.errorCode === REFUSED || (one.state === 'ERROR' && /rate.?limit/i.test(one.errorMessage ?? ''));
 
 /** `github` is when each of its records was made, or why they could not be read. */
-export function report(deployments: Deployment[], now: number, github?: number[] | Error): { line: string; code: 0 | 3 | 4 } {
+export function report(deployments: Deployment[], now: number, github?: number[] | Error, environments: string[] = []): { line: string; code: 0 | 3 | 4 } {
   const newestFirst = deployments.toSorted((a, b) => b.created - a.created);
   const recent = newestFirst.filter(one => one.created > now - DAY_MS);
   const recorded = Array.isArray(github) ? github.filter(at => at > now - DAY_MS).sort((a, b) => b - a) : [];
@@ -136,6 +133,10 @@ export function report(deployments: Deployment[], now: number, github?: number[]
     parts.push(`by project ${busiest(recent.map(one => one.name ?? 'unknown project'))}`);
     parts.push(`most used by ${busiest(recent.map(one => one.meta?.githubCommitRef ?? 'unknown branch'), 3)}`);
   }
+
+  // With a second project on the repository, GitHub's records name each one's environments. That is
+  // where its deployments show: the stored token lists the real Julia's only.
+  if (environments.some(name => name.includes(' – '))) parts.push(`GitHub records by environment ${busiest(environments)}`);
 
   let code: 0 | 3 | 4 = 0;
   if (recent.slice(0, 5).some(refused)) {
@@ -165,13 +166,16 @@ export async function run(vercel: Vercel, now: number): Promise<{ line: string; 
     return { line: redact(`Could not read Vercel: ${reasonFor(error)}`, secrets), code: 2 };
   }
   let github: number[] | Error;
+  let environments: string[] = [];
   try {
-    github = await githubSince(vercel, now - DAY_MS);
+    const records = await githubSince(vercel, now - DAY_MS);
+    github = records.map(one => one.at);
+    environments = records.map(one => one.environment);
   } catch (error) {
     await tell('vercel-cap-github');
     github = new Error(redact(reasonFor(error).split('\n')[0], secrets));
   }
-  return report(deployments, now, github);
+  return report(deployments, now, github, environments);
 }
 
 async function githubDeployments(page: number): Promise<GithubDeployment[]> {
@@ -190,11 +194,9 @@ async function tellObserve(stage: string): Promise<void> {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // The stored token reaches the real Julia only. The test site's login, when one is kept, sees every project.
-  const session = loggedIn();
   const { line, code } = await run({
-    token: session ? async () => '' : () => onePassword('Vercel Personal Access Token', 'credential'),
-    get: session ? async url => new Response(vercel(['api', new URL(url).pathname + new URL(url).search, '--raw'])) : request,
+    token: () => onePassword('Vercel Personal Access Token', 'credential'),
+    get: request,
     github: githubDeployments,
     unreadable: tellObserve,
   }, Date.now());
