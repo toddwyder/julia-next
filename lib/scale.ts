@@ -281,11 +281,17 @@ const FOOD_ADJECTIVES = 'all[- ]purpose|plain|self[- ]raising|bread|cake|whole[-
 const FOODS = 'flour|sugar|water|milk|buttermilk|stock|broth|rice|oil|butter|cream|yogurt|yoghurt|oats?|juice|cheese|honey|syrup|wine|vinegar|sauce|beans?|lentils?|peas|nuts|walnuts|pecans|almonds|chips|raisins|cranberries|berries|tomatoes|onions?|carrots?|celery|spinach|mushrooms|corn|pasta|quinoa|couscous|breadcrumbs|crumbs|cocoa|mayonnaise|salsa|pumpkin|apples?|bananas?|coconut|mix|shortening|lard|molasses|cider|beer|coffee|tea|chocolate|sprouts|greens|basil|parsley|cilantro|herbs|chicken|vegetables|fruit|zucchini|potatoes|squash|kale|cabbage|cauliflower|broccoli|peppers|olives|granola|cornmeal|semolina|starch|half-and-half';
 const BEFORE_FOOD = new RegExp(`^\\.?\\s+(?:of\\s+)?(?:(?:${FOOD_ADJECTIVES})[\\s-]+){0,3}(?:${FOODS})(?![\\p{L}])`, 'iu');
 
+// "-ies" is the plural of "-y", as in "berries", except in these, whose single word ends "-ie",
+// and "chillies", which is of "chilli".
+const OF_IE = /^(?:(?:pot)?pies|\p{L}*(?:cookie|brownie|smoothie|veggie|blondie|hoagie|pierogie)s)$/iu;
+const CHILLIES = /(chill?i)es$/i;
+
 /** `word` as said of `quantity` of the thing: "egg" and "eggs". */
 export function agreeWord(word: string, quantity: number): string {
   const piece = PIECE.get(word.toLowerCase());
   if (piece) return quantity > 1 ? PIECES.get(piece)! : piece;
-  const singular = [word.replace(/ies$/, 'y'), word.replace(/es$/, ''), word.replace(/s$/, '')]
+  if (CHILLIES.test(word)) return quantity > 1 ? word : word.replace(CHILLIES, '$1');
+  const singular = OF_IE.test(word) ? word.slice(0, -1) : [word.replace(/ies$/, 'y'), word.replace(/es$/, ''), word.replace(/s$/, '')]
     .find(one => one !== word && pluralizeName(one, 2) === word) ?? word;
   return quantity > 1 ? pluralizeName(singular, quantity) : singular;
 }
