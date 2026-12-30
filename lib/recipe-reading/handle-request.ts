@@ -116,10 +116,8 @@ function requestedText(sent: string): Text | null {
 
 async function handle(request: Request, { env, standIn = standInModel, fetchImpl, ...timing }: Options): Promise<Answer> {
   const preview = recipePreviewEnabled(env);
-  if (!preview) {
-    const status = await householdMemberStatus(request);
-    if (status !== 200) return { response: new Response(null, { status }), event: null };
-  }
+  const member = preview ? null : await householdMemberStatus(request);
+  if (member && member.status !== 200) return { response: new Response(null, { status: member.status }), event: null };
   const demo = standInAllowed(env);
   if (!demo && !env.GEMINI_API_KEY) return answer(503, 'The AI key is not set up on the server (GEMINI_API_KEY is missing).');
   // A preview asks nobody to sign in, so it must never spend the household's key.
@@ -145,6 +143,13 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
       return {
         response: Response.json({ message: 'Today’s reading limit is reached. Try again tomorrow.' }, { status: 429 }),
         event: { outcome: 'daily-limit', ...counted() },
+      };
+    }
+    // The household reads on when the day's count cannot be kept. The test account never does.
+    if (taken === 'uncounted' && member?.test) {
+      return {
+        response: Response.json({ message: 'Julia could not count today’s readings, so she did not read this one. Try again in a moment.' }, { status: 503 }),
+        event: { outcome: 'uncounted', ...counted() },
       };
     }
     uncounted = taken === 'uncounted';
