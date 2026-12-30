@@ -32,8 +32,8 @@ const CHANGE_READS = 10;
 const SLOW = 10_000;
 /** How long a change may take before it counts as never arriving. */
 const GIVE_UP = 120_000;
-/** Real recipes kept in the test household, for the checklist. */
-const RECIPES = ['43cfc1f7-ef2f-4873-a924-04261310d7bb', '32d26aec-1a15-4e3e-bbbb-9ad72ad7007e'];
+/** The test site's two seed recipes (scripts/smoke-seed.ts), for the checklist. */
+const RECIPES = ['smoke-seed-soup', 'smoke-seed-bake'];
 const FOODS = ['milk', 'butter', 'eggs', 'bananas', 'bread', 'rice', 'chicken', 'limes', 'onions', 'yogurt', 'coffee', 'oats'];
 
 type Heard = { at: number; device: string; what: string };
@@ -252,7 +252,7 @@ try {
     await empty();
     const [a, b] = await fresh();
     for (let round = 0; round < Number(values.rounds); round += 1) {
-      if (round % 20 === 19) await empty();
+      if (round % 5 === 4) await empty();
       for (const device of [a, b]) await load(device.page);
       for (const device of [a, b]) await list(device);
       await add('first-reload', ...(round % 2 ? [b, a] : [a, b]) as [Device, Device], next());

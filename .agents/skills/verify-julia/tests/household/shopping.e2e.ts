@@ -25,10 +25,10 @@ async function stored(): Promise<Stored[]> {
 }
 
 /** Writes as the other phone would, past the rules. */
-async function otherPhone(id: string, name: string, done = false) {
+async function otherPhone(id: string, name: string, done = false, createdAt = '2026-12-28T00:00:00.000Z') {
   const fields = {
     id: { stringValue: id }, name: { stringValue: name }, aisle: { stringValue: 'bakery' },
-    done: { booleanValue: done }, createdAt: { stringValue: '2026-12-28T00:00:00.000Z' },
+    done: { booleanValue: done }, createdAt: { stringValue: createdAt },
   };
   const response = await fetch(`${firestoreDocuments()}/shopping/${id}`, { method: 'PATCH', headers: OWNER, body: JSON.stringify({ fields }) });
   if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
@@ -718,4 +718,38 @@ test('a refused aisle order says so where it was changed, leaves the order as it
   } finally {
     await publishRules(RULES);
   }
+});
+
+const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
+/** The slow changes the page told the server of. */
+const slow = events => events.filter(event => event.action === 'shopping-slow');
+
+test('an item this phone hears of long after it was added is reported with its seconds, and an old one is not', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await otherPhone('old', 'Bagels');
+  await open(app, browser, screen);
+  await expect(box(screen, 'Bagels')).toBeVisible();
+  // The other phone adds while this one is looking, and it arrives 11 seconds later.
+  await wait(12_000);
+  await otherPhone('late', 'Rye bread', false, new Date(Date.now() - 11_000).toISOString());
+  await expect(box(screen, 'Rye bread')).toBeVisible();
+  await expect.poll(() => slow(events).map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok hearing']);
+  expect(slow(events)[0].count >= 11 && slow(events)[0].count < 20).toBe(true);
+});
+
+test('a change the database takes long to answer is reported with its seconds', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await expect(screen.getByText('Nothing on the list yet.')).toBeVisible();
+  const writes = /Firestore\/Write\/channel/;
+  await browser.route(writes, async route => {
+    await wait(12_000);
+    // The page may be gone by the end of the test.
+    await route.fallback().catch(() => {});
+  });
+  await add(screen, 'Milk');
+  await expect(box(screen, 'Milk')).toBeVisible();
+  await expect.poll(() => slow(events).map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok sending']);
+  expect(slow(events)[0].count >= 12).toBe(true);
+  await browser.unroute(writes);
 });
