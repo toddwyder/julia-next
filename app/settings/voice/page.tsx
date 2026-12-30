@@ -13,7 +13,7 @@ import styles from '../../recipes/recipes.module.css';
 
 /** The number of the file downloaded here: only its sign-in is taken, so no link can hand one in. */
 const NONCE_KEY = 'julia.keep-sign-in.v1';
-/** The sync looks for a sign-in every 60 seconds before the first one, and every few seconds after. */
+/** The sync looks every few seconds while it waits for a sign-in. */
 const SLOW = 2 * 60_000;
 
 export default function VoiceAddingPage() {
