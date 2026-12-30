@@ -149,10 +149,14 @@ export async function writeReport(path: string, report: RunReport): Promise<stri
 }
 
 /** `button` holds the links that are driven with the bookmark button instead of pasted. */
-export type Command = { cleanup: true } | { cleanup: false; links: string[]; button: string[]; from: string; report?: string };
+export type Command = { cleanup: true } | {
+  cleanup: false; links: string[]; button: string[]; from: string; report?: string;
+  /** Take this card's steps instead of links; `live` names a run on the live site. */
+  card?: string; live?: 'before' | 'after'; answered?: string;
+};
 
 export function parseArgs(args: string[]): Command {
-  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] [--button] <recipe-link>...  |  pnpm live-check --cleanup';
+  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] [--button] <recipe-link>...  |  pnpm live-check --card JUL-n (--before [--answered <words>] | --from <ref> | --after)  |  pnpm live-check --cleanup';
   const rest = args.filter(arg => arg !== '--');
   if (rest.length === 1 && rest[0] === '--cleanup') return { cleanup: true };
   let from = 'origin/main';
@@ -160,12 +164,26 @@ export function parseArgs(args: string[]): Command {
   const links: string[] = [];
   const button: string[] = [];
   let pressed = false;
+  let card: string | undefined;
+  let live: 'before' | 'after' | undefined;
+  let answered: string | undefined;
+  let based = false;
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
     if (arg === '--from') {
       const ref = rest[index += 1];
       if (!ref || ref.startsWith('-')) throw new Error(usage);
       from = ref;
+      based = true;
+    } else if (arg === '--card') {
+      card = rest[index += 1]?.toUpperCase();
+      if (!card || !/^JUL-\d+$/.test(card)) throw new Error(usage);
+    } else if (arg === '--before' || arg === '--after') {
+      if (live) throw new Error(usage);
+      live = arg === '--before' ? 'before' : 'after';
+    } else if (arg === '--answered') {
+      answered = rest[index += 1]?.trim();
+      if (!answered) throw new Error(usage);
     } else if (arg === '--report') {
       report = rest[index += 1];
       if (!report || report.startsWith('-')) throw new Error(usage);
@@ -177,8 +195,10 @@ export function parseArgs(args: string[]): Command {
       pressed = false;
     } else throw new Error(`Not a recipe link: ${arg}\n${usage}`);
   }
-  if (!links.length) throw new Error(usage);
-  return { cleanup: false, links, button, from, ...(report ? { report } : {}) };
+  // A card run takes its recipes from its steps. On the change it needs `--from`, so that nobody
+  // takes a run of `main` for a run of their work.
+  if (card ? links.length || report || (live ? based : !based) || (answered && live !== 'before') : !links.length || live || answered) throw new Error(usage);
+  return { cleanup: false, links, button, from, ...(report ? { report } : {}), ...(card ? { card } : {}), ...(live ? { live } : {}), ...(answered ? { answered } : {}) };
 }
 
 export function redact(text: string, secrets: string[]): string {

@@ -11,6 +11,9 @@
 // A card labelled "Julia product" also needs a "## UAT steps" comment and, after it, a comment from
 // Todd saying "UAT passed" (`scripts/uat-plan.ts`).
 //
+// A pull request that saved a run of the card before the work (`scripts/card-run.ts`) also needs the
+// same run on the live site after the merge.
+//
 // A reviewer comments "## Proof review" with "### Fixes within the approved sentence" (these block)
 // and "### Suggestions for Todd" (these never do). After more than two fix pushes since the first
 // review, a "## Design review" comment with its result is needed too.
@@ -24,12 +27,14 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { linearAuthorization } from './linear-access.ts';
+import { afterProblems, recordFile, stepsFile, LIVE, type RunRecord } from './card-run-plan.ts';
+import { afterFile } from './card-run.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { secrets } from './observe-read.ts';
 import { commented, fixPushes, parseProof, reviewProblems, type Comment, type Commit, type Proof, type Push } from './proof-plan.ts';
 import { uatProblems, type CardComment } from './uat-plan.ts';
 
-export const LIVE = 'https://julia-next-hazel.vercel.app';
+export { LIVE };
 /** Marks the evidence comment, so that a rerun does not post it twice and the audit can find it. */
 const EVIDENCE = 'close-card proof';
 
@@ -54,6 +59,8 @@ export type Deps = {
   /** Whether a commit is on main with the merge commit in it, so that the live site could serve it. */
   deployed(commit: string, merge: string): Promise<boolean>;
   linear(): Promise<Linear>;
+  /** The steps saved on main for a card that ran them before the work, and its run after the merge. */
+  cardRun(card: string): Promise<{ steps: string; after: RunRecord | null } | null>;
   say(line: string): void;
 };
 
@@ -102,6 +109,8 @@ async function close(card: string, check: boolean, deps: Deps): Promise<number> 
     .filter(one => one.mergedAt && (named.test(one.title) || named.test(one.headRefName)))
     .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!))[0];
   const { proof, problems } = pull ? await judge(pull, deps) : { proof: null, problems: [`No merged pull request names ${card} in its title or branch.`] };
+  const saved = pull && await deps.cardRun(card);
+  if (saved) problems.push(...afterProblems(card, saved.after, saved.steps, !!saved.after && await deps.deployed(saved.after.commit, pull.mergeCommit!.oid)));
   const linear = await deps.linear();
   const found = await linear.card(card);
   problems.push(...uatProblems(found));
@@ -219,7 +228,20 @@ export async function linearClient(): Promise<Linear> {
   };
 }
 
+async function cardRun(card: string) {
+  git('fetch', '--quiet', 'origin', 'main');
+  const onMain = (path: string) => execFileSync('git', ['show', `origin/main:${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    onMain(recordFile(card, 'before'));
+  } catch {
+    return null;
+  }
+  const after = await readFile(afterFile(card), 'utf8').then(JSON.parse, () => null) as RunRecord | null;
+  return { steps: onMain(stepsFile(card)), after };
+}
+
 export const realDeps: Deps = {
+  cardRun,
   pulls: card => gh(['pr', 'list', '--state', 'merged', '--search', card, '--limit', '50', '--json', 'number,title,url,body,headRefName,mergedAt,mergeCommit,comments']),
   pushes,
   deployed,

@@ -19,6 +19,9 @@
 // which. After the journeys it runs `pnpm observe --fail-on-errors` over the run's
 // window, which reads PRODUCTION: an error logged there during the run fails it.
 //
+// `--card JUL-n` takes a card's own steps instead of links; scripts/card-run.ts says how. With
+// `--before` or `--after` they run on the live site, which needs no preview and no secret.
+//
 // It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
 // could not be written.
 import { spawn } from 'node:child_process';
@@ -34,8 +37,11 @@ import {
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
   writeReport, type Action, type Answer, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
+import { LIVE, type RunKind } from './card-run-plan.ts';
+import { awaitReview, keepReviewed, pasteAndRead, runCard, usable } from './card-run.ts';
 import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
+import { password, signIn, signInPage } from './test-session.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -182,8 +188,6 @@ async function deploy(api: Vercel, sha: string): Promise<string> {
   throw new Error('The preview was not ready in 10 minutes');
 }
 
-const alerts = async (page: Page) => (await page.getByRole('alert').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
-
 /** Opens the recipe on its own site and presses the bookmark there. Returns Julia's tab. */
 async function pressButton(context: BrowserContext, base: string, link: string, shoot: (on: Page, name: string) => Promise<void>): Promise<Page> {
   const settings = await context.newPage();
@@ -210,14 +214,18 @@ async function pressButton(context: BrowserContext, base: string, link: string, 
   return julia;
 }
 
+// The secret goes to the reading route and nowhere else, not to every host the page calls.
+async function letThrough(context: BrowserContext, base: string, gate: string): Promise<void> {
+  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
+}
+
 /** What one journey saw, filled in as it goes so that a failed one still has it. */
 type Seen = { title?: string; answer?: Answer };
 
 /** Returns the review's line saying where the recipe came from. */
 async function journey(browser: Browser, base: string, gate: string, link: string, shots: string, button: boolean, seen: Seen): Promise<string | null> {
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
-  // The secret goes to the reading route and nowhere else, not to every host the page calls.
-  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
+  await letThrough(context, base, gate);
   // What the Import screen sent the server, and how it reported a press of the button.
   context.on('request', request => {
     if (request.url() === `${base}/api/recipe-import`) {
@@ -245,15 +253,9 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
   try {
     const page = opened = button ? await pressButton(context, base, link, shoot) : await context.newPage();
     if (!button) {
-      await page.goto(`${base}/recipes/import`);
-      // The box is emptied once the page has loaded, so a link typed before that is lost.
-      await page.waitForLoadState('networkidle');
-      await page.getByLabel('Paste a link, or the recipe’s text').fill(link);
-      await page.getByRole('button', { name: 'Read recipe' }).click();
+      await pasteAndRead(page, base, link);
     }
-    const reading = page.getByRole('heading', { name: 'How Julia read it' });
-    await reading.or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
-    if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
+    await awaitReview(page);
     seen.title = await page.getByLabel('Title').inputValue();
     say(`  review of "${seen.title}": ${await page.getByTestId('reading').locator('img[src^="/icons/"]').count()} icons`);
     const [line] = await page.locator('form p', { hasText: /^From / }).allInnerTexts();
@@ -261,12 +263,7 @@ async function journey(browser: Browser, base: string, gate: string, link: strin
     if (from) say(`  ${from}`);
     await shot('1-review');
 
-    await page.getByRole('button', { name: 'Keep', exact: true }).click();
-    await page.waitForURL(/\/recipes\/(?!import)[^/]+$/, { timeout: 30_000 })
-      .catch(async () => { throw new Error(`Keep did not open the recipe: ${await alerts(page)}`); });
-    await page.reload();
-    await page.getByTestId('recipe-title').waitFor();
-    await page.waitForLoadState('networkidle');
+    await keepReviewed(page);
     say(`  recipe after reload: "${await page.getByTestId('recipe-title').innerText()}", ${await page.locator('img[src^="/icons/"]').count()} icons, ${await page.locator('img[src*="basket"]').count()} baskets`);
     await shot('2-recipe');
 
@@ -311,7 +308,7 @@ async function productionIsQuiet(started: number): Promise<boolean> {
 }
 
 /** Returns the links whose journey failed. */
-async function check(api: Vercel, links: string[], button: string[], from: string): Promise<string[]> {
+async function check(api: Vercel, links: string[], button: string[], from: string, card?: string): Promise<string[]> {
   const aiKey = await onePassword('gemini-api');
   const gate = randomBytes(24).toString('hex');
   secrets.push(gate);
@@ -341,6 +338,13 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   stop.signal.addEventListener('abort', close);
   const failed: string[] = [];
   try {
+    if (card) {
+      const record = await runCard({
+        card, run: 'branch', root, base, commit: await git('rev-parse', `${from}^{commit}`), browser, say,
+        prepare: context => letThrough(context, base, gate), redact: text => redact(text, secrets),
+      });
+      if (!usable(record)) failed.push(card);
+    }
     for (const [index, link] of links.entries()) {
       stopIfAsked();
       say(`\n${link}`);
@@ -363,7 +367,30 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   return failed;
 }
 
+/** The card's steps on the live site, signed in as the test household. */
+async function liveRun(card: string, run: RunKind, answered?: string): Promise<boolean> {
+  const secret = await password(false);
+  secrets.push(secret);
+  const session = await signIn(secret);
+  secrets.push(session.idToken, session.refreshToken);
+  const health: any = await (await fetch(`${LIVE}/api/health`, { signal: AbortSignal.timeout(30_000) })).json();
+  useJuliaTmp();
+  // The browser loads whatever the live site serves, so it is handed nothing from this shell.
+  const browser = await chromium.launch({ env: { PATH: process.env.PATH!, HOME: process.env.HOME! } });
+  try {
+    const record = await runCard({
+      card, run, root, base: LIVE, commit: health.commit, answered, browser, say,
+      prepare: async (_, page) => { await signInPage(page, LIVE, session); },
+      redact: text => redact(text, secrets),
+    });
+    return usable(record);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 async function main(args: Command): Promise<boolean> {
+  if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered);
   const api = vercel(await onePassword('Vercel Personal Access Token'));
   if (args.cleanup) return report(await cleanUp(api));
 
@@ -387,7 +414,7 @@ async function main(args: Command): Promise<boolean> {
 
   let passed = false;
   try {
-    const failed = await check(api, args.links, args.button, args.from);
+    const failed = await check(api, args.links, args.button, args.from, args.card);
     passed = !failed.length;
     say(passed ? '\nEvery journey finished.' : `\nFailed: ${failed.join(', ')}`);
   } catch (error) {
