@@ -68,6 +68,14 @@ async function open(queue: Queue, answers: Record<string, Answer> = SITES): Prom
   await expect.poll(() => context.pages().some(isList), { timeout: 20_000 }).toBe(true);
   return context.pages().find(isList)!;
 }
+const FILE_WORDS = 'The file julia-recipes.json is in your Downloads folder. Attach that file to the T3 conversation.';
+/** The list page, opened afresh in place of the one there is. */
+async function openedAgain(list: Page): Promise<Page> {
+  const again = await context.newPage();
+  await again.goto(list.url());
+  await list.close();
+  return again;
+}
 async function finished(list: Page) {
   const download = await list.waitForEvent('download', { timeout: 200_000 });
   expect(download.suggestedFilename()).toBe('julia-recipes.json');
@@ -101,6 +109,9 @@ test('the run reads the saved list, then page after page, and leaves a site at i
   const pages = asked.filter(({ url }) => !url.includes('elsewhere') && !url.includes('box'));
   for (const [at, one] of pages.slice(1).entries()) expect(one.at - pages[at].at).toBeGreaterThan(GAP_MS);
   await expect(list.getByRole('status')).toContainText('Finished.');
+  await expect(list.getByRole('status')).toContainText(FILE_WORDS);
+  const again = await openedAgain(list);
+  await expect(again.getByRole('status')).toContainText(`Finished. 4 recipes read. ${FILE_WORDS}`);
 });
 
 test('one of the first pages not coming through whole stops the run', async () => {
@@ -109,6 +120,27 @@ test('one of the first pages not coming through whole stops the run', async () =
   const [file] = await Promise.all([finished(list), list.getByRole('button', { name: 'Start' }).click()]);
   expect(outcomes(file)).toEqual({ 'wine.example/1': 'found', 'refuse.example/1': 'refused', 'later.example/1': 'not-asked' });
   await expect(list.getByRole('status')).toContainText('Stopped early');
+  await expect(list.getByRole('status')).toContainText(FILE_WORDS);
+  const again = await openedAgain(list);
+  await expect(again.getByRole('status')).toContainText('Stopped early');
+  await expect(again.getByRole('status')).toContainText(FILE_WORDS);
+});
+
+test('before Start it says how long it takes, and that the tab stays open and in front', async () => {
+  const queue = { ...queueOf(Array.from({ length: 215 }, (_, at) => `http://wine.example/${at}`)), gapMs: 10_000 };
+  const list = await open(queue);
+  await expect(list.getByRole('status')).toContainText('This will take about 50 minutes. Keep this tab open and in front.');
+});
+
+test('while it runs it counts the pages done, and no time for a site it has left', async () => {
+  test.setTimeout(120_000);
+  const refused = Array.from({ length: 100 }, (_, at) => `http://refuse.example/${at + 1}`);
+  const list = await open(queueOf(['http://wine.example/1', 'http://wine.example/2', ...refused, 'http://wine.example/3', 'http://wine.example/4']));
+  await expect(list.getByRole('status')).toContainText('about 10 minutes');
+  await list.getByRole('button', { name: 'Start' }).click();
+  await expect(list.getByRole('status')).toContainText('0 of up to 104 pages done, about 10 minutes left.', { timeout: 60_000 });
+  await expect(list.getByRole('status')).toContainText('3 of up to 104 pages done, less than a minute left.', { timeout: 60_000 });
+  await expect(list.getByRole('status')).toContainText('If Chrome closes, this carries on when it opens again.');
 });
 
 test('a run cut short by Chrome closing carries on by itself, and reads nothing twice', async () => {
@@ -116,7 +148,7 @@ test('a run cut short by Chrome closing carries on by itself, and reads nothing 
   const queue = queueOf([1, 2, 3, 4, 5].map(at => `http://wine.example/${at}`));
   const list = await open(queue);
   await list.getByRole('button', { name: 'Start' }).click();
-  await expect(list.getByRole('status')).toContainText('Reading page 3', { timeout: 120_000 });
+  await expect(list.getByRole('status')).toContainText('2 of up to 5 pages done, less than a minute left.', { timeout: 120_000 });
   await context.close();
   const before = asked.map(({ url }) => url);
   asked = [];

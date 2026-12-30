@@ -58,10 +58,24 @@
   /** Whether one of the first pages did not come through whole, which ends the run. */
   const firstFailed = ({ pages, firstPages }: Queue, done: Done) =>
     pages.slice(0, firstPages).some(({ id }) => done.has(id) && done.get(id)!.status !== 'found');
-  function nextPage(queue: Queue, done: Done): Page | undefined {
-    if (firstFailed(queue, done)) return undefined;
+  /** The pages still to be asked for. A site that was left has none. */
+  function pagesLeft(queue: Queue, done: Done): Page[] {
+    if (firstFailed(queue, done)) return [];
     const ended = new Set(queue.pages.filter(({ id }) => ENDS_SITE.has(done.get(id)?.status ?? '')).map(({ url }) => site(url)));
-    return queue.pages.find(({ id, url }) => !done.has(id) && !ended.has(site(url)));
+    return queue.pages.filter(({ id, url }) => !done.has(id) && !ended.has(site(url)));
+  }
+  const nextPage = (queue: Queue, done: Done): Page | undefined => pagesLeft(queue, done)[0];
+  /** Roughly how long so many pages take: the gap, and about 4 seconds to load each. */
+  function howLong(pages: number, gapMs: number) {
+    const ms = pages * (gapMs + 4000);
+    if (ms < 60_000) return 'less than a minute';
+    const minutes = Math.round(ms / 60_000);
+    return `about ${minutes} minute${minutes === 1 ? '' : 's'}`;
+  }
+  /** What is said once the run is over, and again whenever the page is opened after that. */
+  function ending(queue: Queue, done: Done) {
+    const found = queue.pages.filter(({ id }) => done.get(id)?.status === 'found').length;
+    return `${firstFailed(queue, done) ? 'Stopped early, because one of the first pages did not come through whole.' : 'Finished.'} ${found} recipes read. The file julia-recipes.json is in your Downloads folder. Attach that file to the T3 conversation.`;
   }
 
   let tab: number | undefined;
@@ -178,7 +192,7 @@
       done = await allRead();
     }
     for (let page = nextPage(queue, done); page; page = nextPage(queue, done)) {
-      say(`Reading page ${count() + 1} of up to ${queue.pages.length}: ${page.title}. Leave this tab in front. If Chrome closes, this carries on when it opens again.`);
+      say(`${count()} of up to ${queue.pages.length} pages done, ${howLong(pagesLeft(queue, done).length, queue.gapMs)} left. Now reading: ${page.title}. Leave this tab open and in front. If Chrome closes, this carries on when it opens again.`);
       await keep(page.id, await twice(queue.gapMs, () => readPage(page.url)));
       done = await allRead();
       if (nextPage(queue, done)) await wait(queue.gapMs);
@@ -187,8 +201,7 @@
     if (tab !== undefined) await chrome.tabs.remove(tab).catch(() => {});
     await chrome.storage.local.set({ running: false });
     const back = await chrome.permissions.remove(asked).catch(() => false);
-    const found = queue.pages.filter(({ id }) => done.get(id)?.status === 'found').length;
-    say(`${firstFailed(queue, done) ? 'Stopped early, because one of the first pages did not come through whole.' : 'Finished.'} ${found} recipes read. The file julia-recipes.json is in your Downloads folder.${back ? ' This can no longer open those sites.' : ''}`);
+    say(`${ending(queue, done)}${back ? ' This can no longer open those sites.' : ''}`);
   }
 
   async function begin() {
@@ -199,7 +212,12 @@
     // Chrome shows its question only for a press, so nothing may be waited for before it.
     button.addEventListener('click', () => chrome.permissions.request(asked).then((yes: boolean) => (yes ? start() : say('Chrome was not allowed to open those sites, so nothing was read.'))));
     const { running } = await chrome.storage.local.get('running');
-    if (running && await chrome.permissions.contains(asked)) await start();
+    const resume = running && await chrome.permissions.contains(asked);
+    const done = await allRead();
+    // A press that has already started the run has its own words.
+    if (!resume && !button.hidden) say(!running && done.has(SAVED_LIST) && !nextPage(queue, done) ? ending(queue, done)
+      : `This will take ${howLong(pagesLeft(queue, done).length, queue.gapMs)}. Keep this tab open and in front. It steps aside once, to read your saved list, and then comes back.`);
+    if (resume) await start();
   }
   begin().catch(error => say(`This could not start: ${String(error)}`));
 })();
