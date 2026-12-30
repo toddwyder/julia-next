@@ -52,7 +52,7 @@ test('only a finished pull request ending at the checked out commit lets a workt
   assert.match(pullRefusal(tree, [])!, /no merged or closed/);
   assert.match(pullRefusal(tree, [pull('OPEN')])!, /open/);
   assert.match(pullRefusal(tree, [pull('MERGED'), pull('OPEN', { headRefOid: 'b' })])!, /open/);
-  assert.match(pullRefusal(tree, [pull('MERGED', { headRefOid: 'b' })])!, /not the PR/);
+  assert.match(pullRefusal(tree, [pull('MERGED', { headRefOid: 'b' })])!, /commits that merged PR/);
   assert.match(pullRefusal(tree, [pull('MERGED', { headRefName: 'y' })])!, /no merged or closed/);
   assert.match(pullRefusal(tree, [pull('MERGED', { isCrossRepository: true })])!, /no merged or closed/);
   assert.match(pullRefusal({ ...tree, branch: undefined }, [pull('MERGED')])!, /detached/);
