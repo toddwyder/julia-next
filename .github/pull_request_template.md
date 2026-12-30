@@ -8,8 +8,9 @@
 <!-- What was really done on the real surface, and what was seen. Passing tests are not this. -->
 
 ### Evidence
-<!-- One per line. Before the pull request, show the real surface you can reach; after the merge,
-     show the deployed site:
+<!-- One per line. Before the pull request, run the card's real case on the live site before the work
+     and on your change (`pnpm live-check --card JUL-n`, commit scripts/card-runs/JUL-n); after the
+     merge, run it on the live site again:
      - /full/path/shot.png https://julia-next-hazel.vercel.app/page <commit the live site was serving>
      - /full/path/observe.txt   (saved `pnpm observe` output) -->
 

@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 
 import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.ts';
 
-const SURFACE = 'Show it working on the real surface and fill in the Proof section before the pull request.';
+const SURFACE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
 const PROOF = `${SURFACE} ${REPORTS}`;
 
@@ -125,13 +125,13 @@ test('the required poteto-mode opener is not reported as copied text', () => {
   assert.equal(findCopiedText({ text: `${opener}\n\n${copied}`, docs: [{ file: 'AGENTS.md', text: `Rule: ${copied}` }] }).length, 1);
 });
 
-test('refuses a brief that does not require proof on the real surface before the pull request', t => {
+test('refuses a brief that does not require the card’s real case before, during and after the work', t => {
   // AGENTS.md quotes the sentence, which must not count as copying it.
   const directory = root(t, `# Rules\n\nPut "${PROOF}" in every builder brief.\n`);
   const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
   const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${REPORTS}\n\n${without}`, file: 'brief.md', root: directory });
   assert.equal(findings.length, 1);
-  assert.match(findings[0], /does not require proof on the real surface before the pull request/);
+  assert.match(findings[0], /does not require the card’s real case before, during and after the work/);
   assert.deepEqual(checkBrief({ text: `${PROOF}\n\n${without}`, file: 'brief.md', root: directory }), []);
 });
 

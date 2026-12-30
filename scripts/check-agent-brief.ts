@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The five writing-for-agents rules for a card brief, as one check, and the two lines every brief
-// needs, asking for proof on the real surface before the pull request and for failures to be
+// needs, asking for the card's real case before, during and after the work and for failures to be
 // reported (JUL-508):
 //   1. no text copied from repository docs
 //   2. acceptance criteria in outcome form
@@ -108,8 +108,9 @@ export function parseCriteria(text: string) {
 }
 
 // Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
-const PROOF_SENTENCE = /Show it working on the real surface and fill in the Proof section before the pull request\.?/gi;
-const PROOF_FIRST = /real surface\b[^.]*\bProof section before the pull request\b/i;
+const PROOF_SENTENCE = /Run the card[’']s real case with `?pnpm live-check --card`? on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request \(a change the household cannot notice shows its tool working instead\)\.?/i;
+const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
+const SENTENCE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
 
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
@@ -124,7 +125,7 @@ function shingles(wordsList: string[], size: number) {
 }
 
 export function findCopiedText({ text, docs }: { text: string; docs: Doc[] }) {
-  const brief = String(text ?? '').replace(REQUIRED_OPENER, '').replace(PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '');
+  const brief = String(text ?? '').replace(REQUIRED_OPENER, '').replace(EVERY_PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '');
   const briefWords = words(brief);
   const briefShingles = shingles(briefWords, SHINGLE);
   const findings: string[] = [];
@@ -188,7 +189,7 @@ export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { 
   const criteria = parseCriteria(text);
   const findings = [];
   if (!criteria.length) findings.push('no acceptance criteria found; a brief needs testable criteria');
-  if (!PROOF_FIRST.test(String(text ?? ''))) findings.push('the brief does not require proof on the real surface before the pull request; add: "Show it working on the real surface and fill in the Proof section before the pull request."');
+  if (!PROOF_SENTENCE.test(String(text ?? ''))) findings.push(`the brief does not require the card’s real case before, during and after the work; add: "${SENTENCE}"`);
   // `search` ignores the global flag, which `test` would carry from one brief to the next.
   if (String(text ?? '').search(REPORTS_SENTENCE) < 0) findings.push('the brief does not require failures to be reported; add: "It reports its failures, proven in `pnpm observe`."');
   findings.push(...findCopiedText({
