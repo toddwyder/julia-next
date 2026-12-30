@@ -8,11 +8,13 @@
 //
 // The Google master token is kept only in a private file on this server (scripts/keep-account.ts).
 // The owner signs in once on the site's Voice adding page (lib/keep-sign-in.ts); this takes the
-// code it leaves, within seconds while the sign-in is wanted, and writes the file.
+// code it leaves and writes the file, within a minute before the first sign-in and within seconds
+// after Google has refused one.
 //
 // How it shows: the screen reads keepSync/status (lib/shopping/keep.ts) for its two warnings, and
 // `pnpm observe` shows `keep-import` (what was added) and `keep-sync` failures, with `why` being
-// `rejected`, `list-not-found`, `failed` or `stale`. A failure also goes to Sentry, at once and then
+// `not-signed-in` (nobody has signed in yet), `rejected` (Google refused the sign-in),
+// `list-not-found`, `failed` or `stale`. A failure also goes to Sentry, at once and then
 // hourly while it lasts. With JULIA_KEEP_TEST=1 the events are marked as tests.
 //
 // Against emulators (JULIA_KEEP_EMULATOR=host:port, JULIA_KEEP_PROJECT), events are marked as
@@ -24,7 +26,7 @@ import { CODE_LASTS } from '../lib/keep-sign-in.ts';
 import { keepWarning, type KeepItem, type KeepStatus } from '../lib/shopping/keep.ts';
 import { recordRecipeEvent, type RecipeEvent } from '../lib/recipe-events.ts';
 import { connect, HOUSEHOLD_PROJECT, projectId, type Database } from './backup-firestore.ts';
-import { readAccount, writeAccount, type Account } from './keep-account.ts';
+import { lookEvery, readAccount, writeAccount, type Account } from './keep-account.ts';
 import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
 import { askKeep, deviceFor, KeepError } from './keep-helper.ts';
 import { dueReport, type Reported } from './keep-report.ts';
@@ -32,21 +34,19 @@ import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
 
 const BETWEEN = 90_000;
-/** While Google refuses the sign-in, asking often would only make it warier. */
+/**
+ * While a person has to sign in: nothing to ask Google before the first time, and asking often after
+ * a refusal would only make it warier.
+ */
 const WHILE_REFUSED = 15 * 60_000;
-/** How often a new sign-in is looked for in the meantime, which asks Google nothing. */
-const LOOK = 5_000;
 const HOUR = 3_600_000;
 const emulator = process.env.JULIA_KEEP_EMULATOR;
 const project = projectId(process.env.JULIA_KEEP_PROJECT ?? HOUSEHOLD_PROJECT);
 const test = Boolean(emulator) || process.env.JULIA_KEEP_TEST === '1';
 
-function account(): Account {
+function account(): Account | undefined {
   if (emulator && process.env.JULIA_KEEP_TOKEN) return { email: 'julia-keep@julia-test.invalid', token: process.env.JULIA_KEEP_TOKEN };
-  const held = readAccount();
-  // Nobody has signed in yet: only a person can put that right.
-  if (!held) throw new KeepError('rejected');
-  return held;
+  return readAccount();
 }
 
 /** Where events go. Read once; without them the sync still runs and says so in its journal. */
@@ -114,7 +114,9 @@ async function round() {
     const db = await household();
     status ??= await readStatus(db) ?? { startedAt: new Date().toISOString(), needsPerson: false };
     await signInFromPage(db, status);
-    const { email, token } = account();
+    const held = account();
+    if (!held) throw new KeepError('not-signed-in');
+    const { email, token } = held;
     const request = { email, token, device: deviceFor(email) };
     const { items } = await askKeep<{ items: KeepItem[] }>({ op: 'list', ...request });
     const saved = await saveToJulia(db, items);
@@ -124,7 +126,7 @@ async function round() {
   } catch (thrown) {
     problem = thrown instanceof KeepError ? thrown.problem : 'failed';
     console.error(`keep sync: ${thrown instanceof Error ? thrown.message : 'failed'}`);
-    if (status && problem === 'rejected') status = { ...status, needsPerson: true };
+    if (status && (problem === 'rejected' || problem === 'not-signed-in')) status = { ...status, needsPerson: true };
   }
   try {
     if (status) await writeStatus(await household(), status);
@@ -140,8 +142,13 @@ async function round() {
 /** Waits for the next round, which a new sign-in brings on at once. */
 async function pause() {
   const until = Date.now() + (status?.needsPerson ? WHILE_REFUSED : BETWEEN);
+  let held: Account | undefined;
+  // A token file that cannot be read was already told by the round, and must not end the sync.
+  try { held = account(); } catch {}
+  // Looking for a new sign-in asks Google nothing.
+  const every = lookEvery(held);
   while (Date.now() < until) {
-    await sleep(LOOK);
+    await sleep(every);
     if (!status?.needsPerson) continue;
     const waiting = await household().then(readSignIn).catch(() => undefined);
     if (waiting && waiting.sentAt !== tried) return;

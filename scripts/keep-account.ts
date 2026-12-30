@@ -19,6 +19,9 @@ export function readAccount(file = accountFile()): Account | undefined {
   return JSON.parse(held) as Account;
 }
 
+/** How often a new sign-in is looked for while one is wanted. Each look is a Firestore read. */
+export const lookEvery = (held: Account | undefined) => held ? 5_000 : 60_000;
+
 /** Only this user can read it, from its first moment. */
 export function writeAccount(account: Account, file = accountFile()) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });

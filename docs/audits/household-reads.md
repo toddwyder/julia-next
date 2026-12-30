@@ -5,22 +5,15 @@ Pacific. `pnpm observe` shows how many are used.
 
 ## keep-sync (service `julia-keep-sync`)
 
-**About 700 reads an hour now, about 16,500 a day, a third of the allowance.** Measured on Google's
-usage graph: 11 to 14 reads of a missing document every minute, through a quiet night.
+**About 60 reads an hour until somebody signs in, about 1,500 a day.** Worked out from the code, not
+measured: one look for a new sign-in every 60 seconds, and a round every 15 minutes.
 
-Why: Google is refusing the saved sign-in (`keep sync: Google Keep: rejected` in its journal). While
-it waits for a person, `pause()` in `scripts/keep-sync.ts` looks for a new sign-in every 5 seconds,
-and a look that finds nothing still costs one read: 720 an hour.
+It used to be about 700 an hour, a third of the allowance, measured on Google's usage graph on
+30 Dec: nobody had ever signed in on this server, and the sync looked for a sign-in every 5 seconds.
 
 Signed in and working it should cost about 40 an hour (worked out from the code, not measured): one
-read a round, every 90 seconds, and the shopping list only when Keep has a new line.
-
-What could lower it, not done here:
-
-1. Sign in again on the site's Settings, Voice adding page. No code. 720 an hour becomes about 40.
-2. Look every 60 seconds instead of 5 while waiting: 720 becomes 60, and a new sign-in is taken
-   within a minute.
-3. Or stop looking once it has waited a day, and say so.
+read a round, every 90 seconds, and the shopping list only when Keep has a new line. If Google
+refuses a saved sign-in (`rejected`), it looks for a new one every 5 seconds: 720 an hour.
 
 ## Everything else
 
