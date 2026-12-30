@@ -1,9 +1,10 @@
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, TODD } from './household-emulator.ts';
-import { getRecipe, LIBRARY_KEY, listRecipes, moveBrowserRecipes, newRecipeId, saveRecipe } from './recipes.js';
+import { libraryFor, TEST_EMAIL } from './test-household.ts';
+import { getRecipe, LIBRARY_KEY, listRecipes, moveBrowserRecipes, newRecipeId, saveRecipe } from './recipes.ts';
 
 let household: Awaited<ReturnType<typeof householdEmulator>>;
 before(async () => { household = await householdEmulator(); });
@@ -155,4 +156,12 @@ test('a recipe keeps its AI reading through the real rules, and one that does no
   assert.deepEqual((await getRecipe(household.as(KATINA), 'r1'))!.reading, reading);
   await assert.rejects(saveRecipe(household.as(TODD), 'r2', { ...fields, steps: 'One.\nTwo.' }), /must fit/);
   assert.deepEqual(await storedIds(), ['r1']);
+});
+
+test('the test household keeps a recipe in its own library, and nothing reaches the household\'s', async () => {
+  await household.admin(db => setDoc(doc(db, 'testHousehold', 'members'), { emails: [TEST_EMAIL] }));
+  const db = household.as({ uid: 'smoke', email: TEST_EMAIL });
+  await saveRecipe(db, 'r1', TYPED, undefined, libraryFor(TEST_EMAIL).recipes);
+  assert.deepEqual((await household.admin(all => getDocs(collection(all, 'testRecipes')))).docs.map(stored => stored.id), ['r1']);
+  assert.deepEqual(await storedIds(), []);
 });

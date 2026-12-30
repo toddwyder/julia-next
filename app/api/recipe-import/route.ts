@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const started = Date.now();
   const deadline = importDeadline(started);
   if (!recipePreviewEnabled(process.env)) {
-    const status = await householdMemberStatus(request, deadline.within(5000));
+    const { status } = await householdMemberStatus(request, deadline.within(5000));
     if (status !== 200) return new Response(null, { status });
   }
   let result: Awaited<ReturnType<typeof importFromRequest>> | { status: 'failed'; draft?: undefined; via?: undefined; tried?: undefined };
