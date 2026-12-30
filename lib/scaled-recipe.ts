@@ -9,6 +9,7 @@ import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { CONTAINER, converts, lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
+import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
 
 export type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null; heading?: boolean; icon?: string };
@@ -102,6 +103,11 @@ export function scaledLinked(content: Linked, factor: number, system: System = '
  * list shows; with none, no amounts are placed.
  */
 export function scaledCookStep(content: Written, step: Step, factor: number, system: System = 'written'): { pieces: Piece[]; rows?: Row[] } {
+  const cooked = placedCookStep(content, step, factor, system);
+  return { ...cooked, pieces: agreeCounts(cooked.pieces) };
+}
+
+function placedCookStep(content: Written, step: Step, factor: number, system: System): { pieces: Piece[]; rows?: Row[] } {
   // Where no line changes, such as a US recipe in imperial, cook mode is as written.
   if (factor === 1 && (system === 'written' || !content.reading && scaledLines(content.ingredients, 1, system) === content.ingredients)) return cookStep(content, step);
   if (!content.reading) return { pieces: [{ text: step.instruction }] };

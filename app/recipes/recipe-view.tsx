@@ -9,6 +9,7 @@ import { cookableSteps, yieldLabel } from '../../lib/recipe-display';
 import { scaledCookStep, scaledLines, scaledLinked, scaledReading, type Linked } from '../../lib/scaled-recipe';
 import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } from '../../lib/scale';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
+import { agreeCounts } from '../../lib/step-count-words';
 import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
 import { wordAmount } from '../../lib/word-amount';
 import { browserRecipeStorage, markLastStep, markOpened, readLastStep } from '../../lib/recipe-history';
@@ -292,7 +293,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
             {cooking ? (() => {
               const rows = amounts!.steps[index].ingredients;
               const named = namedIngredients(rows);
-              const pieces = stepWithAmounts(step.instruction, named);
+              const pieces = agreeCounts(stepWithAmounts(step.instruction, named));
               const rest = unnamedRows(rows, named, pieces);
               return <>
                 <p className={styles.instruction}><StepText pieces={pieces} /></p>
