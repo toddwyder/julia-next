@@ -54,13 +54,36 @@ export function isProductPath(path: string): boolean {
 
 export const cardIn = (...names: string[]) => names.map(name => /\bJUL-\d+(?!\d)/i.exec(name)?.[0].toUpperCase()).find(Boolean) ?? null;
 
+/** A file as GitHub's compare lists it: its path, what was done to it, its new contents' hash and its lines. */
+export type OwnFile = { filename: string; previous_filename?: string; status?: string; sha?: string; patch?: string };
+export const pathsOf = (files: OwnFile[]) => files.flatMap(file => [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]);
+/** The lines taken out and put in, without where in the file: other people's work above them moves that. */
+const linesOf = (patch: string) => patch.split('\n').filter(line => /^[+\-\\]/.test(line)).join('\n');
+
+/**
+ * The paths a pull request itself has changed since a run. `atRun` and `now` are what it changes against
+ * main at each of the two, and `main` is the paths main changed in between. A file main left alone must
+ * be the very same file; one main also changed must have the same lines taken out and put in.
+ */
+export function ownChangedSince(atRun: OwnFile[], now: OwnFile[], main: string[]): string[] {
+  const before = new Map(atRun.map(file => [file.filename, file]));
+  const after = new Map(now.map(file => [file.filename, file]));
+  const same = (path: string) => {
+    const [was, is] = [before.get(path), after.get(path)];
+    if (!was || !is || was.status !== is.status || was.previous_filename !== is.previous_filename) return false;
+    if (was.sha === is.sha) return true;
+    return main.includes(path) && was.patch !== undefined && is.patch !== undefined && linesOf(was.patch) === linesOf(is.patch);
+  };
+  return pathsOf([...new Set([...before.keys(), ...after.keys()])].filter(path => !same(path)).map(path => after.get(path) ?? before.get(path)!));
+}
+
 export type Change = {
   card: string | null;
   /** Every path the pull request changes. */
   files: string[];
   /** A file of the checked-out change, or null. */
   read(path: string): Promise<string | null>;
-  /** The paths that differ between a commit and the pull request's head. */
+  /** The paths the pull request itself has changed since a commit; what came in from main is not its own. */
   changedSince(commit: string): Promise<string[]>;
 };
 
@@ -108,7 +131,7 @@ export async function runProblems({ card, files, read, changedSince }: Change): 
     if (branch.outcome !== 'passed') problems.push(`The run on this change did not pass (${branch.failure ?? branch.seen.filter(one => !one.ok).map(one => one.line).join('; ')}).`);
     else {
       const later = (await changedSince(branch.commit)).filter(isProductPath);
-      if (later.length) problems.push(`The app changed after the run on ${branch.commit.slice(0, 8)} (${later.join(', ')}). Run it again: pnpm live-check --card ${card} --from HEAD`);
+      if (later.length) problems.push(`This pull request’s own app files changed after the run on ${branch.commit.slice(0, 8)} (${later.join(', ')}). Work that came in from main is not counted. Run it again: pnpm live-check --card ${card} --from HEAD`);
     }
   }
   return problems;
