@@ -17,6 +17,10 @@ Both counts are on the same `lib/scale.ts` (as of commit 45337b1a), 1,693 change
   94%, because another builder's test suite started. A small run through `pnpm dlx` over the lines of the three added
   asserts passed, and caught all 28 changes there.
 
+Run again from the repository root: `AREA=amounts pnpm mutation-audit --mutate lib/scale.ts`. It takes about half an hour,
+so run it only when the server has memory to spare. StrykerJS is fetched by `pnpm dlx`; `scripts/stryker.config.ts`
+names the areas.
+
 ## Spellings and short forms: the change only matters for a spelling no saved amount has, or gives the same word.
 
 - 43:15 `/^(?:tsps?|tbsps?|tbs|tbls|tbl|c|pts?|qt|oz|lbs?)$/i` to `/(?:tsps?|tbsps?|tbs|tbls|tbl|c|pts?|qt|oz|lbs?)$/i`
