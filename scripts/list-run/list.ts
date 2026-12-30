@@ -8,7 +8,7 @@
 // What was read is kept in the extension's own database, and that is all the state there is: what
 // comes next follows from it, so a run cut short by Chrome closing carries on where it was.
 (() => {
-  type Page = { id: string; title: string; url: string };
+  type Page = { id: string; title: string; url: string; also?: string[] };
   type Queue = { savedList: string; sites: string[]; gapMs: number; firstPages: number; pages: Page[] };
   type Status = 'found' | 'cut-off' | 'human-check' | 'refused' | 'sign-in-wall' | 'left-site' | 'not-found' | 'no-recipe' | 'unreachable';
   type Read = { status: Status; at: string; url?: string; code?: number; heading?: string; jsonLd?: unknown[]; html?: string };
@@ -165,7 +165,7 @@
   function save(queue: Queue, done: Done) {
     const file = {
       savedAt: new Date().toISOString(), savedList: done.get(SAVED_LIST) ?? null,
-      pages: queue.pages.map(({ id, title, url }) => ({ id, title, asked: url, ...(done.get(id) ?? { status: 'not-asked' }) })),
+      pages: queue.pages.flatMap(({ id, title, url, also = [] }) => [id, ...also].map(recipe => ({ id: recipe, title, asked: url, ...(done.get(id) ?? { status: 'not-asked' }) }))),
     };
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' }));

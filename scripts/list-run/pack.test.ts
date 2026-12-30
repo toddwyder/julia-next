@@ -17,6 +17,11 @@ test('the run starts with 3 pages of Food & Wine and 2 of Serious Eats, then goe
   assert.deepEqual(queue.pages.map(({ id }) => id), ['w1', 'w2', 'w3', 's1', 's2', 'w4', 'm1', 's3', 'k1', 'w5']);
 });
 
+test('two recipes from one address are one page, which keeps both', () => {
+  const { pages } = queueFrom([recipe('a', 'https://www.foodandwine.com/1'), recipe('b', 'https://www.foodandwine.com/2'), recipe('c', 'https://www.foodandwine.com/1')]);
+  assert.deepEqual(pages.map(({ id, url, also }) => [id, url, also]), [['a', 'https://www.foodandwine.com/1', ['c']], ['b', 'https://www.foodandwine.com/2', undefined]]);
+});
+
 test('Chrome is asked for the named sites only, and only when the run is pressed', () => {
   const manifest = JSON.parse(listRunFiles(queue)['manifest.json'].toString());
   assert.deepEqual(manifest.optional_host_permissions, ['app.samsungfood.com', 'foodandwine.com', 'medium.com', 'seriouseats.com', '177milkstreet.com'].map(site => `*://*.${site}/*`));

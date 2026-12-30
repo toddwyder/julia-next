@@ -79,7 +79,7 @@ async function openedAgain(list: Page): Promise<Page> {
 async function finished(list: Page) {
   const download = await list.waitForEvent('download', { timeout: 200_000 });
   expect(download.suggestedFilename()).toBe('julia-recipes.json');
-  return JSON.parse(readFileSync(await download.path(), 'utf8')) as { savedList: { status: string; links: string[] }; pages: { asked: string; status: string; jsonLd?: { name: string }[] }[] };
+  return JSON.parse(readFileSync(await download.path(), 'utf8')) as { savedList: { status: string; links: string[] }; pages: { id: string; asked: string; status: string; jsonLd?: { name: string }[] }[] };
 }
 const outcomes = (file: Awaited<ReturnType<typeof finished>>) => Object.fromEntries(file.pages.map(page => [page.asked.replace('http://', ''), page.status]));
 
@@ -124,6 +124,20 @@ test('one of the first pages not coming through whole stops the run', async () =
   const again = await openedAgain(list);
   await expect(again.getByRole('status')).toContainText('Stopped early');
   await expect(again.getByRole('status')).toContainText(FILE_WORDS);
+});
+
+test('two recipes from one address are read in one visit, and both are answered', async () => {
+  test.setTimeout(120_000);
+  const queue = queueOf(['http://wine.example/1', 'http://wine.example/2']);
+  queue.pages[0].also = ['the-other'];
+  const list = await open(queue);
+  const [file] = await Promise.all([finished(list), list.getByRole('button', { name: 'Start' }).click()]);
+  expect(file.pages.map(({ id, asked: url, status, jsonLd }) => [id, url, status, jsonLd?.[0].name])).toEqual([
+    ['http://wine.example/1', 'http://wine.example/1', 'found', 'Soup'],
+    ['the-other', 'http://wine.example/1', 'found', 'Soup'],
+    ['http://wine.example/2', 'http://wine.example/2', 'found', 'Soup'],
+  ]);
+  expect(asked.filter(({ url }) => url === 'http://wine.example/1')).toHaveLength(1);
 });
 
 test('before Start it says how long it takes, and that the tab stays open and in front', async () => {

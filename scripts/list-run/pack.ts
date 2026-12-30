@@ -16,16 +16,18 @@ import { fileURLToPath } from 'node:url';
 import { extensionFiles, zip } from '../pack-extension.ts';
 
 type LeftOut = { title: string; link: string; original: string | null; why: string };
-export type Page = { id: string; title: string; url: string };
+/** One address to ask for. `also` holds the other recipes on the saved list that came from it. */
+export type Page = { id: string; title: string; url: string; also?: string[] };
 export type Queue = { savedList: string; sites: string[]; gapMs: number; firstPages: number; pages: Page[] };
 
 const ASK_AGAIN = new Set(['original blocked', 'original cut off by a sign-up wall']);
 const FIRST: [site: string, pages: number][] = [['foodandwine.com', 3], ['seriouseats.com', 2]];
 const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, '');
 
-/** The pages to ask for, a different site each time where there are others left, after the first five. */
+/** The pages to ask for, each address once, a different site each time where there are others left, after the first five. */
 export function queueFrom(leftOut: LeftOut[]): Queue {
-  const pages = leftOut.flatMap(({ title, link, original, why }) => (original && ASK_AGAIN.has(why) ? [{ id: link.split('/').at(-1)!, title, url: original }] : []));
+  const wanted = leftOut.flatMap(({ title, link, original, why }) => (original && ASK_AGAIN.has(why) ? [{ id: link.split('/').at(-1)!, title, url: original }] : []));
+  const pages = Array.from(Map.groupBy(wanted, ({ url }) => url).values(), ([page, ...others]): Page => (others.length ? { ...page, also: others.map(({ id }) => id) } : page));
   const first = FIRST.flatMap(([site, count]) => pages.filter(({ url }) => siteOf(url) === site).slice(0, count));
   const bySite = Object.values(Object.groupBy(pages.filter(page => !first.includes(page)), ({ url }) => siteOf(url))) as Page[][];
   const rest = Array.from({ length: Math.max(0, ...bySite.map(({ length }) => length)) }, (_, turn) => bySite.flatMap(site => site.slice(turn, turn + 1))).flat();
