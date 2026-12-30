@@ -172,7 +172,9 @@ export async function run(vercel: Vercel, now: number): Promise<{ line: string; 
 
 async function githubDeployments(page: number): Promise<GithubDeployment[]> {
   const path = `repositories/${PROJECT.repoId}/deployments?per_page=100&page=${page}`;
-  const { stdout } = await promisify(execFile)('gh', ['api', path], { timeout: 30_000, maxBuffer: 10_000_000 });
+  // What gh said is the reason; the error's own first line is only the command.
+  const { stdout } = await promisify(execFile)('gh', ['api', path], { timeout: 30_000, maxBuffer: 10_000_000 })
+    .catch((error: Error & { stderr?: string }) => { throw new Error(error.stderr?.trim() || error.message); });
   return JSON.parse(stdout) as GithubDeployment[];
 }
 
