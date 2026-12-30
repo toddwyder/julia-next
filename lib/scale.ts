@@ -174,16 +174,24 @@ function inSystem(value: number, unit: string, system: System): Amount | null {
 /** Whether `quantity` of `unit` is said differently in `system`. */
 export const converts = (quantity: number, unit: string | null, system: System) => inSystem(quantity, unit ?? '', system) !== null;
 
+/** Eggs, yolks and whites, as the name or the counted words say them: "egg", "large egg yolks". */
+export const isEgg = (name: string) => !/\bdozen\b/i.test(name)
+  && /(?:^|\s)(?:eggs?(?:\s+(?:yolks?|whites?))?|yolks?)$/i.test(name.replace(/\([^)]*\)/g, '').split(/[,;]/)[0].trim());
+
+/** A scaled number of eggs is whole: the nearest, a half rounding up, never less than one. */
+export const wholeEggs = (value: number) => Math.max(1, Math.floor(value + 0.5 + EPSILON));
+
 /** `quantity` of `unit` (null or '' for a counted thing), times `factor`, as a kitchen can measure it. */
-export function scaleAmount(quantity: number, unit: string | null, factor: number, system: System = 'written'): Amount {
+export function scaleAmount(quantity: number, unit: string | null, factor: number, system: System = 'written', egg = false): Amount {
   const given = unit === 'each' ? '' : unit ?? '';
   const value = quantity * factor;
   const other = inSystem(value, given, system);
   if (other) return other;
   const measure = measureOf(given);
   if (measure) return converted(value, measure, SHORT.test(given.replace(/\.$/, '')));
-  const rounded = nearest(value, HALVES);
   const one = PIECE.get(given.toLowerCase());
+  // At the recipe's own size, an egg amount is the recipe's.
+  const rounded = egg && !one && factor !== 1 ? wholeEggs(value) : nearest(value, HALVES);
   const label = one ? (rounded > 1 ? PIECES.get(one)! : one) : given;
   return { value: rounded, unit: label, text: `${numberText(rounded)}${label ? ` ${label}` : ''}` };
 }
@@ -228,16 +236,17 @@ export function numberOf(words: string): number {
 }
 
 /** One "quantity unit", or a range of them, scaled: each end is said by the same unit rules. */
-function scaled(low: string, join: string | undefined, high: string | undefined, gap: string, unit: string, factor: number, system: System): string | null {
+function scaled(low: string, join: string | undefined, high: string | undefined, gap: string, unit: string, factor: number, system: System, egg = false): string | null {
   const numbers = [low, high ?? low].map(numberOf);
   if (numbers.some(number => tooBig(number * factor))) return null;
   // "250g" stays closed up; a converted measure is written with a space.
   const closed = !gap && !measureOf(unit) && !converts(1000, unit, system);
   const [first, last] = numbers.sort((a, b) => a - b).map(number => {
-    const amount = scaleAmount(number, unit, factor, system);
+    const amount = scaleAmount(number, unit, factor, system, egg);
     return closed ? { ...amount, text: `${numberText(amount.value)}${amount.unit}` } : amount;
   });
-  if (!high) return first.text;
+  // Rounding to whole eggs can bring the two ends of a range together.
+  if (!high || egg && first.text === last.text) return first.text;
   // One unit after both ends where one holds both: "2-4 cups", but "1 lb–1 lb 4 oz".
   const simple = (end: Amount) => closed || end.text === `${numberText(end.value)}${end.unit ? ` ${end.unit}` : ''}`;
   const kind = (end: Amount) => measureOf(end.unit) ?? PIECE.get(end.unit) ?? end.unit;
@@ -288,17 +297,23 @@ const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+-\p{L}+\s+)*)([^,(;]*)([\s\S]*)$/u;
 // How it is prepared follows what is counted: "eggs lightly beaten", "eggs at
 // room temperature". The noun is the last word before any of that.
 const PREPARATION = /^(?:\p{L}+ly|(?!(?:seed|bread)$)[\p{L}-]+ed|beaten|frozen|thawed|shaken|well|fine|thin|boneless|skinless|optional|room|temperature)$/iu;
-const AFTER_NOUN = /^(?:of|or|and|for|to|plus|at|in|with|from|into|on)$/i;
+const AFTER_NOUN = /^(?:as|of|or|and|for|to|plus|at|in|with|from|into|on)$/i;
 
-function agreeName(rest: string, quantity: number): string {
+/** A counted line's words after its number, and where the ingredient's own name ends among them. */
+function countedName(rest: string) {
   const [, size, name, note] = NAMED.exec(rest)!;
   const words = name.split(/(\s+)/);
   const filled = words.flatMap((word, index) => word.trim() ? [index] : []);
-  if (!filled.length) return rest;
   const stop = filled.findIndex(index => AFTER_NOUN.test(words[index]));
   const named = filled.slice(0, stop > 0 ? stop : filled.length);
   while (named.length > 1 && PREPARATION.test(words[named.at(-1)!])) named.pop();
-  const at = filled.find(index => PIECE.has(words[index].toLowerCase())) ?? named.at(-1)!;
+  return { size, words, note, filled, noun: named.at(-1) };
+}
+
+function agreeName(rest: string, quantity: number): string {
+  const { size, words, note, filled, noun } = countedName(rest);
+  if (noun === undefined) return rest;
+  const at = filled.find(index => PIECE.has(words[index].toLowerCase())) ?? noun;
   words[at] = agreeWord(words[at], quantity);
   return `${size}${words.join('')}${note}`;
 }
@@ -383,17 +398,34 @@ export function noteEquivalent(notes: string, unit: string | null, factor: numbe
 /** A container's note gives the size of one: converted to `system`, never multiplied. */
 export const sizeNote = (notes: string, system: System) => system === 'written' ? notes : sizesIn(eachAmount(notes, 1, system), system);
 
-// Every part of a note that is nothing but an amount, scaled and in `system`.
+// Between two ways of saying one amount, "170g/12 Tbsp"; the slash of "1/2" is not one.
+const OTHERWISE = /((?<!\d)\s*\/\s*|\s+\/\s+|\s*\|\s*)/;
+
+// Every part of a note that is nothing but amounts, scaled and in `system`.
 function eachAmount(notes: string, factor: number, system: System): string {
   return notes.split(/(;\s*|,\s+)/).map(part => {
-    const found = RESTATED.exec(plain(part));
-    if (!found || maybeCelsius(found[6])) return part;
-    const [, open, low, join, high, gap, of, close] = found;
-    if (factor === 1 && !converts(numberOf(low), of, system)) return part;
-    const same = scaled(low, join, high, gap, of, factor, system);
-    return same === null ? part : `${open}${same}${close}`;
+    const pieces = part.split(OTHERWISE);
+    // At the recipe's own size, a note that says one amount two ways stays as written.
+    if (pieces.length > 1 && factor === 1) return part;
+    const fluid = fluidOunces(saidIn(plain(part)), system);
+    const said = pieces.map((one, index) => {
+      if (index % 2) return one;
+      const found = RESTATED.exec(plain(one));
+      if (!found || maybeCelsius(found[6])) return null;
+      const [, open, low, join, high, gap, of, close] = found;
+      // An "oz" read as fluid ounces is grown, and never called a weight.
+      const into = fluid.some(other => other.unit === of) ? 'written' : system;
+      if (factor === 1 && !converts(numberOf(low), of, into)) return one;
+      const same = scaled(low, join, high, gap, of, factor, into);
+      return same === null ? null : `${open}${same}${close}`;
+    });
+    return said.includes(null) ? part : said.join('');
   }).join('');
 }
+
+/** A note's added amounts, "large + 1 egg yolk", scaled as a line of their own. */
+export const noteAdditions = (notes: string, factor: number, system: System = 'written') =>
+  notes.split(/(\s*\+\s+|\bplus\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleLine(part, factor, system) : part).join('');
 
 // Beside ml, litres, cups or fluid ounces, "oz" is fluid ounces: "(240 ml / 8 oz)".
 const isOunce = (one: Said) => unitOf(one.unit)?.kind === 'weight' && unitOf(one.unit)!.size === OUNCE_G;
@@ -539,9 +571,13 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
   } else {
     const rest = line.slice(whole.length);
     if (HEAT_OR_TIME.test(rest) || !FOOD_WORD.test(rest)) return line;
-    const [first, last] = [low, high ?? low].map(words => scaleAmount(numberOf(words), '', factor));
-    amount = high ? `${first.text}${join}${last.text}` : last.text;
-    after = agreeName(rest, last.value);
+    // "1 egg + 1 egg yolk": what is added is counted on its own, below.
+    const [own, ...added] = rest.split(/(?=\s+(?:plus|\+)\s)/i);
+    const { words, noun } = countedName(own);
+    const egg = noun !== undefined && isEgg(words.slice(0, noun + 1).join(''));
+    const [first, last] = [low, high ?? low].map(number => scaleAmount(numberOf(number), '', factor, 'written', egg));
+    amount = high && !(egg && first.text === last.text) ? `${first.text}${join}${last.text}` : last.text;
+    after = `${agreeName(own, last.value)}${added.join('')}`;
   }
   // "plus 2 tbsp for dusting" is an amount of its own.
   const others = sizesIn(after, system).split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleOpening(part, factor, system, weights) : part);
@@ -617,14 +653,14 @@ const NOTE_RANGE = new RegExp(`^\\s*(?:range\\b[\\s:]*(?:of\\s+)?)?(${NUMBER})(?
  * note. That note's range, scaled, and whatever else the note says; null when the
  * note is no such range.
  */
-export function noteRange(notes: string, quantity: number, unit: string | null, factor: number, system: System = 'written'): { amount: string; rest: string | null } | null {
+export function noteRange(notes: string, quantity: number, unit: string | null, factor: number, system: System = 'written', egg = false): { amount: string; rest: string | null } | null {
   const found = NOTE_RANGE.exec(plain(notes));
   if (!found) return null;
   const [whole, low, join, high, gap, written = ''] = found;
   const same = written ? (measureOf(written) ?? PIECE.get(written.toLowerCase())) === (measureOf(unit ?? '') ?? PIECE.get((unit ?? '').toLowerCase())) : true;
   if (!same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
   if (factor === 1 && !converts(numberOf(low), written || unit, system)) return null;
-  const amount = scaled(low, join, high, gap || ' ', written || unit || '', factor, system);
+  const amount = scaled(low, join, high, gap || ' ', written || unit || '', factor, system, egg);
   const rest = plain(notes).slice(whole.length).replace(/^[\s,;]+/, '');
   return amount === null ? null : { amount: amount.trim(), rest: rest || null };
 }

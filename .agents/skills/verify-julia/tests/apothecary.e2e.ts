@@ -128,6 +128,9 @@ test('each step lists its own share of an ingredient', async ({ app, browser, sc
   await expect(portion(browser, 'mix', 'oil')).toContainText('2 tbsp');
   await expect(portion(browser, 'roll', 'oil')).toContainText('1 tbsp');
   await expect(screen.getByRole('region', 'Step 3')).toContainText('No ingredients');
+  // A step's list is compact: the name first and the amount at the far side, with no picture.
+  await expect(portion(browser, 'mix', 'oil')).toContainText(/oil.*2 tbsp$/i);
+  await expect(browser.locator('[data-testid="recipe-steps"] li img')).toHaveCount(0);
 });
 
 test('recipe prose renders its typography and characters once', async ({ app, browser, screen }) => {
