@@ -5,7 +5,9 @@
 //   installed packages and .next   of a worktree whose pull request is merged or closed, at once
 //   temp   `julia-*` and `jul<n>-review.*` folders in /tmp and the shared temp folder, after 3
 //                    days; after 1 day one holding the marker of `julia-tmp.ts`. Never a loose file
-//   Claude session folders of Julia's checkouts, after 1 day
+//   Claude session folders of Julia's checkouts, after 1 day, unless it is the current session, a
+//                    process names or uses it, or a Claude session in its checkout does not say
+//                    which folder is its
 //   scratch   all that is in the two standard `julia-scratch` folders, after 3 days, except
 //                    `removed-worktree-patches`. In any other scratch folder, only a marked folder
 //                    For the 3 days, both the newest file and the folder itself must be that old, so
@@ -25,7 +27,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { AGENT_IDLE, age, encodePath, isAgentTempName, isJuliaSession, isRebuildable, parseWorktrees, pullRefusal, within, type Pull, type Worktree } from './clean-server-plan.ts';
 import {
-  agentRoot, born, entries, git, githubProof, GIT_REASONS, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
+  agentRoot, born, edited, entries, git, githubMerged, githubProof, GIT_REASONS, holdings, lstat, mention, message, missing, names, ownRecord, parentProblem, processUse,
   QUARANTINE, removeAside, scratchRoots, survey, wayProblem, type Config, type Holdings, type Plan,
 } from './clean-server-run.ts';
 import { DISPOSABLE, TEST_OWNER } from './julia-tmp.ts';
@@ -236,25 +238,43 @@ function inCheckout(folder: string, project: string): boolean {
   return false;
 }
 
-/** A process working anywhere in the checkout a session folder is named after, or naming the session. */
-function sessionRunning(processes: Holdings, project: string, session: string): string | null {
-  const live = processes.processes.find(({ held, command, environment }) =>
-    command.includes(session) || environment.includes(session) ||
-    held.some(([why, open]) => why === 'its working folder is inside' && open !== undefined && inCheckout(open, project)));
-  return live ? `its session may be running (pid ${live.pid})` : null;
+const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const argument = (flag: string) => new RegExp(`(^|\\0)--${flag}[=\\0]${ID}(\\0|$)`);
+const [NEW_ID, RESUMED_ID] = [argument('session-id'), argument('resume')];
+
+/**
+ * Whether a Claude command line says which session folder is its own. `--resume` also takes a name,
+ * and a fork writes under a new id, not the one it resumed.
+ */
+const saysItsId = (command: string) => NEW_ID.test(command) || (RESUMED_ID.test(command) && !command.split('\0').includes('--fork-session'));
+
+/**
+ * A process naming the session, or a Claude session working in its checkout that does not say which
+ * folder is its own, by an id on its command line or a folder it holds open. Any other process in
+ * the checkout, such as a service, is no session.
+ */
+function sessionRunning(processes: Holdings, folder: string, project: string, session: string): string | null {
+  const named = processes.processes.find(({ command, environment }) => command.includes(session) || environment.includes(session));
+  if (named) return `a running process names its session (pid ${named.pid})`;
+  const inside = Buffer.from(folder).toString('latin1');
+  const unplaced = processes.processes.find(({ name, held, command }) =>
+    name === 'claude' &&
+    held.some(([why, open]) => why === 'its working folder is inside' && open !== undefined && inCheckout(open, project)) &&
+    !saysItsId(command) &&
+    !held.some(([why, open]) => why !== 'its environment names it' && open !== undefined && open !== inside && within(open, inside)));
+  return unplaced ? `a Claude session running in its checkout does not say which folder is its (pid ${unplaced.pid})` : null;
 }
 
 function listSessions(config: Config, extras: Extras, trees: Worktree[], result: Plan, processes: Holdings) {
   const main = trees[0] && encodePath(trees[0].path);
   // The main checkout by its whole name only: a longer one may be a folder beside it.
   const julia = (name: string) => name === main || (isJuliaSession(name, config.sessionPrefixes) && !/julia-scratch-mon-?\d/i.test(name));
-  const here = encodePath(config.repo);
   for (const project of candidates(config, config.sessions, result, julia)) {
     const folder = join(config.sessions, project);
     for (const session of candidates(config, folder, result, name => !name.startsWith(QUARANTINE))) {
       offer(config, result, processes, {
         path: join(folder, session), root: config.sessions, idle: TEMP_IDLE, what: 'session folder', why: 'session scratch, a day old and unused', agent: true,
-        refuse: now => session === extras.session || project === here ? 'it is the current session' : sessionRunning(now, project, session),
+        refuse: now => session === extras.session ? 'it is the current session' : sessionRunning(now, folder, project, session),
       });
     }
   }
@@ -420,10 +440,10 @@ function buildsKept(config: Config, tree: Worktree, pulls: Pull[], processes: Ho
   const open = pulls.find(pull => pull.state === 'OPEN' && (pull.headRefOid === tree.head || (tree.branch !== undefined && pull.headRefName === tree.branch)));
   if (open) return `PR #${open.number} is open`;
   const finished = tree.branch
-    ? pullRefusal(tree, pulls)
+    ? pullRefusal(tree, pulls, githubMerged(config))
     : pulls.some(pull => pull.state !== 'OPEN' && !pull.isCrossRepository && pull.headRefOid === tree.head) ? null : 'no merged or closed PR ends at its commit';
   if (finished) return finished;
-  if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return 'uncommitted changes';
+  if (edited(tree.path)) return 'uncommitted changes';
   return processUse(config, tree.path, true, processes);
 }
 
