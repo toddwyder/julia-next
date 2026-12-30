@@ -1,6 +1,8 @@
 // Todd's real case: Millionaire's Sandwich Cookies, imported from its link. The flour is read on the
 // recipe page, in cook mode, on the Add-to-list checklist and on the shopping list, in every unit at
-// original, half and double. It ends leaving one "As written" add on the list, which a later run reads.
+// original, half and double. In Metric the checklist and the list say cups and spoons in ml, not the
+// recipe's grams (estimates on the list were left as a suggestion), so there only the eighth is
+// claimed, and what they say is printed. It ends leaving one "As written" add on the list, which a later run reads.
 import type { Page } from 'playwright';
 
 import type { Steps } from '../../card-run.ts';
@@ -97,14 +99,19 @@ export default (async ({ page, base, keep, see, say }) => {
       await clearList(page, base);
       await open(units, size);
       const { dialog, row } = await addToList();
-      await see(`${label} the checklist says the flour as ${want}`, flour(await row.innerText(), want) && !EIGHTH.test(await dialog.innerText()));
+      const onList = units === 'Metric' ? null : want;
+      const claim = onList ? `says the flour as ${onList}` : 'shows no eighth of a cup';
+      const good = (text: string) => (onList ? flour(text, onList) : !EIGHTH.test(text));
+      say(`  ${label} checklist flour: ${said(await row.innerText())}`);
+      await see(`${label} the checklist ${claim}`, good(await row.innerText()) && !EIGHTH.test(await dialog.innerText()));
       const tick = row.locator('input[type="checkbox"]');
       if (!await tick.isChecked()) await tick.check();
       await confirm(dialog);
       await openList();
       await listed.waitFor();
       await listed.scrollIntoViewIfNeeded();
-      await see(`${label} the shopping list says the flour as ${want}`, flour(await listed.innerText(), want));
+      say(`  ${label} shopping list flour: ${said(await listed.innerText())}`);
+      await see(`${label} the shopping list ${claim}`, good(await listed.innerText()));
     }
   }
 

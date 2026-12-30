@@ -1,0 +1,197 @@
+{
+  "card": "JUL-506",
+  "run": "branch",
+  "site": "https://julia-next-q9j3s5q60-toddwyder-2186s-projects.vercel.app",
+  "commit": "8adb503af165d78b8ad9b8fc7027d0b34c427d43",
+  "at": "2026-12-30T07:20:43.704Z",
+  "steps": "d379b7594237121b845f90c2d1a4177869fcc88a20f8c41f617d601c792126cd",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "Metric, original: the recipe page says the flour as 266 g",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/01.png"
+    },
+    {
+      "line": "Metric, original: cook mode says the flour as 266 g, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/02.png"
+    },
+    {
+      "line": "Metric, original: the checklist says the flour as 266 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/03.png"
+    },
+    {
+      "line": "Metric, original: the shopping list says the flour as 266 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/04.png"
+    },
+    {
+      "line": "Metric, half: the recipe page says the flour as 133 g",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/05.png"
+    },
+    {
+      "line": "Metric, half: cook mode says the flour as 133 g, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/06.png"
+    },
+    {
+      "line": "Metric, half: the checklist says the flour as 133 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/07.png"
+    },
+    {
+      "line": "Metric, half: the shopping list says the flour as 133 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/08.png"
+    },
+    {
+      "line": "Metric, double: the recipe page says the flour as 532 g",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/09.png"
+    },
+    {
+      "line": "Metric, double: cook mode says the flour as 532 g, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/10.png"
+    },
+    {
+      "line": "Metric, double: the checklist says the flour as 532 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/11.png"
+    },
+    {
+      "line": "Metric, double: the shopping list says the flour as 532 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/12.png"
+    },
+    {
+      "line": "As written, original: the recipe page says the flour as 2 cups + 2 tablespoons",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/13.png"
+    },
+    {
+      "line": "As written, original: cook mode says the flour as 2 cups + 2 tablespoons, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/14.png"
+    },
+    {
+      "line": "As written, original: the checklist says the flour as 2 cups + 2 tablespoons",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/15.png"
+    },
+    {
+      "line": "As written, original: the shopping list says the flour as 2 cups + 2 tablespoons",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/16.png"
+    },
+    {
+      "line": "As written, half: the recipe page says the flour as 1 cup + 1 tablespoon",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/17.png"
+    },
+    {
+      "line": "As written, half: cook mode says the flour as 1 cup + 1 tablespoon, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/18.png"
+    },
+    {
+      "line": "As written, half: the checklist says the flour as 1 cup + 1 tablespoon",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/19.png"
+    },
+    {
+      "line": "As written, half: the shopping list says the flour as 1 cup + 1 tablespoon",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/20.png"
+    },
+    {
+      "line": "As written, double: the recipe page says the flour as 4¼ cups",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/21.png"
+    },
+    {
+      "line": "As written, double: cook mode says the flour as 4¼ cups, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/22.png"
+    },
+    {
+      "line": "As written, double: the checklist says the flour as 4¼ cups",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/23.png"
+    },
+    {
+      "line": "As written, double: the shopping list says the flour as 4¼ cups",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/24.png"
+    },
+    {
+      "line": "Imperial, original: the recipe page says the flour as 2 cups + 2 tablespoons",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/25.png"
+    },
+    {
+      "line": "Imperial, original: cook mode says the flour as 2 cups + 2 tablespoons, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/26.png"
+    },
+    {
+      "line": "Imperial, original: the checklist says the flour as 2 cups + 2 tablespoons",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/27.png"
+    },
+    {
+      "line": "Imperial, original: the shopping list says the flour as 2 cups + 2 tablespoons",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/28.png"
+    },
+    {
+      "line": "Imperial, half: the recipe page says the flour as 1 cup + 1 tablespoon",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/29.png"
+    },
+    {
+      "line": "Imperial, half: cook mode says the flour as 1 cup + 1 tablespoon, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/30.png"
+    },
+    {
+      "line": "Imperial, half: the checklist says the flour as 1 cup + 1 tablespoon",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/31.png"
+    },
+    {
+      "line": "Imperial, half: the shopping list says the flour as 1 cup + 1 tablespoon",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/32.png"
+    },
+    {
+      "line": "Imperial, double: the recipe page says the flour as 4¼ cups",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/33.png"
+    },
+    {
+      "line": "Imperial, double: cook mode says the flour as 4¼ cups, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/34.png"
+    },
+    {
+      "line": "Imperial, double: the checklist says the flour as 4¼ cups",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/35.png"
+    },
+    {
+      "line": "Imperial, double: the shopping list says the flour as 4¼ cups",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/branch-2026-12-30T07-19-04-022Z/36.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-q9j3s5q60-toddwyder-2186s-projects.vercel.app/shopping",
+    "https://julia-next-q9j3s5q60-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-q9j3s5q60-toddwyder-2186s-projects.vercel.app/recipes/5d9b5411-794f-4ca2-b949-8a518286fc7a"
+  ]
+}
