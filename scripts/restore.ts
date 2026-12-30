@@ -3,6 +3,7 @@
 //   pnpm -s restore <file> --project <id>                         into a project you name
 //   pnpm -s restore <file> --project <id> --emulator host:port    into a local Firestore emulator
 //   pnpm -s restore <file> --project julia-home-261225 --really-household
+//   pnpm -s restore <file> --test-site    into the test site's project, never the household's
 //
 // The whole file is checked before anything is written: its SHA-256, its schema version, and every
 // document's path and values against Firestore's limits. Up to 500 documents (and 9 MB) are then
@@ -17,18 +18,23 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 import { checkDocuments, countByCollection, parseBackup, retarget } from './backup-format.ts';
+import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { commits, connect, HOUSEHOLD_PROJECT, localEmulator, projectId, writeDocuments } from './backup-firestore.ts';
 
-const USAGE = 'usage: pnpm -s restore <file> --project <id> [--emulator host:port] [--really-household] [--i-know-it-may-be-partial]';
+const USAGE = 'usage: pnpm -s restore <file> --project <id> [--emulator host:port] [--really-household] [--test-site] [--i-know-it-may-be-partial]';
 
 function prepare(args: string[]) {
   const { values, positionals } = parseArgs({
     args: args.filter(arg => arg !== '--'),
-    options: { project: { type: 'string' }, emulator: { type: 'string' }, 'really-household': { type: 'boolean' }, 'i-know-it-may-be-partial': { type: 'boolean' } },
+    options: { project: { type: 'string' }, emulator: { type: 'string' }, 'really-household': { type: 'boolean' }, 'test-site': { type: 'boolean' }, 'i-know-it-may-be-partial': { type: 'boolean' } },
     allowPositionals: true,
   });
   if (positionals.length !== 1) throw new Error('Name one backup file');
-  const project = projectId(values.project);
+  const testSite = values['test-site'];
+  const project = projectId(values.project ?? (testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : undefined));
+  if (testSite && (project !== TEST_SITE_FIREBASE_CONFIG.projectId || values['really-household'])) {
+    throw new Error(`--test-site writes only into ${TEST_SITE_FIREBASE_CONFIG.projectId}: a write to ${HOUSEHOLD_PROJECT} or any other project is refused`);
+  }
   if (project === HOUSEHOLD_PROJECT && !values['really-household']) {
     throw new Error(`${project} is the household's own library. To write into it, add --really-household`);
   }

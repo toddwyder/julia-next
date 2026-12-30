@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 
-import { readReturn, SIGN_IN, SIGN_IN_FILE, signInFile } from '../../../lib/keep-sign-in';
+import { keepSignInOff, leaveSignInCode, readReturn, SIGN_IN_FILE, signInFile } from '../../../lib/keep-sign-in';
 import { isKeepStatus, type KeepStatus } from '../../../lib/shopping/keep';
+import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project';
 import { errorCode } from '../../../lib/report-recipe-event';
 import { useHousehold } from '../../recipes/household-gate';
 import { useRecipeSource } from '../../recipes/recipe-provider';
@@ -16,8 +17,9 @@ const NONCE_KEY = 'julia.keep-sign-in.v1';
 const SLOW = 2 * 60_000;
 
 export default function VoiceAddingPage() {
-  // A preview has no household, and no sync to sign in.
-  const household = useHousehold() as ReturnType<typeof useHousehold> | null;
+  // A preview has no household, and no sync to sign in. Nor does the test site.
+  const signedIn = useHousehold() as ReturnType<typeof useHousehold> | null;
+  const household = keepSignInOff(FIREBASE_WEB_CONFIG?.projectId) ? null : signedIn;
   const [status, setStatus] = useState<KeepStatus | null>(null);
   const [sentAt, setSentAt] = useState('');
   const [problem, setProblem] = useState('');
@@ -44,7 +46,7 @@ export default function VoiceAddingPage() {
     window.localStorage.removeItem(NONCE_KEY);
     const now = new Date().toISOString();
     setSentAt(now);
-    setDoc(doc(household.db, SIGN_IN), { code: back.code, email: household.user.email, sentAt: now })
+    leaveSignInCode(household.db, { code: back.code, email: household.user.email!, sentAt: now }, (db, path, request) => setDoc(doc(db, path), request))
       .catch(thrown => {
         failed(thrown);
         setProblem('Julia could not save the sign-in. Download the file and try again.');

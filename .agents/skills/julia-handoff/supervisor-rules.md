@@ -43,7 +43,9 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 
 ## Builders
 
-- Before starting each one, run `free -h`: start only with more than 2 GB available. At most 3 builders, 2 of them running test suites.
+- A card Todd approved goes to Linear's "Ready" column, in build order; one that waits for another card gets a "blocked by" relation, and a parked one does not sit there.
+- `scripts/free-slot-plan.ts` holds the limits on builders, suites and free memory.
+- At the end of your turn a check may hold you once and name the work for a free slot (`scripts/free-slot.ts`). Start it, or save why with `pnpm free-slot --reason`.
 
 ## Talking to Todd
 

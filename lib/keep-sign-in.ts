@@ -6,9 +6,22 @@
 // never sent to a server. The page saves it for the household (firestore.rules lets nobody read
 // it), and scripts/keep-sync.ts turns it into the Google master token and keeps that on the server.
 
+import { TEST_SITE_FIREBASE_CONFIG } from './site.ts';
+
 /** Where the page leaves the code for the sync. */
 export const SIGN_IN = 'keepSignIn/pending';
 export type SignInRequest = { code: string; email: string; sentAt: string };
+
+/** The sync runs for the real Julia alone, so on the test site a code would only be left lying. */
+export const keepSignInOff = (projectId: string | undefined) => projectId === TEST_SITE_FIREBASE_CONFIG.projectId;
+
+/** Leaves the code for the sync, or refuses to. `write` is Firestore's `setDoc`. */
+export async function leaveSignInCode<Db extends { app: { options: { projectId?: string } } }>(
+  db: Db, request: SignInRequest, write: (db: Db, path: string, request: SignInRequest) => Promise<void>,
+): Promise<void> {
+  if (keepSignInOff(db.app.options.projectId)) throw new Error('Voice adding stays on the real Julia: no sign-in code is saved on the test site.');
+  await write(db, SIGN_IN, request);
+}
 
 /** A code older than this is past use. */
 export const CODE_LASTS = 30 * 60_000;

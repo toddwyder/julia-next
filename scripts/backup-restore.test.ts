@@ -346,3 +346,13 @@ test('a backup made before there was a shopping list still restores, and leaves 
   assert.equal(run.status, 0, run.stderr);
   assert.equal((await readDatabase(database)).length, 4);
 });
+
+test('--test-site never writes into the household project, whatever else is asked', () => {
+  const file = join(folder, 'copy.json');
+  writeFileSync(file, backupText(buildBackup('julia-home-261225', AT, [members])));
+  for (const more of [['--project', 'julia-home-261225'], ['--project', 'julia-home-261225', '--really-household'], ['--really-household'], ['--project', project]]) {
+    const run = command('restore.ts', [file, '--test-site', ...more, '--emulator', host]);
+    assert.equal(run.status, 1, `${more}: ${run.stdout}`);
+    assert.match(run.stderr, /--test-site writes only into julia-test-261230: a write to julia-home-261225 or any other project is refused/);
+  }
+});
