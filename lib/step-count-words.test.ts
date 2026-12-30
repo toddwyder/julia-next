@@ -80,7 +80,7 @@ test('a read recipe at another size agrees its rows and keeps what has no number
   const { ingredients, steps } = scaledReading(reading, 2, 'metric', text);
   assert.deepEqual([ingredients[0].name, ingredients[1].notes, ingredients[3].amount], ['eggs', 'to taste', '2 cloves']);
   assert.equal(steps.get('written-0')![1].amount, '');
-  assert.equal(ingredients[4].name, 'For the glaze:');
+  assert.deepEqual([ingredients[4].name, ingredients[4].heading], ['For the glaze:', true]);
   const written = scaledReading(reading, 1);
   assert.equal(written.steps.get('written-0')![0].amount, '1');
   assert.equal(written.ingredients[2].notes, 'plus 2 tablespoons for dusting');

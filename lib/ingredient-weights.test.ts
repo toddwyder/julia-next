@@ -201,5 +201,5 @@ test('words that do not change what is in the cup keep the estimate', () => {
 
 test('a written recipe\'s shopping list is not given estimates either', () => {
   const recipe = { id: 'r', title: 'r', content: { kind: 'written' as const, ingredients: '1 cup flour' } };
-  assert.equal(JSON.stringify(itemsFromRecipe(recipe, 2, 'metric')).includes('about'), false);
+  assert.deepEqual(itemsFromRecipe(recipe, 2, 'metric').map(item => item.name), ['473 ml flour']);
 });

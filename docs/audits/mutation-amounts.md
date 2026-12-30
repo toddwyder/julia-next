@@ -7,7 +7,15 @@ Each line is one change Stryker made that no test noticed, with the reason it st
 Both counts are on the same seven files (as of commit bb77491e), 1,349 changes, including changes no test reaches.
 
 - Before: 424 missed.
-- After: 173 missed.
+- After: 172 missed. The last run found 173; an assert added after it (a row with no notes) catches one more, checked by
+  applying the change by hand.
+
+## Not proven
+
+- The last full run was taken before `lib/step-amounts.test.mjs` and `lib/recipe-reading/pluralize.test.mjs` were
+  renamed to `.ts` and typed.
+- "Before" already includes the `lib/scale.test.ts` tests added in #872.
+- The reasons below are grouped; they were not each checked by hand.
 
 Run again from the repository root:
 `AREA=amounts pnpm mutation-audit --mutate lib/units.ts,lib/word-amount.ts,lib/step-count-words.ts,lib/scaled-recipe.ts,lib/step-amounts.js,lib/ingredient-weights.ts,lib/recipe-reading/pluralize.js`.
@@ -297,10 +305,9 @@ It takes about half an hour. `docs/audits/mutation-scale.md` covers `lib/scale.t
 
 - 72:28 `/\n|(?<=[.!?;])\s+/` to `/\n|(?<=[.!?;])\s/`
 
-## `lib/word-amount.ts` (3)
+## `lib/word-amount.ts` (2)
 
-### The words are already lower case, and missing notes match nothing either way.
+### The words are already lower case, and the stand-in for missing notes matches no amount, as an empty note does.
 
 - 8:54 `'i'` to `""`
-- 12:27 `notes?.trim` to `notes.trim`
 - 12:44 `''` to `"Stryker was here!"`

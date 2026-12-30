@@ -183,7 +183,7 @@ test('a linked recipe with no metric figure of its own is estimated only where a
   assert.deepEqual(amounts(4, 'metric', true), ['about 250 g', 'about 9 g', '473 ml', '946 ml']);
   assert.deepEqual(amounts(2, 'metric', false), ['237 ml', '5 ml', '237 ml', '473 ml']);
   assert.deepEqual(amounts(2, 'imperial', true), ['1 cup', '1 tsp', '1 cup', '1 pint']);
-  assert.equal(amounts(4, 'imperial', true).join().includes('about'), false);
+  assert.deepEqual(amounts(4, 'imperial', true), ['2 cups', '2 tsp', '2 cups', '2 pints']);
   for (const unit of ['cups', 'tablespoon', 'tablespoons', 'tbsp', 'teaspoon', 'teaspoons']) {
     const flour = { ...content, ingredients: [{ id: 'f', name: 'flour', amount: { us: { value: 2, unit } } }] };
     assert.match(scaledLinked(flour, 1, 'metric', true).ingredients[0].amount!, /^about/, unit);

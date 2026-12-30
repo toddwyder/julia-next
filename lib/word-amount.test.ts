@@ -18,6 +18,8 @@ test('a word amount in a reading’s notes is said where a cook says it', () => 
 
 test('other notes are left where they are', () => {
   for (const notes of ['to taste', 'softened', 'for rolling', 'a 14 oz can', 'somewhat ripe', 'plus a little for rolling']) assert.equal(wordAmount('flour', notes), null, notes);
+  // Most rows of a reading have no notes at all.
+  for (const notes of [null, undefined]) assert.equal(wordAmount('flour', notes), null, String(notes));
 });
 
 test('a couple of takes the plural, and stray spaces or a later "to" change nothing', () => {
