@@ -1,0 +1,92 @@
+// The test household's signed-in browser, for `pnpm smoke` and a card's run on the live site.
+// Google blocks automated browsers, so the password account is signed in by writing what the
+// Firebase SDK keeps in the browser. `testSession` does the same on another project, for the test
+// site (JUL-511). A failure here says nothing Firebase sent: it can repeat the password.
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from 'playwright';
+
+import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
+import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { TEST_EMAIL } from '../lib/test-household.ts';
+import { Refusal, signedIn } from './safe-error.ts';
+
+export const AUTH = EMULATED ? `http://${EMULATOR.authHost}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
+
+export type Session = { idToken: string; refreshToken: string; localId: string };
+
+/** The calls, the kept password and the sign-in of the test account on that project. */
+export function testSession(config: { apiKey: string; projectId: string }) {
+  async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}) {
+    const response = await fetch(url, {
+      // Nothing sent here, a password or a token, follows a redirect.
+      method, redirect: 'error', signal: AbortSignal.timeout(30_000),
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}`, ...(EMULATED ? {} : { 'x-goog-user-project': config.projectId }) } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, answer: await response.json().catch(() => ({})) as any };
+  }
+
+  /** The kept password. Only `pnpm smoke --setup` may make one, when none is kept. */
+  async function password(make: boolean): Promise<string> {
+    const folder = join(homedir(), '.local/state/julia-secrets');
+    // An emulator run never reads or replaces the live one.
+    const file = join(folder, EMULATED ? 'test-household-emulator' : config.projectId === TEST_SITE_FIREBASE_CONFIG.projectId ? `test-household-${config.projectId}` : 'test-household');
+    const kept = await readFile(file, 'utf8').then(text => text.trim(), error => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: pnpm smoke --setup`);
+    const secret = kept || randomBytes(24).toString('base64url');
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await chmod(folder, 0o700);
+    // Kept before the account is given it, so the account never has a password nobody holds.
+    if (!kept) await writeFile(file, `${secret}\n`, { mode: 0o600 });
+    await chmod(file, 0o600);
+    return secret;
+  }
+
+  async function signIn(secret: string): Promise<Session> {
+    const { status, answer } = await call(`${AUTH}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true } });
+    return signedIn<Session>(status, answer);
+  }
+
+  /**
+   * Signs the page in at `base`, which must serve /api/health without redirecting. Playwright's debug
+   * logging prints every value sent to the browser, so the caller's DEBUG settings are dropped.
+   */
+  async function signInPage(page: Page, base: string, session: Session): Promise<string> {
+    for (const name of ['DEBUG', 'DEBUG_FILE', 'PWDEBUG']) delete process.env[name];
+    const response = await page.goto(`${base}/api/health`);
+    // The session is written only on the address that was checked, never where it redirects to.
+    if (response?.request().redirectedFrom()) throw new Refusal('/api/health redirected, so nobody was signed in');
+    const health = await response!.text();
+    const entry = {
+      fbase_key: `firebase:authUser:${config.apiKey}:[DEFAULT]`,
+      value: {
+        uid: session.localId, email: TEST_EMAIL, emailVerified: true, isAnonymous: false, apiKey: config.apiKey, appName: '[DEFAULT]',
+        providerData: [{ providerId: 'password', uid: TEST_EMAIL, email: TEST_EMAIL }],
+        stsTokenManager: { refreshToken: session.refreshToken, accessToken: session.idToken, expirationTime: Date.now() + 3_500_000 },
+      },
+    };
+    await page.evaluate(({ entry, origin }) => new Promise<void>((done, fail) => {
+      if (location.origin !== origin) return fail(new Error(`the page is on ${location.origin}`));
+      const request = indexedDB.open('firebaseLocalStorageDb', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('firebaseLocalStorage', { keyPath: 'fbase_key' });
+      request.onerror = () => fail(request.error);
+      request.onsuccess = () => {
+        const write = request.result.transaction('firebaseLocalStorage', 'readwrite');
+        write.objectStore('firebaseLocalStorage').put(entry);
+        write.oncomplete = () => { request.result.close(); done(); };
+        write.onerror = () => fail(write.error);
+      };
+    }), { entry, origin: base });
+    return health;
+  }
+
+  return { call, password, signIn, signInPage };
+}
+
+export const { call, password, signIn, signInPage } = testSession(FIREBASE_WEB_CONFIG!);

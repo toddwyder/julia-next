@@ -39,6 +39,12 @@ test('a refused sign-in says its status and nothing Firebase sent', () => {
   assert.deepEqual(signedIn(200, { idToken: 'x' }), { idToken: 'x' });
 });
 
+test('the test account signs in through the status-only refusal', () => {
+  const source = readFileSync(join(import.meta.dirname, 'test-session.ts'), 'utf8');
+  assert.match(source, /return signedIn<Session>\(status, answer\);/);
+  assert.doesNotMatch(source, /answer\.error/);
+});
+
 test('the scripts that hold keys print a failure only through safeMessage', () => {
   for (const name of ['setup-test-vercel.ts', 'provision-test-site.ts', 'publish-test-site.ts', 'smoke.ts']) {
     const source = readFileSync(join(import.meta.dirname, name), 'utf8');

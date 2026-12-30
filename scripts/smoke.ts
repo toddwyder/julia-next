@@ -15,8 +15,7 @@
 //
 // Against emulators, set the variables the app was started with (NEXT_PUBLIC_FIREBASE_EMULATOR=1
 // among them) and JULIA_VERIFY_URL to the local app. Their password is kept in a file of its own.
-import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,49 +24,20 @@ import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
 import { firestoreFields, SEED_RECIPES, SEED_STAPLES } from './smoke-seed.ts';
-import { googleRefusal, Refusal, safeMessage, signedIn } from './safe-error.ts';
+import { googleRefusal, Refusal, safeMessage } from './safe-error.ts';
+import { AUTH, testSession, type Session } from './test-session.ts';
 
 const LIVE = 'https://julia-next-hazel.vercel.app';
 const TEST_SITE = process.argv.includes('--test-site');
 const CONFIG = TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!;
 const PROJECT = CONFIG.projectId;
-const API_KEY = CONFIG.apiKey;
-const AUTH = EMULATED ? `http://${EMULATOR.authHost}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
+const { call, password, signIn, signInPage } = testSession(CONFIG);
 const FIRESTORE = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
 const DOCUMENTS = `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 const isLocal = (address: string) => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(address).hostname);
 
 const base = new URL(process.env.JULIA_VERIFY_URL || LIVE).origin;
-
-async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}) {
-  const response = await fetch(url, {
-    // Nothing sent here, a password or a token, follows a redirect.
-    method, redirect: 'error', signal: AbortSignal.timeout(30_000),
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}`, ...(EMULATED ? {} : { 'x-goog-user-project': PROJECT }) } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return { status: response.status, answer: await response.json().catch(() => ({})) as any };
-}
-
-/** The kept password. Only --setup may make one, when none is kept. */
-async function password(make: boolean): Promise<string> {
-  const folder = join(homedir(), '.local/state/julia-secrets');
-  // An emulator run never reads or replaces the live one.
-  const file = join(folder, EMULATED ? 'test-household-emulator' : TEST_SITE ? `test-household-${PROJECT}` : 'test-household');
-  const kept = await readFile(file, 'utf8').then(text => text.trim(), error => {
-    if (error.code === 'ENOENT') return '';
-    throw error;
-  });
-  if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: pnpm smoke --setup`);
-  const secret = kept || randomBytes(24).toString('base64url');
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  await chmod(folder, 0o700);
-  // Kept before the account is given it, so the account never has a password nobody holds.
-  if (!kept) await writeFile(file, `${secret}\n`, { mode: 0o600 });
-  await chmod(file, 0o600);
-  return secret;
-}
 
 /** What --setup writes and no run deletes. */
 const SEED: Record<string, { id: string }[]> = { testRecipes: SEED_RECIPES, testStaples: SEED_STAPLES };
@@ -98,13 +68,6 @@ async function setup(secret: string) {
     for (const document of documents) await admin(`${DOCUMENTS}/${collection}/${document.id}`, 'PATCH', { fields: firestoreFields(document) });
     console.log(`seeded ${collection}: ${documents.length} written`);
   }
-}
-
-type Session = { idToken: string; refreshToken: string; localId: string };
-
-async function signIn(secret: string): Promise<Session> {
-  const { status, answer } = await call(`${AUTH}/v1/accounts:signInWithPassword?key=${API_KEY}`, { method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true } });
-  return signedIn<Session>(status, answer);
 }
 
 /** Deletes the test household's data, signed in as it, so firestore.rules hold this to it too. */
@@ -153,38 +116,16 @@ async function apart({ idToken: token }: Session) {
 async function look(session: Session) {
   const shots = join(homedir(), '.local/state/julia-proof/smoke', new Date().toISOString().replace(/[:.]/g, '-'));
   await mkdir(shots, { recursive: true, mode: 0o700 });
-  const entry = {
-    fbase_key: `firebase:authUser:${API_KEY}:[DEFAULT]`,
-    value: {
-      uid: session.localId, email: TEST_EMAIL, emailVerified: true, isAnonymous: false, apiKey: API_KEY, appName: '[DEFAULT]',
-      providerData: [{ providerId: 'password', uid: TEST_EMAIL, email: TEST_EMAIL }],
-      stsTokenManager: { refreshToken: session.refreshToken, accessToken: session.idToken, expirationTime: Date.now() + 3_500_000 },
-    },
-  };
-  // Playwright's debug logging prints every value sent to the browser, the session among them.
+  // Before Playwright is loaded, which reads these once.
   for (const name of ['DEBUG', 'DEBUG_FILE', 'PWDEBUG']) delete process.env[name];
   const { chromium } = await import('playwright');
   // The browser loads whatever the address serves, so it is handed nothing from this shell.
   const browser = await chromium.launch({ env: { PATH: process.env.PATH!, HOME: process.env.HOME! } });
   try {
     const page = await browser.newPage({ viewport: { width: 420, height: 800 } });
-    const response = await page.goto(`${base}/api/health`);
-    // The session is written only on the address that was checked, never where it redirects to.
-    if (response?.request().redirectedFrom()) throw new Refusal('/api/health redirected, so nobody was signed in');
-    console.log(`${page.url()} -> ${await response!.text()}`);
+    const health = await signInPage(page, base, session);
+    console.log(`${page.url()} -> ${health}`);
     await page.screenshot({ path: join(shots, 'health.png') });
-    await page.evaluate(({ entry, origin }) => new Promise<void>((done, fail) => {
-      if (location.origin !== origin) return fail(new Error(`the page is on ${location.origin}`));
-      const request = indexedDB.open('firebaseLocalStorageDb', 1);
-      request.onupgradeneeded = () => request.result.createObjectStore('firebaseLocalStorage', { keyPath: 'fbase_key' });
-      request.onerror = () => fail(request.error);
-      request.onsuccess = () => {
-        const write = request.result.transaction('firebaseLocalStorage', 'readwrite');
-        write.objectStore('firebaseLocalStorage').put(entry);
-        write.oncomplete = () => { request.result.close(); done(); };
-        write.onerror = () => fail(write.error);
-      };
-    }), { entry, origin: base });
     await page.goto(`${base}/shopping`);
     await page.getByText(`Signed in as ${TEST_EMAIL}`).waitFor({ timeout: 90_000 });
     await page.getByText('Nothing on the list yet.').waitFor();
