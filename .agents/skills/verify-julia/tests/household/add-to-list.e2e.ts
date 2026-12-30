@@ -92,6 +92,58 @@ test('a recipe goes on the list through a checklist: its servings, staples untic
   await expect(screen.getByRole('checkbox', { name: /milk/ })).not.toBeChecked();
 });
 
+/**
+ * Taps the checklist's Add button and, in the same instant, leaves. A blank page takes over at
+ * once, as closing the tab does; a page from the server would give this one time to finish.
+ */
+const addAndLeave = browser => browser.evaluate(() => {
+  [...document.querySelectorAll('dialog[open] button')].find(button => /^Add \d/.test(button.textContent ?? ''))!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  location.assign('about:blank');
+});
+
+test('a cook who leaves the page the moment they tap Add finds every ticked item on the list', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  await seed();
+  await app.open('/recipes/soup');
+  await screen.getByRole('button', { name: 'Add to shopping list' }).click();
+  await expect(screen.getByRole('button', { name: 'Add 4 items' })).toBeEnabled();
+  await addAndLeave(browser);
+  await expect.poll(() => browser.evaluate(() => location.href)).toBe('about:blank');
+  await app.open('/shopping');
+  await expect.poll(stored).toEqual(['butter: 1 cup (Soup)', 'carrots: 2 (Soup)', 'milk: 1 cup (Soup)', 'salt: 1 teaspoon (Soup)']);
+  await expect(browser.locator('main label:has-text("carrots")')).toBeVisible();
+});
+
+test('with no signal an add is kept without a problem, even if the cook leaves at once, and arrives with the signal', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  await seed();
+  const openChecklist = async (id: string, count: number) => {
+    await app.open(`/recipes/${id}`);
+    await screen.getByRole('button', { name: 'Add to shopping list' }).click();
+    await expect(screen.getByRole('button', { name: `Add ${count} items` })).toBeEnabled();
+  };
+  // Visited first, so the phone has both pages' data and code once the signal goes.
+  await openChecklist('cake', 2);
+  await browser.setNetwork('offline');
+  await screen.getByRole('button', { name: 'Add 2 items' }).click();
+  await expect(screen.getByRole('status').filter({ hasText: 'added.' })).toContainText('2 items added.');
+  await expect(checklist(browser)).toHaveCount(0);
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not' })).toHaveCount(0);
+  expect(await stored()).toEqual([]);
+  await browser.setNetwork('online');
+  await expect.poll(stored).toEqual(['butter: 4 oz (Cake)', 'milk: 8 tablespoons (Cake)']);
+
+  await openChecklist('soup', 4);
+  await browser.setNetwork('offline');
+  await addAndLeave(browser);
+  await expect.poll(() => browser.evaluate(() => location.href)).toBe('about:blank');
+  await browser.setNetwork('online');
+  await app.open('/shopping');
+  await expect.poll(async () => (await stored()).filter(item => item.endsWith('(Soup)')).length).toBe(4);
+});
+
 test('a refused add is said on the screen and reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await browser.setViewport(PHONE);
   await signIn(browser, TODD);
@@ -104,10 +156,16 @@ test('a refused add is said on the screen and reported', { tags: ['household'] }
     await screen.getByRole('button', { name: 'Add 2 items' }).click();
     await expect(screen.getByRole('alert').filter({ hasText: 'Julia could not add those to the list.' })).toBeVisible();
     await expect.poll(() => events.filter(event => event.action === 'shopping-add').map(event => event.code)).toContain('permission-denied');
+    // The checklist is back to try again, and nothing claims they were added.
+    await expect(screen.getByRole('button', { name: 'Add 2 items' })).toBeEnabled();
+    await expect(screen.getByRole('status').filter({ hasText: 'added.' })).toHaveCount(0);
     await app.screenshot('add-refused');
   } finally {
     await publishRules(RULES);
   }
+  await screen.getByRole('button', { name: 'Add 2 items' }).click();
+  await expect(screen.getByRole('status').filter({ hasText: 'added.' })).toContainText('2 items added.');
+  await expect.poll(stored).toEqual(['butter: 4 oz (Cake)', 'milk: 8 tablespoons (Cake)']);
 });
 
 const staples = async (): Promise<string[]> => {

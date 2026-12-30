@@ -71,6 +71,8 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const [added, setAdded] = useState<number | null>(null);
   const [refused, setRefused] = useState(false);
+  // The checklist last confirmed, so a refusal can bring it back; opening another makes it stale.
+  const attempt = useRef(0);
   const [unsaved, setUnsaved] = useState(false);
   const held = useWhatIsHeld(source, offered !== null);
 
@@ -87,12 +89,15 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
     setShown(new Set());
     setAdded(null);
     setRefused(false);
+    attempt.current += 1;
     setUnsaved(false);
     // A millisecond apart, so the list keeps the recipe's order.
     setOffered(itemsFromRecipe(recipe, factor, system).map((item, index) => ({ ...item, id: newId(), done: false, createdAt: new Date(now + index).toISOString() })));
   }
 
-  const onList = new Map(combine(held.items.filter(item => !item.done)).map(line => [line.key, line]));
+  // Without the offered ones: a retry finds some of its own there already.
+  const offeredIds = new Set(offered?.map(item => item.id));
+  const onList = new Map(combine(held.items.filter(item => !item.done && !offeredIds.has(item.id))).map(line => [line.key, line]));
   const lines = combine(offered ?? []).map(line => {
     const staple = line.items.some(item => isStaple(item, held.staples));
     return { ...line, staple, checked: staple === toggled.has(line.key), already: onList.get(line.key) };
@@ -112,28 +117,39 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
     for (const write of writes) write.catch(() => setUnsaved(true));
   }
 
+  /** A refusal brings the checklist back as it was, and a retry writes the same ids again. */
   function add() {
-    if (!source) return;
+    if (!source || !offered) return;
+    const checklist = offered;
+    const mine = ++attempt.current;
+    setRefused(false);
     for (const item of chosen.flatMap(line => line.items)) {
       // Not waited for: with no signal a write settles much later.
       // unreported: the shopping source reports a refused write
-      source.add(item).catch(() => setRefused(true));
+      source.add(item).catch(() => {
+        if (attempt.current !== mine) return;
+        setAdded(null);
+        setRefused(true);
+        setOffered(checklist);
+      });
     }
     setAdded(chosen.length);
     setOffered(null);
   }
 
+  const problem = refused ? <p className={styles.problem} role="alert">Julia could not add those to the list.</p> : null;
+
   return (
     <div className={recipeStyles.addToList}>
       <button type="button" className={recipeStyles.startCooking} disabled={!source} onClick={open}>Add to shopping list</button>
-      {refused ? <p className={styles.problem} role="alert">Julia could not add those to the list.</p>
-        : added !== null ? <p role="status">{added === 1 ? '1 item' : `${added} items`} added. <Link href="/shopping">See the shopping list</Link></p> : null}
+      {!offered && problem ? problem : added !== null ? <p role="status">{added === 1 ? '1 item' : `${added} items`} added. <Link href="/shopping">See the shopping list</Link></p> : null}
       <dialog ref={dialog} className={`${styles.dialog} ${styles.checklist}`} aria-labelledby="add-title" onClose={() => setOffered(null)}>
         <h2 id="add-title">Add to shopping list</h2>
         <p>Untick what you already have. Tap a line to see its recipes.</p>
         {held.listFailed ? <p className={styles.problem} role="alert">Julia could not read the shopping list, so nothing here is checked against it.</p> : null}
         {held.staplesFailed ? <p className={styles.problem} role="alert">Julia could not read your pantry staples, so none are unticked.</p> : null}
         {unsaved ? <p className={styles.problem} role="alert">Julia could not save that pantry change.</p> : null}
+        {offered ? problem : null}
         {!held.ready ? <p role="status">Checking your list and staples...</p> : null}
         <ul aria-label="What will be added">
           {lines.map(line => (

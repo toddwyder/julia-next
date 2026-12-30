@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { discardUnsent, forgetChanges, latestChanges, leftovers, noteChange, refusedChanges, tickRefused, tracked, type Op } from './unsent.ts';
+import { discardUnsent, forgetChanges, latestChanges, leftovers, noteChange, refusedChanges, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
 
 function store() {
   const held = new Map<string, string>();
@@ -65,4 +65,16 @@ test('a refused tick is a failure only while it is the last word on an item that
   // Undone while the household was being asked: the item is there because of the Undo.
   await tickRefused(refusal, ticked, async () => { changing('milk'); return true; });
   await tickRefused(refusal, ticked, async () => true);
+});
+
+test('an added item this device never stored is written again, and no other', async () => {
+  const kept = store();
+  const item = (id: string) => ({ id, name: id, aisle: 'misc' as const, done: false, createdAt: '2026-12-30T00:00:00.000Z' });
+  for (const id of ['stored', 'lost']) noteChange(kept, 'todd', id, 'add', 'before', item(id));
+  noteChange(kept, 'todd', 'ticked', 'tick', 'before');
+  const written: string[] = [];
+  await writeLost(leftovers(kept, 'todd', 'now'), async id => {
+    if (id !== 'stored') throw new Error('not on this device');
+  }, lost => written.push(lost.id));
+  assert.deepEqual(written, ['lost']);
 });
