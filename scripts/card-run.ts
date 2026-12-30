@@ -44,10 +44,13 @@ export type Steps = (run: CardRun) => Promise<void>;
 
 const alerts = async (page: Page) => (await page.getByRole('alert').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
 
+// Signed in, the household's live connection never lets the network go idle.
+const settle = (page: Page) => page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
 export async function pasteAndRead(page: Page, base: string, linkOrText: string): Promise<void> {
   await page.goto(`${base}/recipes/import`);
   // The box is emptied once the page has loaded, so a link typed before that is lost.
-  await page.waitForLoadState('networkidle');
+  await settle(page);
   await page.getByLabel('Paste a link, or the recipe’s text').fill(linkOrText);
   await page.getByRole('button', { name: 'Read recipe' }).click();
 }
@@ -55,6 +58,10 @@ export async function pasteAndRead(page: Page, base: string, linkOrText: string)
 /** Waits for the review screen; throws what Julia said instead. */
 export async function awaitReview(page: Page): Promise<void> {
   const reading = page.getByRole('heading', { name: 'How Julia read it' });
+  // A recipe kept by an earlier run is read again, so that every run exercises the reading as it is now.
+  const again = page.getByRole('button', { name: 'Read the link again anyway' });
+  await reading.or(again).or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
+  if (await again.isVisible()) await again.click();
   await reading.or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
   if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
 }
@@ -65,7 +72,7 @@ export async function keepReviewed(page: Page): Promise<void> {
     .catch(async () => { throw new Error(`Keep did not open the recipe: ${await alerts(page)}`); });
   await page.reload();
   await page.getByTestId('recipe-title').waitFor();
-  await page.waitForLoadState('networkidle');
+  await settle(page);
 }
 
 export const afterFile = (card: string) => join(homedir(), '.local/state/julia-proof', card, 'after.json');
