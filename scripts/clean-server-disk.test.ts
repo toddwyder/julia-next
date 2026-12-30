@@ -46,7 +46,7 @@ function fixture(t: TestContext) {
   git(main, 'remote', 'add', 'origin', origin);
   write(join(main, '.gitignore'), 'node_modules/\n.next/\nbuild/\n*.log\nnext-env.d.ts\n*.tsbuildinfo\n.emulators-*\n.e2e*\nformal/.tools/\nformal/recipes/Recipes_TTrace_*\nformal/recipes/states/\n');
   // Tracked, so git lists what is ignored beneath each folder and not the folder itself.
-  for (const folder of ['.agents/skills/verify-julia', 'other']) write(join(main, folder, 'tracked'));
+  for (const folder of ['.agents/skills/verify-julia', 'formal/recipes', 'other']) write(join(main, folder, 'tracked'));
   git(main, 'add', '-A');
   git(main, 'commit', '-q', '-m', 'first');
   git(main, 'push', '-q', 'origin', 'main');
@@ -216,7 +216,7 @@ test('a branch worktree goes only on the word of its pull request', t => {
   f.pulls.pop();
   const open = f.finished('open');
   f.pulls.push({ ...f.pulls[1], number: 9, state: 'OPEN' });
-  kept(f, later, /not the PR's head/);
+  kept(f, later, /commits that merged PR #1 does not/);
   kept(f, open, /PR #9 is open/);
   kept(f, none, /no merged or closed PR/);
 });
@@ -1259,4 +1259,24 @@ test('a Claude session that does not say which folder is its keeps them all', t 
   const { gone, result, paths } = mainSessions(t, f => fakeProcess(f, '5', 'claude', f.main, ['claude']));
   assert.deepEqual(gone, []);
   assert.match(about(result.refused, paths.left)[0], /does not say which folder is its \(pid 5/);
+});
+
+test("a look at a finished checkout, as `git status` takes, does not start its hour again", t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'looked-at', 2);
+  age(f.base, 2);
+  const record = adminDir(path);
+  write(join(record, 'index.lock'));
+  rmSync(join(record, 'index.lock'));
+  lutimesSync(join(record, 'index'), new Date(), new Date());
+  assert.deepEqual(targets(f.config), [path]);
+});
+
+test("a branch this project's GitHub has since rewritten, fetched in passing, does not keep a checkout", t => {
+  const f = fixture(t);
+  const path = squashMerged(f, 'fetched', 2);
+  const gone = git(path, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'rebased away by a bot').trim();
+  write(join(adminDir(path), 'FETCH_HEAD'), `${gone}\tnot-for-merge\tbranch 'dependabot/x' of ${f.origin.replace(/\.git$/, '')}\n`);
+  age(f.base, 2);
+  assert.deepEqual(targets(f.config), [path]);
 });

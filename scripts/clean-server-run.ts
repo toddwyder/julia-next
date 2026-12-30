@@ -2,18 +2,18 @@
 // look at are passed in.
 //
 // It removes old verify-julia runs, and worktrees whose commit GitHub shows it has and which hold
-// nothing else. `clean-server-scratch.ts` adds temp files, scratch folders, logs and the builds of
+// nothing but what is made again. `clean-server-scratch.ts` adds temp files, scratch folders, logs and the builds of
 // finished worktrees. Anything it cannot prove keeps the thing. A kept thing an agent made is listed
 // as kept (`agentRoot`); only what a person could have made waits for a person.
 // Listing writes nothing and runs nothing a repository is configured to run.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, type Stats } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, type Stats } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import {
   age, decodeOctal, IDLE_BEFORE_REMOVAL, isAgentTempName, isAgentWorktreeName, isCheckoutName, isJuliaSession, isRebuildable, isRunName, isUserService, isUtf8,
-  OVERDUE_AFTER, parseMounts, parseWorktrees, pullRefusal, REPOSITORY, size, within, type Pull, type Worktree,
+  OVERDUE_AFTER, parseMounts, parseWorktrees, pullRefusal, REPOSITORY, restFor, size, within, type Pull, type Worktree,
 } from './clean-server-plan.ts';
 import { listExtras, type Extras } from './clean-server-scratch.ts';
 
@@ -211,7 +211,7 @@ function irrelevant(config: Config, proc: string, dir: string, uid: number, path
 }
 
 /** What one process holds, read once. `blind` is that some of it could not be read. */
-type Held = { pid: string; dir: string; uid: number | string; blind: boolean; held: [why: string, open: string | undefined][]; command: string; environment: string };
+type Held = { pid: string; dir: string; uid: number | string; name?: string; blind: boolean; held: [why: string, open: string | undefined][]; command: string; environment: string };
 export type Holdings = { proc: string; processes: Held[]; ours: string[]; unreadable: string[] };
 
 const named = (proc: string, pid: string, uid: number | string, why: string) => {
@@ -273,7 +273,8 @@ export function holdings(config: Config): Holdings {
       if (at >= 0) held.push(['it has a file inside mapped', decodeOctal(line.slice(at))]);
     }
     const command = attempt(() => readFileSync(`${dir}/cmdline`, 'latin1')) ?? '';
-    return { pid, dir, uid, blind, held, command, environment };
+    const name = attempt(() => read(dir, 'comm'));
+    return { pid, dir, uid, name, blind, held, command, environment };
   });
   return { proc, processes, ours, unreadable };
 }
@@ -366,6 +367,24 @@ function activeRun(config: Config, path: string): string | null {
   return null;
 }
 
+/**
+ * When git last wrote down a commit, checkout or fetch of a worktree, which may touch no file in it.
+ * Its index and its folders do not count: `git status` rewrites the one and `index.lock` the others,
+ * so any look at the worktree would start its rest again.
+ */
+function recorded(config: Config, record: string): number {
+  return names(record).map(String).filter(name => name !== 'index').reduce((newest, name) => {
+    const path = join(record, name);
+    try {
+      const info = lstat(config, path);
+      return Math.max(newest, info.isDirectory() ? recorded(config, path) : info.mtimeMs);
+    } catch (error) {
+      if (missing(error)) return newest;
+      throw error;
+    }
+  }, 0);
+}
+
 /** The whole case for removing `path` under `root`. Listing asks it, and so does removal. */
 function judge(config: Config, path: string, root: string, checkout = false): Verdict {
   const none = { bytes: 0, newest: 0, identity: '' };
@@ -374,10 +393,10 @@ function judge(config: Config, path: string, root: string, checkout = false): Ve
   const info = lstat(config, path);
   if (info.uid !== process.getuid!()) return { ...none, doubt: 'it belongs to another user' };
   const found = survey(config, path, info.dev, checkout);
-  // Git's own record of a worktree changes on a commit or checkout that touches no file in it.
-  if (checkout) found.newest = Math.max(found.newest, survey(config, git(path, 'rev-parse', '--absolute-git-dir').trim(), info.dev).newest);
+  if (checkout) found.newest = Math.max(found.newest, recorded(config, git(path, 'rev-parse', '--absolute-git-dir').trim()));
   const verdict = { bytes: found.bytes, newest: found.newest, identity: `${info.dev}:${info.ino}` };
-  if (Date.now() - found.newest < IDLE_BEFORE_REMOVAL) return { ...verdict, skip: 'recent' };
+  // A worktree's rest depends on its pull request, so its age is judged by the caller.
+  if (!checkout && Date.now() - found.newest < IDLE_BEFORE_REMOVAL) return { ...verdict, skip: 'recent' };
   if (found.reasons.length) return { ...verdict, doubt: found.reasons.join(', ') };
   const use = processUse(config, path, checkout);
   return use ? { ...verdict, doubt: use } : verdict;
@@ -464,7 +483,7 @@ function filesUnder(folder: string): string[] {
  * Removing a worktree deletes git's own folder for it, and with it the last mention of some commits.
  * Those commits, or why the folder keeps the worktree whatever they are.
  */
-export function ownRecord(own: string): string | { from: string; sha: string }[] {
+export function ownRecord(own: string, origin: string[]): string | { from: string; sha: string }[] {
   if (UNDER_WAY.some(name => exists(join(own, name)))) return 'a merge, rebase or bisect is half done';
   if (filesUnder(join(own, 'refs')).length || exists(join(own, 'reftable'))) return 'it has refs of its own';
   if (filesUnder(join(own, 'logs')).join() !== 'HEAD') return 'its HEAD reflog is missing, or it has other reflogs';
@@ -475,12 +494,14 @@ export function ownRecord(own: string): string | { from: string; sha: string }[]
     if (!/^[0-9a-f]{40}$/.test(sha)) return 'its ORIG_HEAD cannot be read';
     named.push({ from: 'ORIG_HEAD', sha });
   }
-  // What `git fetch` in this worktree last brought in, which may be named nowhere else.
+  // What `git fetch` in this worktree last brought in, which may be named nowhere else. What came
+  // from origin is GitHub's, even if it has since rewritten that branch. git leaves `.git` off.
+  const fromOrigin = origin.map(url => ` of ${url.replace(/\.git$/, '')}`);
   const fetched = join(own, 'FETCH_HEAD');
   for (const line of exists(fetched) ? readFileSync(fetched, 'utf8').split('\n').filter(Boolean) : []) {
     const sha = /^([0-9a-f]{40})\t/.exec(line)?.[1];
     if (!sha) return 'its FETCH_HEAD cannot be read';
-    named.push({ from: 'FETCH_HEAD', sha });
+    if (!fromOrigin.some(end => line.endsWith(end))) named.push({ from: 'FETCH_HEAD', sha });
   }
   for (const line of readFileSync(join(own, 'logs', 'HEAD'), 'utf8').split('\n').filter(Boolean)) {
     const shas = /^([0-9a-f]{40}) ([0-9a-f]{40}) /.exec(line);
@@ -519,7 +540,7 @@ export function githubProof(config: Config): (sha: string) => boolean {
       try {
         found = /^[0-9a-f]{40}$/.test(sha) && look(sha);
       } catch (error) {
-        if (!/HTTP (404|422)/.test(`${message(error)} ${(error as { stderr?: unknown }).stderr ?? ''}`)) throw error;
+        if (!notFound(error)) throw error;
         found = false;
       }
       known.set(sha, found);
@@ -528,7 +549,23 @@ export function githubProof(config: Config): (sha: string) => boolean {
   };
 }
 
-type Local = { why: string } | { why: null; named: { from: string; sha: string }[]; state: string };
+type Local = { why: string } | { why: null; named: { from: string; sha: string }[]; state: string; bytes: number; newest: number };
+
+/**
+ * A link called `node_modules` at the root, which `.gitignore`'s `node_modules/` does not match, so
+ * git calls it untracked. Removing the link leaves what it points at.
+ */
+export function packagesLink(tree: string): string | null {
+  const path = join(tree, 'node_modules');
+  return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ? path : null;
+}
+
+/** Whether a worktree holds an edit or a file that only it has. */
+export function edited(tree: string): boolean {
+  const link = packagesLink(tree) ? '?? node_modules' : null;
+  return git(tree, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')
+    .split('\n').some(line => line && line !== link);
+}
 
 /**
  * Everything about a worktree that this machine decides. `state` is what it holds: two looks that
@@ -544,29 +581,54 @@ function localCheck(config: Config, tree: Worktree, trees: Worktree[]): Local {
   if (common(tree.path) !== common(config.repo)) return why('it belongs to another repository');
   if (!config.origin.includes(git(tree.path, 'remote', 'get-url', 'origin').trim())) return why('origin is not this project on GitHub');
   if (tree.locked) return why('locked');
-  if (git(tree.path, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none').trim()) return why('uncommitted changes');
+  if (edited(tree.path)) return why('uncommitted changes');
   const ignored = git(tree.path, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z')
     .split('\0').filter(entry => entry && !isRebuildable(entry));
   if (ignored.length) return why(`ignored files would be lost: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`);
   // Lower case marks assume-unchanged and S marks skip-worktree: status reports neither's edits.
   if (git(tree.path, 'ls-files', '-v', '-z').split('\0').some(line => /^([a-z]|S) /.test(line))) return why('files marked for git to ignore edits to');
-  const named = ownRecord(git(tree.path, 'rev-parse', '--absolute-git-dir').trim());
+  const named = ownRecord(git(tree.path, 'rev-parse', '--absolute-git-dir').trim(), config.origin);
   if (typeof named === 'string') return why(named);
   if (trees.some(other => other.path.startsWith(tree.path + sep))) return why('another worktree is inside it');
   const verdict = judge(config, tree.path, root, true);
-  if (verdict.skip) return why('changed in the last 2 days');
   if (verdict.doubt) return why(verdict.doubt);
-  return { why: null, named, state: JSON.stringify([tree.head, tree.branch, named, verdict.newest, verdict.identity]) };
+  return { why: null, named, state: JSON.stringify([tree.head, tree.branch, named, verdict.newest, verdict.identity]), bytes: verdict.bytes, newest: verdict.newest };
 }
 
-/** What GitHub says about a worktree that nothing on this machine keeps, or null if it may go. */
-function githubReason(tree: Worktree, named: { from: string; sha: string }[], pulls: Pull[], onGitHub: (sha: string) => boolean): string | null {
+/** Whether a merged pull request ending at `prHead`, or GitHub's main, holds the commit `sha`. */
+export function githubMerged(config: Config): (sha: string, prHead: string) => boolean {
+  const holds = (base: string, sha: string, statuses: string[]) => {
+    try {
+      const compared = config.ask(`repos/${REPOSITORY}/compare/${base}...${sha}`) as { status?: unknown } | null;
+      return statuses.includes(compared?.status as string);
+    } catch (error) {
+      if (!notFound(error)) throw error;
+      return false;
+    }
+  };
+  return (sha, prHead) => holds(sha, prHead, ['ahead', 'identical']) || holds('main', sha, ['behind', 'identical']);
+}
+
+const notFound = (error: unknown) => /HTTP (404|422)/.test(`${message(error)} ${(error as { stderr?: unknown }).stderr ?? ''}`);
+
+/**
+ * The whole case for a worktree: what this machine says, then its pull request, then its rest, so
+ * that the reason given is the one that would still hold tomorrow.
+ */
+function decide(config: Config, tree: Worktree, trees: Worktree[], pulls: Pull[] | null, onGitHub: (sha: string) => boolean): Local {
+  const local = localCheck(config, tree, trees);
+  if (local.why !== null) return local;
+  const why = (reason: string): Local => ({ why: reason });
+  if (!pulls) return why('pull requests could not be read');
   if (tree.branch) {
-    const unfinished = pullRefusal(tree, pulls);
-    if (unfinished) return unfinished;
-  } else if (!onGitHub(tree.head)) return 'GitHub does not show its commit on main, in a pull request or at a branch tip';
-  const lost = named.find(({ sha }) => !onGitHub(sha));
-  return lost ? `its ${lost.from} names a commit GitHub does not show (${lost.sha.slice(0, 9)})` : null;
+    const unfinished = pullRefusal(tree, pulls, githubMerged(config));
+    if (unfinished) return why(unfinished);
+  } else if (!onGitHub(tree.head)) return why('GitHub does not show its commit on main, in a pull request or at a branch tip');
+  const rest = restFor(tree, pulls);
+  if (rest.tooSoon) return why(rest.tooSoon);
+  if (Date.now() - local.newest < rest.idle) return why(rest.recent);
+  const lost = local.named.find(({ sha }) => !onGitHub(sha));
+  return lost ? why(`its ${lost.from} names a commit GitHub does not show (${lost.sha.slice(0, 9)})`) : local;
 }
 
 /** One line for something that is not removed, with its size and age. */
@@ -604,13 +666,11 @@ function listWorktrees(config: Config, result: Plan): { trees: Worktree[]; pulls
     const what = `worktree (${tree.branch ?? 'detached'})`;
     try {
       // A name that is not valid UTF-8 arrives with this mark in place of its bytes.
-      const local: Local = tree.path.includes('\uFFFD') ? { why: 'its path is not valid UTF-8' } : localCheck(config, tree, trees);
-      const why = local.why ?? (pulls ? githubReason(tree, local.named, pulls, onGitHub) : 'pull requests could not be read');
-      if (local.why !== null || why) {
-        mention(config, tree.path, `${what}, ${why}`, result);
+      const found: Local = tree.path.includes('\uFFFD') ? { why: 'its path is not valid UTF-8' } : decide(config, tree, trees, pulls, onGitHub);
+      if (found.why !== null) {
+        mention(config, tree.path, `${what}, ${found.why}`, result);
       } else {
-        const found = judge(config, tree.path, agentRoot(config, tree.path)!, true);
-        result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing else`, worktree: tree, state: local.state });
+        result.targets.push({ path: tree.path, bytes: found.bytes, age: age(Date.now() - found.newest), why: `${tree.branch ? 'its PR is finished' : 'detached at a commit on GitHub'} and it holds nothing but what is made again`, worktree: tree, state: found.state });
       }
     } catch (error) {
       mention(config, tree.path, `${what}, could not be checked (${message(error)})`, result);
@@ -683,10 +743,8 @@ function removeWorktree(config: Config, planned: Worktree, state: string): strin
   };
   const before = find();
   if (!before) return 'its commit or branch changed';
-  const first = localCheck(config, before.tree, before.trees);
+  const first = decide(config, before.tree, before.trees, config.pulls(), githubProof(config));
   if (first.why !== null) return first.why;
-  const why = githubReason(before.tree, first.named, config.pulls(), githubProof(config));
-  if (why) return why;
   const now = find();
   if (!now) return 'its commit or branch changed';
   const { tree, trees } = now;
@@ -694,6 +752,8 @@ function removeWorktree(config: Config, planned: Worktree, state: string): strin
   if (last.why !== null) return last.why;
   if (last.state !== state) return 'it changed since it was listed';
   if (!lstat(config, tree.path).isDirectory() || realpathSync(tree.path) !== tree.path) return 'it was replaced while being checked';
+  const link = packagesLink(tree.path);
+  if (link) unlinkSync(link);
   // Never --force: git's own refusal of a changed worktree is the last guard.
   git(trees[0].path, 'worktree', 'remove', '--', tree.path);
   // `rmdir` refuses a folder with anything in it.

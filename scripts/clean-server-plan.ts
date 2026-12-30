@@ -3,6 +3,8 @@ import { sep } from 'node:path';
 
 const HOUR = 3_600_000;
 export const IDLE_BEFORE_REMOVAL = 48 * HOUR;
+/** How long after its pull request merged, and after its last change, a finished worktree goes. */
+export const MERGED_REST = HOUR;
 /** How long what an agent left, with no marker on it, rests before it goes. */
 export const AGENT_IDLE = 72 * HOUR;
 /** What agents call their folders and files in a temp folder. */
@@ -46,19 +48,36 @@ export const isJuliaSession = (name: string, prefixes: string[]) =>
 
 /** `prunable` is that git no longer finds its folder. */
 export type Worktree = { path: string; head: string; branch?: string; locked: boolean; prunable?: boolean };
-export type Pull = { number: number; headRefName: string; headRefOid: string; state: string; isCrossRepository: boolean };
+export type Pull = { number: number; headRefName: string; headRefOid: string; state: string; isCrossRepository: boolean; mergedAt?: string | null };
+
+const finishedOn = (tree: Worktree, pulls: Pull[]) =>
+  pulls.filter(pull => (pull.state === 'MERGED' || pull.state === 'CLOSED') && !pull.isCrossRepository && pull.headRefName === tree.branch);
 
 /**
- * Why the pull requests do not let this worktree go, or null. Only a merged or closed one of this
- * repository, on the same branch and ending at the very commit checked out, does.
+ * Why the pull requests do not let this worktree go, or null. A merged or closed one of this
+ * repository on the same branch does, if it ends at the very commit checked out, or it is merged
+ * and `merged` says it holds that commit, as when GitHub added to the branch before merging.
  */
-export function pullRefusal(tree: Worktree, pulls: Pull[]): string | null {
+export function pullRefusal(tree: Worktree, pulls: Pull[], merged: (sha: string, prHead: string) => boolean = () => false): string | null {
   if (!tree.branch) return 'detached HEAD';
   const open = pulls.find(pull => pull.state === 'OPEN' && (pull.headRefName === tree.branch || pull.headRefOid === tree.head));
   if (open) return `PR #${open.number} is open`;
-  const finished = pulls.filter(pull => (pull.state === 'MERGED' || pull.state === 'CLOSED') && !pull.isCrossRepository && pull.headRefName === tree.branch);
+  const finished = finishedOn(tree, pulls);
   if (!finished.length) return 'its branch has no merged or closed PR';
-  return finished.some(pull => pull.headRefOid === tree.head) ? null : "its HEAD is not the PR's head commit";
+  if (finished.some(pull => pull.headRefOid === tree.head || (pull.state === 'MERGED' && merged(tree.head, pull.headRefOid)))) return null;
+  const last = finished.reduce((a, b) => (b.number > a.number ? b : a));
+  return `it has commits that ${last.state.toLowerCase()} PR #${last.number} does not`;
+}
+
+/**
+ * How long a worktree must have been left unchanged, and why it stays until then. One whose pull
+ * request merged waits `MERGED_REST`, from the merge too; any other `IDLE_BEFORE_REMOVAL`.
+ */
+export function restFor(tree: Worktree, pulls: Pull[], now = Date.now()): { idle: number; tooSoon?: string; recent: string } {
+  const merges = finishedOn(tree, pulls).filter(pull => pull.state === 'MERGED' && pull.mergedAt).map(pull => Date.parse(pull.mergedAt!));
+  if (!merges.length) return { idle: IDLE_BEFORE_REMOVAL, recent: 'changed in the last 2 days' };
+  const tooSoon = now - Math.max(...merges) < MERGED_REST ? 'its PR merged less than an hour ago' : undefined;
+  return { idle: MERGED_REST, tooSoon, recent: 'changed in the last hour' };
 }
 
 /** Where the browser tests write their reports. */
@@ -70,7 +89,7 @@ const BROWSER_TEST_OUTPUT = '.agents/skills/verify-julia/.e2e/';
  * one of the listed folders is rebuildable by definition, hand-written files included.
  */
 export const isRebuildable = (entry: string) => entry === BROWSER_TEST_OUTPUT ||
-  /^(node_modules\/|\.next\/|next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/.test(entry);
+  /^(node_modules\/|\.next\/|formal\/\.tools\/|formal\/recipes\/states\/|formal\/recipes\/Recipes_TTrace_[^/]+|next-env\.d\.ts|tsconfig\.tsbuildinfo|(firebase|firestore|ui)-debug\.log|\.emulators-[^/]+\.json)$/.test(entry);
 
 export const REPOSITORY = 'toddwyder/julia-next';
 const PULL_LIMIT = 10_000;
@@ -83,7 +102,7 @@ export function ghEnvironment(environment: Record<string, string | undefined>): 
 
 /** The repository is named, so that neither the folder nor the environment can pick another. */
 export function ghCommand(environment: Record<string, string | undefined>): { args: string[]; env: Record<string, string | undefined> } {
-  return { args: ['pr', 'list', '--repo', REPOSITORY, '--state', 'all', '--limit', String(PULL_LIMIT), '--json', 'number,headRefName,headRefOid,state,isCrossRepository'], env: ghEnvironment(environment) };
+  return { args: ['pr', 'list', '--repo', REPOSITORY, '--state', 'all', '--limit', String(PULL_LIMIT), '--json', 'number,headRefName,headRefOid,state,isCrossRepository,mergedAt'], env: ghEnvironment(environment) };
 }
 
 /** A list cut off at the limit could be missing the open pull request that protects a worktree. */
