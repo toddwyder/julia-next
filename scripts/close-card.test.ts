@@ -28,13 +28,15 @@ after(() => rm(folder, { recursive: true, force: true }));
 const body = (evidence = `- ${shot} ${LIVE}/recipes c9eb0511\n- ${observed}`) =>
   `## Proof\n### Real action\nPressed Keep in Chrome.\n### Evidence\n${evidence}\n### Why this proves it is done\nThe recipe is listed.\n### Not proven\nSafari.\n`;
 const comment = (text: string, hour = 5) => ({ createdAt: `2026-12-28T0${hour}:00:00Z`, body: text });
+const productReview = (answer = 'Yes, shot.png shows the recipe listed.', real = 'Yes') =>
+  comment(`## Proof review\n### Line by line\n- 1: ${answer}\n### Are these real recipes?\n${real}\n### Fixes within the approved sentence\nNone\n### Suggestions for Todd\nNone`);
 const review = (fixes = 'None') => comment(`## Proof review\n### Fixes within the approved sentence\n${fixes}\n### Suggestions for Todd\n- A dark screenshot too.`);
 
 function world(over: Partial<PullRequest> = {}, { card = { state: 'started', labels: [] as string[], comments: [] as CardComment[] }, completed = [] as string[], pushed = { pushes: [] as Push[], commits: [] as Commit[] } } = {}) {
   const said: string[] = [];
   const posted: string[] = [];
   const moves: string[] = [];
-  const found: Card = { id: 'id', title: 'gate', ...card, states: [{ id: 'doing', type: 'started' }, { id: 'done', type: 'completed' }] };
+  const found: Card = { id: 'id', title: 'gate', description: '## Done list\n1. Pressing Keep lists the recipe.', ...card, states: [{ id: 'doing', type: 'started', name: 'Implementation' }, { id: 'done', type: 'completed', name: 'Complete' }] };
   const deps: Deps = {
     pulls: async () => [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, body: body(), comments: [review()], ...over }],
     pushes: async () => pushed,
@@ -92,8 +94,9 @@ test('item 6: only fixes within the sentence block, and three fix pushes need a 
 test('a Julia product card closes only after the UAT steps and then a pass from Todd', async () => {
   const said = (body: string, hour: number, userId = OWNER) => ({ body, createdAt: `2026-12-28T0${hour}:00:00Z`, userId });
   const steps = said('## UAT steps\n1. Open the list. Then comment "UAT passed".', 2);
+  const shown = { body: body().replace('### Not proven', `### Done list\n- 1: ${shot}\n### Not proven`), comments: [productReview()] };
   const close = async (comments: CardComment[], labels = [PRODUCT]) => {
-    const card = world({}, { card: { state: 'started', labels, comments } });
+    const card = world(shown, { card: { state: 'started', labels, comments } });
     return { code: await run(['JUL-507'], card.deps), moves: card.moves, text: card.text() };
   };
   for (const [comments, missing] of [

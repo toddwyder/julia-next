@@ -36,6 +36,7 @@
     "repeat-e2e": "node scripts/repeat-e2e.ts",
     "close-card": "node scripts/close-card.ts",
     "uat-due": "node scripts/uat-due.ts",
+    "ready-for-todd": "node scripts/ready-for-todd.ts",
     "may-auto-merge": "node scripts/may-auto-merge.ts"
   },
   "dependencies": {
