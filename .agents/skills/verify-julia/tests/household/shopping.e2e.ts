@@ -755,6 +755,34 @@ test('a change the database takes long to answer is reported with its seconds', 
   await browser.unroute(writes);
 });
 
+test('a list that hears nothing from its listener still shows what the other phone adds, and says so', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await add(screen, 'Milk');
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  await keptForOffline(browser);
+  // The listener is never answered from here on: the phone opens on what it kept and hears nothing more.
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await browser.route(/Firestore\/Listen\/channel/, async route => {
+    await held;
+    // The page may be gone by then.
+    await route.abort().catch(() => {});
+  });
+  await browser.reload();
+  await expect(box(screen, 'Milk')).toBeVisible({ timeout: 60_000 });
+  await otherPhone('theirs', 'Bagels', false, new Date().toISOString());
+  await expect(box(screen, 'Bagels')).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => events.filter(event => event.action === 'shopping-guard').map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok open']);
+  // A tick on the row it added is kept, and stored, and the next looks do not undo it.
+  await box(screen, 'Bagels').click();
+  await expect.poll(async () => (await stored()).find(item => item.name === 'Bagels')?.done).toBe(true);
+  await wait(9_000);
+  await expect(doneSummary(browser)).toHaveText('Done (1)');
+  await expect(boxes(browser)).toHaveCount(2);
+  release();
+});
+
 /**
  * Gives the phone a different number at every draw, across reloads, so that no list query is
  * asked twice by chance (lib/shopping/fresh-list.ts draws one of a fixed set).
