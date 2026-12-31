@@ -203,7 +203,7 @@ const QUANTITY = String.raw`(${NUMBER})(?:(\s*(?:-|–|to|or)\s*)(${NUMBER}))?`;
 const UNIT_WORDS = String.raw`fl\.?\s?oz\.?|fluid\s?(?:ounces?|oz)|gallons?|millilit(?:er|re)s?|mls|kgs?|${[...MEASURES.keys()].sort((a, b) => b.length - a.length).join('|')}|ml|kilograms?|grams?|g|litres?|liters?|l|cloves?|cans?|sticks?`;
 const UNIT = String.raw`(${UNIT_WORDS})(?![\p{L}])\.?`;
 // More of the same amount: "1 lb 4 oz", "1 cup plus 2 tbsp".
-const MORE = String.raw`(?:(?:\s*\+\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?)`;
+const MORE = String.raw`(?:(?:\s*[+&]\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?)`;
 // A number that is the size of something, not an amount of it: "9-inch", "9x13".
 const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d+(?![\d.]|\s*(?:g|kg|ml|l|oz|lb)\b)|×|(?:inch|in\b|cm\b|°))/u;
 const PART = new RegExp(`(${NUMBER})\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
@@ -260,13 +260,18 @@ const SIZES: Partial<Record<Measure, ['volume' | 'weight', number]>> = {
   ounce: ['weight', 1], pound: ['weight', 16],
 };
 
+/** The parts of a mixed amount such as "1 lb 4 oz", each a smaller measure of the same kind as the one before, or null. */
+function mixedParts(amount: string) {
+  const parts = [...amount.matchAll(PART)].map(([, number, unit]) => ({ number: numberOf(number), unit, measure: measureOf(unit)!, size: SIZES[measureOf(unit)!] }));
+  const one = parts.length > 1 && parts.every(({ size }, i) => size
+    && (i === 0 || size[0] === parts[i - 1].size![0] && size[1] < parts[i - 1].size![1]));
+  return one ? parts : null;
+}
+
 /** A mixed amount such as "1 lb 4 oz" as one total, or null when its parts are not one amount. */
 function together(amount: string, factor: number, system: System): string | null {
-  const parts = [...amount.matchAll(PART)].map(([, number, unit]) => ({ number: numberOf(number), unit, size: SIZES[measureOf(unit)!] }));
-  // Each part a smaller measure of the same kind as the one before.
-  const one = parts.length > 1 && parts.every(({ number, size }, i) => !tooBig(number * factor) && size
-    && (i === 0 || size[0] === parts[i - 1].size![0] && size[1] < parts[i - 1].size![1]));
-  if (!one) return null;
+  const parts = mixedParts(amount);
+  if (!parts || parts.some(({ number }) => tooBig(number * factor))) return null;
   const total = parts.reduce((sum, { number, size }) => sum + number * size![1], 0) * factor;
   const short = SHORT.test(parts[0].unit);
   const [of, to] = parts[0].size![0] === 'volume' ? ['teaspoon', short ? 'tsp' : 'teaspoon'] : ['ounce', short ? 'oz' : 'ounce'];
@@ -531,7 +536,8 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     const said = mixed === null ? matched.slice(0, matched.length - (more?.length ?? 0)) : matched;
     after = line.slice(lead.length + said.length);
     const following = line.slice(lead.length + matched.length - (more?.length ?? 0) - (unit.length + 1));
-    if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
+    // "2 c plus 2 tbsp" is cups: no temperature has spoons added to it.
+    if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !mixedParts(matched) && !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
     // "1 cup (120 g)" gives the amount twice: one of the two is said.
     let chosen: Said = { low, join, high, gap, unit };
     // What follows "plus" is an amount of its own, with its own brackets.
@@ -730,4 +736,47 @@ export function servingsOf(content: { kind: 'linked'; baseServings: number } | {
   const [, count, named] = found.length > 1 ? found : [];
   const made = found.length > 1 ? (count ? numberOf(count) : DOZEN_WORDS[named.toLowerCase()]) * 12 : numberOf(found[0]);
   return made >= 0.5 && made <= 1000 ? made : null;
+}
+
+// ---- a mixed amount that a reading has to say as one
+
+/** The one amount of a line that opens with a mixed one, "2 cups + 2 tablespoons", in its first measure. */
+export type Mixed = { quantity: number; unit: string; parts: { number: number; measure: string }[] };
+
+export function mixedOpening(line: string): Mixed | null {
+  const text = plain(line);
+  const found = LINE.exec(text);
+  if (!found || found[4]) return null;
+  AT_AMOUNT.lastIndex = found[1].length;
+  const measured = AT_AMOUNT.exec(text);
+  const parts = measured && mixedParts(measured[0]);
+  // "… to 3 tablespoons" makes it a range, which is not one amount.
+  if (!parts || /^\s*(?:-|–|to\b)\s*[\d½¼¾⅓⅔⅛⅜⅝⅞]/i.test(text.slice(found[1].length + measured![0].length))) return null;
+  const quantity = parts.reduce((sum, { number, size }) => sum + number * size![1], 0) / parts[0].size![1];
+  return tooBig(quantity) ? null : { quantity, unit: parts[0].measure, parts };
+}
+
+const JOIN = String.raw`(?:\+|&|plus(?!\p{L})|and(?!\p{L}))`;
+const SAID_PART = String.raw`${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?(?:\s+more(?!\p{L}))?`;
+const OPENS = new RegExp(String.raw`^(\(?\s*)((?:${JOIN}\s*)?${SAID_PART}(?:\s*(?:${JOIN}\s*)?${SAID_PART})*(?:\s*${JOIN})?)\s*`, 'iu');
+const ENDS = new RegExp(String.raw`\s*((?:${JOIN}\s*${SAID_PART}\s*)+)(\)?)$`, 'iu');
+
+/** `words` without the parts of `mixed` said again at their start or, after "plus" or the like, at their end. */
+export function withoutParts(words: string, { parts }: Mixed): string | null {
+  const known = (run: string) => [...run.matchAll(PART)].every(([, number, unit]) =>
+    parts.some(part => part.measure === measureOf(unit) && Math.abs(part.number - numberOf(number)) < EPSILON));
+  const cut = words.split(/([;,]\s*)/).map((piece, index) => {
+    if (index % 2) return piece;
+    let left = piece.trim();
+    const opening = OPENS.exec(left);
+    // "2 tablespoons for dusting" is a use of its own, not the amount said again.
+    if (opening && known(opening[2]) && (new RegExp(`^${JOIN}`, 'iu').test(opening[2]) || /^(?:$|[()])/.test(left.slice(opening[0].length)))) {
+      const rest = left.slice(opening[0].length);
+      left = rest.startsWith(')') ? rest.slice(1).trim() : opening[1] + rest;
+    }
+    const ending = ENDS.exec(left);
+    if (ending && known(ending[1])) left = left.slice(0, ending.index) + ending[2];
+    return left.replace(/^\(([^()]*)\)$/, '$1').trim();
+  });
+  return cut.join('').replace(/^[\s,;]+|[\s,;]+$/g, '').replace(/([,;]\s*){2,}/g, '$1') || null;
 }
