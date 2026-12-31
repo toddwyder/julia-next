@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { reportCleanFailure } from './clean-server-report.ts';
 
-test('a failed clean is sent to Axiom and Sentry as a failed clean-server event', async t => {
+test('a failed clean is sent as a failed clean-server event', async t => {
   t.mock.method(console, 'log', () => {});
   const sent: string[] = [];
   const captured: string[] = [];

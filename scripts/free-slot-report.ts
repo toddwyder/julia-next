@@ -9,7 +9,6 @@ async function eventEnv(): Promise<Record<string, string | undefined>> {
   return {
     AXIOM_TOKEN: await optional('Julia Axiom', 'AXIOM_TOKEN'),
     AXIOM_DATASET,
-    NEXT_PUBLIC_SENTRY_DSN: await optional('Julia Sentry', 'NEXT_PUBLIC_SENTRY_DSN'),
     VERCEL_ENV: process.env.JULIA_FREE_SLOT_TEST === '1' ? 'development' : 'production',
   };
 }
@@ -18,7 +17,7 @@ async function eventEnv(): Promise<Record<string, string | undefined>> {
 export async function reportFreeSlotFailure(code: 'threw' | 'timeout', options?: { env: Record<string, string | undefined>; [key: string]: unknown }) {
   try {
     const result = await recordRecipeEvent({ action: 'free-slot', outcome: 'failed', code }, options ?? { env: await eventEnv() });
-    console.error(`free-slot: reported the failure: Axiom ${result.axiom.status}, Sentry ${result.sentry?.status}.`);
+    console.error(`free-slot: reported the failure: Axiom ${result.axiom.status}.`);
   } catch (error) {
     console.error(redact(`free-slot: could not report the failure: ${error instanceof Error ? error.message : String(error)}`, secrets));
   }

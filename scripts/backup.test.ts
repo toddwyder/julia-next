@@ -426,7 +426,7 @@ test('a file is checked against the project it came from and the one it goes int
 
 test('the household backup signs in as this machine, and says so when it has no sign-in', t => {
   // An empty HOME: no Firebase session, so nothing here can reach the real project.
-  const run = spawnSync(process.execPath, [join(import.meta.dirname, 'backup.ts')], { encoding: 'utf8', env: { ...process.env, HOME: folder(t) } });
+  const run = spawnSync(process.execPath, [join(import.meta.dirname, 'backup.ts')], { encoding: 'utf8', env: { ...process.env, HOME: folder(t), JULIA_BACKUP_TEST: '1' } });
   assert.equal(run.status, 2, run.stderr);
   assert.match(run.stderr, /No Firebase CLI session/);
 });
