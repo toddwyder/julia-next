@@ -11,7 +11,8 @@ import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project.ts';
 
 /** The copy read without the unit, and the one read with it. */
 const COPIES = ['db031ed7', 'bc56bd86'];
-const AMOUNT = { Original: /1(?:\.2|⅕) l\b/, Double: /2(?:\.4|½) l\b/, Half: /(?:0\.6|½) l\b/ } as const;
+// A reading writes the unit as "l", "liter" or "litre".
+const AMOUNT = { Original: /1(?:\.2|⅕) (?:l|lit(?:er|re)s?)\b/, Double: /2(?:\.4|½) (?:l|lit(?:er|re)s?)\b/, Half: /(?:0\.6|½) (?:l|lit(?:er|re)s?)\b/ } as const;
 
 const TOMATOES = { Original: /1\s?[-–]\s?1¼ kg/, Double: /2\s?[-–]\s?2½ kg/, Half: /(?:½|0\.5)\s?[-–]\s?(?:⅝|0\.63) kg/ } as const;
 /** What each system says at double, and must not: the other system's figure, or a slash before one. */
