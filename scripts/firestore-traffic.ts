@@ -1,7 +1,6 @@
 // What one browser asks Firestore and when the answers come, for scripts/sync-timing.ts (JUL-513).
 // Times, status and connection only: never an address, a header or a body, which carry the sign-in
-// token. `separateRead` asks the list once by a plain request of its own, as a guard beside the
-// app's listener would.
+// token.
 import type { Page } from 'playwright';
 
 export type Asked = {
@@ -45,32 +44,4 @@ export async function recordFirestore(page: Page, origin: string): Promise<Asked
   cdp.on('Network.loadingFinished', ({ requestId }) => on(requestId, (asked, at) => { asked.ended = at; }));
   cdp.on('Network.loadingFailed', ({ requestId, errorText }) => on(requestId, (asked, at) => { asked.ended = at; asked.failed = errorText; }));
   return all;
-}
-
-export type Read = { sent: number; took: number; status: number | null; found: boolean; failed?: string };
-
-/**
- * From inside the page, asks Firestore's REST address for the items of `collection` added after
- * `since`, with `token`, and says whether `item` is among them.
- */
-export async function separateRead(page: Page, { documents, apiKey, token, collection, since, item }:
-  { documents: string; apiKey: string; token: string; collection: string; since: string; item: string }): Promise<Read> {
-  return page.evaluate(async ({ address, token, query, item }) => {
-    const sent = Date.now();
-    try {
-      // text/plain, as firebase/firestore/lite sends it.
-      const response = await fetch(address, {
-        method: 'POST', headers: { 'Content-Type': 'text/plain', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ structuredQuery: query }), signal: AbortSignal.timeout(60_000),
-      });
-      const answer = await response.json() as { document?: { fields?: { name?: { stringValue?: string } } } }[];
-      return { sent, took: Date.now() - sent, status: response.status, found: response.ok && answer.some(one => one.document?.fields?.name?.stringValue === item) };
-    } catch (error) {
-      // unreported: recorded with the round
-      return { sent, took: Date.now() - sent, status: null, found: false, failed: error instanceof Error ? error.name : 'unknown' };
-    }
-  }, {
-    address: `${documents}:runQuery?key=${encodeURIComponent(apiKey)}`, token, item,
-    query: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'GREATER_THAN', value: { stringValue: since } } } },
-  });
 }

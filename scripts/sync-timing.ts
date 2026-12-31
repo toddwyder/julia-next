@@ -20,13 +20,15 @@
 // `--random n` does the same with the app's own draw. A round over SLOW, or one that did not resume
 // when it should, stops the run.
 //
-// `--new n` is n rounds in which phone B is a browser that has never opened Julia: it opens the
-// empty list, and 3 to 12 seconds later (each wait in turn) phone A adds one item. Every round keeps
-// all of B's requests to Firestore in `traffic/` (scripts/firestore-traffic.ts). Where B has not
-// shown the item after 10 seconds, B also reads it by a plain request of its own at 10 and at 17
-// seconds; every other such round is left alone instead, so that a read that woke the listener shows.
-// The run stops after 3 slow rounds. About 17 reads a round: after 5 rounds it waits for Google's
-// count to catch up, and stops if the run has read more than twice that.
+// `--new n`, `--reload n` and `--back n` are n rounds each of one way a member comes to the list:
+// phone B is a browser that has never opened Julia, reloads the list it had open, or comes back to it
+// after 8 seconds hidden with no signal. 3 to 12 seconds later (each wait in turn) phone A adds one
+// item to the empty list. Every round says how long B took to show it, what the list's second look
+// reported (lib/shopping/second-look.ts) and, where that reported, whether the listener then told of
+// being slow, and keeps all of B's requests to Firestore in `traffic/`
+// (scripts/firestore-traffic.ts). About 25 reads a round: after 5 rounds it waits for Google's count
+// to catch up, and stops if the run has read more than twice that. A round waits while the server has
+// less than 2.5 GB available.
 //
 // `--rounds n` repeats the patterns (default 12, over 100 adds); `--idle 90,300` adds one add after
 // each of those quiet seconds. Exit 0: every change arrived. 1: one never did, or the run stopped.
@@ -40,7 +42,7 @@ import { chromium, type Page } from 'playwright';
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { MARKS } from '../lib/shopping/fresh-list.ts';
-import { recordFirestore, separateRead, type Asked, type Read } from './firestore-traffic.ts';
+import { recordFirestore, type Asked } from './firestore-traffic.ts';
 import { readsToday } from './firestore-usage.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
 import { repeatTarget, TEST_SITE, testSiteBudget } from './repeat-guard.ts';
@@ -51,19 +53,19 @@ import { testSession, type Session } from './test-session.ts';
 const OPEN_READS = 50;
 const CHANGE_READS = 10;
 const SLOW = 10_000;
-/** A round with a new browser and an empty list: what phone B and the sender read, rules included. */
-const NEW_OPEN_READS = 10;
+/** A round on an empty list: what phone B, with its four second looks, and the sender read, rules included. */
+const NEW_OPEN_READS = 18;
 const NEW_CHANGE_READS = 5;
-/** One separate read: the item, and the rules' own read of the member list. */
-const PROBE_READS = 2;
-/** When a silent round reads the list by itself, after the tap. */
-const PROBES = [SLOW, 17_000];
-const SLOW_ROUNDS = 3;
-/** After this many new-browser rounds the reads are compared with Google's, which run minutes behind. */
+/** After this many of these rounds the reads are compared with Google's, which run minutes behind. */
 const CHECKED_ROUNDS = 5;
 const GOOGLE_LAG = 6 * 60_000;
-/** What a quiet new-browser round reads. */
+/** What a round reads. */
 const ROUND_READS = NEW_OPEN_READS + NEW_CHANGE_READS + 2;
+/** How long after a second look reported the listener is given to tell of being slow itself. */
+const LISTENER_WAIT = 40_000;
+/** A round does not start with less memory than this: a short server looks like a slow list. */
+const ROOM_MB = 2500;
+const available = async () => Math.round(Number(/MemAvailable:\s+(\d+)/.exec(await readFile('/proc/meminfo', 'utf8'))![1]) / 1024);
 const pacific = (at = new Date()) => at.toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles' });
 /** How long a change may take before it counts as never arriving. */
 const GIVE_UP = 120_000;
@@ -78,12 +80,12 @@ type Sample = {
   n: number; kind: string; pattern: string; from: string; item: string; at: string;
   /** Milliseconds from the tap. */
   shown: number; stored: number | null; arrived: number | null;
-  /** New-browser rounds: the wait before the tap, how long B had been listening, and B's own reads. */
-  wait?: number; listening?: number | null; reads?: Read[];
+  /** Rounds of one way to the list: the wait before the tap and how long B had been listening. */
+  wait?: number; listening?: number | null;
   /** When the round began, Pacific, and this server's load then. */
   started?: string; load?: number;
-  /** Set when B had not shown the change after `SLOW`: whether it then read by itself or was left alone. */
-  silent?: 'read' | 'left alone';
+  /** The seconds the second look, and the listener itself, reported for this change. */
+  saved?: number; heard?: number;
 };
 
 const { values } = parseArgs({ options: {
@@ -91,10 +93,10 @@ const { values } = parseArgs({ options: {
   // The test site, or a local build of a change for it or for the emulator.
   base: { type: 'string' },
   // Only reload both phones and add one item, over and over: where the slow ones were seen.
-  new: { type: 'string', default: '0' }, reloads: { type: 'boolean', default: false }, 'no-quic': { type: 'boolean', default: false },
+  new: { type: 'string', default: '0' }, reload: { type: 'string', default: '0' }, back: { type: 'string', default: '0' }, reloads: { type: 'boolean', default: false }, 'no-quic': { type: 'boolean', default: false },
   profile: { type: 'string' }, fill: { type: 'string', default: '0' }, old: { type: 'string', default: '0' }, random: { type: 'string', default: '0' },
 } });
-if (!values.out || !values.base) throw new Error('usage: node scripts/sync-timing.ts --out <folder> --base <address> [--rounds 12] [--idle 90,300] [--reloads] [--new n] [--no-quic] [--profile <folder> --fill n --old n --random n]');
+if (!values.out || !values.base) throw new Error('usage: node scripts/sync-timing.ts --out <folder> --base <address> [--rounds 12] [--idle 90,300] [--reloads] [--new n] [--reload n] [--back n] [--no-quic] [--profile <folder> --fill n --old n --random n]');
 const BASE = new URL(values.base).origin;
 // Before anything is read or signed in to.
 const project = await repeatTarget({ base: BASE }).catch(error => {
@@ -242,26 +244,6 @@ async function when(page: Page, condition: { row?: string; ticked?: boolean; row
   return await found.jsonValue() as number;
 }
 
-let silences = 0;
-type Probed = { reads: Read[]; silent?: Sample['silent'] };
-
-/** B's own reads of a change it has not shown after `SLOW`, at each of `PROBES` after the tap. */
-async function probe({ page }: Device, item: string, tapped: number, arrival: Promise<number | null>): Promise<Probed> {
-  const soon = await Promise.race([arrival, sleep(tapped + PROBES[0] - Date.now(), undefined)]);
-  if (typeof soon === 'number') return { reads: [] };
-  // Every other silent round is left alone: B then sends nothing that could wake the listener.
-  if (silences++ % 2) return { reads: [], silent: 'left alone' };
-  const reads = await Promise.all(PROBES.map(async after => {
-    await sleep(Math.max(0, tapped + after - Date.now()));
-    await budget.spend(PROBE_READS);
-    return separateRead(page, {
-      documents: DOCUMENTS, apiKey: config.apiKey, token: await token(), collection: 'testShopping',
-      since: new Date(tapped - 120_000).toISOString(), item,
-    });
-  }));
-  return { reads, silent: 'read' };
-}
-
 /** One change: `act` taps on the sender, then both sides are timed until `condition` holds. */
 async function sample(kind: string, pattern: string, from: Device, to: Device, item: string, condition: Parameters<typeof when>[1], act: () => Promise<void>, timeStored = true, fresh?: { wait: number; asked: Asked[]; started: string; load: number }) {
   await budget.spend(fresh ? NEW_CHANGE_READS : CHANGE_READS);
@@ -275,7 +257,7 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
   const tapped = await from.page.evaluate(() => (window as any).tapped as number | undefined) ?? before;
   // unreported: a change that never shows is recorded as never arriving
   const arrival = when(to.page, condition).catch(() => null);
-  const [shown, arrived, probed] = await Promise.all([when(from.page, condition), arrival, fresh ? probe(to, item, tapped, arrival) : undefined]);
+  const [shown, arrived] = await Promise.all([when(from.page, condition), arrival]);
   // When Firestore stored it. A checklist is many documents: the last of them.
   let commit: number | null = null;
   for (let tries = 0; timeStored && tries < 10 && commit === null; tries += 1) {
@@ -289,12 +271,10 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
   };
   if (fresh) {
     const listen = fresh.asked.find(one => one.what.startsWith('Listen '));
-    Object.assign(record, { wait: fresh.wait, started: fresh.started, load: fresh.load, listening: listen ? tapped - listen.sent : null, ...probed });
+    Object.assign(record, { wait: fresh.wait, started: fresh.started, load: fresh.load, listening: listen ? tapped - listen.sent : null });
   }
   samples.push(record);
   await say(`${String(n).padStart(3)} ${record.at} ${kind.padEnd(9)} ${pattern.padEnd(14)} ${from.name} shown ${record.shown} stored ${record.stored} arrived ${record.arrived}`);
-  if (probed?.silent === 'left alone') await say('      silent at 10 s: left alone, no separate read');
-  for (const [index, read] of (probed?.reads ?? []).entries()) await say(`      separate read at ${PROBES[index] / 1000} s: status ${read.status ?? read.failed} took ${read.took} ms, item ${read.found ? 'there' : 'not there'}`);
   if (record.arrived === null || record.arrived > SLOW) {
     await writeFile(join(out, `slow-${n}.txt`), heard.filter(one => one.at >= tapped - 30_000 && one.at <= (arrived ?? Date.now()) + 2000)
       .map(one => `${new Date(one.at).toISOString()} ${one.at - tapped} ${one.device} ${one.what}`).join('\n') + '\n');
@@ -304,9 +284,8 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
 
 async function save() {
   await writeFile(join(out, 'samples.json'), JSON.stringify(samples, null, 1));
-  const head = ['n', 'at', 'kind', 'pattern', 'from', 'item', 'shown_ms', 'stored_ms', 'arrived_ms', 'wait_s', 'listening_ms', 'separate_reads', 'started_pacific', 'load', 'silent'];
-  const read = (one: Read) => `${one.found ? 'there' : one.status ?? one.failed}:${one.took}`;
-  await writeFile(join(out, 'samples.tsv'), [head, ...samples.map(one => [one.n, one.at, one.kind, one.pattern, one.from, one.item, one.shown, one.stored ?? '', one.arrived ?? 'never', one.wait ?? '', one.listening ?? '', one.reads?.map(read).join(',') ?? '', one.started ?? '', one.load ?? '', one.silent ?? ''])]
+  const head = ['n', 'at', 'kind', 'pattern', 'from', 'item', 'shown_ms', 'stored_ms', 'arrived_ms', 'wait_s', 'listening_ms', 'started_pacific', 'load', 'second_look_s', 'listener_slow_s'];
+  await writeFile(join(out, 'samples.tsv'), [head, ...samples.map(one => [one.n, one.at, one.kind, one.pattern, one.from, one.item, one.shown, one.stored ?? '', one.arrived ?? 'never', one.wait ?? '', one.listening ?? '', one.started ?? '', one.load ?? '', one.saved ?? '', one.heard ?? ''])]
     .map(row => row.join('\t')).join('\n') + '\n');
 }
 
@@ -397,66 +376,116 @@ async function marked(profile: string) {
   }
 }
 
-async function newBrowsers(rounds: number) {
+/** The reports the page sends the server from here on, by what they say. */
+function reportsOf(page: Page) {
+  const sent: { action: string; code?: string; count?: number; at: number }[] = [];
+  page.on('request', request => {
+    if (request.url() === `${BASE}/api/recipe-events`) sent.push({ ...request.postDataJSON(), at: Date.now() });
+  });
+  return sent;
+}
+
+/** Hides the page and takes its signal for 8 seconds, then gives both back, as a phone put away does. */
+async function awayAndBack({ page }: Device) {
+  const visibility = (state: string) => page.evaluate(state => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await visibility('hidden');
+  await page.context().setOffline(true);
+  await page.waitForTimeout(8000);
+  await page.context().setOffline(false);
+  await visibility('visible');
+}
+
+type Way = 'new' | 'reload' | 'back';
+
+async function openings(way: Way, rounds: number, counted: number | null, before: number) {
   await mkdir(join(out, 'traffic'), { recursive: true, mode: 0o700 });
-  const counted = EMULATED ? null : await readsToday(project);
   await empty();
   const sender = await open('phoneA');
   devices.push(sender);
   await list(sender, NEW_OPEN_READS);
-  let slow = 0;
-  for (let round = 0; round < rounds && slow < SLOW_ROUNDS; round += 1) {
+  let kept: { device: Device; asked: Asked[]; reports: ReturnType<typeof reportsOf> } | undefined;
+  const receiving = async () => {
+    const device = await open('phoneB');
+    devices.push(device);
+    const made = { device, asked: await recordFirestore(device.page, FIRESTORE), reports: reportsOf(device.page) };
+    await list(device, NEW_OPEN_READS);
+    return made;
+  };
+  const gone = async () => {
+    // Closed before the list is emptied, so that it reads none of that.
+    await kept?.device.browser.close();
+    if (kept) devices.splice(devices.indexOf(kept.device), 1);
+    kept = undefined;
+  };
+  for (let round = 0; round < rounds; round += 1) {
+    const n = before + round + 1;
     // 3 to 12 seconds, each once in every ten rounds.
     const wait = 3 + (round * 3) % 10;
-    let receiver: Device | undefined;
-    let asked: Asked[] = [];
     let taken: Sample | null = null;
+    let asked: Asked[] = [];
+    if (await available() < ROOM_MB) await say(`round ${n} waits for ${ROOM_MB} MB of memory`);
+    while (await available() < ROOM_MB) await sleep(30_000);
     const started = pacific();
-    const load = Number(loadavg()[0].toFixed(2));
-    await say(`round ${round + 1} starts ${started} Pacific, load ${load}, waits ${wait} s`);
+    const busy = Number(loadavg()[0].toFixed(2));
+    await say(`round ${n} (${way}) starts ${started} Pacific, load ${busy}, ${await available()} MB available, waits ${wait} s`);
     try {
-      receiver = await open('phoneB');
-      devices.push(receiver);
-      asked = await recordFirestore(receiver.page, FIRESTORE);
-      await list(receiver, NEW_OPEN_READS);
-      await receiver.page.waitForTimeout(wait * 1000);
+      await empty();
+      // The first round of the other two ways opens the list it then reloads or comes back to.
+      if (way !== 'new') kept ??= await receiving();
+      const from = kept?.asked.length ?? 0;
+      if (way === 'new') kept = await receiving();
+      else if (way === 'reload') {
+        await load(kept!.device.page);
+        await list(kept!.device);
+      } else {
+        await budget.spend(NEW_OPEN_READS);
+        await awayAndBack(kept!.device);
+      }
+      const { device, reports } = kept!;
+      const already = reports.length;
+      await device.page.waitForTimeout(wait * 1000);
       const item = next();
-      await sample('add', `new-${wait}s`, sender, receiver, item, { row: item }, await type(sender, item), true, { wait, asked, started, load });
+      await sample('add', `${way}-${wait}s`, sender, device, item, { row: item }, await type(sender, item), true, { wait, asked: kept!.asked.slice(from), started, load: busy });
       taken = samples.at(-1)!;
-      if (taken.arrived === null || taken.arrived > SLOW) slow += 1;
+      const said = (action: string) => reports.slice(already).find(one => one.action === action);
+      const saved = said('shopping-guard');
+      if (saved) {
+        taken.saved = saved.count;
+        for (let left = LISTENER_WAIT; left > 0 && !said('shopping-slow'); left -= 1000) await device.page.waitForTimeout(1000);
+        taken.heard = said('shopping-slow')?.count;
+        await say(`      the second look added it after ${taken.saved} s; the listener ${taken.heard === undefined ? 'told of no delay' : `brought it after ${taken.heard} s`}`);
+        await save();
+      }
+      asked = kept!.asked.slice(from);
     } catch (error) {
       if (error instanceof Refusal) throw error;
       broken += 1;
-      await say(`round ${round + 1} could not be run: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
-    } finally {
-      await writeFile(join(out, 'traffic', `round-${String(round + 1).padStart(3, '0')}.json`), JSON.stringify({ sample: taken, asked }, null, 1));
-      const connections = new Set(asked.flatMap(one => one.connection === undefined ? [] : [`${one.connection} ${one.protocol}`]));
-      await say(`round ${round + 1}: ${asked.length} requests from phone B on ${connections.size} connection(s): ${[...connections].join(', ')}`);
-      // Closed before the list is emptied, so that it reads none of that.
-      await receiver?.browser.close();
-      if (receiver) devices.splice(devices.indexOf(receiver), 1);
+      await say(`round ${n} could not be run: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
+      await gone();
     }
-    await empty();
+    await writeFile(join(out, 'traffic', `round-${String(n).padStart(3, '0')}.json`), JSON.stringify({ sample: taken, asked }, null, 1));
+    if (way === 'new') await gone();
     // The sender's page may have been what failed.
     await list(sender, NEW_OPEN_READS);
-    if (counted !== null && round + 1 === CHECKED_ROUNDS) {
+    if (counted !== null && n === CHECKED_ROUNDS) {
       const expected = NEW_OPEN_READS + CHECKED_ROUNDS * ROUND_READS;
       await say(`waiting ${GOOGLE_LAG / 60_000} minutes for Google's count of the first ${CHECKED_ROUNDS} rounds`);
       await sleep(GOOGLE_LAG);
       const used = await readsToday(project) - counted;
       await say(`== reads after ${CHECKED_ROUNDS} rounds: Google counts ${used}, expected about ${expected} (${(used / CHECKED_ROUNDS).toFixed(0)} a round)`);
-      if (used > 2 * expected) {
-        await say('== stopped: more than twice the expected reads');
-        process.exitCode = 1;
-        break;
-      }
+      if (used > 2 * expected) throw new Refusal('more than twice the expected reads');
     }
   }
-  if (slow >= SLOW_ROUNDS) await say(`== stopped after ${slow} slow rounds`);
-  const newOnes = samples.filter(one => one.wait !== undefined);
-  const times = (kind: Sample['silent']) => newOnes.filter(one => one.silent === kind).map(one => one.arrived ?? 'never').join(', ') || 'none';
-  await say(`== new browser: ${newOnes.length} rounds, ${slow} over ${SLOW} ms; silent with separate reads: ${times('read')}; silent and left alone: ${times('left alone')}`);
-  if (counted !== null) await say(`== Google counts ${await readsToday(project) - counted} reads for this run so far (it runs minutes behind); this script counted ${budget.spent()} for the day`);
+  await gone();
+  await sender.browser.close();
+  devices.splice(devices.indexOf(sender), 1);
+  const done = samples.filter(one => one.pattern.startsWith(`${way}-`));
+  const slow = done.filter(one => one.arrived === null || one.arrived > SLOW);
+  const slowest = done.map(one => one.arrived ?? GIVE_UP).sort((x, y) => y - x).slice(0, 5);
+  await say(`== ${way}: ${done.length} rounds, ${slow.length} over ${SLOW} ms (${slow.map(one => one.arrived ?? 'never').join(', ') || 'none'}); slowest ${slowest.join(', ')}; added by the second look ${done.filter(one => one.saved !== undefined).length}, of which the listener then told of a delay ${done.filter(one => one.heard !== undefined).length}`);
 }
 
 let counter = 0;
@@ -470,7 +499,16 @@ try {
     await mkdir(values.profile, { recursive: true, mode: 0o700 });
     await marked(resolve(values.profile));
   }
-  if (Number(values.new)) await newBrowsers(Number(values.new));
+  const ways = (['new', 'reload', 'back'] as const).filter(way => Number(values[way]));
+  if (ways.length) {
+    const counted = EMULATED ? null : await readsToday(project);
+    let before = 0;
+    for (const way of ways) {
+      await openings(way, Number(values[way]), counted, before);
+      before += Number(values[way]);
+    }
+    if (counted !== null) await say(`== Google counts ${await readsToday(project) - counted} reads for this run so far (it runs minutes behind); this script counted ${budget.spent()} for the day`);
+  }
   if (values.reloads) {
     await empty();
     const [a, b] = await fresh();
@@ -481,7 +519,7 @@ try {
       await add('first-reload', ...(round % 2 ? [b, a] : [a, b]) as [Device, Device], next());
     }
   }
-  for (let round = 0; !values.reloads && !values.profile && !Number(values.new) && round < Number(values.rounds); round += 1) {
+  for (let round = 0; !values.reloads && !values.profile && !ways.length && round < Number(values.rounds); round += 1) {
     // A step of the run that could not be made is said, and the next round starts afresh.
     try {
       await empty();
