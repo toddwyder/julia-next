@@ -2,6 +2,7 @@
 // that ounces are fluid ones, and the second half of "2 lb 2 oz". For display only, so that a
 // recipe already saved reads right too; nothing here is stored.
 
+import { lostUnit } from './recipe-reading/kept-units.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import { isHeading, type Reading } from './recipe-reading/shape.js';
 import { COUNTING, mixedOpening, NOTE_BREAK, numberOf, withoutParts } from './scale.ts';
@@ -117,14 +118,39 @@ function counted(row: Ingredient, line: string | undefined): Ingredient {
 }
 
 /**
- * `reading` with its amounts as they were meant: fluid ounces, both halves of "2 lb 2 oz" and the
- * part a count is of.
+ * A recipe already saved without its unit: put back where the line opens with it and the note
+ * says the same amount, "hot, 1.2 litres/2 pints".
+ */
+function unitBack(row: Ingredient, line: string, alone: boolean): Ingredient {
+  const unit = alone ? lostUnit(row, line) : null;
+  if (!unit) return row;
+  const noted = partsOf(row.notes).some(part => lostUnit(row, part) === unit);
+  return noted ? { ...row, unit } : row;
+}
+
+/**
+ * `reading` with each unit its saving lost put back, so that everything after reads it as it would a
+ * unit that was stored.
+ */
+export function withUnits(reading: Reading, text?: string): Reading {
+  if (text === undefined) return reading;
+  const lines = text.split('\n');
+  return {
+    ...reading,
+    ingredients: reading.ingredients.map(row => isHeading(row) ? row
+      : unitBack(row, lines[row.line] ?? '', reading.ingredients.filter(one => one.line === row.line).length === 1)),
+  };
+}
+
+/**
+ * `reading` with its amounts as they were meant: fluid ounces, both halves of "2 lb 2 oz", the
+ * part a count is of and a unit it lost.
  * `text` is the ingredient lines it is of, where they are at hand.
  */
 export function shownReading(reading: Reading, text?: string): Reading {
   const lines = text?.split('\n');
   return {
     ...reading,
-    ingredients: reading.ingredients.map(row => isHeading(row) ? row : counted(fluid(mixed(row, lines?.[row.line] ?? ''), lines?.[row.line] ?? ''), lines?.[row.line])),
+    ingredients: withUnits(reading, text).ingredients.map(row => isHeading(row) ? row : counted(fluid(mixed(row, lines?.[row.line] ?? ''), lines?.[row.line] ?? ''), lines?.[row.line])),
   };
 }

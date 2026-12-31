@@ -7,7 +7,7 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { isCounting, pluralInLine, shownReading, tidyNotes, wordOf } from './shown-reading.ts';
+import { isCounting, pluralInLine, shownReading, tidyNotes, withUnits, wordOf } from './shown-reading.ts';
 import { agreeWord, CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, numberOf, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
@@ -69,7 +69,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
   const reading = shownReading(saved, text);
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
-  const before = new Map(saved.ingredients.map(ingredient => [ingredient.id, ingredient]));
+  const before = new Map(withUnits(saved, text).ingredients.map(ingredient => [ingredient.id, ingredient]));
   const own = (row: Row, share: number | null): Row => {
     const read = byId.get(row.ingredientId)!;
     const was = before.get(row.ingredientId)!;
@@ -201,7 +201,7 @@ function placedCookStep(content: Written, step: Step, factor: number, system: Sy
   if (factor === 1 && !content.reading && (system === 'written' || scaledLines(content.ingredients, 1, system) === scaledLines(content.ingredients, 1))) return cookStep(content, step);
   if (!content.reading) return { pieces: [{ text: step.instruction }] };
   // Where an amount goes is decided by the recipe as written.
-  const { pieces, rows } = cookStep(content, step);
+  const { pieces, rows } = cookStep({ ...content, reading: withUnits(content.reading, content.ingredients) }, step);
   const scaledRows = scaledReading(content.reading, factor, system, content.ingredients).steps.get(step.id)!;
   const matched: Match[] = namedIngredients(rows);
   const swapped = pieces.map(piece => {
