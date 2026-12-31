@@ -210,9 +210,9 @@ export function scaleAmount(quantity: number, unit: string | null, factor: numbe
 
 // ---- amounts in an ingredient line
 
-const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘]|\d+\/\d+|\d{1,3}(?:,\d{3})+|\d*\.\d+|\d+|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])`;
+export const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘]|\d+\/\d+|\d{1,3}(?:,\d{3})+|\d*\.\d+|\d+|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])`;
 const QUANTITY = String.raw`(${NUMBER})(?:(\s*(?:-|–|to|or)\s*)(${NUMBER}))?`;
-const UNIT_WORDS = String.raw`fl\.?\s?oz\.?|fluid\s?(?:ounces?|oz)|gallons?|millilit(?:er|re)s?|mls|kgs?|${[...MEASURES.keys()].sort((a, b) => b.length - a.length).join('|')}|ml|kilograms?|grams?|g|litres?|liters?|l|cloves?|cans?|sticks?`;
+export const UNIT_WORDS = String.raw`fl\.?\s?oz\.?|fluid\s?(?:ounces?|oz)|gallons?|millilit(?:er|re)s?|mls|kgs?|${[...MEASURES.keys()].sort((a, b) => b.length - a.length).join('|')}|ml|kilograms?|grams?|g|litres?|liters?|l|cloves?|cans?|sticks?`;
 const UNIT = String.raw`(${UNIT_WORDS})(?![\p{L}])\.?`;
 // More of the same amount: "1 lb 4 oz", "1 cup plus 2 tbsp".
 const MORE = String.raw`(?:(?:\s*[+&]\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?)`;

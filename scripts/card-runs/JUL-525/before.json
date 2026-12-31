@@ -1,0 +1,33 @@
+{
+  "card": "JUL-525",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "ce556a8f7f0d74fe7eef0f039fdf6a58b11320ca",
+  "at": "2026-12-31T10:43:12.495Z",
+  "steps": "4eb2943523e0ac1d81cb217bbccc6ab31672757392d40aa9d4e9df708ad71623",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "review screen: every gram weight is in its line’s reading (missing: 281, 170, 150, 100, 225 g)",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T10-42-28-402Z/01.png"
+    },
+    {
+      "line": "kept recipe, original: every gram weight is in its line (missing: 281, 170, 150, 100, 225 g)",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T10-42-28-402Z/02.png"
+    },
+    {
+      "line": "kept recipe, double: every gram weight is in its line (missing: 562, 340, 300, 200, 450 g)",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T10-42-28-402Z/03.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/recipes/import",
+    "https://julia-next-hazel.vercel.app/recipes/61835131-7dcc-4c96-8d65-c3d7a9bc0939"
+  ],
+  "answered": "The fault is intermittent. The same cookies lost every gram weight in one live read on 31 December and kept them in the next, and 25 of 57 weight lines in Julia's saved readings lost theirs. A replay of those 25 proves the repair."
+}

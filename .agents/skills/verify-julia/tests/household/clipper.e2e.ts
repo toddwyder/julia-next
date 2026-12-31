@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
+import { READ_PAGE } from '../../../../../lib/web-clipper';
 import { BOX, emptyLibrary, enter, keep, keptCount } from '../decisions/library';
 import { recordRecipeEvents, readingSettled } from './household';
 
@@ -251,4 +255,35 @@ test('A Save of an edit pressed with no connection is reported once the connecti
   expect(saves()).toEqual([]);
   await browser.setNetwork('online');
   await expect.poll(() => saves()[0]).toEqual({ action: 'save', outcome: 'turned-away', code: 'offline' });
+});
+
+/** Opens Julia as the Chrome extension does, with its script in her page holding what it read, or nothing. scripts/extension.spec.ts has the extension itself. */
+async function fromExtension(browser, julia: string, sent = true) {
+  await browser.goto(`${SITE}/broth`);
+  // As the bookmark's press: a script given as text runs from a timer.
+  if (sent) await browser.evaluate(read => { setTimeout(`window.read = (${read})()`); }, READ_PAGE);
+  const page = sent ? await browser.evaluate(() => new Promise(done => { setTimeout(() => done((window as any).read), 100); })) : null;
+  const script = readFileSync(join(import.meta.dirname, '../../../../../chrome-extension/julia.js'), 'utf8');
+  await browser.addInitScript(`{ const chrome = { runtime: { sendMessage: async () => (${JSON.stringify(page)}) } }; ${script} }`);
+  await browser.goto(`${julia}/recipes/import#clip=${encodeURIComponent(`${SITE}/broth`)}&sent=one-press`);
+}
+
+test('The Chrome extension brings the open page to Julia to check.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const { julia } = await withButton(app, browser);
+  await fromExtension(browser, julia);
+  await expect(screen.getByLabel('Title')).toHaveValue('Button Broth');
+  await expect(screen.getByLabel('Web link')).toHaveValue(`${SITE}/broth`);
+  await expect(browser).toHaveURL(`${julia}/recipes/import`);
+  expect(await keptCount(browser)).toBe(0);
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'ok', code: 'page-received', ...PAGE_SENT }]);
+});
+
+test('An extension press that brings no page says so, reads nothing and is reported.', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  const { julia } = await withButton(app, browser);
+  await fromExtension(browser, julia, false);
+  await expect(screen.getByText('The page did not come across from the Send to Julia extension.', { exact: false })).toBeVisible();
+  await expect(screen.getByLabel('Paste a link, or the recipe’s text')).toHaveValue(`${SITE}/broth`);
+  await expect.poll(about(events)).toEqual([{ action: 'clip', outcome: 'turned-away', code: 'nothing-sent', page: 0, jsonld: 0, found: 'no' }]);
 });
