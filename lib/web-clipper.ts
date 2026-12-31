@@ -5,6 +5,9 @@
 // Any site can open Julia, so the button carries a secret made in this browser,
 // and Julia hears nobody who does not know it. A site that cuts the two tabs apart
 // leaves Julia with the link alone, which she reads as if it had been pasted.
+//
+// The Chrome extension in chrome-extension/ does the same without those limits. It opens Julia
+// itself and hands her the page inside her own tab, so no recipe site can come between them.
 
 import type { RecipeEvent } from './recipe-events.ts';
 
@@ -21,27 +24,34 @@ const MAX_ADDRESS_RECIPE = 1_000_000;
 
 export type ClippedPage = { url: string; html?: string; jsonLd?: unknown[] };
 
-// Runs on the recipe site, so it is a string: nothing the build adds can come with it.
-const PRESS = `(julia, key) => {
-  const link = location.href;
-  const recipes = [];
+/**
+ * Reads the page it runs in, as the browser shows it: its address, its recipe data and its own text.
+ * It runs on the recipe site, so it is a string: nothing the build adds can come with it. The
+ * bookmark button carries it, and scripts/pack-extension.ts puts it in the Chrome extension.
+ */
+export const READ_PAGE = `() => {
+  const jsonLd = [];
   const find = node => {
     if (Array.isArray(node)) return node.forEach(find);
     if (!node || typeof node !== 'object') return;
     if (![].concat(node['@type']).includes('Recipe')) return find(node['@graph']);
     const { review, comment, ...recipe } = node;
-    recipes.push(recipe);
+    jsonLd.push(recipe);
   };
   document.querySelectorAll('script[type="application/ld+json"]').forEach(script => { try { find(JSON.parse(script.textContent)); } catch {} });
-  const data = recipes.length ? encodeURIComponent(JSON.stringify(recipes)) : '';
   const page = document.documentElement.cloneNode(true);
   // A consent box's hidden heading would pass for the title, and only the live page knows what is hidden.
   const headings = page.querySelectorAll('h1');
   document.querySelectorAll('h1').forEach((heading, at) => { if (!heading.checkVisibility({ checkVisibilityCSS: true })) headings[at]?.remove(); });
   page.querySelectorAll('script:not([type="application/ld+json"]),style,svg,noscript,iframe,template,link').forEach(part => part.remove());
   page.querySelectorAll('[src^="data:"],[srcset*="data:"]').forEach(part => { part.removeAttribute('src'); part.removeAttribute('srcset'); });
-  const html = page.outerHTML;
-  const tab = window.open(julia + '/recipes/import#clip=' + encodeURIComponent(link) + '&key=' + key + (data && data.length < ${MAX_ADDRESS_RECIPE} ? '&recipe=' + data : ''), '_blank');
+  return { url: location.href, html: page.outerHTML, ...(jsonLd.length ? { jsonLd } : {}) };
+}`;
+
+const PRESS = `(julia, key) => {
+  const { url, html, jsonLd } = (${READ_PAGE})();
+  const data = jsonLd ? encodeURIComponent(JSON.stringify(jsonLd)) : '';
+  const tab = window.open(julia + '/recipes/import#clip=' + encodeURIComponent(url) + '&key=' + key + (data && data.length < ${MAX_ADDRESS_RECIPE} ? '&recipe=' + data : ''), '_blank');
   if (!tab) return alert('Your browser stopped Julia from opening. Allow pop-ups for this site, then press the button again.');
   window.addEventListener('message', event => {
     if (event.source === tab && event.origin === julia && event.data === '${READY}') tab.postMessage({ html, key }, julia);
@@ -61,7 +71,8 @@ export function buttonKey(): string {
 /** The address of the bookmark that sends pages to the Julia at `julia`. */
 export const bookmarkFor = (julia: string, key: string) => `javascript:${encodeURIComponent(`(${PRESS})(${JSON.stringify(julia)},${JSON.stringify(key)});`)}`;
 
-export type Clip = { link: string; key: string; jsonLd?: unknown[] };
+/** A press: of the bookmark button, which carries this browser's `key`, or of the extension, which names what it `sent`. */
+export type Clip = { link: string; key: string; jsonLd?: unknown[] } | { link: string; sent: string };
 
 /** The recipe data a button put in the address, if it put any that can be read. */
 function recipeData(written: string | null): unknown[] | undefined {
@@ -78,8 +89,11 @@ export function clippedFrom(hash: string): Clip | null {
   const sent = new URLSearchParams(hash.slice(1));
   try {
     const url = new URL(sent.get('clip') ?? '');
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+    const extension = sent.get('sent');
+    if (extension) return { link: url.href, sent: extension };
     const jsonLd = recipeData(sent.get('recipe'));
-    return ['http:', 'https:'].includes(url.protocol) ? { link: url.href, key: sent.get('key') ?? '', ...(jsonLd ? { jsonLd } : {}) } : null;
+    return { link: url.href, key: sent.get('key') ?? '', ...(jsonLd ? { jsonLd } : {}) };
   } catch {
     return null;
   }
@@ -89,13 +103,39 @@ export function clippedFrom(hash: string): Clip | null {
 export const madeHere = (key: string) => key !== '' && key === window.localStorage.getItem(KEY);
 
 /**
+ * Gets the page a press brought, from the extension or from the tab the bookmark button was
+ * pressed in. `done` gets `undefined` when none came.
+ * @returns stops waiting
+ */
+export const askForPage = (clip: Clip, done: (page?: ClippedPage) => void): (() => void) =>
+  'sent' in clip ? askExtension(clip, done) : askOpener(clip, done);
+
+/**
+ * Asks the extension's script in this tab for the page. It speaks from this very window, which no
+ * other site can do, so what it says is taken.
+ */
+function askExtension({ link, sent }: Extract<Clip, { sent: string }>, done: (page?: ClippedPage) => void): () => void {
+  const listen = ({ source, origin, data }: MessageEvent) => {
+    if (source !== window || origin !== window.location.origin || data?.key !== sent) return;
+    stop();
+    const { html, jsonLd } = (data.page ?? {}) as Partial<ClippedPage>;
+    done(html || jsonLd ? { url: link, ...(html ? { html } : {}), ...(jsonLd ? { jsonLd } : {}) } : undefined);
+  };
+  const timer = setTimeout(() => { stop(); done(); }, PAGE_WAIT_MS);
+  const stop = () => { clearTimeout(timer); window.removeEventListener('message', listen); };
+  window.addEventListener('message', listen);
+  window.postMessage(READY, window.location.origin);
+  return stop;
+}
+
+/**
  * Asks the tab that opened this one for the page at `link`. Only that tab, still
  * on that site and knowing the button's secret, is listened to. `done` gets the
  * recipe data from the address too, and that alone if no page arrives, or
  * `undefined` if there is neither.
  * @returns stops waiting
  */
-export function askForPage({ link, key, jsonLd }: Clip, done: (page?: ClippedPage) => void): () => void {
+function askOpener({ link, key, jsonLd }: Extract<Clip, { key: string }>, done: (page?: ClippedPage) => void): () => void {
   const source = window.opener as Window | null;
   const site = new URL(link).origin;
   const listen = (event: MessageEvent) => {

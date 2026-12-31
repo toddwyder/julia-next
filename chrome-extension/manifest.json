@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Send to Julia",
+  "description": "Sends the recipe page you are looking at to Julia, to check before she keeps it.",
+  "version": "1.0",
+  "minimum_chrome_version": "114",
+  "icons": { "128": "icon.png" },
+  "action": { "default_title": "Send to Julia" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["JULIA_PAGES"], "js": ["julia.js"], "run_at": "document_start" }]
+}
