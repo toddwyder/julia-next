@@ -30,6 +30,7 @@ test('a unit the line opens with goes back beside the number it was read with', 
 test('a line that lost no unit is left exactly as it was read', () => {
   for (const [line, ...rows] of [
     ['1.2 litres stock', row(1.2, 'l', 'stock')],
+    ['1.2 litres vegetable stock', row(1.2, null, 'litres vegetable stock')],
     ['2 large eggs', row(2, null, 'large eggs')],
     ['3 cloves garlic', row(3, null, 'garlic', 'cloves')],
     ['400g can chopped tomatoes', row(400, null, 'chopped tomatoes')],

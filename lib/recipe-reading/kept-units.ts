@@ -14,6 +14,9 @@ const OPENING = new RegExp(`^[^\\p{L}\\p{N}½¼¾⅓⅔⅛⅜⅝⅞]*(?:(?:about
 // unit would say half of it.
 const GOES_ON = new RegExp(`^\\.?\\s*(?:(?:[+&]|plus(?!\\p{L}))|(?:(?:and|or|to|-|–)\\s*)?(?:${NUMBER})\\s*(?:${UNIT_WORDS})(?!\\p{L}))`, 'iu');
 
+// A name the unit went into instead, "litres vegetable stock", already says it.
+const NAMED = new RegExp(`^\\s*(?:${UNIT_WORDS})(?!\\p{L})`, 'iu');
+
 /** The short word a reading uses for a unit, however the line wrote it. */
 const SHORT: [words: RegExp, unit: string][] = [
   [/^(?:ml|mls|millilit)/i, 'ml'], [/^(?:l|lit(?:er|re)s?)$/i, 'l'], [/^(?:kg|kilo)/i, 'kg'], [/^(?:g|grams?)$/i, 'g'],
@@ -26,8 +29,8 @@ const SHORT: [words: RegExp, unit: string][] = [
  * The unit `row` lost: its line opens with the row's own number and a volume or a weight.
  * Null where the row has a unit, or the amount is the size of a tin or a bottle.
  */
-export function lostUnit({ quantity, unit }: Ingredient, line: string): string | null {
-  if (quantity === null || unit) return null;
+export function lostUnit({ quantity, unit, name }: Ingredient, line: string): string | null {
+  if (quantity === null || unit || NAMED.test(name)) return null;
   const found = OPENING.exec(line);
   const [, number, word, next] = found ?? [];
   if (!found || GOES_ON.test(line.slice(found[0].length - next.length)) || !unitOf(word) || CONTAINER.test(next) || Math.abs(numberOf(number.replace(/\s+and\s+/i, ' ')) - quantity) > 0.001) return null;
