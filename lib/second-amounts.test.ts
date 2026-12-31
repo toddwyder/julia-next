@@ -113,3 +113,13 @@ test('at the original size every line says what it said', () => {
   for (const [line] of KEPT) assert.equal(scaleLine(line, 1), line);
   for (const [quantity, unit, name, notes] of READ) assert.equal(scaledReading(reading(quantity, unit, name, notes), 1).ingredients[0].notes, notes);
 });
+
+test('doubled kilograms and litres are not rounded to halves', () => {
+  assert.deepEqual([0.5, 2, 3].map(factor => scaleLine('1.1 kg potatoes', factor)), ['0.55 kg potatoes', '2.2 kg potatoes', '3.3 kg potatoes']);
+  assert.equal(scaleLine('1.1kg potatoes', 2), '2.2kg potatoes');
+  assert.equal(scaleLine('1.1 to 1.3 kg potatoes', 2), '2.2 to 2.6 kg potatoes');
+  assert.equal(scaleLine('1 litre stock', 2), '2 litres stock');
+  assert.equal(scaleLine('1.3 l stock', 2), '2.6 l stock');
+  assert.equal(scaledReading(reading(1.1, 'kg', 'onion', 'red'), 2).ingredients[0].amount, '2.2 kg');
+  assert.equal(scaleLine('1.1 kg potatoes', 1), '1.1 kg potatoes');
+});

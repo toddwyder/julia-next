@@ -182,6 +182,15 @@ export const isEgg = (name: string) => !/\bdozen\b/i.test(name)
 /** A scaled number of eggs is whole: the nearest, a half rounding up, never less than one. */
 export const wholeEggs = (value: number) => Math.max(1, Math.floor(value + 0.5 + EPSILON));
 
+// Kilograms and litres are not measured in halves: 1.1 kg doubled is 2.2 kg.
+const DECIMAL = /^(?:kgs?|kilograms?|l|liters?|litres?)$/i;
+
+function decimal(value: number, unit: string): Amount {
+  const rounded = Math.round(value * 100) / 100;
+  const word = /^(?:kilogram|liter|litre)s?$/i.test(unit) ? `${unit.replace(/s$/i, '')}${rounded > 1 ? 's' : ''}` : unit;
+  return { value: rounded, unit: word, text: `${servingsText(rounded)} ${word}` };
+}
+
 /** `quantity` of `unit` (null or '' for a counted thing), times `factor`, as a kitchen can measure it. */
 export function scaleAmount(quantity: number, unit: string | null, factor: number, system: System = 'written', egg = false): Amount {
   const given = unit === 'each' ? '' : unit ?? '';
@@ -190,6 +199,8 @@ export function scaleAmount(quantity: number, unit: string | null, factor: numbe
   if (other) return other;
   const measure = measureOf(given);
   if (measure) return converted(value, measure, SHORT.test(given.replace(/\.$/, '')));
+  // At the recipe's own size, the amount is the recipe's.
+  if (factor !== 1 && DECIMAL.test(given)) return decimal(value, given);
   const one = PIECE.get(given.toLowerCase());
   // At the recipe's own size, an egg amount is the recipe's.
   const rounded = egg && !one && factor !== 1 ? wholeEggs(value) : nearest(value, HALVES);
@@ -244,14 +255,14 @@ function scaled(low: string, join: string | undefined, high: string | undefined,
   const closed = !gap && !measureOf(unit) && !converts(1000, unit, system);
   const [first, last] = numbers.sort((a, b) => a - b).map(number => {
     const amount = scaleAmount(number, unit, factor, system, egg);
-    return closed ? { ...amount, text: `${numberText(amount.value)}${amount.unit}` } : amount;
+    return closed ? { ...amount, text: `${servingsText(amount.value)}${amount.unit}` } : amount;
   });
   // Rounding to whole eggs can bring the two ends of a range together.
   if (!high || egg && first.text === last.text) return first.text;
   // One unit after both ends where one holds both: "2-4 cups", but "1 lb–1 lb 4 oz".
-  const simple = (end: Amount) => closed || end.text === `${numberText(end.value)}${end.unit ? ` ${end.unit}` : ''}`;
+  const simple = (end: Amount) => closed || end.text === `${servingsText(end.value)}${end.unit ? ` ${end.unit}` : ''}`;
   const kind = (end: Amount) => measureOf(end.unit) ?? PIECE.get(end.unit) ?? end.unit;
-  if (simple(first) && simple(last) && kind(first) === kind(last)) return `${numberText(first.value)}${join}${last.text}`;
+  if (simple(first) && simple(last) && kind(first) === kind(last)) return `${servingsText(first.value)}${join}${last.text}`;
   return `${first.text}${/[-–]/.test(join!) ? '–' : join}${last.text}`;
 }
 
