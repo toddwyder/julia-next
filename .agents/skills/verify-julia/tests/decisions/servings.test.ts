@@ -28,9 +28,16 @@ test('Sixteen ounces and more are said in pounds and ounces: 1 lb 4 oz.', () => 
   assert.deepEqual([said(8, 'oz', 2), said(10, 'oz', 2)], ['1 lb', '1 lb 4 oz']);
 });
 
-test('More than doubled, seasonings say season to taste, and eggs come in halves.', () => {
+test('More than doubled, seasonings say season to taste.', () => {
   assert.deepEqual([seasonNote('salt', 2), seasonNote('salt', 2.5)], [null, 'season to taste']);
-  assert.equal(scaleLine('1 egg', 1.5), '1½ eggs');
+});
+
+// Todd, 29 Dec 2026: "round to the nearest whole egg".
+test('When the servings change, eggs, yolks and whites are whole: the nearest, a half rounds up, never less than one.', () => {
+  assert.deepEqual([0.25, 0.5, 1.25, 1.5, 2.5].map(factor => scaleLine('1 egg', factor)), ['1 egg', '1 egg', '1 egg', '2 eggs', '3 eggs']);
+  assert.deepEqual([scaleLine('3 egg yolks', 0.5), scaleLine('2 large egg whites', 1.25)], ['2 egg yolks', '3 large egg whites']);
+  // At the recipe's own size, and for other counted things, a half stays.
+  assert.deepEqual([scaleLine('½ egg', 1), scaleLine('1 onion', 0.5), scaleLine('1 onion', 1.5)], ['½ egg', '½ onion', '1½ onions']);
 });
 
 test('Scaling changes ingredient amounts, never the numbers written inside a step.', () => {
