@@ -49,3 +49,23 @@ test('the real pinch line reads amount first', () => {
     assert.equal(said(row.name, row.notes!), 'a pinch of red pepper flakes, optional');
   }
 });
+
+// Invented lines: the reading puts the amount after another word of the note.
+test('a word amount later in the note is said as one phrase', () => {
+  assert.equal(said('nutmeg', 'optional, pinch, to taste'), 'a pinch of nutmeg, optional, to taste');
+  assert.equal(said('cayenne pepper', 'ground, a pinch'), 'a pinch of cayenne pepper, ground');
+  assert.equal(said('vinegar', 'optional, dash to taste'), 'a dash of vinegar, optional, to taste');
+  assert.equal(said('sage', 'dried; a little'), 'a little sage, dried');
+});
+
+test('a size before the word amount goes with it', () => {
+  assert.equal(said('salt', 'big pinch, flaky'), 'a big pinch of salt, flaky');
+  assert.equal(said('honey', 'generous drizzle'), 'a generous drizzle of honey');
+  assert.equal(said('saffron', 'small pinch, threads'), 'a small pinch of saffron, threads');
+  assert.equal(said('berry', 'a good handful'), 'a good handful of berries');
+  assert.equal(said('spinach', 'a good handful'), 'a good handful of spinach');
+});
+
+test('a word amount that is part of something else stays in the note', () => {
+  for (const notes of ['or a squeeze of lemon', 'plus a pinch for dusting', 'chopped, a few for the top', '2-inch knob, grated', 'sliced (a drizzle, to serve)']) assert.equal(wordAmount('lime', notes), null, notes);
+});
