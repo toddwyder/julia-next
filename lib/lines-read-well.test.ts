@@ -234,3 +234,16 @@ test('a pinch says "of" once, and not before a comma or nothing', () => {
   assert.equal(scaleLine('salt, 1/8 teaspoon', 0.5), 'salt, 1/8 teaspoon');
   assert.equal(row(reading(0.125, 'teaspoon', 'cayenne', 'plus 1/8 teaspoon'), 0.5, ''), 'a pinch of | cayenne | plus a pinch');
 });
+
+test('the comma in a thousand does not split a note', () => {
+  const cabbage = reading(1, null, 'cabbage', '2 1/2-pound head');
+  const potatoes = reading(1, null, 'potato', '3-pound bag');
+  for (const factor of [1, 2]) {
+    assert.equal(row(cabbage, factor, '1 2 1/2-pound head cabbage', 'metric'), `${factor} head${factor > 1 ? 's' : ''} | cabbage | 1,134-g`);
+    assert.equal(row(potatoes, factor, '1 3-pound bag potatoes', 'metric'), `${factor} bag${factor > 1 ? 's' : ''} | potatoes | 1,361-g`);
+  }
+  // Written with its comma, the size is one figure from the start, and other commas still split.
+  assert.equal(row(reading(1, null, 'flour', '1,000 g bag, sifted'), 2, ''), '2 bags | flour | 1,000 g, sifted');
+  assert.equal(row(reading(1, null, 'stock', 'jar, 1,500 ml'), 1, ''), '1 jar | stock | 1,500 ml');
+  assert.equal(row(reading(1, null, 'kale', 'bunch,100 g'), 1, ''), '1 bunch | kale | 100 g');
+});

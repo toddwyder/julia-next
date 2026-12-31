@@ -4,13 +4,13 @@
 
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import { isHeading, type Reading } from './recipe-reading/shape.js';
-import { COUNTING, mixedOpening, numberOf, withoutParts } from './scale.ts';
+import { COUNTING, mixedOpening, NOTE_BREAK, numberOf, withoutParts } from './scale.ts';
 import { unitOf } from './units.ts';
 
 type Ingredient = Reading['ingredients'][number];
 
 const WORDS = Object.entries(COUNTING).flat().sort((a, b) => b.length - a.length).join('|');
-const FIGURES = String.raw`[\d./½¼¾⅓⅔⅛⅜⅝⅞]+`;
+const FIGURES = String.raw`(?:\d{1,3}(?:,\d{3})+|[\d./½¼¾⅓⅔⅛⅜⅝⅞]+)`;
 // Where a fraction starts. A whole number before one is part of it, "1 1/2-inch", and is no count.
 const FRACTION = String.raw`(?:\d+\/|[½¼¾⅓⅔⅛⅜⅝⅞])`;
 const SIZE = String.raw`(?:large|small|medium|big|generous|heaping|good|thumb-sized|\([^)]*\)|(?:\d+(?:\s+|-)(?=${FRACTION}))?${FIGURES}[\s-]?(?:inch|cm|ounces?|oz|pounds?|lbs?|grams?|g|ml)(?![\p{L}])\.?)`;
@@ -21,7 +21,7 @@ const FLUID = String.raw`(?:fluid\s*(?:ounces?|oz\.?)|fl\.?\s*oz\.?)`;
 const FLUID_NOTE = new RegExp(`^(?:fluid|${FLUID})$`, 'i');
 const FLUID_LINE = new RegExp(String.raw`^[^\p{L}]*${FLUID}(?![\p{L}])`, 'iu');
 
-const partsOf = (notes: string | null) => (notes ?? '').split(/[;,]/).map(part => part.trim()).filter(Boolean);
+const partsOf = (notes: string | null) => (notes ?? '').split(new RegExp(NOTE_BREAK)).map(part => part.trim()).filter(Boolean);
 const joined = (parts: string[]) => parts.join(', ') || null;
 
 /** The first part of a note that holds a counting word for a row of `quantity`, and its pieces. */
@@ -86,7 +86,7 @@ export function tidyNotes(notes: string, unit: string | null, quantity: number, 
     if (said) return said[1] ? [said[1]] : [];
     const one = /^\(?one(?:\s+(large|medium|small|big|recipe))?\)?$/i.exec(part);
     if (one) return one[1] && one[1].toLowerCase() !== 'recipe' ? [one[1]] : [];
-    const amount = measure ? /^([\d½¼¾⅓⅔][\d./\s½¼¾⅓⅔]*?)\s*([\p{L}.]+)$/u.exec(part) : null;
+    const amount = measure ? /^([\d½¼¾⅓⅔][\d.,/\s½¼¾⅓⅔]*?)\s*([\p{L}.]+)$/u.exec(part) : null;
     const same = amount && unitOf(amount[2]);
     return same && measure && same.kind === measure.kind && same.size === measure.size && Math.abs(numberOf(amount![1]) - quantity) < 0.001 ? [] : [part];
   });

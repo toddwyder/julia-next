@@ -408,9 +408,12 @@ const SQUARE_TOO = asidesIn(String.raw`[(\[]`, String.raw`[)\]]`);
 // A part of a note that holds amounts and nothing else: "240 ml / 120 g", "or 2 tbsp".
 const AMOUNTS_ONLY = new RegExp(`^\\s*[(\\[]?\\s*(?:or\\s+)?${ONE}(?:\\s*/\\s*${ONE})*\\s*[)\\]]?\\s*$`, 'iu');
 
+// Where a note is split into its parts. The comma of "1,134 g" is inside a number.
+export const NOTE_BREAK = String.raw`(?:;|,(?!(?<=\d,)\d{3}(?!\d)))`;
+
 /** A note without the amounts in it, for a row that already says them. */
 export function withoutAmounts(notes: string): string | null {
-  return notes.split(/[;,]/).filter(part => !AMOUNTS_ONLY.test(plain(part))).join(',').trim() || null;
+  return notes.split(new RegExp(NOTE_BREAK)).filter(part => !AMOUNTS_ONLY.test(plain(part))).join(',').trim() || null;
 }
 
 const EACH_SAID = new RegExp(`${QUANTITY}(\\s*)${UNIT}`, 'giu');
@@ -927,7 +930,7 @@ const ENDS = new RegExp(String.raw`\s*((?:${JOIN}\s*${SAID_PART}\s*)+)(\)?)$`, '
 export function withoutParts(words: string, { parts }: Mixed): string | null {
   const known = (run: string) => [...run.matchAll(PART)].every(([, number, unit]) =>
     parts.some(part => part.measure === measureOf(unit) && Math.abs(part.number - numberOf(number)) < EPSILON));
-  const cut = words.split(/([;,]\s*)/).map((piece, index) => {
+  const cut = words.split(new RegExp(`(${NOTE_BREAK}\\s*)`)).map((piece, index) => {
     if (index % 2) return piece;
     let left = piece.trim();
     const opening = OPENS.exec(left);
