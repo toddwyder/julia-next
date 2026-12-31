@@ -110,8 +110,7 @@ test('a lost size of one tin reads as the size of one, at the recipe’s own ser
   }
 });
 
-// Waits for "pack" to be a package word to the servings (JUL-523); make it a real test after the rebase.
-test('a lost size of one pack, read with no unit, goes back and is not doubled', { todo: 'waits for JUL-523' }, () => {
+test('a lost size of one pack, read with no unit, goes back and is not doubled', () => {
   for (const line of ['2 x 200g packs butter', '2 (200g) packs butter']) {
     assert.equal(doubled(line, [2, null, 'butter', 'packs']), '4 butter, 200g packs', line);
   }
