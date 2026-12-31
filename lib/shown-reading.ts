@@ -68,12 +68,16 @@ function mixed(row: Ingredient, line: string): Ingredient {
   return notes === row.notes ? row : { ...row, quantity: whole.quantity, notes };
 }
 
+// One amount in the words it is compared by: "¼ cup + 2 Tbsp" is "¼ cup + 2 tablespoons".
+const spelled = (amount: string) => amount.toLowerCase().replace(/\btbsps?\b\.?/g, 'tablespoon').replace(/\btsps?\b\.?/g, 'teaspoon').replace(/(cup|spoon)s\b/g, '$1').trim();
+
 /**
  * A note as it stands beside its amount: without the counting word the amount now says (`word`),
  * and without what only says the amount again, "generous pinch", "one large". The note is taken
- * as already scaled, so that its own figures grow as they did with the word still in it.
+ * as already scaled, so that its own figures grow as they did with the word still in it. `beside`
+ * is what the row beside it says.
  */
-export function tidyNotes(notes: string, unit: string | null, quantity: number, word: boolean): string | null {
+export function tidyNotes(notes: string, unit: string | null, quantity: number, word: boolean, beside?: string): string | null {
   let parts = partsOf(notes);
   if (word) {
     const counted = countedPart(parts, null);
@@ -82,6 +86,7 @@ export function tidyNotes(notes: string, unit: string | null, quantity: number, 
   const measure = unit && unitOf(unit);
   const again = unit && new RegExp(`^(?:(large|small|good|big|generous|heaping)\\s+)?(?:${unit}|${(COUNTING as Record<string, string>)[unit] ?? `${unit}s`})$`, 'i');
   parts = parts.flatMap(part => {
+    if (beside && spelled(part) === spelled(beside)) return [];
     const said = again ? again.exec(part) : null;
     if (said) return said[1] ? [said[1]] : [];
     const one = /^\(?one(?:\s+(large|medium|small|big|recipe))?\)?$/i.exec(part);

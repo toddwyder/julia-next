@@ -1,8 +1,8 @@
 // Todd's real case: Millionaire's Sandwich Cookies, imported from its link. The flour is read on the
 // recipe page, in cook mode, on the Add-to-list checklist and on the shopping list, in every unit at
-// original, half and double. In Metric the checklist and the list say cups and spoons in ml, not the
-// recipe's grams (estimates on the list were left as a suggestion), so there only the eighth is
-// claimed, and what they say is printed. It ends leaving one "As written" add on the list, which a later run reads.
+// original, half and double. In Metric the checklist and the list say the recipe's own weights: the
+// flour, and the butter and the sugar, each the total of the recipe's two lines. Estimated weights
+// stay off them. It ends leaving one "As written" add on the list, which a later run reads.
 import type { Page } from 'playwright';
 
 import type { Steps } from '../../card-run.ts';
@@ -16,10 +16,18 @@ const WANT = {
   'As written': { Original: '2 cups + 2 tablespoons', Half: '1 cup + 1 tablespoon', Double: '4¼ cups' },
   Imperial: { Original: '2 cups + 2 tablespoons', Half: '1 cup + 1 tablespoon', Double: '4¼ cups' },
 } as const;
+// The two butter lines and the two sugar lines, each one row on the checklist and the list.
+const JOINED = {
+  Original: { 'unsalted butter': '255 g', 'granulated sugar': '350 g' },
+  Half: { 'unsalted butter': '128 g', 'granulated sugar': '175 g' },
+  Double: { 'unsalted butter': '510 g', 'granulated sugar': '700 g' },
+} as const;
 const EIGHTH = /[⅛⅜⅝⅞] cups?\b|\d\/8 cups?\b/i;
 
 const said = (text: string) => text.replace(/\s*\n\s*/g, ' | ');
 const flour = (text: string, want: string) => said(text).toLowerCase().includes(want.toLowerCase()) && !EIGHTH.test(text);
+// "255 g" is not found inside "1,255 g".
+const says = (text: string, weight: string) => new RegExp(`(?<![\\d,.])${weight}\\b`).test(text);
 
 /** Takes this recipe's items, and no others, off the list the run sees. */
 async function clearList(page: Page, base: string) {
@@ -33,7 +41,8 @@ async function clearList(page: Page, base: string) {
 }
 
 export default (async ({ page, base, keep, see, say }) => {
-  const listed = page.locator('main li:visible', { hasText: 'all-purpose flour' }).first();
+  const onTheList = (name: string) => page.locator('main li:visible', { hasText: name }).first();
+  const listed = onTheList('all-purpose flour');
   const openList = async () => {
     await page.goto(`${base}/shopping`);
     await page.getByRole('heading', { name: 'Shopping List' }).waitFor();
@@ -99,19 +108,29 @@ export default (async ({ page, base, keep, see, say }) => {
       await clearList(page, base);
       await open(units, size);
       const { dialog, row } = await addToList();
-      const onList = units === 'Metric' ? null : want;
-      const claim = onList ? `says the flour as ${onList}` : 'shows no eighth of a cup';
-      const good = (text: string) => (onList ? flour(text, onList) : !EIGHTH.test(text));
+      const joined = units === 'Metric' ? Object.entries(JOINED[size as keyof typeof JOINED]) : [];
       say(`  ${label} checklist flour: ${said(await row.innerText())}`);
-      await see(`${label} the checklist ${claim}`, good(await row.innerText()) && !EIGHTH.test(await dialog.innerText()));
-      const tick = row.locator('input[type="checkbox"]');
-      if (!await tick.isChecked()) await tick.check();
+      await see(`${label} the checklist says the flour as ${want}`, flour(await row.innerText(), want) && !EIGHTH.test(await dialog.innerText()));
+      for (const [name, weight] of joined) {
+        const other = dialog.locator('li', { hasText: name }).first();
+        say(`  ${label} checklist ${name}: ${said(await other.innerText())}`);
+        await see(`${label} the checklist says the ${name} as ${weight}`, says(await other.innerText(), weight));
+      }
+      for (const one of [row, ...joined.map(([name]) => dialog.locator('li', { hasText: name }).first())]) {
+        const tick = one.locator('input[type="checkbox"]');
+        if (!await tick.isChecked()) await tick.check();
+      }
       await confirm(dialog);
       await openList();
       await listed.waitFor();
       await listed.scrollIntoViewIfNeeded();
       say(`  ${label} shopping list flour: ${said(await listed.innerText())}`);
-      await see(`${label} the shopping list ${claim}`, good(await listed.innerText()));
+      await see(`${label} the shopping list says the flour as ${want}`, flour(await listed.innerText(), want));
+      for (const [name, weight] of joined) {
+        await onTheList(name).scrollIntoViewIfNeeded();
+        say(`  ${label} shopping list ${name}: ${said(await onTheList(name).innerText())}`);
+        await see(`${label} the shopping list says the ${name} as ${weight}`, says(await onTheList(name).innerText(), weight));
+      }
     }
   }
 
