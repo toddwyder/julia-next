@@ -7,9 +7,9 @@ import type { Draft } from './recipe-import.js';
 
 export type ReadDraft = Draft & { lostSpaces?: number };
 
-// A top number whose last digit makes a kitchen fraction with the bottom one, after a whole
-// number: "11/2" is 1 1/2 and "101/2" is 10 1/2, while "15/16" and "5/4" are left alone.
-const LOST = String.raw`(?<![\d/⁄]|\d[.,])([1-9]\d*)(?:([1])[/⁄]([2348])|([2])[/⁄]([348])|([3])[/⁄]([48])|([4-7])[/⁄](8))(?![\d/⁄]|[.,]\d)`;
+// A whole number run into a kitchen fraction in its lowest terms: "11/2" is 1 1/2 and "101/2"
+// is 10 1/2, while "15/16", "5/4" and "12/4" are left alone.
+const LOST = String.raw`(?<![\d/⁄]|\d[.,])([1-9]\d*)(?:(1)[/⁄]([2348])|(2)[/⁄](3)|(3)[/⁄]([48])|([57])[/⁄](8))(?![\d/⁄]|[.,]\d)`;
 // Web addresses are matched first, whole, so that nothing inside one is touched.
 const ADDRESS = String.raw`((?:https?://|www\.)\S+)`;
 // In a step "12/3" may be a date, so only an amount that a measure follows is repaired there.

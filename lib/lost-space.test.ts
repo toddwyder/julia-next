@@ -76,6 +76,22 @@ test('only a whole number run into a kitchen fraction is split', () => {
   }
 });
 
+test('every top and bottom number: split only into a fraction in its lowest terms', () => {
+  const kitchen = ['1/2', '1/3', '2/3', '1/4', '3/4', '1/8', '3/8', '5/8', '7/8'];
+  for (let top = 0; top <= 9; top += 1) {
+    for (let bottom = 0; bottom <= 16; bottom += 1) {
+      for (const slash of ['/', '⁄']) {
+        for (const whole of ['1', '3', '10']) {
+          const lost = `${whole}${top}${slash}${bottom}`;
+          const meant = kitchen.includes(`${top}/${bottom}`) ? `${whole} ${top}/${bottom}` : lost;
+          assert.equal(draft(`${lost} cups flour`).ingredients, `${meant} cups flour`, lost);
+          assert.equal(draft('', `Add ${lost} cups flour.`).steps, `Add ${meant} cups flour.`, lost);
+        }
+      }
+    }
+  }
+});
+
 test('in a step only an amount with a measure is repaired, so a date stays', () => {
   const steps = 'Best made before 12/3. Simmer 11/2 hours, then add 11/2 to 2 cups stock. See https://example.com/11/2 cups';
   assert.equal(draft('', steps).steps, 'Best made before 12/3. Simmer 1 1/2 hours, then add 1 1/2 to 2 cups stock. See https://example.com/11/2 cups');

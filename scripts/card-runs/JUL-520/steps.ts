@@ -1,6 +1,7 @@
 // JUL-520: web pages and scans lose the space in "1 1/2". An ordinary pancake recipe pasted with
 // "11/2 cups" (and the same with the other fraction slash) must show 1 1/2 cups on the review screen
-// and on the kept recipe, and 3 cups when doubled. Its ordinary fractions stay as written.
+// and on the kept recipe, and 3 cups when doubled. The amount in its method is put back too, and
+// its ordinary fractions stay as written.
 import { awaitReview, keepReviewed, pasteAndRead, type Steps } from '../../card-run.ts';
 
 const RECIPE = `Buttermilk Pancakes
@@ -29,6 +30,9 @@ export default (async ({ page, base, see, say }) => {
   await see('The review screen says 1 1/2 cups of milk, pasted with the other fraction slash', lines.includes('1 1/2 cups milk'));
   await see('The review screen keeps 3/4, 1/2 and 15/16 as written',
     ['3/4 cup buttermilk', '1/2 teaspoon salt', '15/16 ounce baking powder'].every(line => lines.includes(line)));
+  const steps = (await page.locator('#review-steps').inputValue()).split('\n');
+  say(`  review steps: ${steps.join(' | ')}`);
+  await see('The review screen says to rest the batter for 1 1/2 hours', steps.includes('Rest the batter for 1 1/2 hours, then cook on a hot griddle.'));
 
   await keepReviewed(page);
   const recipe = page.url();
