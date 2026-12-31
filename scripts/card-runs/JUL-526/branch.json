@@ -1,95 +1,95 @@
 {
   "card": "JUL-526",
   "run": "branch",
-  "site": "https://julia-next-el42zhct7-toddwyder-2186s-projects.vercel.app",
-  "commit": "d31cc27785e5a054649dc81823765827767f7742",
-  "at": "2026-12-31T16:32:55.735Z",
+  "site": "https://julia-next-g7o18ivfe-toddwyder-2186s-projects.vercel.app",
+  "commit": "590a1b5d82de461311e839bd8486c90f7acce860",
+  "at": "2026-12-31T17:06:10.930Z",
   "steps": "7958f0aacfa48ff53c7ff25cf9cdee834a7d7f5c2e3be6462ec76eb618550f75",
   "outcome": "passed",
   "seen": [
     {
       "line": "Half: the omelette says \"1-1½ tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/01.png"
     },
     {
       "line": "Half: the turkey says \"3 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/02.png"
     },
     {
       "line": "Original: the omelette says \"2-3 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/03.png"
     },
     {
       "line": "Original: the turkey says \"6 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/04.png"
     },
     {
       "line": "Double: the omelette says \"4-6 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/05.png"
     },
     {
       "line": "Double: the turkey says \"12 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/06.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/06.png"
     },
     {
       "line": "Double: cook mode's \"Ingredients, scaled\" says \"12 sage leaves\", amount first",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/07.png"
     },
     {
       "line": "Double: the checklist says 12 leaves of sage, not \"sages\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/08.png"
     },
     {
       "line": "Double: the cranberries say \"6 bags\", each still 12 ounces",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/09.png"
     },
     {
       "line": "Half: the salt line, as it reads",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/10.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/10.png"
     },
     {
       "line": "Half: the lime juice says \"about ½ lime\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/11.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/11.png"
     },
     {
       "line": "Half: the lime zest says \"about ½ lime\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/12.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/12.png"
     },
     {
       "line": "Double: the salt says \"1 teaspoon Diamond Crystal or ½ teaspoon Morton\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/13.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/13.png"
     },
     {
       "line": "Double: the lime juice says \"about 2 limes\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/14.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/14.png"
     },
     {
       "line": "Double: the lime zest says \"about 2 limes\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T16-31-50-609Z/15.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-05-04-841Z/15.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-el42zhct7-toddwyder-2186s-projects.vercel.app/recipes",
-    "https://julia-next-el42zhct7-toddwyder-2186s-projects.vercel.app/recipes/2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4",
-    "https://julia-next-el42zhct7-toddwyder-2186s-projects.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f",
-    "https://julia-next-el42zhct7-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-el42zhct7-toddwyder-2186s-projects.vercel.app/recipes/770d0924-cd06-43c0-8552-0c233eba066b",
-    "https://julia-next-el42zhct7-toddwyder-2186s-projects.vercel.app/recipes/12bbfb67-caf7-49c6-9d13-d76257930741"
+    "https://julia-next-g7o18ivfe-toddwyder-2186s-projects.vercel.app/recipes",
+    "https://julia-next-g7o18ivfe-toddwyder-2186s-projects.vercel.app/recipes/2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4",
+    "https://julia-next-g7o18ivfe-toddwyder-2186s-projects.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f",
+    "https://julia-next-g7o18ivfe-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-g7o18ivfe-toddwyder-2186s-projects.vercel.app/recipes/781f1c29-8fde-4562-9fb2-af2d35adfd0e",
+    "https://julia-next-g7o18ivfe-toddwyder-2186s-projects.vercel.app/recipes/5936b55a-5c0d-475f-becf-5f46ae3894ee"
   ]
 }
