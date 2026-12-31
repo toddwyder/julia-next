@@ -78,10 +78,10 @@ export default (async ({ page, base, see, say, keep }) => {
   }
 
   await open(`${base}/recipes/${TURKEY}`, 'Double');
-  await page.getByRole('button', { name: 'Start cooking' }).click();
+  await page.getByRole('button', { name: 'Start cooking' }).first().click();
   await page.getByText('Ingredients, scaled').click();
   await claim('Double: cook mode\'s "Ingredients, scaled" says "12 sage leaves", amount first', /^12 sage leaves$/.test(await row(/sage/i)));
-  await page.getByRole('button', { name: 'Exit cooking' }).click();
+  await page.getByRole('button', { name: 'Exit cooking' }).first().click();
 
   // The checklist is only read, so nothing goes on anybody's list.
   await open(`${base}/recipes/${TURKEY}`, 'Double');
