@@ -61,7 +61,8 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
       .filter(line => line && !line.endsWith(':')).map(line => candidate(recipe, line, '', null));
   }
   const shown = shownReading(reading, content.ingredients);
-  const rows = scaledReading(shown, factor, system).ingredients;
+  // The list says millilitres where the page estimates a weight, as it did before.
+  const rows = scaledReading(reading, factor, system, content.ingredients, false).ingredients;
   return reading.ingredients.flatMap((ingredient, index) => {
     if (isHeading(ingredient) || !rows[index].name.trim()) return [];
     // A counting word found in the note is said, and changes nothing about which rows join; fluid

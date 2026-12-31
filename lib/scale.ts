@@ -345,8 +345,8 @@ function countedName(rest: string) {
 
 function agreeName(rest: string, quantity: number): string {
   const { size, words, note, filled, noun } = countedName(rest);
-  // "1 large (about 2 cups) turnip": the size is not what is counted.
   if (noun === undefined) return rest;
+  // "1 large (about 2 cups) turnip": the size is not what is counted.
   if (/^(?:large|medium|small)$/i.test(words[noun]) && note.startsWith('(')) {
     // What is counted comes after the bracket, "(4 ounces) garlic head".
     return `${size}${words.join('')}${note.replace(/^(\([^)]*\)[^,;(]*?)(?<![\p{L}-])(\p{L}+)(?=\s*(?:[,;(]|$))/u,

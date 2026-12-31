@@ -22,7 +22,6 @@ type Measured = { us: Measure; metric?: Measure } | { text: string };
 export type Linked = { baseServings: number; ingredients: { id: string; name: string; amount: Measured }[]; steps: { id: string; portions: { ingredientId: string; share: number }[] }[] };
 type Match = { key: string; id: string | number; amount: string };
 
-/** Each thing that shows an amount, a row or a cook mode piece, with no eighth of a cup in it. */
 // A reading may write ⅔ as 0.66: that is an ordinary fraction, and is said as one.
 const FRACTIONS = [0, 1 / 8, 1 / 4, 1 / 3, 3 / 8, 1 / 2, 5 / 8, 2 / 3, 3 / 4, 7 / 8, 1];
 
@@ -37,6 +36,7 @@ function retold(amount: string, quantity: number, unit: string | null, changed: 
   return scaleAmount(near === undefined ? quantity : Math.floor(quantity) + near, unit, 1).text;
 }
 
+/** Each thing that shows an amount, a row or a cook mode piece, with no eighth of a cup in it. */
 const measurable = <T extends { amount?: string; notes?: string | null }>(all: T[]): T[] => all.map(one => ({
   ...one,
   ...(one.amount ? { amount: noEighthCups(one.amount) } : {}),
@@ -61,9 +61,10 @@ function readWeight(line: string, quantity: number, unit: string | null, times: 
 
 /**
  * `readingAmounts` at `factor` times the recipe, in `system`. Given the ingredient text the
- * reading is of, metric cups and spoons are said as estimated weights where one is sure.
+ * reading is of, metric cups and spoons are said as estimated weights where one is sure, unless
+ * `estimate` is false.
  */
-export function scaledReading(saved: Reading, factor: number, system: System = 'written', text?: string): { ingredients: Row[]; steps: Map<string, Row[]> } {
+export function scaledReading(saved: Reading, factor: number, system: System = 'written', text?: string, estimate = true): { ingredients: Row[]; steps: Map<string, Row[]> } {
   const reading = shownReading(saved, text);
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
@@ -99,7 +100,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     reading.steps.map((step): [string, Row[]] => [`written-${step.line}`, steps.get(`written-${step.line}`)!.map((row, i) => worded(row, step.uses[i].share))]),
   );
   if (factor === 1 && system === 'written') return written(shown.ingredients, shown.steps);
-  const lines = system === 'metric' ? text?.split('\n') : undefined;
+  const lines = system === 'metric' && estimate ? text?.split('\n') : undefined;
   const sized = (notes: string | null | undefined, unit: string | null) =>
     notes && (CONTAINER.test(unit ?? '') ? sizeNote(notes, system) : sizesIn(notes, system));
   const scaled = (row: Row, share: number | null): Row => {

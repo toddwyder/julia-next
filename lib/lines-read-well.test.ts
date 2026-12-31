@@ -165,5 +165,8 @@ test('the shopping list says what the recipe page says, and the same rows join a
   // A can's size does not move into the name, which would make a row of its own.
   assert.deepEqual(list(...add(reading(1, null, 'tomato', '14-ounce can'), '1 14-ounce can tomato', 2)), ['2 cans | tomato']);
   assert.deepEqual(list(...add(reading(8, 'ounce', 'plum juice', 'fluid ounces'), '8 fluid ounces plum juice', 2)), ['16 fluid ounces | plum juice']);
+  // At the recipe's own size too.
+  assert.deepEqual(list(...add(reading(8, 'ounce', 'plum juice', 'fluid ounces'), '8 fluid ounces plum juice')), ['8 fluid ounces | plum juice']);
+  assert.deepEqual(list(...add(reading(2, 'pound', 'potato', '2 oz/1kg'), '2 lb 2 oz/1kg potatoes')), ['2 lb 2 oz | potato']);
   assert.deepEqual(list(...add(reading(0.125, 'teaspoon', 'sumac'), '1/8 teaspoon sumac', 0.5)), ['a pinch of | sumac']);
 });
