@@ -215,7 +215,9 @@ export function scaleAmount(quantity: number, unit: string | null, factor: numbe
   if (factor !== 1 && DECIMAL.test(given)) return decimal(value, given);
   const one = PIECE.get(given.toLowerCase());
   // At the recipe's own size, an egg amount is the recipe's.
-  const rounded = egg && !one && factor !== 1 ? wholeEggs(value) : nearest(value, factor < 1 && (!unitOf(given) || value <= 1 / 4) ? QUARTERS : HALVES);
+  // A counted thing that ends below one is said to the quarter, whichever way the servings went.
+  const quarters = factor < 1 && (!unitOf(given) || value <= 1 / 4) || !unitOf(given) && value < 1;
+  const rounded = egg && !one && factor !== 1 ? wholeEggs(value) : nearest(value, quarters ? QUARTERS : HALVES);
   const label = one ? (rounded > 1 ? PIECES.get(one)! : one) : given;
   return { value: rounded, unit: label, text: `${numberText(rounded)}${label ? ` ${label}` : ''}` };
 }
@@ -448,6 +450,24 @@ export function sizesIn(text: string, system: System): string {
     return !amount ? all : number ? `${open}${amount.text}` : amount.text.replace(' ', '-');
   });
 }
+
+const WEIGHED = new RegExp(`(?<![\\d/.,])${QUANTITY}(\\s*)(pounds?|lbs?|ounces?|oz|kilograms?|kgs?|grams?|g)(?![\\p{L}])\\.?${MORE}*`, 'giu');
+
+// Whether a text already gives a weight in a system, however written: "170g", "8-ounce", "/400g".
+const WEIGHS_IN = { metric: /[\d½¼¾⅓⅔⅛]\s*-?\s*(?:kg|g|kilograms?|grams?)(?![\p{L}])/iu, imperial: /[\d½¼¾⅓⅔⅛]\s*-?\s*(?:oz|ounces?|lbs?|pounds?)(?![\p{L}])/iu };
+
+/**
+ * The weights still left in a counted thing's note, "3 pound", said in `system`. Each is the size of
+ * one, so never multiplied. A note that already gives a weight in `system`, "4 ounces; 57 g", stays.
+ */
+export const weightsIn = (text: string, system: System, note = text) => system === 'written' || WEIGHS_IN[system].test(note) ? text
+  : text.replace(WEIGHED, (all, low, join, high, gap, unit) => {
+    // Two amounts that are no one mixed weight, "3 pound and 2 tablespoons", stay in the recipe's words.
+    if ([...all.matchAll(PART)].length > 1 && (high || !mixedParts(all))) return all;
+    const said = mixedParts(all) ? together(all, 1, system) : scaled(low, join, high, gap || ' ', unit, 1, system);
+    // Where only the spacing would change, "20g", the recipe's own stands.
+    return said === null || said.replace(/\s/g, '') === all.replace(/[\s.]/g, '') ? all : `${said}${all.endsWith('.') ? '.' : ''}`;
+  });
 
 // A part of a note that is nothing but an amount: "180 g", "(about 8 oz)".
 const RESTATED = new RegExp(`^(\\(?\\s*(?:(?:about|approx\\.?|or)\\s+)?)${QUANTITY}(\\s*)${UNIT}(\\s*\\)?)$`, 'iu');
@@ -842,7 +862,10 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
   const others = after.split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => {
     if (index % 2) return part;
     if (index) return scaleOpening(sizesIn(part, system), factor, system, weights);
-    return sizesIn(factor === 1 ? part : growAmounts(part, factor, system, context!), system);
+    const grown = sizesIn(factor === 1 ? part : growAmounts(part, factor, system, context!), system);
+    // At the recipe's own size there is no context: the same test says whether the line is a food.
+    const counted = context ? context.beforeName : !HEAT_OR_TIME.test(after) && FOOD_WORD.test(after);
+    return counted ? weightsIn(grown, system, part) : grown;
   });
   return `${lead}${amount}${others.join('')}`;
 }
