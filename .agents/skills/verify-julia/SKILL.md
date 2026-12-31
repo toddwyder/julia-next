@@ -1,19 +1,17 @@
 ---
 name: verify-julia
-description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook and the dashboard's Ready list, Start screen and health address: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, when a change needs driving on its pull request preview three runs in a row, or to check a candidate build or preview address."
+description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, when a change needs driving on its pull request preview three runs in a row, or to check a candidate build or preview address."
 ---
 
 # Verify Julia
 
 Julia is a Next.js web app. Its user surface is the home page (`/`), the install manifest and icons, and the household recipe library (`/recipes`) behind a Google sign-in. `/api/health` is a machine check, not a user surface. A local run uses the Firebase Auth and Firestore emulators, so nothing touches the household's real library; the household specs sign in as the fake accounts in `tests/household/household.ts`.
 
-The dashboard is a second Next.js app in `dashboard/`. Its surfaces are the Ready list (`/`), the Start screen (`/start/<card>`) and the health address (`/api/health`), which is a machine check. It has its own dependencies and its own service, so `launch` below, which builds and serves the cookbook at the repository root, does not drive it. Start it from `dashboard/` the way its service does (`npm ci && npm run build`, then `node server.js` with `DASHBOARD_HOST`, `DASHBOARD_PORT` and `DASHBOARD_STATE_DIR` set), and drive it and keep the proof the same way. Its lane runner is `dashboard/scripts/lanes.mjs`.
-
 All commands run in bash from the repository root. Each command below reads the active run from the scratch run file, so a new shell picks the run back up.
 
 ## Launch
 
-Start one run. On a fresh checkout with no `node_modules`, launch runs `npm ci` first. If `package-lock.json` changed since the last install, run `npm ci` yourself before launch.
+Start one run. On a fresh checkout with no `node_modules`, launch runs `pnpm install --frozen-lockfile` first. If `pnpm-lock.yaml` changed since the last install, run `pnpm install --frozen-lockfile` yourself before launch. After a local launch, restore `tsconfig.json` if the only change is this run's `.next/verify-julia/` lines, because doctor otherwise reports a changed worktree.
 
 ```bash
 node .agents/skills/verify-julia/verify-julia.mjs launch                 # local candidate
@@ -21,7 +19,7 @@ node .agents/skills/verify-julia/verify-julia.mjs launch --url https://<preview-
 eval "$(node -e 'const r=require(process.argv[1]);console.log(`RUN_URL=${r.url} RUN_SESSION=${r.session} EVIDENCE=${r.evidenceDir}`)' "$(node .agents/skills/verify-julia/verify-julia.mjs run-file)")"
 ```
 
-Local launch picks a free port on 127.0.0.1, starts `next dev` in its own process group with output in `$EVIDENCE/next`, and logs to `$EVIDENCE/server.log`. So it runs beside any other Julia server, including one on port 3000. Local launch also starts its own Auth and Firestore emulators through `lib/firebase-emulators.ts`, on free ports and empty, logging to `$EVIDENCE/emulators.log`; `run.json` records them. So local runs from different worktrees run at the same time. Remote launch starts nothing.
+Local launch picks a free port on 127.0.0.1, starts `next dev` in its own process group with output in `$EVIDENCE/next`, and logs to `$EVIDENCE/server.log`. So it runs beside any other Julia server, including one on port 3000. Local launch also starts its own Auth and Firestore emulators through `lib/firebase-emulators.ts`, on free ports and empty, logging to `$EVIDENCE/emulators.log`; the run file records them. So local runs from different worktrees run at the same time. Remote launch starts nothing.
 
 Launch returns only when Julia is usable: both emulators answer, `/api/health` answers `{"status":"ok"}` and `/` returns 200 with a `<main>` element. The first local compile takes about 10 to 30 seconds and the emulators about 20, so a first launch can take 40; the limit is 120 seconds. If Julia is not usable by then, including a `--url` that cannot be reached, launch exits 1 with `Julia did not become usable at <url>` and the last probe result. Launch writes `$EVIDENCE/launch.json` before it waits, and again with the readiness result, with the run ID, URL, browser session name, commit, branch, dirty flag, worktree SHA-256, and Node, Next.js and Playwright versions. It refuses to start while another run is active; run Cleanup first. If launch is interrupted or fails, run Cleanup: it stops the server and emulators launch started and keeps the evidence.
 
@@ -58,9 +56,9 @@ Find elements by role and text from the snapshot (`main`, the `Julia <version>` 
 e2e is the engine here. `.agents/skills/verify-julia/e2e.config.ts` is the config, and every feature in [features/README.md](features/README.md) names the e2e file under `tests/` that drives it. Run the whole suite from the repository root:
 
 ```bash
-npm run test:e2e                                        # local build: emulators, one Next dev server, household suite
-JULIA_VERIFY_DEMO=1 npm run test:e2e                    # local server on the demonstration dataset a preview serves
-JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e     # a deployed address: nothing is started
+pnpm run test:e2e                                        # local build: emulators, one Next dev server, household suite
+JULIA_VERIFY_DEMO=1 pnpm run test:e2e                    # local server on the demonstration dataset a preview serves
+JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e     # a deployed address: nothing is started
 ```
 
 | Setting | What it does |
@@ -71,13 +69,13 @@ JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e     # a deployed address: n
 | `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the specs also need that run's emulator variables, which `verify-julia.mjs test` passes, so never set it for a preview. |
 | `JULIA_SMOKE_COMMIT=<sha>` | The commit `/api/health` must name, asserted with the home page loading without browser errors. A `JULIA_VERIFY_URL` run takes it from the checkout that runs the suite, so the report always says which build the address served; set it to name a different commit. A local run leaves it unset and the assertion skips. |
 
-The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed proof.
+The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `.e2e/report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed proof.
 
 Put the run on the card. This turns the report into the card's Linear document: the address, the commit it served, the command, and each feature with its pictures.
 
 ```bash
 node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<preview>/ \
-  --report .agents/skills/verify-julia/.e2e/report.json --command "JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e -- --repeat-each 3"
+  --report .agents/skills/verify-julia/.e2e/report.json --command "JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e --repeat-each 3"
 ```
 
 ## Every change that touches a feature
@@ -85,7 +83,7 @@ node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<prev
 Drive that feature on its pull request preview, three runs in a row, and put the evidence document on the card.
 
 ```bash
-JULIA_VERIFY_URL=https://<preview>/ npm run test:e2e -- --repeat-each 3 --no-cache
+JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e --repeat-each 3 --no-cache
 ```
 
 The run also asserts the address serves this commit, so a preview built from an older head fails here instead of passing quietly on pages that look the same.
@@ -94,13 +92,13 @@ The address is the one a reviewer opens, loaded cold by this run. A local server
 
 ## Evidence
 
-Everything goes in `$EVIDENCE` under `verify-julia/` in the scratch folder (`scripts/scratch-dir.mjs`) by default. A proof includes:
+Everything goes in `$EVIDENCE` in the scratch folder (`scripts/scratch-dir.mjs`) by default. A proof includes:
 
-- `launch.json` and `doctor.json`, which say which build was checked.
+- `$EVIDENCE/launch.json` and `$EVIDENCE/doctor.json`, which say which build was checked.
 - For each step, the action and what changed: the snapshot or text saved before and after, and a screenshot of the result.
 - Real responses for anything that is not on screen. For example, save the manifest body and icon headers as files.
-- `console-errors.txt` from `pw console error`. It must be empty, or explain each line.
-- `e2e-run.txt` when you ran the suite, the `.e2e/report.json` it wrote, and `server.log` for a local run.
+- `$EVIDENCE/console-errors.txt` from `pw console error`. It must be empty, or explain each line.
+- `$EVIDENCE/e2e-run.txt` when you ran the suite, the `.e2e/report.json` it wrote, and `$EVIDENCE/server.log` for a local run.
 
 Drive the real user path: open the URL and read what renders. Do not call internal functions or add test-only routes. Manifest and icon checks prove the browser can read them. They do not prove that installing on a phone works; say so when you report.
 
@@ -111,7 +109,7 @@ node .agents/skills/verify-julia/verify-julia.mjs cleanup
 ls "$EVIDENCE"
 ```
 
-Cleanup closes this run's browser session, stops only the process groups it started (SIGTERM, then SIGKILL after 5 seconds for the server and 50 for the emulators, which stop their Java children themselves), kills whatever emulator processes a dead run left behind (every new run does the same), removes that run's `.next/verify-julia/<run>` folder, and clears `run.json`. It never kills by name or port. It keeps `$EVIDENCE` and exits 1 if `launch.json` is missing afterwards. Run it after every failed attempt too.
+Cleanup closes this run's browser session, stops only the process groups it started (SIGTERM, then SIGKILL after 5 seconds for the server and 50 for the emulators, which stop their Java children themselves), kills whatever emulator processes a dead run left behind (every new run does the same), removes that run's `.next/verify-julia/<run>` folder, and clears the run file. It never kills by name or port. It keeps `$EVIDENCE` and exits 1 if `$EVIDENCE/launch.json` is missing afterwards. Run it after every failed attempt too.
 
 ## Helpers
 
