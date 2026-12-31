@@ -25,7 +25,8 @@
 //
 // `pnpm observe` shows `julia-next.backup-copy` with outcome ok, refused, failed or stale (all but
 // ok also go to Sentry), and reads GitHub to say when the newest copy there is over 26 hours old.
-// JULIA_BACKUP_COPY_TEST=1 marks the events as tests.
+// JULIA_BACKUP_COPY_TEST=1 marks the events as tests. After a send, `count` is how many times the
+// branch was read before the copy was seen there, over at most 20 seconds (`looks` in the last line).
 //
 // Getting the recipes back with this server gone: sign in to GitHub as the repository's owner,
 // download a julia-*.json from it, and `pnpm -s restore <file> --project <id>` (scripts/restore.ts).
@@ -61,7 +62,7 @@ function newestLocal(directory: string): Chosen | undefined {
 }
 
 /** Sends one backup and says how it went. Never throws. */
-async function copy(place: Place, choose: () => Chosen | undefined, acceptHandChange: boolean): Promise<Result> {
+async function copy(place: Place, choose: () => Chosen | undefined, acceptHandChange: boolean): Promise<Result & { looks?: number }> {
   try {
     let chosen: Chosen | undefined;
     try {
@@ -74,18 +75,18 @@ async function copy(place: Place, choose: () => Chosen | undefined, acceptHandCh
     if (!mayGo(place, backup.project)) throw new Stopped('refused', 'Only the household\'s backups go where the household\'s copies are');
     // The name says the day, whatever the file was called.
     const name = DAILY.test(chosen.name) ? chosen.name : `julia-${backup.capturedAt.slice(0, 10)}.json`;
-    const file = await send({ token: await githubToken() }, place, { name, content, capturedAt: backup.capturedAt }, acceptHandChange);
-    return arrived(chosen, file, Date.now());
+    const sent = await send({ token: await githubToken() }, place, { name, content, capturedAt: backup.capturedAt }, acceptHandChange);
+    return { ...arrived(chosen, sent.name, Date.now()), looks: sent.looks };
   } catch (thrown) {
-    return thrown instanceof Stopped ? { outcome: thrown.outcome, message: thrown.message } : { outcome: 'failed', message: (thrown as Error).message };
+    return thrown instanceof Stopped ? { outcome: thrown.outcome, message: thrown.message, looks: thrown.looks } : { outcome: 'failed', message: (thrown as Error).message };
   }
 }
 
 type Env = Record<string, string | undefined>;
 /** Every run goes to Axiom; anything but ok also goes to Sentry. Never throws. */
-async function report({ outcome }: Result, env: Env): Promise<string> {
+async function report({ outcome, looks }: Result & { looks?: number }, env: Env): Promise<string> {
   const { name, fields, error } = reportOf(outcome);
-  const event = await sendAxiomEvent(name, ['action', 'outcome', 'test'], { ...fields, ...testTag(env) }, { env });
+  const event = await sendAxiomEvent(name, ['action', 'outcome', 'count', 'test'], { ...fields, count: looks, ...testTag(env) }, { env });
   if (!error) return `Axiom ${event.status}`;
   const sentry = await captureApplicationError(new Error(error), { routePath: 'scripts/backup-copy', routeType: 'script' }, { env });
   return `Axiom ${event.status}, Sentry ${sentry.status}`;
