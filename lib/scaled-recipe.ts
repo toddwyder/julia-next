@@ -8,7 +8,7 @@ import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { isCounting, pluralInLine, shownReading, tidyNotes, withUnits, wordOf } from './shown-reading.ts';
-import { agreeWord, CONTAINER, converts, COUNTING, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
+import { agreeWord, CONTAINER, converts, COUNTING, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -179,7 +179,9 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const ofOne = (size: string) => every || figures(size).some(figure => before.includes(figure));
     const grow = (rest: string) => growNote(rest, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name })
       : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, times, system), unit)!);
-    const after = left && (holds ? keepingSizes(left, ofOne, system, grow) : grow(left));
+    const grownNote = left && (holds ? keepingSizes(left, ofOne, system, grow) : grow(left));
+    // "2 chickens, 3 pound": with no container word, the size of one is still said in the view's units.
+    const after = grownNote && unit === null && !holds ? weightsIn(grownNote, system, left!) : grownNote;
     // At the recipe's own size, what does not convert stays exactly as it was.
     if (factor === 1 && own && !range && !converts(quantity * share, unit, system)) return { ...row, notes: after };
     const amount = scaleAmount(said.quantity * share, said.unit, factor, system, egg);
