@@ -5,7 +5,8 @@
 import { decode } from 'html-entities';
 
 import type { PageResult } from './fetch-recipe-page.ts';
-import { readRecipePage, readRecipeText, type Draft } from './recipe-import.js';
+import { readRecipePage, readRecipeText } from './lost-space.ts';
+import type { Draft } from './recipe-import.js';
 import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 
 // What a reader of the page never sees. Their words are dropped with them.
