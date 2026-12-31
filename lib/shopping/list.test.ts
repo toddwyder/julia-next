@@ -76,3 +76,36 @@ test('a row says each recipe it came from, and a done one is not added to an ope
   const grouped = groupList([items[0], { ...items[1], done: true }], new Set());
   assert.deepEqual([grouped.aisles[0].lines.map(line => line.amount), grouped.done.map(line => line.amount)], [['1 cup'], ['2 cups']]);
 });
+
+test('a saved item with one wrong field is left out', () => {
+  const whole = item('1', 'Milk', { recipeId: 'r', recipe: 'R', amount: '1 cup', quantity: 0, unit: 'cup' });
+  assert.equal(isShoppingItem(whole), true);
+  for (const wrong of [{ id: '' }, { id: 1 }, { name: 1 }, { createdAt: 1 }, { recipeId: 1 }, { recipe: 1 }, { amount: 1 }, { unit: 1 }, { quantity: '1' }, { quantity: -1 }]) {
+    assert.equal(isShoppingItem({ ...whole, ...wrong }), false, JSON.stringify(wrong));
+  }
+});
+
+test('one name however its plural ends or its words are spaced', () => {
+  for (const [one, other] of [['berry', 'Berries'], ['tomato', 'tomatoes'], ['peach', 'peaches'], ['olive oil', ' olive  oil '], ['egg', 'eggs']]) {
+    assert.equal(said([fromRecipe('1', 'A', one, 1, '', '1'), fromRecipe('2', 'B', other, 1, '', '1')]).length, 1, other);
+  }
+  assert.equal(said([fromRecipe('1', 'A', 'glass noodle', 1, '', '1'), fromRecipe('2', 'B', 'glas noodle', 1, '', '1')]).length, 2);
+});
+
+test('weights add up as weights, two halves stay one, and "some" is not added to a number', () => {
+  assert.deepEqual(said([fromRecipe('1', 'A', 'flour', 500, 'g', '500 g'), fromRecipe('2', 'B', 'flour', 1, 'kg', '1 kg')]), [['flour', '1,500 g']]);
+  assert.deepEqual(said([fromRecipe('1', 'A', 'lemon', 0.5, '', '½'), fromRecipe('2', 'B', 'lemon', 0.5, '', '½')]), [['lemon', '1']]);
+  assert.deepEqual(said([fromRecipe('1', 'A', 'garlic', 1, 'Clove', '1 Clove'), fromRecipe('2', 'B', 'garlic', 1, 'clove', '1 clove')]).length, 1);
+  assert.deepEqual(said([fromRecipe('1', 'A', 'salt', 0, '', ''), fromRecipe('2', 'B', 'salt', 2, '', '2')]).length, 2);
+});
+
+test('a ticked recipe item is not added to an open one, and only recipes are named as sources', () => {
+  const open = fromRecipe('1', 'Cake', 'flour', 1, 'cup', '1 cup');
+  const ticked = { ...fromRecipe('2', 'Bread', 'flour', 1, 'cup', '1 cup'), done: true };
+  assert.equal(combine([open, ticked]).length, 2);
+  assert.deepEqual(sourcesOf([item('3', 'flour'), item('4', 'salt', { recipeId: 's', recipe: 'Soup' })]), [{ id: '4', recipe: 'Soup', amount: '' }]);
+});
+
+test('a row of one item says that item\'s own amount', () => {
+  assert.deepEqual(said([item('1', 'salt', { recipeId: 'r', recipe: 'Soup', amount: 'a pinch' })]), [['salt', 'a pinch']]);
+});

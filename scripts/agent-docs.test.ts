@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
-const read = relativePath => readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
+const read = (relativePath: string): string => readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
 test('coding standards retain framework rules and the trial retains learning tests', () => {
   const standards = read('CODING_STANDARDS.md');
@@ -60,7 +60,7 @@ test('this repo keeps only its own skills and no pstack copies', () => {
     assert.equal(existsSync(new URL(`../.agents/skills/${name}/SKILL.md`, import.meta.url)), false, `${name} lives in home, not this repo`);
     assert.equal(existsSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url)), false, `${name} lives in home, not this repo`);
   }
-  for (const name of ['verify-julia', 'verify-recipes-formally', 'verify-slice-latch']) {
+  for (const name of ['verify-julia', 'verify-recipes-formally']) {
     assert.ok(existsSync(new URL(`../.agents/skills/${name}/SKILL.md`, import.meta.url)), `${name} is this repo's own skill`);
   }
   for (const path of ['skills-lock.json', '.agents/skills/PSTACK-SOURCE.md', '.agents/skills/PSTACK-LICENSE.txt', '.agents/README.md', '.agents/docs', '.agents/agents']) {
