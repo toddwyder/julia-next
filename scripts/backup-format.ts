@@ -268,6 +268,20 @@ export const recipeCount = (documents: StoredDocument[]) => documents.filter(({ 
 
 export const documentsRoot = (project: string) => `projects/${project}/databases/(default)/documents`;
 
+/**
+ * The write that gives recipes their entry in the household's index (lib/recipe-index.ts), at the
+ * server's time, or takes it away. It goes in the commit that writes or deletes them.
+ */
+export function entryWrite(project: string, index: string, ids: string[], { gone = false } = {}) {
+  const fields = ids.map(id => `v.\`${id.replace(/[\\`]/g, '\\$&')}\``);
+  return {
+    update: { name: `${documentsRoot(project)}/${index}/all`, fields: {} },
+    // The mask keeps the other entries: with none, the document would be replaced.
+    updateMask: { fieldPaths: gone ? fields : [] },
+    ...(gone ? {} : { updateTransforms: fields.map(fieldPath => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) }),
+  };
+}
+
 /** A reference into the backed-up project points at the same document in the restored one. */
 export function retarget(fields: Fields, from: string, to: string): Fields {
   const before = `${documentsRoot(from)}/`;
