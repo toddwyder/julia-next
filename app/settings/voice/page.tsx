@@ -40,6 +40,7 @@ export default function VoiceAddingPage() {
     if (!back) return;
     window.history.replaceState(null, '', window.location.pathname);
     if (back.nonce !== window.localStorage.getItem(NONCE_KEY)) {
+      failed({ name: 'wrongbrowser' });
       setProblem('This sign-in did not come from a file downloaded in this browser. Download the file again here.');
       return;
     }

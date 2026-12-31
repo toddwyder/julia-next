@@ -27,13 +27,14 @@ export const HOUSEHOLD = HOUSEHOLD_WEB_CONFIG.projectId;
 
 /**
  * The only jobs that may reach the household's project. A `watched` job is an agent's run that
- * reads the database, so it keeps to the day's free allowance (scripts/doorway.ts).
+ * reads the database, so it keeps to the day's free allowance (scripts/doorway.ts). The household's
+ * own jobs, such as its backup, are never held back by that.
  */
 export const HOUSEHOLD_JOBS = {
   'live-site': { watched: false },
   'live-check': { watched: true },
   smoke: { watched: true },
-  backup: { watched: true },
+  backup: { watched: false },
   restore: { watched: false },
   'keep-sync': { watched: false },
   observe: { watched: false },

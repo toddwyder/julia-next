@@ -61,9 +61,10 @@ test('only recipes count as recipes, and the last line says how many for a progr
   assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, documents: 5, file: day(1) });
 });
 
-test("the test household's collections are not the household's data: never saved, counted or restored", async () => {
+test("the test household's collections and Julia's own counts and sync records are never saved, counted or restored", async () => {
   await library(3);
-  const theirs = Object.values(libraryFor(TEST_EMAIL));
+  // The household project holds these beside the recipes; one saved would stop every backup.
+  const theirs = [...Object.values(libraryFor(TEST_EMAIL)), 'usage', 'keepSync', 'keepImported', 'keepSignIn'];
   await writeDocuments(database, [...theirs.map(name => `${name}/x`), 'testRecipes/x/notes/first'].map(path => ({ path, fields: {} })));
   const run = backup(day(1));
   assert.equal(run.status, 0, run.stderr);
@@ -72,6 +73,19 @@ test("the test household's collections are not the household's data: never saved
   const back = command('restore.ts', [day(1), '--emulator', host, '--project', project]);
   assert.equal(back.status, 0, back.stderr);
   assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), ['household/members', 'recipes/r0', 'recipes/r1', 'recipes/r2']);
+});
+
+test('a write the database refuses says why and how far it got', async () => {
+  // Firestore keeps ids like __a__ for itself. Writing directly skips the check that refuses one first.
+  await assert.rejects(writeDocuments(database, [{ path: 'recipes/__a__', fields: {} }]), {
+    message: `Firestore answered 400 INVALID_ARGUMENT for ${project}. 0 of 1 documents were written; running it again is safe`,
+  });
+});
+
+test('a database with more collections than one answer lists is read whole', async () => {
+  const paths = Array.from({ length: 301 }, (_, index) => `c${index}/x`);
+  await writeDocuments(database, paths.map(path => ({ path, fields: {} })));
+  assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), paths.toSorted());
 });
 
 test('any other collection Julia does not know still stops the backup, one that only looks like a test one too', async () => {
@@ -355,4 +369,21 @@ test('--test-site never writes into the household project, whatever else is aske
     assert.equal(run.status, 1, `${more}: ${run.stdout}`);
     assert.match(run.stderr, /--test-site writes only into julia-test-261230: a write to julia-home-261225 or any other project is refused/);
   }
+});
+
+test('the household library can be put back, told to and one file at a time', async () => {
+  const file = join(folder, 'household.json');
+  writeFileSync(file, backupText(buildBackup('julia-home-261225', AT, [members, ...recipes(2)])));
+  // The emulator stands in for the household project. An empty HOME holds no sign-in, so that a
+  // restore that lost its way to the emulator could not reach the real one.
+  const restore = (...more: string[]) => command('restore.ts', [file, ...more, '--project', 'julia-home-261225', '--really-household', '--emulator', host], { HOME: folder });
+  const two = restore(file);
+  assert.equal(two.status, 1, two.stdout);
+  const run = restore();
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Restored 3 of 3 documents into julia-home-261225/);
+  assert.equal((await readDatabase(await connect('julia-home-261225', host))).length, 3);
+  const testSite = command('restore.ts', [file, '--test-site', '--emulator', host], { HOME: folder });
+  assert.equal(testSite.status, 0, testSite.stderr);
+  assert.match(testSite.stdout, /Restored 3 of 3 documents into julia-test-261230/);
 });

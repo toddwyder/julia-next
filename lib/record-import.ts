@@ -8,6 +8,6 @@ import { testTag } from './test-events.ts';
 /** The Axiom event and the log line. Neither holds an address or text from the page. */
 export async function recordImport(result: Ended | PageResult, ms: number) {
   const event = importLog(result, ms);
-  const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'tried', 'page', 'jsonld', 'ms', 'ingredients', 'steps', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag(process.env) });
+  const axiom = await sendAxiomEvent('julia-next.recipe-import', ['outcome', 'via', 'tried', 'page', 'jsonld', 'ms', 'ingredients', 'steps', 'lostSpaces', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag(process.env) });
   console.info(JSON.stringify({ event: 'julia-next.recipe-import', ...event, axiom: axiom.status }));
 }

@@ -8,7 +8,8 @@ import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw }
 
 import { looksLikeBotCheck } from './bot-check.ts';
 import { capturedAt, createPacing, listedCopy, requestsFor } from './other-sources.ts';
-import { readRecipePage, type Draft } from './recipe-import.js';
+import { readRecipePage } from './lost-space.ts';
+import type { Draft } from './recipe-import.js';
 import { MAX_SOURCE_LENGTH } from './recipe-record.js';
 
 // Reads one recipe page on the server. The address comes from whoever is

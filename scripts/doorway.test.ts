@@ -52,24 +52,35 @@ const reading = (values: (number | Error)[]) => async () => {
 
 /** Watches with the given readings and returns why the run was stopped, if it was. */
 async function watched(values: (number | Error)[]) {
+  const now = () => new Date('2026-12-30T10:00:00Z');
   const stops: string[] = [];
   const reports: string[] = [];
-  const end = await watchReads({ read: reading(values), report: async code => { reports.push(code); }, say: () => {}, every: 1, onStop: why => stops.push(why) });
+  const end = await watchReads({ now, read: reading(values), report: async code => { reports.push(code); }, say: () => {}, every: 1, onStop: why => stops.push(why) });
   await sleep(60);
   end();
   return { stops, reports };
 }
 
-test('a live check does not start over 30,000 reads, or when they cannot be read', async () => {
-  await assert.rejects(watched([30_001]), /30,001 of 50,000 reads of julia-home-261225 are used today, more than the 30,000/);
+const RESET = 'They start again at midnight Pacific, 2026-12-31T08:00Z.';
+
+test('a live check does not start once 20,000 reads are used, or when they cannot be read', async () => {
+  for (const used of [20_000, 20_001]) {
+    await assert.rejects(watched([used]), {
+      message: `Refused: ${used.toLocaleString('en-US')} of 50,000 reads of julia-home-261225 are used today, and a run does not start once 20,000 are used. ${RESET}`,
+    });
+  }
   await assert.rejects(watched([new Error('answered 403')]), /could not be read \(answered 403\), and repeat work does not run on a guess/);
-  assert.deepEqual(await watched([30_000]), { stops: [], reports: [] });
+  assert.deepEqual(await watched([19_999]), { stops: [], reports: [] });
 });
 
-test('a live check in progress stops once, at 40,000 reads', async () => {
-  const { stops, reports } = await watched([100, 39_999, 40_000]);
-  assert.deepEqual(stops, ['Stopped: 40,000 reads of julia-home-261225 are used today, and a run stops at 40,000.']);
-  assert.deepEqual(reports, ['over-limit']);
+test('a live check in progress stops once, at 30,000 reads', async () => {
+  assert.deepEqual(await watched([100, 29_999]), { stops: [], reports: [] });
+  for (const used of [30_000, 30_001]) {
+    assert.deepEqual(await watched([100, 29_999, used]), {
+      stops: [`Stopped: ${used.toLocaleString('en-US')} reads of julia-home-261225 are used today, and a run stops at 30,000. ${RESET}`],
+      reports: ['over-limit'],
+    });
+  }
 });
 
 // backup and smoke stop by ending the process, so whatever is still to be sent then is lost.
@@ -117,10 +128,16 @@ test('a job on the list is let in, and one that reads the database keeps to the 
   const report = async (code: string) => { refusals.push(code); };
   const inside = { report, say: () => {}, emulated: false };
   await assert.rejects(enterHousehold('timing' as never, inside), /Refused: timing is not on the list of jobs/);
-  await assert.rejects(enterHousehold('smoke', { ...inside, read: async () => 30_001 }), /more than the 30,000/);
+  await assert.rejects(enterHousehold('smoke', { ...inside, read: async () => 20_000 }), /does not start once 20,000 are used/);
   assert.deepEqual(refusals, ['not-allowed', 'over-limit']);
   (await enterHousehold('keep-sync', { ...inside, read: never }))();
   (await enterHousehold('smoke', { ...inside, emulated: true, read: never }))();
+});
+
+test('the household’s own jobs are never held back by the agents’ limit', async () => {
+  for (const job of ['live-site', 'backup', 'keep-sync', 'restore'] as const) {
+    (await enterHousehold(job, { report: quiet, say: () => {}, emulated: false, read: never }))();
+  }
 });
 
 test('a repeating script aimed at the household is reported', async () => {

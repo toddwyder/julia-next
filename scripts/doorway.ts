@@ -11,8 +11,11 @@
 //   on the test site it counts its reads with `testSiteBudget` and stops at 20,000 a day.
 //   scripts/doorway.test.ts fails on a repeat script that does not.
 //
-// A refused or stopped run is shown by `pnpm observe` as stage=read-guard
-// (JULIA_READ_GUARD_TEST=1 marks the event as a test).
+//   A live check does touch the household project. `watchReads` refuses to start it once 20,000
+//   of the day's reads are used and stops it at 30,000, which leaves the rest to the household.
+//
+// Where the reads cannot be read, both refuse. A run stopped or refused, for its reads or because
+// its job is not on the list (lib/site.ts), is shown by `pnpm observe` as stage=read-guard (JULIA_READ_GUARD_TEST=1 marks the event as a test).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -30,8 +33,8 @@ import { scratchDir } from './scratch-dir.mjs';
 export { HOUSEHOLD };
 export const TEST_SITE = TEST_SITE_FIREBASE_CONFIG.projectId;
 export const TEST_SITE_DAILY_READS = 20_000;
-export const START_LIMIT = DAILY_FREE_READS * 0.6;
-export const STOP_LIMIT = DAILY_FREE_READS * 0.8;
+export const START_LIMIT = DAILY_FREE_READS * 0.4;
+export const STOP_LIMIT = DAILY_FREE_READS * 0.6;
 const INSTEAD = `Use the emulator, or the test site's own project ${TEST_SITE} (JUL-511).`;
 
 /** The sign-in keys a build can carry, which say whose it is. `demo-key` is every emulator build's. */
@@ -177,17 +180,18 @@ export async function testSiteBudget(project: string, { folder = join(scratchDir
 const UNREAD_IN_A_ROW = 3;
 
 /**
- * For a run that reads the household's project. Throws when more than 30,000 reads are used, or they
- * cannot be read. Calls `onStop` once when 40,000 are reached, or they stop being readable.
+ * For a run that reads the household's project. Throws when 20,000 reads are used, or they cannot
+ * be read. Calls `onStop` once when 30,000 are reached, or they stop being readable.
  * Returns the end of the watch.
  */
 export async function watchReads({ onStop, say = console.log, every = 60_000, project = HOUSEHOLD, ...deps }:
   Deps & { onStop: (reason: string) => void; say?: (line: string) => void; every?: number; project?: string }): Promise<() => void> {
   const { read = readsToday, report = reportGuard } = deps;
+  const resets = () => `They start again at midnight Pacific, ${pacificDay((deps.now ?? (() => new Date()))()).resets.toISOString().slice(0, 16)}Z.`;
   const used = await readOrRefuse(project, deps);
-  if (used > START_LIMIT) {
+  if (used >= START_LIMIT) {
     await report('over-limit');
-    throw new Refusal(`Refused: ${count(used)} of ${count(DAILY_FREE_READS)} reads of ${project} are used today, more than the ${count(START_LIMIT)} a run may start at. They start again at midnight Pacific.`);
+    throw new Refusal(`Refused: ${count(used)} of ${count(DAILY_FREE_READS)} reads of ${project} are used today, and a run does not start once ${count(START_LIMIT)} are used. ${resets()}`);
   }
   say(`Reads of ${project} used today: ${count(used)}. This run stops at ${count(STOP_LIMIT)}.`);
   let unread = 0;
@@ -204,7 +208,7 @@ export async function watchReads({ onStop, say = console.log, every = 60_000, pr
     try {
       const reads = await read(project);
       unread = 0;
-      if (!ended && reads >= STOP_LIMIT) return await stop('over-limit', `Stopped: ${count(reads)} reads of ${project} are used today, and a run stops at ${count(STOP_LIMIT)}.`);
+      if (!ended && reads >= STOP_LIMIT) return await stop('over-limit', `Stopped: ${count(reads)} reads of ${project} are used today, and a run stops at ${count(STOP_LIMIT)}. ${resets()}`);
     } catch (error) {
       unread += 1;
       if (!ended && unread >= UNREAD_IN_A_ROW) return await stop('unread', `Stopped: the day's reads of ${project} can no longer be read (${why(error)}).`);

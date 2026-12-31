@@ -4,7 +4,8 @@
 //   node scripts/publish-test-site.ts
 //
 // The hook's address was left on this server by scripts/setup-test-vercel.ts and is never printed.
-// Exit 0: Vercel took the request. 1: it did not; `pnpm observe` shows that as stage=test-site-publish
+// Once 70 of the day's deployments are used it is refused (scripts/preview-stop.ts).
+// Exit 0: Vercel took the request. 1: it was refused, or Vercel did not take it; `pnpm observe` shows that as stage=test-site-publish
 // (JULIA_TEST_SITE_TEST=1 marks the event as a test).
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -13,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
+import { previewStop } from './preview-stop.ts';
 import { Refusal, safeMessage } from './safe-error.ts';
 
 export const HOOK_FILE = join(homedir(), '.local/state/julia-secrets/test-site-deploy-hook');
@@ -42,7 +44,11 @@ export async function callHook(file = HOOK_FILE): Promise<void> {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  callHook().then(() => console.log('publishing the julia-test branch to the test site'), async thrown => {
+  const refusal = await previewStop('publishing the test site');
+  if (refusal) {
+    console.error(refusal);
+    process.exitCode = 1;
+  } else callHook().then(() => console.log('publishing the julia-test branch to the test site'), async thrown => {
     console.error(safeMessage(thrown));
     await reportFailure('test-site-publish');
     process.exitCode = 1;

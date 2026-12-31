@@ -34,7 +34,8 @@ test('eighths are for teaspoons only, and teaspoons have no thirds', () => {
     [1, 'teaspoon', 1 / 3, '¼ teaspoon'],
     // Halfway between ½ and ¾ goes up.
     [1, 'teaspoon', 0.625, '¾ teaspoon'],
-    [0.125, 'teaspoon', 0.5, '⅛ teaspoon'],
+    // Less than the smallest spoon.
+    [0.125, 'teaspoon', 0.5, 'a pinch of'],
     [1, 'tsp', 1.5, '1½ tsp'],
   ]);
 });
@@ -73,11 +74,11 @@ test('an amount no one measure holds is said in two, never as a heap of small sp
   }
 });
 
-test('other units and counted things are whole or halves only', () => {
+test('other units and counted things are whole or halves, and quarters of a count below the recipe', () => {
   table([
     [2, '', 1.5, '3'],
     [1, '', 1.5, '1½'],
-    [1, '', 1 / 3, '½'],
+    [1, '', 1 / 3, '¼'],
     [1, 'clove', 1.25, '1½ cloves'],
     [1, 'can', 1.2, '1 can'],
     [125, 'g', 1.5, '187½ g'],
@@ -400,6 +401,19 @@ test('real recipe lines keep their own weight, and say no eighth of a cup', () =
   assert.equal(scaledReading(reading, 1, 'metric', bare).ingredients[0].amount, 'about 265 g');
 });
 
+// The JUL-515 audit: doubling "2 c plus 2 tbsp flour" left the line as written.
+test('a mixed amount that starts with a bare c is scaled as cups, in every system', () => {
+  for (const line of ['2 c plus 2 tbsp flour', '2 c. plus 2 tbsp. flour', '2 c + 2 tbsp flour', '2 c and 2 tbsp flour']) {
+    assert.equal(scaleLine(line, 2, 'written'), '4¼ cups flour', line);
+    assert.equal(scaleLine(line, 2, 'imperial'), '4¼ cups flour', line);
+    assert.equal(scaleLine(line, 2, 'metric'), '1,006 ml flour', line);
+    assert.equal(scaleLine(line, 2, 'metric', true), 'about 530 g flour', line);
+    assert.equal(scaleLine(line, 1, 'metric'), '503 ml flour', line);
+  }
+  // Still possibly Celsius, so left as written.
+  for (const line of ['200 c plus 2 tbsp water', 'Heat to 90 c plus 2 tbsp water', '2 c plus 2 eggs']) assert.equal(scaleLine(line, 2, 'metric'), line);
+});
+
 // Below: faults the mutation audit (JUL-515) found no test for.
 
 test('one of a measure is said in the singular, and a short unit may end with a full stop', () => {
@@ -502,7 +516,7 @@ test('cups and spoons of a sure ingredient are said as an estimated weight', () 
     ['1 cup or 2 cups flour', 'about 125 g or about 250 g flour'],
   ];
   for (const [line, shown] of lines) assert.equal(scaleLine(line, 1, 'metric', true), shown, line);
-  assert.deepEqual(lineWeight('1 cup (120 g) flour', 1), { said: '120 g', ml: [236.5882365] });
+  assert.deepEqual(lineWeight('1 cup (120 g) flour', 1), { said: '120 g', ml: [236.5882365], given: true });
 });
 
 test('a note that only repeats amounts is dropped, and the rest of a note stays', () => {
@@ -563,4 +577,36 @@ test('a unit written in capitals is the same unit, and every amount in the words
   assert.equal(sizeNote('one (14 OZ) and one (6 oz)', 'metric'), 'one (397 g) and one (170 g)');
   assert.equal(scaleLine('1 cup TO 2 cups flour', 1, 'metric', true), 'about 125–250 g flour');
   assert.equal(noEighthCups('1/8 Cup oil and 3/8 cup milk'), '2 tablespoons oil and ¼ cup + 2 tablespoons milk');
+});
+
+test('a second figure after a slash is the same amount: one is said where a system is chosen', () => {
+  const note = 'hot, 1.2 litres/2 pints (made with 2 stock cubes)';
+  assert.deepEqual(restated(note, 1.2, 'l', 'metric'), { quantity: 1.2, unit: 'l', notes: 'hot (made with 2 stock cubes)' });
+  assert.deepEqual(restated(note, 1.2, 'l', 'imperial'), { quantity: 2, unit: 'pints', notes: 'hot (made with 2 stock cubes)' });
+  assert.deepEqual(restated(note, 1.2, 'l', 'written'), { quantity: 1.2, unit: 'l', notes: note });
+  assert.deepEqual(restated('900g/2lb 4oz', 900, 'g', 'imperial'), { quantity: 2.25, unit: 'lb', notes: null });
+  // A slash that says something else is left alone.
+  for (const other of ['1/2 cup reserved', 'salt/pepper', 'and/or parsley', '120 g/ml']) {
+    assert.deepEqual(restated(other, 1, 'cup', 'metric'), { quantity: 1, unit: 'cup', notes: other }, other);
+  }
+});
+
+test('a range said again after a slash leaves no slash, and is said once where a system is chosen', () => {
+  const note = '1-1.25kg/2lb 4oz-2lb 12oz';
+  for (const factor of [1, 2]) {
+    assert.equal(noteRange(note, 1, 'kg', factor, 'written', false, true)?.rest, '2lb 4oz-2lb 12oz');
+    assert.equal(noteRange(note, 1, 'kg', factor, 'metric', false, true)?.rest, null);
+    assert.equal(noteRange(note, 1, 'kg', factor, 'imperial', false, true)?.rest, null);
+  }
+  assert.equal(noteRange(note, 1, 'kg', 1, 'written', false, true)?.amount, '1-1¼ kg');
+});
+
+test('a slashed pair that is not about the ingredient’s amount stays in the note', () => {
+  const note = '100g/3.5oz (for dusting)';
+  for (const system of ['written', 'metric', 'imperial'] as const) {
+    assert.deepEqual(restated(note, 500, 'g', system), { quantity: 500, unit: 'g', notes: note }, system);
+  }
+  // Near enough is the same amount, and a pair of another kind has nothing to be held against.
+  assert.deepEqual(restated('450g/1lb', 500, 'g', 'imperial'), { quantity: 1, unit: 'lb', notes: null });
+  assert.deepEqual(restated('13¼ oz/375 g', 2, 'cup', 'metric'), { quantity: 375, unit: 'g', notes: null });
 });

@@ -5,7 +5,10 @@ import { isTestSite, vercelJob } from '../site.ts';
 import { testTag } from '../test-events.ts';
 import { countRead, readsPerDay } from './daily-cap.ts';
 import { geminiModel, shownDetail } from './gemini.js';
+import { keptUnits } from './kept-units.ts';
+import { keptWeights } from './kept-amounts.ts';
 import { ModelError, readRecipe } from './read-recipe.js';
+import { readingFlags, wholeAmounts } from './whole-amounts.ts';
 import { linesOf, MAX_LINES } from './shape.js';
 import { standInModel } from './stand-in.js';
 
@@ -29,7 +32,7 @@ export type Model = (prompt: string, jsonSchema: object, options?: { timeoutMs?:
 type Options = Timing & { env: Env; standIn?: Model; fetchImpl?: typeof fetch };
 /** What a ModelError from the JavaScript reader may carry. */
 type Facts = { status?: number; blocked?: boolean; noReply?: boolean; timedOut?: boolean; broken?: boolean; cancelled?: boolean };
-type Event = { outcome: string; action?: string; ms?: number; ingredients?: number; steps?: number; flags?: number; status?: number };
+type Event = { outcome: string; action?: string; ms?: number; ingredients?: number; steps?: number; flags?: number; weightsPutBack?: number; unitsPutBack?: number; status?: number };
 /** `uncounted`: the day's count could not be kept, so the recipe was read without it. */
 type Answer = { response: Response; event: Event | null; uncounted?: boolean };
 
@@ -178,10 +181,14 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
     }
     uncounted = taken === 'uncounted';
     const model: Model = demo ? standIn : geminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, fetchImpl });
-    const { reading, flags } = await ask(text, model, { ...timing, signal: request.signal });
+    const read = await ask(text, model, { ...timing, signal: request.signal });
+    const kept = keptWeights(wholeAmounts(read.reading, text.ingredients), text.ingredients);
+    const { weightsPutBack } = kept;
+    const { reading, unitsPutBack } = keptUnits(kept.reading, text.ingredients);
+    const flags = readingFlags(reading, text);
     return {
       response: Response.json({ reading, flags, standIn: demo }),
-      event: { outcome: 'ok', flags: flags.length, ...counted() },
+      event: { outcome: 'ok', flags: flags.length, weightsPutBack, unitsPutBack, ...counted() },
       uncounted,
     };
   } catch (error) {
@@ -212,7 +219,7 @@ function quietly(log: () => void) {
 /** Records one reading's outcome, counts and time. It never throws. */
 export async function logReading(event: Event) {
   try {
-    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag() });
+    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'weightsPutBack', 'unitsPutBack', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag() });
     console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...event, axiom: axiom.status }));
   } catch {}
 }

@@ -42,6 +42,9 @@ import { parseArgs } from 'node:util';
 import { BACKUP_FOLDER, backupText, buildBackup, checkDocuments, freeNames, insideCheckout, openFolder, prune, publish, record, recipeCount, removeDrafts, shrinkCheck, type Folder } from './backup-format.ts';
 import { connect, HOUSEHOLD_PROJECT, localEmulator, projectId, readDatabase } from './backup-firestore.ts';
 import { AlreadyRunning, lock } from './backup-lock.ts';
+import { sendAxiomEvent } from '../lib/delivery-events.ts';
+import { AXIOM_DATASET } from './observe-plan.ts';
+import { keptKey } from './observe-read.ts';
 import { enterHousehold } from './doorway.ts';
 
 const USAGE = 'usage: pnpm -s backup [--keep 7] [--allow-shrink] [--out <path>] [--emulator host:port --project <id> --out <path>]';
@@ -77,6 +80,17 @@ function unfit(directory: string, out: string | undefined): string | undefined {
 
 type Report = { recipes: number | null; previousRecipes?: number | null; documents?: number; file?: string };
 
+/** Tells `pnpm triage` how a household backup ended. Never throws, and prints nothing. */
+async function tell(exit: number) {
+  if (process.env.JULIA_BACKUP_TEST === '1') return;
+  try {
+    const env = { AXIOM_TOKEN: await keptKey('Julia Axiom', 'AXIOM_TOKEN'), AXIOM_DATASET };
+    await sendAxiomEvent('julia-next.backup', ['action', 'outcome', 'code'], { action: 'backup', outcome: exit ? 'failed' : 'ok', code: `exit-${exit}` }, { env });
+  } catch {
+    // unreported: there is no key to report with, and the morning check still reads the exit code
+  }
+}
+
 async function main(args: string[]): Promise<number> {
   const report: Report = { recipes: null };
   let asked: ReturnType<typeof options> | undefined;
@@ -92,6 +106,8 @@ async function main(args: string[]): Promise<number> {
     console.error(`BACKUP FAILED, no file was written: ${(thrown as Error).message}`);
     exit = 2;
   }
+  // A practice run or a copy put elsewhere is not the household's daily backup.
+  if (asked && !asked.emulator && !asked.out && asked.project === HOUSEHOLD_PROJECT) await tell(exit);
   console.log(JSON.stringify({ exit, ...report }));
   return exit;
 }

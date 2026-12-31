@@ -41,9 +41,52 @@ for (const [kind, handled] of HANDLED_KINDS) {
   test(`not handed out: ${kind}`, () => assert.deepEqual(axiomWork([handled]), []));
 }
 
+test('voice adding is handed to nobody only before the first sign-in', () => {
+  const keep = (code: string): Row => ({ event: 'julia-next.recipes', action: 'keep-sync', outcome: 'failed', code, n: 5 });
+  assert.deepEqual(axiomWork([keep('never-signed-in')]), []);
+  for (const code of ['not-signed-in', 'stale', 'rejected', 'failed', 'needs-person', 'list-not-found']) {
+    assert.deepEqual(keys(axiomWork([keep('never-signed-in'), keep(code)])), ['axiom:julia-next.recipes keep-sync'], code);
+  }
+  const titled = (code: string) => issue(code, `Error: julia-next: recipe keep-sync failed (${code})`);
+  assert.deepEqual(sentryErrors(['never-signed-in', 'not-signed-in', 'stale', 'rejected'].map(titled)).map(found => found.id), ['not-signed-in', 'stale', 'rejected']);
+});
+
+test('a new kind of failure is listed although an older one is still open', () => {
+  const older = issue('1', 'Error: julia-next: recipe wake-lock failed (notallowederror)');
+  const { state } = plan(empty, [sentryWork(older)], [], on(2), 3);
+  const newer = issue('2', 'Error: julia-next: recipe screen failed (typeerror)');
+  const fresh = [older, newer].filter(found => newOrReturned(state, found, undefined)).map(found => sentryWork(found));
+  assert.ok(keys(plan(state, fresh, [], on(3), 3, [sentryWork(older), sentryWork(newer)]).work).includes('sentry:2'));
+});
+
 test('a failure that is not on the list is handed out', () => {
   assert.deepEqual(keys(axiomWork([row('julia-next.recipe-reading', 'broken'), row('julia-next.new-thing', 'exploded')])),
     ['axiom:julia-next.recipe-reading', 'axiom:julia-next.new-thing']);
+});
+
+test('a job on this server is handed out at its first failure, until it succeeds again', () => {
+  const event = (name: string, outcome: string, hours: number, more: Row = {}): Row => {
+    const [source, action] = name.split(' ');
+    return { event: `julia-next.${source}`, action, outcome, n: 1, at: `2026-12-31T${String(hours).padStart(2, '0')}:00:00.000Z`, ...more };
+  };
+  // The two that were missed, and the other jobs.
+  for (const name of ['recipes clean-server', 'backup-copy copy', 'recipes free-slot', 'backup backup']) {
+    const key = [`axiom:julia-next.${name}`];
+    assert.deepEqual(keys(axiomWork([event(name, 'failed', 8)])), key, name);
+    assert.deepEqual(keys(axiomWork([event(name, 'ok', 7), event(name, 'failed', 8)])), key, name);
+    assert.deepEqual(axiomWork([event(name, 'failed', 8), event(name, 'ok', 9)]), [], name);
+  }
+  const keep = (outcome: string, hours: number, more: Row = { job: 'server' }) => event('recipes keep-sync', outcome, hours, more);
+  const listed = ['axiom:julia-next.recipes keep-sync'];
+  assert.deepEqual(keys(axiomWork([keep('failed', 8)])), listed);
+  assert.deepEqual(axiomWork([keep('failed', 8), keep('ok', 9)]), []);
+  // A browser's keep-sync keeps the old rule, and its success is not the job's.
+  assert.deepEqual(axiomWork([keep('failed', 8, {})]), []);
+  assert.deepEqual(keys(axiomWork([keep('failed', 8), keep('ok', 9, {})])), listed);
+  assert.deepEqual(axiomWork([keep('failed', 8, { job: 'server', code: 'never-signed-in' })]), []);
+  // What a browser sent to Sentry under the same name does not stand for the job's.
+  const browsers = [{ title: 'Error: julia-next: recipe keep-sync failed (stale)', dateCreated: '2026-12-31T08:00:00.000Z' }];
+  assert.deepEqual(keys(axiomWork([keep('failed', 8, { job: 'server', code: 'stale' })], browsers, '2026-12-31T00:00:00.000Z')), listed);
 });
 
 test('one failure among successes is not abnormal; three, or half of the attempts, are', () => {
