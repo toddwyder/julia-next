@@ -20,8 +20,9 @@ function laterAmount(notes: string): { words: string; rest: string } | null {
     const found = PART.exec(part);
     if (!found) continue;
     const [, article, size, measure, taste] = found;
-    const one = !/(?:s|es)$/i.test(measure) && !measure.startsWith('a ');
-    const words = `${article || one ? 'a ' : ''}${size}${measure}`.toLowerCase();
+    const said = measure.toLowerCase();
+    const one = !said.endsWith('s') && !said.startsWith('a ');
+    const words = `${article || one ? 'a ' : ''}${size}${said}`.toLowerCase();
     return { words, rest: [...parts.slice(0, index), ...parts.slice(index + 1), ...(taste ? ['to taste'] : [])].join(', ') };
   }
   return null;

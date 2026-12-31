@@ -56,6 +56,8 @@ test('a word amount later in the note is said as one phrase', () => {
   assert.equal(said('cayenne pepper', 'ground, a pinch'), 'a pinch of cayenne pepper, ground');
   assert.equal(said('vinegar', 'optional, dash to taste'), 'a dash of vinegar, optional, to taste');
   assert.equal(said('sage', 'dried; a little'), 'a little sage, dried');
+  assert.equal(said('sage', 'dried; A little'), 'a little sage, dried');
+  assert.equal(said('mint', 'optional, A bit'), 'a bit of mint, optional');
 });
 
 test('a size before the word amount goes with it', () => {
