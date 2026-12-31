@@ -89,7 +89,7 @@ test('what one member adds, changes or deletes shows on the other’s open list,
   }
 });
 
-test('the list, import, review, recipe and shopping screens ask the server for the recipes once, and a recipe just kept is already kept', { tags: ['household'] }, async ({ browser, screen }) => {
+test('the list, import, review, recipe, shopping and icons-to-make screens ask the server for the recipes once, and a recipe just kept is already kept', { tags: ['household'] }, async ({ browser, screen }) => {
   // Each time the app starts listening to the recipe collection, it says so in what it sends.
   let asked = 0;
   await browser.route(/google\.firestore\.v1\.Firestore\/Listen\/channel/, async route => {
@@ -119,6 +119,11 @@ test('the list, import, review, recipe and shopping screens ask the server for t
   await expect(screen.getByTestId('recipe-title')).toHaveText('Leek Soup');
   await tab(screen, 'Shopping List');
   await expect(screen.getByLabel('Add an item')).toBeVisible();
+  await screen.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
+  await screen.getByRole('link', { name: 'Icons to make' }).click();
+  await browser.waitForURL(/\/icons-todo$/);
+  await expect(screen.getByRole('heading', { name: 'Icons to make' })).toBeVisible();
+  await expect(screen.getByText('Loading recipe archive...')).toHaveCount(0);
   await tab(screen, 'Library');
   await expect(rows(browser)).toHaveCount(3);
   expect(asked).toBe(1);
