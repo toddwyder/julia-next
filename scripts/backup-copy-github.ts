@@ -104,12 +104,13 @@ function nameFor(files: Entry[], name: string, sha: string): string {
 export async function send(github: GitHub, place: Place, { name, content, capturedAt }: { name: string; content: Buffer; capturedAt: string }, acceptHandChange = false): Promise<string> {
   const { repository, branch } = place;
   const held = await readHeld(github, place);
+  // The last thing asked before anything is sent, and asked even when nothing has to be.
+  const repositoryId = await confirmPrivate(github, place);
   if (held.byHand && !acceptHandChange) throw new Stopped('refused', `${repository} was changed by hand, so nothing was sent. scripts/backup-copy.ts says what to do`);
   const sha = blobSha(content);
   const taken = nameFor(held.files, name, sha);
   // Already there: an older file sent again changes nothing.
   if (!held.byHand && held.files.some(entry => entry.path === taken)) return taken;
-  const repositoryId = await confirmPrivate(github, place);
   const blob = await api<{ sha: string }>(github, 'take the copy', `repos/${repository}/git/blobs`, { content: content.toString('base64'), encoding: 'base64' });
   if (blob.sha !== sha) throw new Stopped('failed', 'What GitHub received is not the file that was sent');
   const all = [...held.files.filter(entry => entry.path !== taken), { path: taken, mode: '100644', type: 'blob', sha }];
