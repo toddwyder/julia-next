@@ -104,13 +104,13 @@ The copy of the backup to GitHub (`scripts/backup-copy*.ts`, JUL-486) is not in 
 
 ## Missed changes left without a test
 
-### Only changes words that are printed (120)
+### Only changes words that are printed (121)
 
 The file is still refused, or the run still fails, as before.
 
 - `scripts/backup-format.ts` lines 55 to 82: finding the byte where a file stops being JSON, for the error message (94)
 - `scripts/backup-format.ts` line 89: a shortened id in an error message (1)
-- `scripts/backup-format.ts` lines 117 to 122: the words of a refusal (4)
+- `scripts/backup-format.ts` lines 117 to 122: the words of a refusal (5)
 - `scripts/restore.ts` line 32: the words of a refusal (1)
 - `scripts/restore.ts` line 39: the words of a refusal (1)
 - `scripts/restore.ts` line 52: the words of a refusal (1)
@@ -129,19 +129,20 @@ It holds the same and still reads back.
 - `scripts/backup-format.ts` lines 28 to 39: how the JSON is indented (3)
 - `scripts/backup-format.ts` line 46: the order of documents, which have unique paths (6)
 
-### Ends the same way (25)
+### Ends the same way (24)
 
 Another check refuses the same input, or nothing more or less is done.
 
 - `scripts/backup-format.ts` line 91: a document that is not an object is refused further on (6)
 - `scripts/backup-format.ts` lines 96 to 97: a capture time is refused unless it reads back exactly as written (7)
-- `scripts/backup-format.ts` line 119: the pattern beside it refuses the same project names (2)
+- `scripts/backup-format.ts` line 119: the type check; the pattern beside it still refuses any other text, and only a file written by hand has anything but text here (1)
 - `scripts/restore.ts` line 28: only when `--` is typed, and then the command is refused and writes nothing (3)
 - `scripts/backup-firestore.ts` line 26: a wrong --emulator is refused all the same (1)
 - `scripts/backup-firestore.ts` line 44: the same request is sent (1)
 - `scripts/backup-firestore.ts` line 64: a made-up collection name is added, which matches nothing (1)
 - `scripts/backup-firestore.ts` lines 67 to 68: a second page of collection names; the emulator answers the same, and Julia keeps 6 collections (2)
-- `scripts/backup-firestore.ts` lines 84 to 88: nothing more is read (2)
+- `scripts/backup-firestore.ts` line 84: a collection emptied between being listed and being read would fail the run aloud, and nothing wrong is saved (1)
+- `scripts/backup-firestore.ts` line 88: nothing more is read (1)
 
 ### Moves the edge of a limit that has margin around it (7)
 

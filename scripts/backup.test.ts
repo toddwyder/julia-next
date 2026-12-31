@@ -312,7 +312,7 @@ test('a wrong --emulator is a wrong command', t => {
   const directory = folder(t);
   const file = join(directory, 'b.json');
   writeFileSync(file, backupText(buildBackup('demo-julia', AT, [])));
-  for (const emulator of ['nonsense', 'firestore.googleapis.com:443', 'recipes.example/localhost:8080', 'localhost:8080.example', '']) {
+  for (const emulator of ['nonsense', 'firestore.googleapis.com:443', 'recipes.example/localhost:1234', 'localhost:1234.example', '']) {
     const backup = command('backup.ts', '--emulator', emulator, '--project', 'demo-julia', '--out', join(directory, 'new.json'));
     assert.equal(backup.status, 1, `${emulator}: ${backup.stderr}`);
     const restore = command('restore.ts', file, '--emulator', emulator, '--project', 'demo-julia');
