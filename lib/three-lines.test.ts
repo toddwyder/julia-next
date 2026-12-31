@@ -108,6 +108,45 @@ test('what is left over keeps a share the reading worked out, and loses the whol
   assert.equal(cooked('1 cup feta', 'Fold without over-mixing so the feta stays whole.'), 'Fold without over-mixing so [1 cup] feta stays whole.');
 });
 
+test('an article after "without" stays, and what only happens to a food keeps its amount', () => {
+  for (const [line, step] of [['2 tablespoons oil', 'Roast the peppers without the oil.'], ['2 tablespoons olive oil', 'Roast the peppers without the olive oil.'],
+    ['1 egg yolk', 'Make it without a yolk.']]) assert.equal(cooked(line, step), step);
+  assert.equal(cooked('2 tablespoons butter', 'Melt without the butter burning.'), 'Melt without [2 tablespoons] butter burning.');
+  assert.equal(cooked('2 tablespoons butter', 'Melt without butter burning.'), 'Melt without [2 tablespoons] butter burning.');
+});
+
+test('half of a doubled recipe says the whole range, and so does a third of a tripled one', () => {
+  const step = 'Add some stock.';
+  const said = (share: number, factor: number, system: System = 'written') => {
+    const read = reading(6, 'tablespoon', 'stock', '6 to 9 tablespoons, divided');
+    read.steps = [{ line: 0, uses: [{ ingredientId: 'i', share }] }];
+    return scaledCookStep({ ingredients: '6 to 9 tablespoons stock, divided', steps: step, reading: read }, { id: 'written-0', instruction: step }, factor, system).rows![0].amount;
+  };
+  assert.equal(said(0.5, 2), '6 to 9 tablespoons');
+  assert.equal(said(0.5, 2, 'imperial'), '6 to 9 tablespoons');
+  assert.equal(said(1 / 3, 3), '6 to 9 tablespoons');
+  assert.equal(said(0.333333, 3), '6 to 9 tablespoons');
+  assert.equal(said(0.5, 1), '3 tablespoons to ¼ cup + ½ tablespoon');
+});
+
+test('a length in the note is no range of the food', () => {
+  for (const factor of [0.5, 1, 2]) {
+    for (const note of ['2-3 inches long', '2 to 3 cm thick']) {
+      assert.match(row(reading(2, null, 'leek', note), `2 leeks, ${note}`, factor), new RegExp(`\\| ${note}$`));
+    }
+  }
+});
+
+test('a size of two or three lengths never scales, in the line or in the note', () => {
+  assert.equal(scaleLine('1 sheet puff pastry, 23 x 36 cm', 0.5), '½ sheet puff pastry, 23 x 36 cm');
+  assert.equal(scaleLine('2 naan (20 x 15 cm)', 2), '4 naans (20 x 15 cm)');
+  assert.equal(scaleLine('1 sheet 23x36cm pastry', 2), '2 sheets 23x36cm pastry');
+  assert.equal(scaleLine('1 tin (20 × 20 × 5 cm)', 2), '2 tins (20 × 20 × 5 cm)');
+  assert.equal(scaleLine('2 x 400 g tins tomatoes', 2), '4 x 400 g tins tomatoes');
+  assert.match(row(reading(1, 'sheet', 'puff pastry', '23 x 36 cm'), '1 sheet puff pastry, 23 x 36 cm', 2), /23 x 36 cm$/);
+  assert.match(row(reading(2, null, 'naan', '20 x 15 cm'), '2 naan (20 x 15 cm)', 2), /20 x 15 cm$/);
+});
+
 test('a counted food in a note takes its plural', () => {
   const lime = (quantity: number, name: string, note: string) => reading(quantity, 'gram', name, note);
   const juice = '30 grams (2 tablespoons, from about 1 lime) lime juice';

@@ -14,8 +14,8 @@ type Piece = { text?: string; amount?: string; after?: boolean; key?: string };
 type Row = { ingredientId: string; name: string; amount?: string; notes?: string | null };
 
 // Up to three words after "no", "without" or "remaining", up to the first word that ends the thing
-// named, or says what is being done: "without over-mixing".
-const GONE = /\b((?:no|without|remaining)\s+)(?:(?!(?:the|a|an|and|or|in|on|of|to|from|then|until|left)\b|[\p{L}-]*ing\b)[\p{L}-]+[^\S\n]*){1,3}/giu;
+// named, or says what is being done: "without over-mixing". "without" may have an article first.
+const GONE = /\b((?:(?:no|remaining)\s+|without\s+(?:(?:the|a|an)\s+)?))(?:(?!(?:the|a|an|and|or|in|on|of|to|from|then|until|left)\b|[\p{L}-]*ing\b)[\p{L}-]+[^\S\n]*){1,3}/giu;
 
 export function cookStep(content: Content, step: { id: string; instruction: string }): { pieces: Piece[]; rows?: Row[] } {
   const { instruction } = step;
@@ -42,7 +42,10 @@ export function cookStep(content: Content, step: { id: string; instruction: stri
   // The hidden words go back into the pieces in the order they came out.
   const placed = cooked.pieces.map(piece => (piece.text === undefined ? piece : { ...piece, text: piece.text.replace(/_+/g, () => hidden.shift()!) }));
   // An amount placed on what is said to be absent is taken away, and not given to a later mention.
-  const gone = [...instruction.matchAll(GONE)].map(match => ({
+  const gone = [...instruction.matchAll(GONE)]
+    // "without the butter burning" is about what happens to the butter, which is there.
+    .filter(match => !(/^without/i.test(match[1]) && /^[\p{L}-]*ing\b/u.test(instruction.slice(match.index + match[0].length))))
+    .map(match => ({
     from: match.index + match[1].length, to: match.index + match[0].trimEnd().length, left: /^remaining/i.test(match[1]),
   }));
   const named = namedIngredients(cooked.rows ?? []);
@@ -60,11 +63,17 @@ export function cookStep(content: Content, step: { id: string; instruction: stri
     read = from + piece.text.length;
     return { from, to: read };
   });
-  const pieces = placed.filter((piece, i) => {
-    if (piece.text !== undefined) return true;
+  const dropped = placed.map((piece, i) => {
+    if (piece.text !== undefined) return false;
     // After the name it sits at the name's end, and before the name at its start.
     const at = piece.after ? spans[i - 1]?.to : spans[i + 1]?.from;
-    return at === undefined || !gone.some(({ from, to, left }) => (piece.after ? at > from && at <= to : at >= from && at < to) && (!left || whole(piece)));
+    return at !== undefined && gone.some(({ from, to, left }) => (piece.after ? at > from && at <= to : at >= from && at < to) && (!left || whole(piece)));
+  });
+  const pieces = placed.flatMap((piece, i) => {
+    if (dropped[i]) return [];
+    // A "the" that the amount had taken the place of goes back with it gone.
+    if (!dropped[i - 1] || placed[i - 1].after || !spans[i - 2] || !spans[i]) return [piece];
+    return [{ ...piece, text: instruction.slice(spans[i - 2]!.to, spans[i]!.from) + piece.text }];
   });
   return { ...cooked, pieces };
 }

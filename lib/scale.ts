@@ -230,6 +230,20 @@ const UNIT = String.raw`(${UNIT_WORDS})(?![\p{L}])\.?`;
 const MORE = String.raw`(?:(?:\s*[+&]\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?)`;
 // A number that is the size of something, not an amount of it: "9-inch", "9x13".
 const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d+(?![\d.]|\s*(?:g|kg|ml|l|oz|lb)\b)|×|(?:inch|in\b|cm\b|°))/u;
+// A size of two or three lengths, "23 x 36 cm", never scales. "2 x 30 cm bases" counts bases, so a
+// small bare number before one length is left to the rules below.
+const LENGTH = String.raw`(?:cm|mm|inch(?:es)?|in\.|″|")`;
+const DIMENSIONS = new RegExp(`(?<![\\d/.,])(${NUMBER})(\\s*${LENGTH})?(?:\\s*[x×]\\s*${NUMBER}(?:\\s*${LENGTH})?){0,1}\\s*[x×]\\s*${NUMBER}\\s*${LENGTH}(?![\\p{L}])`, 'gu');
+function sizesKept(text: string, change: (rest: string) => string): string {
+  const kept: string[] = [];
+  const masked = text.replace(DIMENSIONS, (size: string, first: string, unit: string | undefined) => {
+    if (!unit && numberOf(first) < 7 && size.split(/[x×]/).length === 2) return size;
+    kept.push(size);
+    return '\uE000';
+  });
+  return change(masked).replace(/\uE000/g, () => kept.shift()!);
+}
+
 const PART = new RegExp(`(${NUMBER})\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
 
 // "2 and 1/8" is one number. "1/2 and 1/4" is two amounts, and stays two.
@@ -602,21 +616,23 @@ const NOTE_PARTS = /(;\s*|,\s+|\s*\+\s+|\bplus\s+)/i;
  * together by `grow`, which reads them as one. Nothing goes through both, so nothing is multiplied twice.
  */
 export function growNote(notes: string, factor: number, system: System, grow: (own: string) => string): string {
-  const parts = notes.split(NOTE_PARTS);
-  let out = '';
-  let own = '';
-  for (let index = 0; index < parts.length; index += 2) {
-    const before = parts[index - 1] ?? '';
-    if (/\+|plus/i.test(before)) {
-      out += `${own && grow(own)}${before}${sizesIn(scaleLine(parts[index], factor, system), system)}`;
-      own = '';
-    } else if (own) own += before + parts[index];
-    else {
-      out += before;
-      own = parts[index];
+  return sizesKept(notes, masked => {
+    const parts = masked.split(NOTE_PARTS);
+    let out = '';
+    let own = '';
+    for (let index = 0; index < parts.length; index += 2) {
+      const before = parts[index - 1] ?? '';
+      if (/\+|plus/i.test(before)) {
+        out += `${own && grow(own)}${before}${sizesIn(scaleLine(parts[index], factor, system), system)}`;
+        own = '';
+      } else if (own) own += before + parts[index];
+      else {
+        out += before;
+        own = parts[index];
+      }
     }
-  }
-  return pinchSaid(`${out}${own && grow(own)}`);
+    return pinchSaid(`${out}${own && grow(own)}`);
+  });
 }
 
 // Beside ml, litres, cups or fluid ounces, "oz" is fluid ounces: "(240 ml / 8 oz)".
@@ -793,7 +809,7 @@ export function scaleLine(line: string, factor: number, system: System = 'writte
   if (factor === 1 && system === 'written') return noEighthCups(line);
   // At the recipe's own size, Imperial leaves such an amount as the recipe wrote it.
   const words = plain(line, factor !== 1 || system !== 'imperial');
-  const said = scaleOpening(words, factor, system, estimate ? [] : undefined);
+  const said = sizesKept(words, rest => scaleOpening(rest, factor, system, estimate ? [] : undefined));
   return noEighthCups(said === words ? line : pinchSaid(said));
 }
 
@@ -869,6 +885,8 @@ export function noteRange(notes: string, quantity: number, unit: string | null, 
   const [whole, low, join, high, gap, written = ''] = found;
   const same = written ? (measureOf(written) ?? PIECE.get(written.toLowerCase())) === (measureOf(unit ?? '') ?? PIECE.get((unit ?? '').toLowerCase())) : true;
   if (!same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
+  // A length is no amount of the thing: "2-3 inches long".
+  if (/^\s*-?\s*(?:inch(?:es)?|in\.|cm|mm|centimet(?:er|re)s?)(?![\p{L}])/iu.test(plain(notes).slice(whole.length))) return null;
   const asWritten = factor === 1 && (system === 'written' || !converts(numberOf(low), written || unit, system));
   if (asWritten) {
     // Where nothing converts, a range is moved only where nothing else is said of it: "2-3 inches long" is no amount.

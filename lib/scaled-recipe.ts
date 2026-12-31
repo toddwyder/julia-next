@@ -135,7 +135,9 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const said = restated(row.notes, quantity, unit, system);
     const own = said.quantity === quantity && said.unit === unit;
     const egg = unit === null && isEgg(name);
-    const range = own && said.notes ? noteRange(said.notes, quantity, unit, times, system, egg, factor === 1) : null;
+    // Half of a doubled recipe is the recipe's own amount, whatever rounding a third leaves.
+    const span = Math.abs(factor * share - 1) < 0.02 ? 1 : times;
+    const range = own && said.notes ? noteRange(said.notes, quantity, unit, span, system, egg, true) : null;
     const left = range ? range.rest : said.notes;
     // A second amount of the same thing follows the servings: "dark (110 grams)", "about 4".
     const after = left && growNote(left, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name })
