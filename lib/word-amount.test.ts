@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { Reading } from './recipe-reading/shape.js';
+import { scaledReading } from './scaled-recipe.ts';
 import { wordAmount } from './word-amount.ts';
 
 const said = (name: string, notes: string) => {
@@ -27,4 +29,23 @@ test('a couple of takes the plural, and stray spaces or a later "to" change noth
   assert.equal(said('salt', ' a pinch '), 'a pinch of salt');
   assert.equal(said('nutmeg', 'a pinch'), 'a pinch of nutmeg');
   assert.equal(said('salt', 'a pinch, or to taste'), 'a pinch of salt, or to taste');
+});
+
+test('a word amount noted without "a" is said "a pinch of"', () => {
+  assert.equal(said('red pepper flakes', 'pinch, optional'), 'a pinch of red pepper flakes, optional');
+  assert.equal(said('salt', 'Pinch of'), 'a pinch of salt');
+  assert.equal(said('banana chips', 'handful, dried'), 'a handful of banana chips, dried');
+  assert.equal(said('cayenne', 'smidgen'), 'a smidgen of cayenne');
+  assert.equal(said('hot sauce', 'dash'), 'a dash of hot sauce');
+  assert.equal(said('salt', 'pinches'), 'pinches of salt');
+});
+
+// The line Well Plated's roasted broccoli writes, and the row the AI reading stored for it.
+test('the real pinch line reads amount first', () => {
+  const line = 'Pinch red pepper flakes (optional)';
+  const reading: Reading = { version: 1, steps: [], ingredients: [{ id: 'f', line: 0, quantity: null, unit: null, name: 'red pepper flakes', notes: 'pinch, optional' }] };
+  for (const factor of [1, 2]) for (const system of ['written', 'metric', 'imperial'] as const) {
+    const [row] = scaledReading(reading, factor, system, line).ingredients;
+    assert.equal(said(row.name, row.notes!), 'a pinch of red pepper flakes, optional');
+  }
 });
