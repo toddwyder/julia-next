@@ -1,61 +1,61 @@
 {
   "card": "JUL-437",
   "run": "branch",
-  "site": "https://julia-next-hzxxydoxe-toddwyder-2186s-projects.vercel.app",
-  "commit": "b382aaed1a187592528cf6194edf9bafbb073976",
-  "at": "2026-12-31T14:01:18.005Z",
+  "site": "https://julia-next-grdrav1i3-toddwyder-2186s-projects.vercel.app",
+  "commit": "7ae590e049c817a36d90e66225185dcde316ab21",
+  "at": "2026-12-31T14:18:11.680Z",
   "steps": "1e716e710261bb5164288471e6da3a0a038cb71721d9e7fc27f5b6b74506884e",
   "outcome": "passed",
   "seen": [
     {
       "line": "As written, original: the sugar row reads its word amount first, as one phrase",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/01.png"
     },
     {
       "line": "As written, double: the sugar row reads its word amount first, as one phrase",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/02.png"
     },
     {
       "line": "Metric, original: the sugar row reads its word amount first, as one phrase",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/03.png"
     },
     {
       "line": "Metric, double: the sugar row reads its word amount first, as one phrase",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/04.png"
     },
     {
       "line": "Imperial, original: the sugar row reads its word amount first, as one phrase",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/05.png"
     },
     {
       "line": "Imperial, double: the sugar row reads its word amount first, as one phrase",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/06.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/06.png"
     },
     {
       "line": "As written, double, phone size: the sugar row reads its word amount first, as one phrase",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/07.png"
     },
     {
       "line": "cook mode, original: the sugar step keeps the recipe’s words and lists the sugar name first",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/08.png"
     },
     {
       "line": "cook mode, double: the sugar step keeps the recipe’s words and lists the sugar name first",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-00-49-324Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T14-17-50-377Z/09.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-hzxxydoxe-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-hzxxydoxe-toddwyder-2186s-projects.vercel.app/recipes/b93a2285-bfa7-48d2-9f03-f803a09659de"
+    "https://julia-next-grdrav1i3-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-grdrav1i3-toddwyder-2186s-projects.vercel.app/recipes/21603f3c-fd0e-43a0-9265-69a6e03e5c20"
   ]
 }
