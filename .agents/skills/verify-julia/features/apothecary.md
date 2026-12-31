@@ -26,7 +26,7 @@ Open Library from the menu. Type in the search box, or press a letter in the Aâ€
 3. `pw click "input[type=search]"`, `pw type "cuc"`, `pw screenshot --filename "$EVIDENCE/library-search-cuc.png"`. Clear it, then `pw click 'a[aria-label="Jump to H"]'` and screenshot the jump.
 4. `pw goto "$RUN_URL/recipes/demo-crackers"`. Screenshot at both sizes; screenshot the ingredients list and one step cartouche by scrolling.
 5. Stopped step: press "Start cooking", press "Next twice", go to `$RUN_URL/recipes` and back to the recipe; "You stopped here" is still on the same step. The keys are `julia.recipe-ui.v1:<scope>:step:<id>` and `...:opened:<id>` in localStorage.
-6. Run the drift check: `JULIA_VERIFY_URL="$RUN_URL" pnpm run test:e2e -- .agents/skills/verify-julia/tests/apothecary.e2e.ts`.
+6. Run the drift check: `JULIA_VERIFY_URL="$RUN_URL" pnpm run test:e2e -- tests/apothecary.e2e.ts`.
 
 ## Gotchas
 
