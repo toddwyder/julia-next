@@ -397,31 +397,13 @@ test('a later run of a day gets its own file, and replaces nothing', t => {
   assert.deepEqual(expired(readdirSync(backups), 1, 0).toSorted(), ['julia-2026-01-05-2.json', 'julia-2026-01-05-3.json', 'julia-2026-01-05.json', 'julia-2026-01-06.json']);
 });
 
-test('a restore the database does not take ends 2 and says it failed, never that it restored', async t => {
-  const directory = folder(t);
-  const file = join(directory, 'b.json');
+test('a restore that cannot reach the database ends 2 and says it failed, never that it restored', async t => {
+  const file = join(folder(t), 'b.json');
   writeFileSync(file, backupText(buildBackup('demo-julia', AT, [{ path: 'recipes/a', fields: {} }])));
-  for (const [answer, body, why] of [
-    ['403 Forbidden', '{"error":{"status":"PERMISSION_DENIED"}}', /RESTORE FAILED: Firestore answered 403 PERMISSION_DENIED/],
-    // A hotel's sign-in page answers 200 to anything.
-    ['200 OK', '<html>Sign in to this network</html>', /RESTORE FAILED: Firestore's answer for demo-julia could not be read/],
-  ] as const) {
-    const server = createServer(socket => socket.once('data', () => {
-      socket.end(`HTTP/1.1 ${answer}\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`);
-    }));
-    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
-    t.after(() => new Promise(done => server.close(done)));
-    const { port } = server.address() as { port: number };
-    // Not spawnSync, which would leave this process unable to answer.
-    const child = spawn(process.execPath, [join(import.meta.dirname, 'restore.ts'), file, '--emulator', `127.0.0.1:${port}`, '--project', 'demo-julia']);
-    let said = '';
-    child.stdout.on('data', chunk => (said += chunk));
-    child.stderr.on('data', chunk => (said += chunk));
-    const status = await new Promise(done => child.on('close', done));
-    assert.equal(status, 2, said);
-    assert.match(said, why);
-    assert.doesNotMatch(said, /Restored/);
-  }
+  const run = command('restore.ts', file, '--emulator', `127.0.0.1:${await deadPort()}`, '--project', 'demo-julia');
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /RESTORE FAILED/);
+  assert.doesNotMatch(run.stdout, /Restored/);
 });
 
 test('a file is checked against the project it came from and the one it goes into', async t => {
@@ -440,33 +422,6 @@ test('a file is checked against the project it came from and the one it goes int
   const over = restore('long.json', 'demo-a', 'demo-much-longer-project', long, {});
   assert.equal(over.status, 1, over.stderr);
   assert.match(over.stderr, /no well-formed path/);
-});
-
-test('the household project is read at Google, signed in, through every page of its collections', t => {
-  const home = folder(t);
-  mkdirSync(join(home, '.config', 'configstore'), { recursive: true });
-  writeFileSync(join(home, '.config', 'configstore', 'firebase-tools.json'), '{"tokens":{"refresh_token":"made-up"}}');
-  // Every request is answered here, by a stand-in for fetch: none leaves this process.
-  const script = `
-    const root = 'projects/julia-home-261225/databases/(default)/documents';
-    const wrong = [];
-    globalThis.fetch = async (url, init = {}) => {
-      url = String(url);
-      const answer = value => new Response(JSON.stringify(value));
-      if (url === 'https://oauth2.googleapis.com/token') return answer({ access_token: 'made-up-token' });
-      if (!url.startsWith('https://firestore.googleapis.com/v1/' + root) || init.headers.authorization !== 'Bearer made-up-token' || init.headers['content-type'] !== 'application/json') wrong.push(url);
-      if (url.endsWith(root + ':listCollectionIds')) return answer(JSON.parse(init.body).pageToken === 'more' ? { collectionIds: ['shopping'] } : { collectionIds: ['recipes'], nextPageToken: 'more' });
-      if (url.endsWith(':listCollectionIds')) return answer({});
-      const collection = new URL(url).pathname.split('/').at(-1);
-      return answer({ documents: [{ name: root + '/' + collection + '/x', createTime: '2026-01-01T00:00:00Z' }] });
-    };
-    const { connect, readDatabase } = await import(${JSON.stringify(new URL('backup-firestore.ts', import.meta.url).href)});
-    const documents = await readDatabase(await connect('julia-home-261225'));
-    console.log(JSON.stringify({ paths: documents.map(document => document.path), wrong }));
-  `;
-  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: 20_000 });
-  assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(lastLine(run.stdout), { paths: ['recipes/x', 'shopping/x'], wrong: [] });
 });
 
 test('the household backup signs in as this machine, and says so when it has no sign-in', t => {

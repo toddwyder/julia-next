@@ -75,6 +75,19 @@ test("the test household's collections and Julia's own counts and sync records a
   assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), ['household/members', 'recipes/r0', 'recipes/r1', 'recipes/r2']);
 });
 
+test('a write the database refuses says why and how far it got', async () => {
+  // Firestore keeps ids like __a__ for itself. Writing directly skips the check that refuses one first.
+  await assert.rejects(writeDocuments(database, [{ path: 'recipes/__a__', fields: {} }]), {
+    message: `Firestore answered 400 INVALID_ARGUMENT for ${project}. 0 of 1 documents were written; running it again is safe`,
+  });
+});
+
+test('a database with more collections than one answer lists is read whole', async () => {
+  const paths = Array.from({ length: 301 }, (_, index) => `c${index}/x`);
+  await writeDocuments(database, paths.map(path => ({ path, fields: {} })));
+  assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), paths.toSorted());
+});
+
 test('any other collection Julia does not know still stops the backup, one that only looks like a test one too', async () => {
   for (const path of ['pantry/p1', 'testimonials/t1']) {
     await library(3);
