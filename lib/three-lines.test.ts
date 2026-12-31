@@ -89,6 +89,25 @@ test('an ingredient that is said to be absent gets no amount', () => {
   assert.equal(cooked('2 tablespoons butter', 'Add the remaining 2 tablespoons butter.'), 'Add the remaining 2 tablespoons butter.');
 });
 
+test('what is left over keeps a share the reading worked out, and loses the whole amount', () => {
+  const instruction = 'Pour over the remaining treacle.';
+  const at = (share: number) => {
+    const read = reading(2, 'tablespoon', 'treacle');
+    read.steps = [{ line: 0, uses: [{ ingredientId: 'i', share }] }];
+    return cookStep({ ingredients: '2 tablespoons treacle', steps: instruction, reading: read }, { id: 'written-0', instruction })
+      .pieces.map(piece => piece.text ?? `[${piece.amount}]`).join('');
+  };
+  assert.equal(at(1), instruction);
+  assert.match(at(0.5), /\[1 tablespoon\]/);
+  const step = 'Check there is no treacle left.';
+  const read = reading(2, 'tablespoon', 'treacle');
+  read.steps = [{ line: 0, uses: [{ ingredientId: 'i', share: 0.5 }] }];
+  assert.equal(cookStep({ ingredients: '2 tablespoons treacle', steps: step, reading: read }, { id: 'written-0', instruction: step }).pieces.map(piece => piece.text ?? `[${piece.amount}]`).join(''), step);
+  // What is being done is not what is absent.
+  assert.equal(cooked('2 tablespoons treacle', 'Fold without over-mixing the treacle.'), 'Fold without over-mixing [2 tablespoons] treacle.');
+  assert.equal(cooked('1 cup feta', 'Fold without over-mixing so the feta stays whole.'), 'Fold without over-mixing so [1 cup] feta stays whole.');
+});
+
 test('a counted food in a note takes its plural', () => {
   const lime = (quantity: number, name: string, note: string) => reading(quantity, 'gram', name, note);
   const juice = '30 grams (2 tablespoons, from about 1 lime) lime juice';
