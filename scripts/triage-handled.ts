@@ -6,8 +6,8 @@
 // app/api/recipe-events and leaves no Sentry issue and no Axiom event, so it needs no entry
 // (lib/recipe-events-route.test.ts holds the route to that).
 //
-// A failed `pnpm -s backup` logs nowhere triage reads. The morning check reads its exit code, and
-// none but 0 is handled (scripts/backup.ts lists them).
+// A failed `pnpm -s backup` is a `julia-next.backup` event, and none of its exit codes is handled
+// (scripts/backup.ts lists them).
 
 export type Handled = { reason: string } & (
   /** An Axiom event, as the server logs it. */
