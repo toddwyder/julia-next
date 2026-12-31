@@ -15,7 +15,8 @@
 // which is not the same as finding nothing.
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
-import { BRANCH, describeCopy, githubToken, readHeld, REPOSITORY } from './backup-copy-github.ts';
+import { githubToken, readHeld } from './backup-copy-github.ts';
+import { BRANCH, describeCopy, REPOSITORY } from './backup-copy-plan.ts';
 import { describeReads, readsToday } from './firestore-usage.ts';
 import {
   AXIOM_DATASET, classify, countsApl, formatCounts, formatEvent, formatIssue, formatLatest,
