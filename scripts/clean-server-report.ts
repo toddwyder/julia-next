@@ -13,7 +13,6 @@ async function eventEnv(): Promise<Record<string, string | undefined>> {
   return {
     AXIOM_TOKEN: await optional('Julia Axiom', 'AXIOM_TOKEN'),
     AXIOM_DATASET,
-    NEXT_PUBLIC_SENTRY_DSN: await optional('Julia Sentry', 'NEXT_PUBLIC_SENTRY_DSN'),
     VERCEL_ENV: process.env.JULIA_CLEAN_TEST === '1' ? 'development' : 'production',
   };
 }
@@ -22,7 +21,7 @@ async function eventEnv(): Promise<Record<string, string | undefined>> {
 export async function reportCleanFailure(code: CleanFailure, options?: { env: Record<string, string | undefined>; [key: string]: unknown }) {
   try {
     const result = await recordRecipeEvent({ action: 'clean-server', outcome: 'failed', code }, options ?? { env: await eventEnv() });
-    console.log(`Reported the failure: Axiom ${result.axiom.status}, Sentry ${result.sentry?.status}.`);
+    console.log(`Reported the failure: Axiom ${result.axiom.status}.`);
   } catch (error) {
     console.log(`Could not report the failure: ${error instanceof Error ? error.message : String(error)}`);
   }

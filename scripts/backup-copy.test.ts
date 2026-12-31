@@ -130,9 +130,8 @@ test('a copy counts as old 26 hours after its backup, so a late daily run does n
   assert.equal(after(26.5), 'stale');
 });
 
-test('every outcome is an event, and all but ok an error too', () => {
-  assert.deepEqual(reportOf('ok'), { name: 'julia-next.backup-copy', fields: { action: 'copy', outcome: 'ok' }, error: undefined });
-  for (const outcome of ['refused', 'failed', 'stale'] as const) assert.equal(reportOf(outcome).error, `julia-next: backup copy ${outcome}`);
+test('every outcome is an event', () => {
+  assert.deepEqual(reportOf('failed'), { name: 'julia-next.backup-copy', fields: { action: 'copy', outcome: 'failed' } });
 });
 
 test('observe says STALE from 26 hours after the newest copy was backed up, however it got there', () => {

@@ -16,7 +16,8 @@
 // `never-signed-in` (no sign-in was ever kept), `not-signed-in` (the one kept is gone),
 // `rejected` (Google refused the sign-in), `list-not-found`, `failed` or `stale`. Before the first
 // sign-in only `never-signed-in` is sent, and no `stale`; `pnpm triage` hands that one to nobody.
-// A failure also goes to Sentry, at once and then hourly while it lasts. With JULIA_KEEP_TEST=1 the events are marked as tests.
+// A failure goes to Axiom, where `pnpm triage` reads it, at once and then hourly while it lasts.
+// With JULIA_KEEP_TEST=1 the events are marked as tests.
 //
 // Against emulators (JULIA_KEEP_EMULATOR=host:port, JULIA_KEEP_PROJECT), events are marked as
 // tests, and JULIA_KEEP_TOKEN stands in for the file's token.
@@ -25,7 +26,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { CODE_LASTS } from '../lib/keep-sign-in.ts';
 import { keepWarning, type KeepItem, type KeepStatus } from '../lib/shopping/keep.ts';
-import { recordRecipeEvent, type RecipeEvent } from '../lib/recipe-events.ts';
+import { sendAxiomEvent } from '../lib/delivery-events.ts';
+import type { RecipeEvent } from '../lib/recipe-events.ts';
+import { testTag } from '../lib/test-events.ts';
 import { connect, HOUSEHOLD_PROJECT, projectId, type Database } from './backup-firestore.ts';
 import { lookEvery, readAccount, writeAccount, type Account } from './keep-account.ts';
 import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
@@ -60,7 +63,6 @@ async function eventEnv() {
   return {
     AXIOM_TOKEN: await optional('Julia Axiom', 'AXIOM_TOKEN'),
     AXIOM_DATASET,
-    NEXT_PUBLIC_SENTRY_DSN: await optional('Julia Sentry', 'NEXT_PUBLIC_SENTRY_DSN'),
     VERCEL_GIT_COMMIT_SHA: commit,
     VERCEL_ENV: test ? 'development' : 'production',
   };
@@ -73,8 +75,9 @@ async function tell(event: RecipeEvent) {
   const due = dueReport(reported, event, Date.now());
   reported = due.reported;
   if (!due.send) return;
-  const result = await recordRecipeEvent(event, { env });
-  console.log(JSON.stringify({ ...event, axiom: result.axiom.status, sentry: result.sentry?.status }));
+  // `job` tells `pnpm triage` this row from a browser's.
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'commit', 'test', 'job'], { ...event, commit: env.VERCEL_GIT_COMMIT_SHA, job: 'server', ...testTag(env) }, { env });
+  console.log(JSON.stringify({ ...event, axiom: axiom.status }));
 }
 
 let database: { held: Database; at: number } | undefined;
