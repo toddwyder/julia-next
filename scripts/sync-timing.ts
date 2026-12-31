@@ -24,13 +24,16 @@
 // empty list, and 3 to 12 seconds later (each wait in turn) phone A adds one item. Every round keeps
 // all of B's requests to Firestore in `traffic/` (scripts/firestore-traffic.ts). Where B has not
 // shown the item after 10 seconds, B also reads it by a plain request of its own at 10 and at 17
-// seconds. The run stops after 3 slow rounds. About 17 reads a round.
+// seconds; every other such round is left alone instead, so that a read that woke the listener shows.
+// The run stops after 3 slow rounds. About 17 reads a round: after 5 rounds it waits for Google's
+// count to catch up, and stops if the run has read more than twice that.
 //
 // `--rounds n` repeats the patterns (default 12, over 100 adds); `--idle 90,300` adds one add after
 // each of those quiet seconds. Exit 0: every change arrived. 1: one never did, or the run stopped.
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { loadavg } from 'node:os';
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
 
@@ -38,6 +41,7 @@ import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { MARKS } from '../lib/shopping/fresh-list.ts';
 import { recordFirestore, separateRead, type Asked, type Read } from './firestore-traffic.ts';
+import { readsToday } from './firestore-usage.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
 import { repeatTarget, TEST_SITE, testSiteBudget } from './repeat-guard.ts';
 import { Refusal } from './safe-error.ts';
@@ -55,6 +59,12 @@ const PROBE_READS = 2;
 /** When a silent round reads the list by itself, after the tap. */
 const PROBES = [SLOW, 17_000];
 const SLOW_ROUNDS = 3;
+/** After this many new-browser rounds the reads are compared with Google's, which run minutes behind. */
+const CHECKED_ROUNDS = 5;
+const GOOGLE_LAG = 6 * 60_000;
+/** What a quiet new-browser round reads. */
+const ROUND_READS = NEW_OPEN_READS + NEW_CHANGE_READS + 2;
+const pacific = (at = new Date()) => at.toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles' });
 /** How long a change may take before it counts as never arriving. */
 const GIVE_UP = 120_000;
 /** The test site's two seed recipes (scripts/smoke-seed.ts), for the checklist. */
@@ -70,6 +80,10 @@ type Sample = {
   shown: number; stored: number | null; arrived: number | null;
   /** New-browser rounds: the wait before the tap, how long B had been listening, and B's own reads. */
   wait?: number; listening?: number | null; reads?: Read[];
+  /** When the round began, Pacific, and this server's load then. */
+  started?: string; load?: number;
+  /** Set when B had not shown the change after `SLOW`: whether it then read by itself or was left alone. */
+  silent?: 'read' | 'left alone';
 };
 
 const { values } = parseArgs({ options: {
@@ -228,11 +242,16 @@ async function when(page: Page, condition: { row?: string; ticked?: boolean; row
   return await found.jsonValue() as number;
 }
 
+let silences = 0;
+type Probed = { reads: Read[]; silent?: Sample['silent'] };
+
 /** B's own reads of a change it has not shown after `SLOW`, at each of `PROBES` after the tap. */
-async function probe({ page }: Device, item: string, tapped: number, arrival: Promise<number | null>): Promise<Read[]> {
+async function probe({ page }: Device, item: string, tapped: number, arrival: Promise<number | null>): Promise<Probed> {
   const soon = await Promise.race([arrival, sleep(tapped + PROBES[0] - Date.now(), undefined)]);
-  if (typeof soon === 'number') return [];
-  return Promise.all(PROBES.map(async after => {
+  if (typeof soon === 'number') return { reads: [] };
+  // Every other silent round is left alone: B then sends nothing that could wake the listener.
+  if (silences++ % 2) return { reads: [], silent: 'left alone' };
+  const reads = await Promise.all(PROBES.map(async after => {
     await sleep(Math.max(0, tapped + after - Date.now()));
     await budget.spend(PROBE_READS);
     return separateRead(page, {
@@ -240,10 +259,11 @@ async function probe({ page }: Device, item: string, tapped: number, arrival: Pr
       since: new Date(tapped - 120_000).toISOString(), item,
     });
   }));
+  return { reads, silent: 'read' };
 }
 
 /** One change: `act` taps on the sender, then both sides are timed until `condition` holds. */
-async function sample(kind: string, pattern: string, from: Device, to: Device, item: string, condition: Parameters<typeof when>[1], act: () => Promise<void>, timeStored = true, fresh?: { wait: number; asked: Asked[] }) {
+async function sample(kind: string, pattern: string, from: Device, to: Device, item: string, condition: Parameters<typeof when>[1], act: () => Promise<void>, timeStored = true, fresh?: { wait: number; asked: Asked[]; started: string; load: number }) {
   await budget.spend(fresh ? NEW_CHANGE_READS : CHANGE_READS);
   const n = samples.length + 1;
   // The tap's own time, taken in the sender's page as it lands.
@@ -255,7 +275,7 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
   const tapped = await from.page.evaluate(() => (window as any).tapped as number | undefined) ?? before;
   // unreported: a change that never shows is recorded as never arriving
   const arrival = when(to.page, condition).catch(() => null);
-  const [shown, arrived, reads] = await Promise.all([when(from.page, condition), arrival, fresh ? probe(to, item, tapped, arrival) : undefined]);
+  const [shown, arrived, probed] = await Promise.all([when(from.page, condition), arrival, fresh ? probe(to, item, tapped, arrival) : undefined]);
   // When Firestore stored it. A checklist is many documents: the last of them.
   let commit: number | null = null;
   for (let tries = 0; timeStored && tries < 10 && commit === null; tries += 1) {
@@ -269,11 +289,12 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
   };
   if (fresh) {
     const listen = fresh.asked.find(one => one.what.startsWith('Listen '));
-    Object.assign(record, { wait: fresh.wait, listening: listen ? tapped - listen.sent : null, reads });
+    Object.assign(record, { wait: fresh.wait, started: fresh.started, load: fresh.load, listening: listen ? tapped - listen.sent : null, ...probed });
   }
   samples.push(record);
   await say(`${String(n).padStart(3)} ${record.at} ${kind.padEnd(9)} ${pattern.padEnd(14)} ${from.name} shown ${record.shown} stored ${record.stored} arrived ${record.arrived}`);
-  for (const [index, read] of (reads ?? []).entries()) await say(`      separate read at ${PROBES[index] / 1000} s: status ${read.status ?? read.failed} took ${read.took} ms, item ${read.found ? 'there' : 'not there'}`);
+  if (probed?.silent === 'left alone') await say('      silent at 10 s: left alone, no separate read');
+  for (const [index, read] of (probed?.reads ?? []).entries()) await say(`      separate read at ${PROBES[index] / 1000} s: status ${read.status ?? read.failed} took ${read.took} ms, item ${read.found ? 'there' : 'not there'}`);
   if (record.arrived === null || record.arrived > SLOW) {
     await writeFile(join(out, `slow-${n}.txt`), heard.filter(one => one.at >= tapped - 30_000 && one.at <= (arrived ?? Date.now()) + 2000)
       .map(one => `${new Date(one.at).toISOString()} ${one.at - tapped} ${one.device} ${one.what}`).join('\n') + '\n');
@@ -283,9 +304,9 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
 
 async function save() {
   await writeFile(join(out, 'samples.json'), JSON.stringify(samples, null, 1));
-  const head = ['n', 'at', 'kind', 'pattern', 'from', 'item', 'shown_ms', 'stored_ms', 'arrived_ms', 'wait_s', 'listening_ms', 'separate_reads'];
+  const head = ['n', 'at', 'kind', 'pattern', 'from', 'item', 'shown_ms', 'stored_ms', 'arrived_ms', 'wait_s', 'listening_ms', 'separate_reads', 'started_pacific', 'load', 'silent'];
   const read = (one: Read) => `${one.found ? 'there' : one.status ?? one.failed}:${one.took}`;
-  await writeFile(join(out, 'samples.tsv'), [head, ...samples.map(one => [one.n, one.at, one.kind, one.pattern, one.from, one.item, one.shown, one.stored ?? '', one.arrived ?? 'never', one.wait ?? '', one.listening ?? '', one.reads?.map(read).join(',') ?? ''])]
+  await writeFile(join(out, 'samples.tsv'), [head, ...samples.map(one => [one.n, one.at, one.kind, one.pattern, one.from, one.item, one.shown, one.stored ?? '', one.arrived ?? 'never', one.wait ?? '', one.listening ?? '', one.reads?.map(read).join(',') ?? '', one.started ?? '', one.load ?? '', one.silent ?? ''])]
     .map(row => row.join('\t')).join('\n') + '\n');
 }
 
@@ -378,6 +399,7 @@ async function marked(profile: string) {
 
 async function newBrowsers(rounds: number) {
   await mkdir(join(out, 'traffic'), { recursive: true, mode: 0o700 });
+  const counted = EMULATED ? null : await readsToday(project);
   await empty();
   const sender = await open('phoneA');
   devices.push(sender);
@@ -389,6 +411,9 @@ async function newBrowsers(rounds: number) {
     let receiver: Device | undefined;
     let asked: Asked[] = [];
     let taken: Sample | null = null;
+    const started = pacific();
+    const load = Number(loadavg()[0].toFixed(2));
+    await say(`round ${round + 1} starts ${started} Pacific, load ${load}, waits ${wait} s`);
     try {
       receiver = await open('phoneB');
       devices.push(receiver);
@@ -396,7 +421,7 @@ async function newBrowsers(rounds: number) {
       await list(receiver, NEW_OPEN_READS);
       await receiver.page.waitForTimeout(wait * 1000);
       const item = next();
-      await sample('add', `new-${wait}s`, sender, receiver, item, { row: item }, await type(sender, item), true, { wait, asked });
+      await sample('add', `new-${wait}s`, sender, receiver, item, { row: item }, await type(sender, item), true, { wait, asked, started, load });
       taken = samples.at(-1)!;
       if (taken.arrived === null || taken.arrived > SLOW) slow += 1;
     } catch (error) {
@@ -414,8 +439,24 @@ async function newBrowsers(rounds: number) {
     await empty();
     // The sender's page may have been what failed.
     await list(sender, NEW_OPEN_READS);
+    if (counted !== null && round + 1 === CHECKED_ROUNDS) {
+      const expected = NEW_OPEN_READS + CHECKED_ROUNDS * ROUND_READS;
+      await say(`waiting ${GOOGLE_LAG / 60_000} minutes for Google's count of the first ${CHECKED_ROUNDS} rounds`);
+      await sleep(GOOGLE_LAG);
+      const used = await readsToday(project) - counted;
+      await say(`== reads after ${CHECKED_ROUNDS} rounds: Google counts ${used}, expected about ${expected} (${(used / CHECKED_ROUNDS).toFixed(0)} a round)`);
+      if (used > 2 * expected) {
+        await say('== stopped: more than twice the expected reads');
+        process.exitCode = 1;
+        break;
+      }
+    }
   }
   if (slow >= SLOW_ROUNDS) await say(`== stopped after ${slow} slow rounds`);
+  const newOnes = samples.filter(one => one.wait !== undefined);
+  const times = (kind: Sample['silent']) => newOnes.filter(one => one.silent === kind).map(one => one.arrived ?? 'never').join(', ') || 'none';
+  await say(`== new browser: ${newOnes.length} rounds, ${slow} over ${SLOW} ms; silent with separate reads: ${times('read')}; silent and left alone: ${times('left alone')}`);
+  if (counted !== null) await say(`== Google counts ${await readsToday(project) - counted} reads for this run so far (it runs minutes behind); this script counted ${budget.spent()} for the day`);
 }
 
 let counter = 0;
