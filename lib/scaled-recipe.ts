@@ -7,7 +7,7 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { CONTAINER, converts, grownNote, isEgg, lineWeight, noEighthCups, noteEquivalent, noteRange, notedPieces, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
+import { CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -61,7 +61,7 @@ export function scaledReading(reading: Reading, factor: number, system: System =
     if (row.heading) return row;
     const { quantity, unit, name, line } = byId.get(row.ingredientId)!;
     if (share === null || quantity !== null && tooBig(quantity * share * factor)) return { ...row, notes: row.notes && sized(row.notes, unit) };
-    if (quantity === null) return { ...row, notes: row.notes && grownNote(row.notes, factor * share, system, part => sized(part, unit)!) };
+    if (quantity === null) return { ...row, notes: row.notes && growNote(row.notes, factor * share, system, own => sized(own, unit)!) };
     const times = quantity && factor * share;
     // Which of two figures the note and the amount give is said in this system.
     const said = restated(row.notes, quantity, unit, system);
@@ -69,7 +69,9 @@ export function scaledReading(reading: Reading, factor: number, system: System =
     const egg = unit === null && isEgg(name);
     const range = own && said.notes ? noteRange(said.notes, quantity, unit, times, system, egg) : null;
     const left = range ? range.rest : said.notes;
-    const after = left && grownNote(left, times, system, part => sized(range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, times, system), unit)!);
+    // A second amount of the same thing follows the servings: "dark (110 grams)", "about 4".
+    const after = left && growNote(left, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name })
+      : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, times, system), unit)!);
     // At the recipe's own size, what does not convert stays exactly as it was.
     if (factor === 1 && own && !range && !converts(quantity * share, unit, system)) return { ...row, notes: after };
     const amount = scaleAmount(said.quantity * share, said.unit, factor, system, egg);

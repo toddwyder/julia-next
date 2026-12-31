@@ -128,7 +128,7 @@ test("a weight in brackets is said and scaled, never a volume beside it", () => 
   ], 2);
   for (const notes of [null, '240 ml / 120 g']) assert.deepEqual(bothScreens('1 cup flour (240 ml / 120 g)', 'flour', notes), ['240 g', null, '240 g']);
   for (const notes of [null, '120 g']) assert.deepEqual(bothScreens('1 cup flour [120 g]', 'flour', notes), ['240 g', null, '240 g']);
-  assert.equal(scaleLine('1 cup flour [120 g]', 2, 'imperial', true), '2 cups flour [120 g]');
+  assert.equal(scaleLine('1 cup flour [120 g]', 2, 'imperial', true), '2 cups flour [240 g]');
 });
 
 test('packed is only weighed where the table weighed it packed', () => {
