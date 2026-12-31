@@ -96,6 +96,18 @@ test('a total follows the servings, however its amount is written', () => {
   assert.equal(total('can', '(400 ml each)'), '(400 ml each)');
 });
 
+test('a filled measure with a second part keeps every part, and "each" before an amount is the size of one', () => {
+  const total = (unit: string | null, notes: string, factor: number) => scaledReading({ version: 1, ingredients: [{ id: 'i', line: 0, quantity: 2, unit, name: 'peas', notes }], steps: [] }, factor, 'written', '2 cans peas').ingredients[0].notes;
+  for (const unit of ['can', null]) {
+    assert.equal(total(unit, '1 heaping cup 2 tbsp', 2), '2 heaping cups 4 tbsp');
+    assert.equal(total(unit, '1 heaping cup 2 tbsp', 0.5), '½ heaping cup 1 tbsp');
+    assert.equal(total(unit, 'or 1 rounded tbsp and 1 tsp', 2), 'or 2 rounded tbsp and 2 tsp');
+    assert.equal(total(unit, '(each about 1 3/4 cups)', 2), '(each about 1 3/4 cups)');
+    assert.equal(total(unit, '(each 1 heaping cup)', 0.5), '(each 1 heaping cup)');
+  }
+  assert.equal(row(reading(2, 'chickpeas', '2x 200 g jars'), '2x 200 g jars chickpeas', 2), '4 jars | chickpeas | 200 g');
+});
+
 test('a range, a thumb size and two sizes of pack stay as they were read', () => {
   const said = (quantity: number, name: string, notes: string, line: string) => row(reading(quantity, name, notes), line, 1);
   assert.equal(said(1, 'chard', '1 to 2 bunches', '1 to 2 bunches chard'), '1 | chard | 1 to 2 bunches');

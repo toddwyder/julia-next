@@ -30,6 +30,8 @@ const PACKAGE = 'cans?|tins?|jars?|packages?|pkgs?|packets?|packs?|bottles?|bloc
 // "2 bottles (750 ml)": the size of each, said after the package.
 const OF_A_PACKAGE = new RegExp(`(?:^|[\\d½¼¾]|(?<![\\p{L}])(?:one|two|three|four|five|six))\\s*(?:x\\s*)?(?<![\\p{L}])(?:${PACKAGE})\\s*\\(\\s*(?:about\\s+)?$`, 'iu');
 const PER_ONE = /^\.?\s*[)\]]?\s*(?:each|apiece|per)(?![\p{L}])/iu;
+// "each about 1 3/4 cups": "each" before the amount is the size of one too.
+const EACH_ONE = /(?<![\p{L}])each\s+(?:(?:about|approx\.?|approximately)\s+)?$/iu;
 const A_PACKAGE = new RegExp(`^\\.?\\s*[)\\]]?\\s*(?:${PACKAGE})(?![\\p{L}])`, 'iu');
 // What may stand between two ways of saying one amount, so that a size said twice is a size twice.
 const BETWEEN = /^\.?\s*[)\]]?\s*(?:[/,|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
@@ -72,6 +74,7 @@ function isSize(text: string, all: Mention[], index: number, context: Context): 
   if (OF_A_PACKAGE.test(text.slice(0, chain[0].start))) return true;
   if (context.beforeName && /^\s*\(\s*$/.test(text.slice(0, chain[0].start))) return true;
   if (chain.some(one => PER_ONE.test(text.slice(one.end)) || A_PACKAGE.test(text.slice(one.end)))) return true;
+  if (EACH_ONE.test(text.slice(0, chain[0].start))) return true;
   if (context.pieces && !/^[^,;()]*\)?\s*(?:in )?total\b/i.test(text.slice(chain.at(-1)!.end))) return true;
   // "(about 4 1/2 cups)" beside the cans is what is in all of them.
   const total = /^cups?$/i.test(chain[0].unit ?? '') && (ABOUT.test(text.slice(0, chain[0].start)) || new RegExp(FILLED, 'i').test(chain[0].gap));

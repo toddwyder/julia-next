@@ -539,11 +539,15 @@ const FILLING = new RegExp(FILLED, 'i');
 function said(text: string, one: Mention, factor: number, system: System, egg: boolean): { text: string; value: number } | null {
   const all = text.slice(one.start, one.end);
   const stop = all.endsWith('.') ? '.' : '';
-  // A rounded spoon doubled is two rounded spoons, never a bigger measure that loses the word.
+  // A rounded spoon doubled is two rounded spoons, never a bigger measure that loses the word. Each
+  // part of "1 heaping cup 2 tbsp" grows in its own measure.
   if (one.unit && FILLING.test(one.gap)) {
-    const [low, high] = [one.low, one.high ?? one.low].map(word => scaleAmount(numberOf(word), '', factor, 'written'));
-    const unit = one.unit.replace(/^(cup|teaspoon|tablespoon)s?$/i, (_, word: string) => high.value > 1 ? `${word}s` : word);
-    return { text: `${one.high ? `${low.text}${one.join}` : ''}${high.text}${one.gap}${unit}${stop}`, value: high.value };
+    const grown = (word: string) => scaleAmount(numberOf(word), '', factor, 'written');
+    const named = (unit: string, value: number) => unit.replace(/^(cup|teaspoon|tablespoon)s?$/i, (_, word: string) => value > 1 ? `${word}s` : word);
+    const [low, high] = [one.low, one.high ?? one.low].map(grown);
+    const rest = all.slice(all.indexOf(one.gap + one.unit) + (one.gap + one.unit).length)
+      .replace(new RegExp(`(${NUMBER})(\\s*)(${UNIT_WORDS})(?![\\p{L}])`, 'giu'), (_, word: string, gap: string, unit: string) => `${grown(word).text}${gap}${named(unit, grown(word).value)}`);
+    return { text: `${one.high ? `${low.text}${one.join}` : ''}${high.text}${one.gap}${named(one.unit, high.value)}${rest || stop}`, value: high.value };
   }
   if (one.unit) {
     const fluid = fluidOunces(saidIn(text), system).some(other => other.unit === one.unit);

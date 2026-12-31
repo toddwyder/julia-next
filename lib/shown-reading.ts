@@ -142,7 +142,7 @@ function opened(row: Ingredient, line: string, alone: boolean): Ingredient {
   const [one, many] = Object.entries(COUNTING).find(forms => forms.includes(word.toLowerCase()))!;
   const either = String.raw`(?<![\p{L}])(?:${many}|${one})(?![\p{L}-])`;
   if (Math.abs(number - row.quantity!) > 0.01 || new RegExp(either, 'iu').test(row.name)) return row;
-  const said = new RegExp(String.raw`(?:(?<![\p{L}\d./-])(?:(?:(?:half|[½¼¾])\s+(?:of\s+)?)?an?|one|two|three|four|five|six|in|\d+(?!\s+${FRACTION}))\s+(?:[x×]\s*)?)?(${SIZES})(?:(?<![\p{L}])(?:per|each|an?)\s+)?${either}(?:\s+of(?=\s+\p{L}))?`, 'iu');
+  const said = new RegExp(String.raw`(?:(?<![\p{L}\d./-])(?:(?:(?:half|[½¼¾])\s+(?:of\s+)?)?an?|one|two|three|four|five|six|in|\d+(?!\s+${FRACTION}))(?:\s*[x×]\s*|\s+))?(${SIZES})(?:(?<![\p{L}])(?:per|each|an?)\s+)?${either}(?:\s+of(?=\s+\p{L}))?`, 'iu');
   const parts = partsOf(row.notes);
   const at = parts.findIndex(part => new RegExp(either, 'iu').test(part));
   const rest = at < 0 ? parts : parts.with(at, parts[at].replace(said, '$1').replace(/\s{2,}/g, ' ').replace(/[\s-]+$/, '').replace(SPELLED_SIZE, '').trim()).filter(Boolean);
