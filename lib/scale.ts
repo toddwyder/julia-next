@@ -462,6 +462,8 @@ const WEIGHS_IN = { metric: /[\d½¼¾⅓⅔⅛]\s*-?\s*(?:kg|g|kilograms?|grams
  */
 export const weightsIn = (text: string, system: System, note = text) => system === 'written' || WEIGHS_IN[system].test(note) ? text
   : text.replace(WEIGHED, (all, low, join, high, gap, unit) => {
+    // Two amounts that are no one mixed weight, "3 pound and 2 tablespoons", stay in the recipe's words.
+    if ([...all.matchAll(PART)].length > 1 && (high || !mixedParts(all))) return all;
     const said = mixedParts(all) ? together(all, 1, system) : scaled(low, join, high, gap || ' ', unit, 1, system);
     // Where only the spacing would change, "20g", the recipe's own stands.
     return said === null || said.replace(/\s/g, '') === all.replace(/[\s.]/g, '') ? all : `${said}${all.endsWith('.') ? '.' : ''}`;
@@ -861,7 +863,9 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     if (index % 2) return part;
     if (index) return scaleOpening(sizesIn(part, system), factor, system, weights);
     const grown = sizesIn(factor === 1 ? part : growAmounts(part, factor, system, context!), system);
-    return !context || context.beforeName ? weightsIn(grown, system, part) : grown;
+    // At the recipe's own size there is no context: the same test says whether the line is a food.
+    const counted = context ? context.beforeName : !HEAT_OR_TIME.test(after) && FOOD_WORD.test(after);
+    return counted ? weightsIn(grown, system, part) : grown;
   });
   return `${lead}${amount}${others.join('')}`;
 }

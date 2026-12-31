@@ -5,10 +5,17 @@ import test from 'node:test';
 
 import type { Reading } from './recipe-reading/shape.js';
 import { weightsIn } from './scale.ts';
-import { scaledReading } from './scaled-recipe.ts';
+import { scaledLines, scaledReading } from './scaled-recipe.ts';
 import { madeSaid } from './servings.ts';
 
 const SIZES = [0.5, 1, 1.5, 2];
+
+// The figures a text holds; "1/2" is one, and so is a weight or volume in two parts, "4 lb 8 oz".
+const figures = (text: string) => (text.replace(/\d+\/\d+/g, '½').replace(/([\d½]+) (lb|cup)( plus)? \d+ (oz|tablespoon)/g, '$1 $2')
+  .match(/\d[\d,.]*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛]/g) ?? []).length;
+
+/** Nothing written disappears: a figure may be multiplied or converted, never dropped. */
+const whole = (line: string, said: string) => assert.ok(figures(said) >= figures(line), `"${line}" lost a figure: "${said}"`);
 
 /** Amount, name and note of one row at each size. The recipes are US ones, so Imperial says what is written. */
 function reads(line: string, quantity: number, unit: string | null, name: string, notes: string | null, written: string[], metric = written) {
@@ -16,7 +23,9 @@ function reads(line: string, quantity: number, unit: string | null, name: string
   for (const [system, expected] of [['written', written], ['metric', metric], ['imperial', written]] as const) {
     assert.deepEqual(SIZES.map(factor => {
       const [row] = scaledReading(reading, factor, system, line).ingredients;
-      return [row.amount, row.name, row.notes].filter(Boolean).join(' | ');
+      const said = [row.amount, row.name, row.notes].filter(Boolean).join(' | ');
+      whole(line, said);
+      return said;
     }), expected, `${line}, ${system}`);
   }
 }
@@ -88,4 +97,62 @@ test('a note that already gives a weight in the view\'s units is left as it is',
   for (const [note, system] of [['4 ounces; 112 g total', 'metric'], ['4 ounces; 112 g total', 'imperial'], ['6 oz/170 g', 'metric'], ['about 1½ lb / 700 g', 'imperial'], ['8-ounce; 225g', 'imperial']] as const) {
     assert.equal(weightsIn(note, system), note);
   }
+});
+
+/** The same line unread, at each size in one view. */
+function unread(line: string, system: 'written' | 'metric' | 'imperial', expected: string[]) {
+  assert.deepEqual(SIZES.map(factor => {
+    const said = scaledLines(line, factor, system);
+    whole(line, said);
+    return said;
+  }), expected, `${line}, ${system}, unread`);
+}
+
+/** A note that reads the same in all three views, or all but Metric, with its unread line. */
+function kept(quantity: number, name: string, names: string, note: string, amounts: string[], metric?: { rows: string[]; lines: string[] }) {
+  const line = `${quantity} ${quantity > 1 ? names : name}, ${note}`;
+  const plain = ['written', 'metric', 'imperial'] as const;
+  const row = (i: number) => `${amounts[i]} | ${amounts[i] === '½' || amounts[i] === '1' ? name : names}`;
+  const written = [0, 1, 2, 3].map(i => `${row(i)} | ${note}`);
+  reads(line, quantity, null, name, note, written, metric ? metric.rows.map((said, i) => `${row(i)} | ${said}`) : written);
+  for (const system of plain) {
+    const said = [0, 1, 2, 3].map(i => `${amounts[i]} ${row(i).split(' | ')[1]}, ${note}`);
+    unread(line, system, system === 'metric' && metric ? metric.lines.map((other, i) => `${amounts[i]} ${row(i).split(' | ')[1]}, ${other}`) : said);
+  }
+}
+
+test('a second amount beside a weight is never dropped, and the line keeps the recipe\'s words', () => {
+  kept(1, 'chicken', 'chickens', '3 pound and 2 tablespoons butter', ['½', '1', '1½', '2']);
+  kept(1, 'steak', 'steaks', '1 lb and 2 lb', ['½', '1', '1½', '2']);
+  kept(1, 'turkey', 'turkeys', '1 kg 500 g', ['½', '1', '1½', '2']);
+  kept(2, 'fish fillet', 'fish fillets', '200 g and 100 ml stock', ['1', '2', '3', '4']);
+  // What follows "plus" is an amount of its own: it grows, and unread so does the weight before it.
+  reads('1 duck, 4 lb plus 1 cup glaze', 1, null, 'duck', '4 lb plus 1 cup glaze',
+    ['½ | duck | 2 lb plus ½ cup glaze', '1 | duck | 4 lb plus 1 cup glaze', '1½ | ducks | 6 lb plus 1½ cups glaze', '2 | ducks | 8 lb plus 2 cups glaze'],
+    ['½ | duck | 907 g plus 118 ml glaze', '1 | duck | 4 lb plus 237 ml glaze', '1½ | ducks | 2,722 g plus 355 ml glaze', '2 | ducks | 3,629 g plus 473 ml glaze']);
+  unread('1 duck, 4 lb plus 1 cup glaze', 'metric',
+    ['½ duck, 907 g plus 118 ml glaze', '1 duck, 1,814 g plus 237 ml glaze', '1½ ducks, 2,722 g plus 355 ml glaze', '2 ducks, 3,629 g plus 473 ml glaze']);
+  for (const system of ['written', 'imperial'] as const) unread('1 duck, 4 lb plus 1 cup glaze', system,
+    ['½ duck, 2 lb plus ½ cup glaze', '1 duck, 4 lb plus 1 cup glaze', '1½ ducks, 6 lb plus 1½ cups glaze', '2 ducks, 8 lb plus 2 cups glaze']);
+});
+
+test('one weight in two parts is converted as one weight', () => {
+  const written = ['½ | duck | 2 lb 4 oz', '1 | duck | 4 lb 8 oz', '1½ | ducks | 6 lb 12 oz', '2 | ducks | 9 lb'];
+  reads('1 duck, 4 lb 8 oz', 1, null, 'duck', '4 lb 8 oz', written, ['½ | duck | 1,021 g', '1 | duck | 2,041 g', '1½ | ducks | 3,062 g', '2 | ducks | 4,082 g']);
+  unread('1 duck, 4 lb 8 oz', 'metric', ['½ duck, 1,021 g', '1 duck, 2,041 g', '1½ ducks, 3,062 g', '2 ducks, 4,082 g']);
+  for (const system of ['written', 'imperial'] as const) unread('1 duck, 4 lb 8 oz', system, ['½ duck, 2 lb 4 oz', '1 duck, 4 lb 8 oz', '1½ ducks, 6 lb 12 oz', '2 ducks, 9 lb']);
+});
+
+test('a numbered line that is no ingredient stays as written at every size and view', () => {
+  for (const system of ['written', 'metric', 'imperial'] as const) unread('1. Roast 14 pound turkey', system, Array(4).fill('1. Roast 14 pound turkey'));
+});
+
+test('a metric size of one is said in ounces in Imperial', () => {
+  const each = (size: string) => ['1 | pork chop', '2 | pork chops', '3 | pork chops', '4 | pork chops'].map(row => `${row} | ${size} each`);
+  const line = '2 pork chops, 200 g each';
+  const reading: Reading = { version: 1, ingredients: [{ id: 'i', line: 0, quantity: 2, unit: null, name: 'pork chop', notes: '200 g each' }], steps: [] };
+  assert.deepEqual(SIZES.map(factor => {
+    const [row] = scaledReading(reading, factor, 'imperial', line).ingredients;
+    return [row.amount, row.name, row.notes].join(' | ');
+  }), each('7 oz'));
 });
