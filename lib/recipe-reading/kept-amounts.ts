@@ -2,7 +2,7 @@
 // sugar". Where the reading says no such weight anywhere, the line's own words for it go back at
 // the front of the note. It is applied to a reading as it comes from the AI, never to a saved one.
 
-import { CONTAINER, NUMBER, numberOf, UNIT_WORDS } from '../scale.ts';
+import { CONTAINER, NUMBER, noteAmounts, numberOf, UNIT_WORDS } from '../scale.ts';
 import { unitOf } from '../units.ts';
 import { isHeading, type Reading } from './shape.js';
 
@@ -78,7 +78,7 @@ const AFTER = /^\s*(?:each|apiece|total)(?![\p{L}])/iu;
 function wordsFor(line: string, group: Said[], notes: string) {
   const [start, end] = [group[0].start, group.at(-1)!.end];
   const container = /^\s*[)\]]?\s*(\p{L}+)/u.exec(line.slice(end))?.[1];
-  if (container && CONTAINER.test(container)) return `${line.slice(start, end)} ${container}`;
+  if (container && (CONTAINER.test(container) || /^packs?$/i.test(container))) return `${line.slice(start, end)} ${container}`;
   for (const bracket of line.matchAll(BRACKET)) {
     const inside = bracket[1];
     if (start <= bracket.index || end > bracket.index + bracket[0].length) continue;
@@ -102,6 +102,35 @@ function nearest(all: Ingredient[], line: string, at: number): Ingredient {
   return all.reduce((best, one) => away(one) < away(best) ? one : best);
 }
 
+// "2 (3 pound)" or "2 x 200g": a weight straight after the count is the size of each.
+const AFTER_COUNT = new RegExp(`^[^\\p{L}\\p{N}(]*(?:${NUMBER})\\s*(?:x\\s*)?\\(?\\s*$`, 'iu');
+
+/** Whether the size of each of several things would be doubled as if it were their total. */
+function wouldTotal(line: string, group: Said[], words: string, { quantity, unit, name }: Ingredient) {
+  return quantity !== null && quantity >= 2 && AFTER_COUNT.test(line.slice(0, group[0].start))
+    && noteAmounts(words, 2, 'written', { quantity, unit, name }) !== words;
+}
+
+/**
+ * For "1 tablespoon (15g) milk" after the line's own words: the amount before the bracket, when it
+ * is not the ingredient's own, so that the weight is another food's. Otherwise null.
+ */
+function othersAmount(line: string, group: Said[], { quantity, unit }: Ingredient): string | null {
+  const open = /\s*[([]\s*$/.exec(line.slice(0, group[0].start));
+  if (!open) return null;
+  const said = saidIn(line.slice(0, open.index));
+  const last = said.at(-1);
+  if (!last || last.end !== open.index) return null;
+  const amount = line.slice(last.start, last.end);
+  // "2 cups + 2 tablespoons (266g)" opens the line: nothing but amounts stands before the bracket.
+  const before = said.reduceRight((text, one) => text.slice(0, one.start) + text.slice(one.end), line.slice(0, open.index));
+  if (!/\p{L}/u.test(before.replace(/\b(?:plus|and|about)\b/gi, ''))) return null;
+  const written = new RegExp(`(${NUMBER})\\s*-?\\s*(\\p{L}.*?)\\.?$`, 'u').exec(amount);
+  const own = unitOf(unit);
+  const same = own && quantity !== null && written && unitOf(written[2])?.size === own.size && numberOf(written[1]) === quantity;
+  return same ? null : amount;
+}
+
 /** `reading` of `ingredientsText` with every weight it lost back in a note, and how many there were. */
 export function keptWeights(reading: Reading, ingredientsText: string): { reading: Reading; weightsPutBack: number } {
   const notes = new Map<string, string>();
@@ -111,20 +140,28 @@ export function keptWeights(reading: Reading, ingredientsText: string): { readin
     if (!all.length) return;
     const groups = weightsIn(line);
     const read = readWeights(all);
-    const lost = new Map<Ingredient, string[]>();
+    const lost = new Map<Ingredient, { front: string[]; beside: [amount: string, words: string][] }>();
     for (const group of groups.filter(one => !isRead(one, groups, read))) {
       const into = nearest(all, line, group[0].start);
-      lost.set(into, [...lost.get(into) ?? [], wordsFor(line, group, into.notes ?? '')]);
+      const back = lost.get(into) ?? { front: [], beside: [] };
+      const words = wordsFor(line, group, into.notes ?? '');
+      const others = othersAmount(line, group, into);
+      // Another food's weight stands beside its amount in the note; where the note lacks that, it is left out.
+      if (others) {
+        if (into.notes?.includes(others)) back.beside.push([others, words]);
+      } else if (!wouldTotal(line, group, words, into)) back.front.push(words);
+      lost.set(into, back);
     }
-    for (const [ingredient, words] of lost) {
+    for (const [ingredient, { front, beside }] of lost) {
+      if (!front.length && !beside.length) continue;
+      const kept = beside.reduce((note, [amount, words]) => note.replace(amount, `${amount} (${words})`), ingredient.notes ?? '');
       // "400g tin" says the "tin" of the note again.
-      const again = (part: string) => words.some(said => said.toLowerCase().endsWith(` ${part.toLowerCase()}`));
-      const rest = ingredient.notes?.split(', ').filter(part => !again(part)) ?? [];
-      const note = [...words, ...rest].join(', ');
+      const again = (part: string) => front.some(said => said.toLowerCase().endsWith(` ${part.toLowerCase()}`));
+      const note = [...front, ...kept.split(', ').filter(part => part && !again(part))].join(', ');
       // A longer note would cost the whole reading, so this one stays as read.
       if (note.length > MAX_NOTES) continue;
       notes.set(ingredient.id, note);
-      weightsPutBack += words.length;
+      weightsPutBack += front.length + beside.length;
     }
   });
   return {

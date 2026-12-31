@@ -70,10 +70,30 @@ test('a weight put back follows the servings, and the size of each does not', ()
   assert.equal(doubled('2 trout fillets (6 oz each)', [2, null, 'trout fillet', null]), '4 trout fillets, 6 oz each');
 });
 
-// Open with the supervisor: put back bare, "3 pound" reads as the total, so doubling contradicts
-// itself. The line says two chickens of 3 pounds each.
-test('an unmarked size, doubled, says what it must not', () => {
+test('an unmarked size of a single thing is put back, and doubled is the right total, as for a complete reading', () => {
   assert.equal(doubled('1 (3 pound) chicken', [1, null, 'chicken', null]), '2 chickens, 6 pounds');
+});
+
+test('an unmarked size of each of several things is left out, where doubling would make it a wrong total', () => {
+  for (const line of ['2 (3 pound) chickens', '2 x 200g butter']) {
+    const before = reading([2, null, line.includes('butter') ? 'butter' : 'chicken', null]);
+    assert.deepEqual(keptWeights(before, line), { reading: before, weightsPutBack: 0 }, line);
+  }
+});
+
+test('another food’s weight goes back beside that food in the note, or not at all', () => {
+  const line = 'egg wash: 1 egg beaten with 1 tablespoon (15g/ml) milk';
+  assert.deepEqual(notesAfter(line, [1, null, 'egg', 'beaten with 1 tablespoon milk, for egg wash']), ['beaten with 1 tablespoon (15g/ml) milk, for egg wash']);
+  assert.equal(doubled(line, [1, null, 'egg', 'beaten with 1 tablespoon milk']), '2 eggs, beaten with 2 tablespoons (30g/ml) milk');
+  assert.deepEqual(notesAfter(line, [1, null, 'egg', 'beaten with milk']), ['beaten with milk']);
+  assert.deepEqual(notesAfter('2 cups flour and 1 tablespoon (15g) sugar', [2, 'cup', 'flour', null], [1, 'tablespoon', 'sugar', null]), [null, '15g']);
+});
+
+test('a temperature is not a weight', () => {
+  for (const line of ['1 cup water (105°F to 115°F)', '1 cup water, heated to 40C', '2 cups milk (about 43 degrees C)']) {
+    const before = reading([Number(line[0]), 'cup', 'water', null]);
+    assert.deepEqual(keptWeights(before, line), { reading: before, weightsPutBack: 0 }, line);
+  }
 });
 
 // The weight of one tin or pack is not the amount said another way.
@@ -86,13 +106,13 @@ test('a lost size of one tin reads as the size of one, at the recipe’s own ser
     assert.equal(doubled('1 (400g) tin beans', read), twice);
   }
   for (const line of ['2 x 200g packs butter', '2 (200g) packs butter']) {
-    assert.equal(doubled(line, [2, 'package', 'butter', null]), '4 packages butter, 200g');
+    assert.equal(doubled(line, [2, 'package', 'butter', null]), '4 packages butter, 200g packs');
   }
 });
 
-// Open with the supervisor: "pack" is no package word to the servings, and the line has no other.
-test('a lost size of one pack, read with no unit, is not doubled', { todo: 'waits for the supervisor' }, () => {
+// Waits for "pack" to be a package word to the servings (JUL-523); make it a real test after the rebase.
+test('a lost size of one pack, read with no unit, goes back and is not doubled', { todo: 'waits for JUL-523' }, () => {
   for (const line of ['2 x 200g packs butter', '2 (200g) packs butter']) {
-    assert.equal(doubled(line, [2, null, 'butter', 'packs']), '4 butter, 200g, packs', line);
+    assert.equal(doubled(line, [2, null, 'butter', 'packs']), '4 butter, 200g packs', line);
   }
 });
