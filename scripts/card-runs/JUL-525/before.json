@@ -2,32 +2,46 @@
   "card": "JUL-525",
   "run": "before",
   "site": "https://julia-next-hazel.vercel.app",
-  "commit": "ce556a8f7f0d74fe7eef0f039fdf6a58b11320ca",
-  "at": "2026-12-31T10:43:12.495Z",
-  "steps": "4eb2943523e0ac1d81cb217bbccc6ab31672757392d40aa9d4e9df708ad71623",
+  "commit": "d44dc58fc8f96fb68e48546d93d18758c1be6b85",
+  "at": "2026-12-31T14:13:02.485Z",
+  "steps": "2e156e4455778d5f1f6555f148098e26b2ad0e2d283f4deaaa0863174d3af963",
   "outcome": "failed",
   "seen": [
     {
-      "line": "review screen: every gram weight is in its line’s reading (missing: 281, 170, 150, 100, 225 g)",
+      "line": "saved copy db031ed7, original: the stock is said in litres",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T10-42-28-402Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T14-12-42-153Z/01.png"
     },
     {
-      "line": "kept recipe, original: every gram weight is in its line (missing: 281, 170, 150, 100, 225 g)",
+      "line": "saved copy db031ed7, double: the stock is said in litres",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T10-42-28-402Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T14-12-42-153Z/02.png"
     },
     {
-      "line": "kept recipe, double: every gram weight is in its line (missing: 562, 340, 300, 200, 450 g)",
+      "line": "saved copy db031ed7, half: the stock is said in litres",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T10-42-28-402Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T14-12-42-153Z/03.png"
+    },
+    {
+      "line": "saved copy bc56bd86, original: the stock is said in litres",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T14-12-42-153Z/04.png"
+    },
+    {
+      "line": "saved copy bc56bd86, double: the stock is said in litres",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T14-12-42-153Z/05.png"
+    },
+    {
+      "line": "saved copy bc56bd86, half: the stock is said in litres",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/before-2026-12-31T14-12-42-153Z/06.png"
     }
   ],
   "failure": null,
   "pages": [
     "https://julia-next-hazel.vercel.app/api/health",
-    "https://julia-next-hazel.vercel.app/recipes/import",
-    "https://julia-next-hazel.vercel.app/recipes/61835131-7dcc-4c96-8d65-c3d7a9bc0939"
-  ],
-  "answered": "The fault is intermittent. The same cookies lost every gram weight in one live read on 31 December and kept them in the next, and 25 of 57 weight lines in Julia's saved readings lost theirs. A replay of those 25 proves the repair."
+    "https://julia-next-hazel.vercel.app/recipes/db031ed7-349e-498a-bc03-f8a3300571ec",
+    "https://julia-next-hazel.vercel.app/recipes/bc56bd86-54c9-4c23-9065-1203c8961505"
+  ]
 }
