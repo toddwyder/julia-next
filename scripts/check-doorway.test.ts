@@ -25,3 +25,11 @@ test('each way around the doorway is found', () => {
   }
   assert.deepEqual(problems([['scripts/new.ts', '// never firestore.googleapis.com\n * julia-home-261225\n']]), []);
 });
+
+test('only the three kept card steps may write an address of their own', () => {
+  const code = "await call('https://firestore.googleapis.com/v1/x');";
+  for (const card of ['JUL-506', 'JUL-512', 'JUL-523']) assert.deepEqual(problems([[`scripts/card-runs/${card}/steps.ts`, code]]), []);
+  for (const name of ['scripts/card-runs/JUL-525/steps.ts', 'scripts/card-runs/JUL-999/steps.ts', 'scripts/card-runs/JUL-506/other.ts']) {
+    assert.match(problems([[name, code]])[0] ?? '', /address of its own/, name);
+  }
+});

@@ -32,6 +32,10 @@ export const RULES: Rule[] = [
       'scripts/prove-household-rules.ts',
       // Signs in with the proof project's own key.
       'scripts/record-proof.mjs',
+      // Their cards' saved live run is tied to each file exactly (scripts/card-run-plan.ts). A script
+      // that names no job is on the test site, so they cannot reach the household. Whoever runs one
+      // again first changes it to jobConfig('live-check').
+      'scripts/card-runs/JUL-506/steps.ts', 'scripts/card-runs/JUL-512/steps.ts', 'scripts/card-runs/JUL-523/steps.ts',
     ],
   },
   {

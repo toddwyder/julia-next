@@ -8,7 +8,7 @@ import type { Page } from 'playwright';
 import type { Steps } from '../../card-run.ts';
 import { LIVE } from '../../card-run-plan.ts';
 import { call, password, signIn } from '../../test-session.ts';
-import { FIRESTORE_ORIGIN, jobConfig } from '../../../lib/firebase-project.ts';
+import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project.ts';
 import { sameName } from '../../../lib/shopping/list.ts';
 
 const SIZES = ['Original', 'Half', 'Double'] as const;
@@ -33,11 +33,11 @@ async function clearList(page: Page, base: string, title: string) {
     return [];
   }
   const { idToken } = await signIn(await password(false));
-  const documents = `${FIRESTORE_ORIGIN}/v1/projects/${jobConfig('live-check').projectId}/databases/(default)/documents`;
+  const documents = `https://firestore.googleapis.com/v1/projects/${FIREBASE_WEB_CONFIG!.projectId}/databases/(default)/documents`;
   const { answer } = await call(`${documents}/testShopping?pageSize=300`, { token: idToken });
   const others: { name: string; amount: number }[] = [];
   for (const item of answer.documents ?? []) {
-    if (plain(item.fields.recipe?.stringValue ?? '').includes(plain(title))) await call(`${FIRESTORE_ORIGIN}/v1/${item.name}`, { method: 'DELETE', token: idToken });
+    if (plain(item.fields.recipe?.stringValue ?? '').includes(plain(title))) await call(`https://firestore.googleapis.com/v1/${item.name}`, { method: 'DELETE', token: idToken });
     else if (!item.fields.done?.booleanValue) others.push({ name: item.fields.name?.stringValue ?? '', amount: Number(item.fields.amount?.stringValue) || 0 });
   }
   return others;
