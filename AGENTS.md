@@ -38,8 +38,8 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Rule | Check |
 | --- | --- |
 | Skill names are unique. | `scripts/check-skill-names.mjs` |
-| Agent-read files point at paths that exist. | `scripts/check-agent-links.mjs` |
-| This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.mjs` |
+| Agent-read files point at paths that exist. | `scripts/check-agent-links.ts` |
+| This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.ts` |
 | `docs/adr` stays retired. | `scripts/check-no-adr-folder.mjs` |
 | Agent-facing docs and card briefs name no specific model. | `scripts/check-doc-models.mjs`, `scripts/check-agent-brief.ts` |
 | A script with a rounds, runs or reloads option refuses the household project. | `scripts/repeat-guard.test.ts` |

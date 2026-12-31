@@ -31,4 +31,4 @@ Preconditions: the steps in [README.md](README.md#before-any-feature) are done a
 - The welcome line must match exactly, including the lowercase `w` and the `?`. Any change to it is a change users will see.
 - Do not hard-code the version. Read it from `package.json`.
 - `--raw eval` prints the value as JSON, so the saved text is a quoted string. The compare step parses it.
-- A remote run (`launch --url`) shows the version that was deployed, not this checkout's version. If they differ, check `servedCommit` in `doctor.json` before you call it a failure.
+- A remote run (`launch --url`) shows the version that was deployed, not this checkout's version. If they differ, check `servedCommit` in `$EVIDENCE/doctor.json` before you call it a failure.
