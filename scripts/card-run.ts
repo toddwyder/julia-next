@@ -18,6 +18,9 @@
 // The steps run signed in as the test household on the live site, which every run shares and never
 // empties, and in an empty practice library on the change.
 //
+// A recipe an earlier run left in the test household under the title being kept is deleted and the new
+// one kept (`keepReviewed`).
+//
 // The first two runs are saved beside the steps; commit them, the pull request check requires them
 // (scripts/card-run-plan.ts). The run after the merge is saved in ~/.local/state/julia-proof/JUL-n, where
 // `pnpm close-card` reads it. When the fault stays hidden before the work, ask the supervisor and save
@@ -27,8 +30,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { Browser, BrowserContext, Locator, Page } from 'playwright';
 
+import { TEST_EMAIL } from '../lib/test-household.ts';
 import { LIVE, outcomeOf, practicePages, recordFile, stepsFile, stepsHash, type RunKind, type RunRecord } from './card-run-plan.ts';
 
 export type CardRun = {
@@ -66,9 +70,40 @@ export async function awaitReview(page: Page): Promise<void> {
   if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
 }
 
+const KEPT = /\/recipes\/(?!import)[^/]+$/;
+
+/**
+ * A run on the live site leaves its recipe in the test household, so the next run of the card is
+ * told it has it already. Deletes that copy, in a tab of its own so that the review stays as it is.
+ * Only for the test household, and only a copy under exactly the title being kept; says whether it did.
+ */
+async function deleteEarlierCopy(page: Page, alert: Locator): Promise<boolean> {
+  const title = (await page.getByLabel('Title', { exact: true }).inputValue()).trim();
+  const footer = new RegExp(`Signed in as ${TEST_EMAIL.replaceAll('.', '\\.')}\\.(?=\\s|$)`);
+  if (!await page.getByText(footer).isVisible() || (await alert.locator('p').first().innerText()).trim() !== `You already have this: ${title}`) return false;
+  const address = await alert.getByRole('link', { name: 'Open the recipe you have' }).getAttribute('href');
+  const other = await page.context().newPage();
+  try {
+    await other.goto(new URL(address!, page.url()).href);
+    const shown = other.getByTestId('recipe-title');
+    await shown.waitFor();
+    if ((await shown.textContent())!.trim() !== title) return false;
+    await other.getByRole('button', { name: 'Delete', exact: true }).click();
+    await other.getByRole('button', { name: 'Delete recipe' }).click();
+    await other.waitForURL(/\/recipes$/);
+    return true;
+  } finally {
+    await other.close();
+  }
+}
+
 export async function keepReviewed(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Keep', exact: true }).click();
-  await page.waitForURL(/\/recipes\/(?!import)[^/]+$/, { timeout: 30_000 })
+  const keep = page.getByRole('button', { name: 'Keep', exact: true });
+  await keep.click();
+  const already = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Keep this one too' }) });
+  await Promise.race([page.waitForURL(KEPT, { timeout: 30_000 }), already.waitFor({ timeout: 30_000 })]).catch(() => {});
+  if (await already.isVisible() && await deleteEarlierCopy(page, already)) await keep.click();
+  await page.waitForURL(KEPT, { timeout: 30_000 })
     .catch(async () => { throw new Error(`Keep did not open the recipe: ${await alerts(page)}`); });
   await page.reload();
   await page.getByTestId('recipe-title').waitFor();

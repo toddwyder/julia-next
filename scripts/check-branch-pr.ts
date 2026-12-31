@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 
 import { run as checkCardRuns } from './check-card-runs.ts';
 import { run as checkProof } from './check-proof.ts';
+import { TEMP_BRANCH } from './live-check-plan.ts';
 import { guard, realDeps } from './may-auto-merge.ts';
 import { run as scanForSecrets } from './secret-scan.ts';
 
@@ -22,6 +23,8 @@ const PREVIEW_LIFETIME_MS = 24 * 60 * 60 * 1000;
 // `julia-test` is the release line of the test site (JUL-511), built from main and never merged back.
 const TEST_SITE_LINE = 'julia-test';
 
+// `TEMP_BRANCH` is pushed by `pnpm live-check --from` and deleted when the run ends, so a run that is
+// going must not fail the other pull requests. That one name only.
 type Branch = { name: string; commit?: { sha: string } };
 type Pull = { state: string; base?: { ref: string }; head?: { ref: string; repo?: { full_name: string } | null } };
 type GitHub = { apiUrl: string; repository: string; token: string };
@@ -30,7 +33,7 @@ export function branchesWithoutOpenPullRequests({ branches, pulls, repository }:
   const covered = new Set(pulls
     .filter(pull => pull.state === 'open' && pull.base?.ref === 'main' && pull.head?.repo?.full_name === repository)
     .map(pull => pull.head!.ref));
-  return branches.map(branch => branch.name).filter(name => name !== 'main' && name !== TEST_SITE_LINE && !isArchive(name) && !isPreview(name) && !covered.has(name)).sort();
+  return branches.map(branch => branch.name).filter(name => name !== 'main' && name !== TEST_SITE_LINE && name !== TEMP_BRANCH && !isArchive(name) && !isPreview(name) && !covered.has(name)).sort();
 }
 
 async function github(path: string, { apiUrl, repository, token }: GitHub): Promise<unknown> {
