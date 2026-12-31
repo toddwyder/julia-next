@@ -1,8 +1,8 @@
 // BBC Good Food's tomato soup, whose "1.2 litres/2 pints hot vegetable stock" Julia once read with
 // no unit, so that the page said "1⅕ vegetable stocks". Its stock is said twice around a slash, and
 // so are its tomatoes, "1-1.25kg/2lb 4oz-2lb 12oz", which left a stray slash. On the live site
-// the two copies already saved in the test household are looked at, and kept. On the change, those
-// are looked at too and the soup is also read anew from its link.
+// the two copies already saved in the test household are looked at, and kept. On the change, which
+// cannot open those, the soup is read anew from its link.
 import type { Steps } from '../../card-run.ts';
 import { awaitReview, keepReviewed, pasteAndRead } from '../../card-run.ts';
 import { LIVE } from '../../card-run-plan.ts';
@@ -37,8 +37,9 @@ async function saved() {
 
 export default (async ({ page, base, see, say }) => {
   const { ids, link } = await saved();
-  const addresses = ids.map(id => `${base}/recipes/${id}`);
-  if (base !== LIVE) {
+  const addresses: string[] = [];
+  if (base === LIVE) addresses.push(...ids.map(id => `${base}/recipes/${id}`));
+  else {
     if (!link) throw new Error('The saved soup has no BBC Good Food link');
     await pasteAndRead(page, base, link);
     await awaitReview(page);
@@ -47,7 +48,7 @@ export default (async ({ page, base, see, say }) => {
   }
 
   for (const [index, address] of addresses.entries()) {
-    const copy = index < COPIES.length ? `saved copy ${COPIES[index]}` : 'new reading';
+    const copy = base === LIVE ? `saved copy ${COPIES[index]}` : 'new reading';
     const views = [['As written', 'Original'], ['As written', 'Double'], ['As written', 'Half'], ['Metric', 'Double'], ['Imperial', 'Double']] as const;
     for (const [units, size] of views) {
       await page.goto(address);
