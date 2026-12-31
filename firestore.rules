@@ -222,8 +222,10 @@ service cloud.firestore {
 
     // When each recipe was last written, so that a device reads only the recipes that changed
     // (lib/recipe-index.ts). Written with the recipe, never deleted from a browser.
+    // A delete made before the index exists writes it with no `v` at all.
     function isRecipeIndex(id) {
-      return id == 'all' && request.resource.data.keys().hasOnly(['v']) && request.resource.data.v is map;
+      return id == 'all' && request.resource.data.keys().hasOnly(['v'])
+        && (!('v' in request.resource.data) || request.resource.data.v is map);
     }
 
     match /recipeIndex/{id} {

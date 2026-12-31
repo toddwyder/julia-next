@@ -1,8 +1,10 @@
+import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { deleteDoc, deleteField, doc, getDoc, getDocs, collection, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, STRANGER, TODD } from './household-emulator.ts';
+import { deleteRecipe } from './recipe-delete.ts';
 import { TEST_EMAIL } from './test-household.ts';
 
 let household: Awaited<ReturnType<typeof householdEmulator>>;
@@ -62,6 +64,19 @@ test('each household writes and reads its own recipe index, one map and nothing 
       await assertFails(getDoc(refused));
       await assertFails(setDoc(refused, { v: {} }));
     }
+  }
+});
+
+test('a recipe can be deleted before there is a recipe index, and a first write is still nothing but the map', async () => {
+  await testListed();
+  for (const [recipes, path, member] of [['recipes', 'recipeIndex', TODD], ['testRecipes', 'testRecipeIndex', SMOKE]] as const) {
+    await household.admin(db => setDoc(doc(db, recipes, 'r1'), recipe('r1')));
+    const db = household.as(member);
+    await assertFails(setDoc(doc(db, path, 'all'), { v: 'r1' }));
+    await assertFails(setDoc(doc(db, path, 'all'), { more: 1 }));
+    await assertFails(setDoc(doc(db, path, 'all'), { v: {}, more: 1 }));
+    await assertSucceeds(deleteRecipe(db, 'r1', recipes));
+    await household.admin(async admin => assert.equal((await getDoc(doc(admin, recipes, 'r1'))).exists(), false));
   }
 });
 

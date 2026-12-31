@@ -2,11 +2,11 @@
 // leave behind against the emulator's real firestore.rules.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, TODD } from './household-emulator.ts';
 import { deleteRecipe } from './recipe-delete.ts';
-import { browserMemory, openLibrary, wanted, type Index, type Memory, type Shelf } from './recipe-index.ts';
+import { browserMemory, openLibrary, shelfOf, wanted, type Index, type Memory, type Shelf } from './recipe-index.ts';
 import type { Recipe } from './recipe-record.js';
 import { draftOf } from './recipe-edit.ts';
 import { updateRecipe } from './recipe-update.ts';
@@ -211,4 +211,22 @@ test('keeping, editing and deleting write the recipe\'s entry, and only when som
   assert.ok(edited.b.isEqual(first.b));
   await deleteRecipe(db, 'a-1', 'recipes');
   assert.deepEqual(Object.keys(await entries()), ['b']);
+});
+
+// What a delete leaves where there was no index yet: a document that names nothing.
+test('an index document without a map reads the whole library and is repaired', async () => {
+  const db = household.as(TODD);
+  await household.admin(async admin => {
+    for (const id of ['a', 'b']) await setDoc(doc(admin, 'recipes', id), recipe(id));
+    await setDoc(doc(admin, 'recipeIndex', 'all'), {});
+  });
+  const told: [string, string, number?][] = [];
+  let memory: Memory | null = { seen: {}, since: 0, wholeAt: 0 };
+  const shown = await openLibrary(shelfOf(db, 'recipes'), { read: () => memory, write: next => { memory = next; } },
+    (outcome, code, count) => told.push([outcome, code, count]), 1);
+  assert.deepEqual(shown.map(one => one.id).sort(), ['a', 'b']);
+  assert.deepEqual(told, [['ok', 'full/mismatch', 2]]);
+  // The list does not wait for the repair.
+  for (let tries = 0; Object.keys(await entries()).length < 2 && tries < 100; tries += 1) await new Promise(done => setTimeout(done, 50));
+  assert.deepEqual(Object.keys(await entries()).sort(), ['a', 'b']);
 });
