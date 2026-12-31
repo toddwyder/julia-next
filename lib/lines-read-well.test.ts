@@ -106,6 +106,27 @@ test('fluid ounces stay a volume at every size and in Metric', () => {
   assert.equal(row(reading(8, 'ounce', 'cheese', '1 cup'), 2, '8 ounces (1 cup) cheese'), '1 pound | cheese | 2 cups');
 });
 
+test('a reading that has "fluid ounce" as the unit says more than one in the plural', () => {
+  assert.deepEqual(sizes(reading(8, 'fluid ounce', 'plum juice')), ['4 fluid ounces | plum juice', '8 fluid ounces | plum juice', '16 fluid ounces | plum juice']);
+  assert.equal(row(reading(1, 'fluid ounce', 'rum'), 1, ''), '1 fluid ounce | rum');
+});
+
+test('a counted food is plural where the recipe\'s own line writes it so', () => {
+  const radish = reading(2, null, 'radish', 'bunches');
+  assert.equal(row(radish, 1, '2 bunches radishes'), '2 bunches | radishes');
+  assert.equal(row(reading(1, null, 'white bean', 'jar'), 0.5, '1 jar white beans'), '½ jar | white beans');
+  assert.equal(row(reading(1, 'handful', 'basil leaf'), 1, '1 handful basil leaves'), '1 handful | basil leaves');
+  // Where the line writes no plural, the name stays.
+  assert.equal(row(reading(1, null, 'dill', 'bunch'), 2, '1 bunch dill'), '2 bunches | dill');
+  assert.equal(row(reading(1, null, 'salsa', 'jar'), 2, '1 jar salsa'), '2 jars | salsa');
+  // Without a counting word the name is said as before.
+  assert.equal(row(reading(1, 'cup', 'walnut'), 1, '1 cup walnuts'), '1 cup | walnut');
+  const step = { id: 'written-0', instruction: 'Slice the radish.' };
+  const content = { ingredients: '2 bunches radishes', steps: step.instruction, reading: radish };
+  assert.deepEqual(scaledCookStep(content, step, 2).rows!.map(said => `${said.amount} ${said.name}`), ['4 bunches radishes']);
+  assert.deepEqual(itemsFromRecipe({ id: 'r', title: 'Recipe', content: { kind: 'written', ...content } }, 1).map(item => `${item.amount} ${item.name}`), ['2 bunches radishes']);
+});
+
 test('words the amount already says are not said again', () => {
   assert.deepEqual(sizes(reading(1, 'pinch', 'saffron', 'generous pinch')), ['½ pinch | saffron | generous', '1 pinch | saffron | generous', '2 pinches | saffron | generous']);
   assert.equal(row(reading(2, null, 'spinach', 'large handfuls'), 1, ''), '2 handfuls | spinach | large');

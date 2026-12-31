@@ -7,7 +7,7 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { shownReading, tidyNotes, wordOf } from './shown-reading.ts';
+import { isCounting, pluralInLine, shownReading, tidyNotes, wordOf } from './shown-reading.ts';
 import { agreeWord, CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
@@ -73,7 +73,9 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const read = byId.get(row.ingredientId)!;
     const was = before.get(row.ingredientId)!;
     if (row.heading || share === null || read.quantity === null) return row;
-    const amount = retold(row.amount!, read.quantity * share, read.unit, read.unit !== was.unit || read.quantity !== was.quantity);
+    // "fluid ounce" has no plural where a reading's amounts are written, so it is always said here.
+    const changed = read.unit !== was.unit || read.quantity !== was.quantity || read.unit === 'fluid ounce';
+    const amount = retold(row.amount!, read.quantity * share, read.unit, changed);
     return amount === null ? row : { ...row, amount };
   };
   shown.ingredients = shown.ingredients.map(row => own(row, 1));
@@ -84,6 +86,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
   const said = (ingredients: Row[], steps: [string, Row[]][]) =>
     ({ ingredients: measurable(ingredients), steps: new Map(steps.map(([id, rows]) => [id, measurable(rows)])) });
   // A counting word found in the note stands with the amount, and the note goes without it.
+  const writtenLines = text?.split('\n');
   const worded = (row: Row, share: number | null): Row => {
     const read = byId.get(row.ingredientId)!;
     if (row.heading || share === null || read.quantity === null) return row;
@@ -92,6 +95,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     return {
       ...row,
       ...(word ? { amount: `${row.amount} ${agreeWord(word, quantity)}`, name: read.name } : {}),
+      ...(isCounting(word ?? read.unit) ? { name: pluralInLine(read.name, writtenLines?.[read.line] ?? '') } : {}),
       notes: row.notes && tidyNotes(row.notes, word ?? read.unit, quantity, Boolean(word)),
     };
   };

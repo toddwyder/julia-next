@@ -2,6 +2,7 @@
 // that ounces are fluid ones, and the second half of "2 lb 2 oz". For display only, so that a
 // recipe already saved reads right too; nothing here is stored.
 
+import { pluralizeName } from './recipe-reading/pluralize.js';
 import { isHeading, type Reading } from './recipe-reading/shape.js';
 import { COUNTING, mixedOpening, numberOf, withoutParts } from './scale.ts';
 import { unitOf } from './units.ts';
@@ -36,6 +37,15 @@ function countedPart(parts: string[], quantity: number | null) {
 /** "1 tarragon, bunch" is one bunch of tarragon: the word, only where the row has no unit of its own. */
 export const wordOf = (row: Ingredient): string | null =>
   row.unit === null && row.quantity !== null ? countedPart(partsOf(row.notes), row.quantity)?.unit ?? null : null;
+
+export const isCounting = (unit: string | null) => unit !== null && Object.hasOwn(COUNTING, unit);
+
+/** "radishes" for "radish" where the recipe's own line writes it so: "2 bunches radishes". No list of foods. */
+export function pluralInLine(name: string, line: string): string {
+  const plural = pluralizeName(name, 2);
+  const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim()} `;
+  return words(line).includes(words(plural)) ? plural : name;
+}
 
 /** An ounce the recipe calls fluid is a volume. */
 function fluid(row: Ingredient, line: string): Ingredient {
