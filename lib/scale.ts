@@ -429,13 +429,19 @@ function eachAmount(notes: string, factor: number, system: System): string {
   }).join('');
 }
 
+// A note's parts, and "+" or "plus" before one the recipe adds: "large + 1 egg yolk".
+const NOTE_PARTS = /(;\s*|,\s+|\s*\+\s+|\bplus\s+)/i;
+
 /**
- * A note grown by `grow`, with its added amounts, "large + 1 egg yolk", scaled as lines of their
- * own. They are split off first, so that the "+" a grown amount is said with is not scaled again.
+ * A note at another size. An added part is scaled as a line of its own; every other part is grown
+ * by `grow`. No part goes through both, so nothing is multiplied twice.
  */
 export function grownNote(notes: string, factor: number, system: System, grow: (part: string) => string): string {
-  const [own, ...added] = notes.split(/(\s*\+\s+|\bplus\s+)/i);
-  return grow(own) + added.map((part, index) => index % 2 ? scaleLine(grow(part), factor, system) : part).join('');
+  const parts = notes.split(NOTE_PARTS);
+  return parts.map((part, index) => {
+    if (index % 2) return part;
+    return /\+|plus/i.test(parts[index - 1] ?? '') ? sizesIn(scaleLine(part, factor, system), system) : grow(part);
+  }).join('');
 }
 
 // Beside ml, litres, cups or fluid ounces, "oz" is fluid ounces: "(240 ml / 8 oz)".

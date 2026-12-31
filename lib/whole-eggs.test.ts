@@ -25,6 +25,8 @@ test('a note’s other measures and added yolk change with the servings', () => 
   assert.deepEqual(rows(2), [['1½ cups', 'unsalted butter', '340g/1½ cups, melted'], ['2', 'eggs', 'large + 2 egg yolks, at room temperature']]);
   assert.deepEqual(rows(1), [['¾ cup', 'unsalted butter', '170g/12 Tbsp, melted'], ['1', 'egg', 'large + 1 egg yolk, at room temperature']]);
   assert.deepEqual(rows(0.5)[1], ['1', 'egg', 'large + 1 egg yolk, at room temperature']);
+  // Six tablespoons, not five: the "+" of the grown measure is not scaled again.
+  assert.equal(rows(0.5)[0][2], '85g/¼ cup + 2 Tbsp, melted');
   assert.equal(scaleLine('1 large egg + 1 egg yolk, at room temperature', 2), '2 large eggs + 2 egg yolks, at room temperature');
 });
 
@@ -46,4 +48,21 @@ test('a note’s grown amount said with a “+” is grown only once, and its ad
   const note = (notes: string) => scaledReading({ version: 1, steps: [], ingredients: [{ id: 'y', line: 0, quantity: 1, unit: 'pot', name: 'yoghurt', notes }] }, 2).ingredients[0].notes;
   assert.equal(note('7 tablespoons'), '¾ cup + 2 tablespoons');
   assert.equal(note('7 tablespoons, thick + 1 egg yolk'), '¾ cup + 2 tablespoons, thick + 2 egg yolks');
+});
+
+test('a note’s own amounts are grown once and its added amounts once', () => {
+  const butter = (notes: string, factor: number, system?: 'metric') => scaledReading({ version: 1, steps: [], ingredients: [{ id: 'b', line: 0, quantity: 1, unit: 'cup', name: 'butter', notes }] }, factor, system).ingredients[0].notes;
+  // [note, doubled, halved]
+  const rows = [
+    ['+ 3 tablespoons', '+ ¼ cup + 2 tablespoons', '+ 1½ tablespoons'],
+    ['melted + 2 tablespoons', 'melted + ¼ cup', 'melted + 1 tablespoon'],
+    ['1 stick, plus 2 tablespoons for the pan', '2 sticks, plus ¼ cup for the pan', '½ stick, plus 1 tablespoon for the pan'],
+    ['7 tablespoons, plus 7 tablespoons', '¾ cup + 2 tablespoons, plus ¾ cup + 2 tablespoons', '3½ tablespoons, plus 3½ tablespoons'],
+  ];
+  for (const [notes, doubled, halved] of rows) assert.deepEqual([butter(notes, 2), butter(notes, 0.5)], [doubled, halved], notes);
+  assert.equal(butter('melted + 2 tablespoons', 2, 'metric'), 'melted + 59 ml');
+  // In metric the note's first figure restates the row's amount, so only the addition is left.
+  assert.equal(butter('7 tablespoons, plus 7 tablespoons', 2, 'metric'), 'plus 207 ml');
+  // What follows an addition after a comma is the note's own again.
+  assert.equal(butter('melted + 2 tablespoons, 50 g', 2), 'melted + ¼ cup, 100 g');
 });
