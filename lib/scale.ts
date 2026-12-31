@@ -547,6 +547,8 @@ function growAmounts(text: string, factor: number, system: System, context: Line
     if (!grown) return;
     out += words.slice(done, one.start) + grown.text;
     done = one.end;
+    // "160g/ml" said in ounces is a weight alone: "5½ oz/ml" is no measure.
+    if (system === 'imperial' && unitOf(one.unit)?.of === 'metric' && unitOf(one.unit)!.kind === 'weight') done += /^\s*\/\s*ml(?![\p{L}])/iu.exec(words.slice(done))?.[0].length ?? 0;
     // "one 15-ounce can" doubled is "two 15-ounce cans".
     if (one.unit) return;
     const packaged = PACKAGE_WORD.exec(words.slice(done));
@@ -643,10 +645,10 @@ const FOOD_WORD = /^(?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-)?\p{L}/u;
 const SPOONED = new Set<Measure | undefined>(['teaspoon', 'tablespoon', 'cup']);
 
 /**
- * The grams to say for a line's amount, the recipe's own or an estimate, and each way the line
- * gives that amount's low end as a volume, in ml at the recipe's own size.
+ * The grams to say for a line's amount, and each way the line gives that amount's low end as a
+ * volume, in ml at the recipe's own size. `given` is the recipe's own weight, not an estimate.
  */
-export type Weight = { said: string; ml: number[] };
+export type Weight = { said: string; ml: number[]; given: boolean };
 
 // The far end of a range that repeats its unit: "to 2 cups" in "1 cup to 2 cups flour".
 const FAR_END = new RegExp(`^\\s*(?:-|–|to\\b|or\\b)\\s*(${NUMBER})\\s*${UNIT}`, 'iu');
@@ -739,7 +741,7 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
       const volume = (all: Said[]) => all.flatMap(one => unitOf(one.unit)?.kind === 'volume' ? [numberOf(one.low) * unitOf(one.unit)!.size] : []);
       const own = volume(parts);
       const ml = [...own.length ? [own.reduce((sum, one) => sum + one, 0)] : [], ...volume(figures.slice(1))];
-      weights.push({ said: weight?.said ?? converted, ml });
+      weights.push({ said: weight?.said ?? converted, ml, given });
     }
     if (weight) after = weight.rest;
     // The full stop that ends the line is not part of the unit.
