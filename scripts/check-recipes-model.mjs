@@ -18,11 +18,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const modelDir = join(root, 'formal', 'recipes');
 const toolsDir = join(root, 'formal', '.tools');
 
-const TLA_VERSION = '1.8.0';
+const TLA_VERSION = '1.7.4';
 const TLA_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar`;
-// The GitHub release asset digest of tla2tools.jar in v1.8.0, re-uploaded again 2026-12-27 01:47 UTC:
-// api.github.com/repos/tlaplus/tlaplus/releases/tags/v1.8.0
-const TLA_SHA256 = '660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8';
+// 1.7.4 and not a newer one: upstream re-uploads the v1.8.0 file under the same address, which breaks
+// any digest of it, and the v1.7.4 file has not changed since 2024-08-08. GitHub reports no digest
+// for so old an asset, so this is of the downloaded file, whose sha1 the release notes list.
+const TLA_SHA256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 const TLA_JAR = join(toolsDir, `tla2tools-${TLA_VERSION}.jar`);
 
 const CHECKS = [
