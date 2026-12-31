@@ -1,0 +1,67 @@
+{
+  "card": "JUL-437",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "d44dc58fc8f96fb68e48546d93d18758c1be6b85",
+  "at": "2026-12-31T13:48:45.153Z",
+  "steps": "88b070fee9065c639c57204d0d983e64d59ef8a1e06941d083af5d02e7e4f8a6",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "As written, original: the sugar row reads its word amount first, as one phrase",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/01.png"
+    },
+    {
+      "line": "As written, double: the sugar row reads its word amount first, as one phrase",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/02.png"
+    },
+    {
+      "line": "Metric, original: the sugar row reads its word amount first, as one phrase",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/03.png"
+    },
+    {
+      "line": "Metric, double: the sugar row reads its word amount first, as one phrase",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/04.png"
+    },
+    {
+      "line": "Imperial, original: the sugar row reads its word amount first, as one phrase",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/05.png"
+    },
+    {
+      "line": "Imperial, double: the sugar row reads its word amount first, as one phrase",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/06.png"
+    },
+    {
+      "line": "As written, double, phone size: the sugar row reads its word amount first, as one phrase",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/07.png"
+    },
+    {
+      "line": "cook mode, half: the step that uses the onion says ½ onion, amount first",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/08.png"
+    },
+    {
+      "line": "cook mode, original: the step that uses the onion says 1 onion, amount first",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/09.png"
+    },
+    {
+      "line": "cook mode, double: the step that uses the onion says 2 onions, amount first",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/before-2026-12-31T13-47-40-632Z/10.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/recipes/import",
+    "https://julia-next-hazel.vercel.app/recipes/bc56bd86-54c9-4c23-9065-1203c8961505"
+  ]
+}
