@@ -20,16 +20,24 @@
 // `--random n` does the same with the app's own draw. A round over SLOW, or one that did not resume
 // when it should, stops the run.
 //
+// `--new n` is n rounds in which phone B is a browser that has never opened Julia: it opens the
+// empty list, and 3 to 12 seconds later (each wait in turn) phone A adds one item. Every round keeps
+// all of B's requests to Firestore in `traffic/` (scripts/firestore-traffic.ts). Where B has not
+// shown the item after 10 seconds, B also reads it by a plain request of its own at 10 and at 17
+// seconds. The run stops after 3 slow rounds. About 17 reads a round.
+//
 // `--rounds n` repeats the patterns (default 12, over 100 adds); `--idle 90,300` adds one add after
 // each of those quiet seconds. Exit 0: every change arrived. 1: one never did, or the run stopped.
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { MARKS } from '../lib/shopping/fresh-list.ts';
+import { recordFirestore, separateRead, type Asked, type Read } from './firestore-traffic.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
 import { repeatTarget, TEST_SITE, testSiteBudget } from './repeat-guard.ts';
 import { Refusal } from './safe-error.ts';
@@ -39,6 +47,14 @@ import { testSession, type Session } from './test-session.ts';
 const OPEN_READS = 50;
 const CHANGE_READS = 10;
 const SLOW = 10_000;
+/** A round with a new browser and an empty list: what phone B and the sender read, rules included. */
+const NEW_OPEN_READS = 10;
+const NEW_CHANGE_READS = 5;
+/** One separate read: the item, and the rules' own read of the member list. */
+const PROBE_READS = 2;
+/** When a silent round reads the list by itself, after the tap. */
+const PROBES = [SLOW, 17_000];
+const SLOW_ROUNDS = 3;
 /** How long a change may take before it counts as never arriving. */
 const GIVE_UP = 120_000;
 /** The test site's two seed recipes (scripts/smoke-seed.ts), for the checklist. */
@@ -52,6 +68,8 @@ type Sample = {
   n: number; kind: string; pattern: string; from: string; item: string; at: string;
   /** Milliseconds from the tap. */
   shown: number; stored: number | null; arrived: number | null;
+  /** New-browser rounds: the wait before the tap, how long B had been listening, and B's own reads. */
+  wait?: number; listening?: number | null; reads?: Read[];
 };
 
 const { values } = parseArgs({ options: {
@@ -59,10 +77,10 @@ const { values } = parseArgs({ options: {
   // The test site, or a local build of a change for it or for the emulator.
   base: { type: 'string' },
   // Only reload both phones and add one item, over and over: where the slow ones were seen.
-  reloads: { type: 'boolean', default: false }, 'no-quic': { type: 'boolean', default: false },
+  new: { type: 'string', default: '0' }, reloads: { type: 'boolean', default: false }, 'no-quic': { type: 'boolean', default: false },
   profile: { type: 'string' }, fill: { type: 'string', default: '0' }, old: { type: 'string', default: '0' }, random: { type: 'string', default: '0' },
 } });
-if (!values.out || !values.base) throw new Error('usage: node scripts/sync-timing.ts --out <folder> --base <address> [--rounds 12] [--idle 90,300] [--reloads] [--no-quic] [--profile <folder> --fill n --old n --random n]');
+if (!values.out || !values.base) throw new Error('usage: node scripts/sync-timing.ts --out <folder> --base <address> [--rounds 12] [--idle 90,300] [--reloads] [--new n] [--no-quic] [--profile <folder> --fill n --old n --random n]');
 const BASE = new URL(values.base).origin;
 // Before anything is read or signed in to.
 const project = await repeatTarget({ base: BASE }).catch(error => {
@@ -72,8 +90,11 @@ const project = await repeatTarget({ base: BASE }).catch(error => {
 });
 if ((project === TEST_SITE) === EMULATED) throw new Refusal(`NEXT_PUBLIC_FIREBASE_EMULATOR=1 and its emulator settings are for an emulator build, and ${BASE} is ${EMULATED ? 'the test site\'s' : 'one'}.`);
 const budget = await testSiteBudget(project);
-const { call, password, signIn, signInPage } = testSession(project === TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!);
-const LIST = `${EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com'}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents/testShopping`;
+const config = project === TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!;
+const { call, password, signIn, signInPage } = testSession(config);
+const FIRESTORE = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
+const DOCUMENTS = `${FIRESTORE}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents`;
+const LIST = `${DOCUMENTS}/testShopping`;
 const out = resolve(values.out);
 await mkdir(out, { recursive: true, mode: 0o700 });
 useJuliaTmp();
@@ -185,13 +206,13 @@ async function open(name: string, profile?: string): Promise<Device> {
 }
 
 /** A page that reads, counted before it is opened. */
-async function load(page: Page, path?: string) {
-  await budget.spend(OPEN_READS);
+async function load(page: Page, path?: string, reads = OPEN_READS) {
+  await budget.spend(reads);
   await (path ? page.goto(`${BASE}${path}`) : page.reload());
 }
 
-async function list({ page }: Device) {
-  if (page.url() !== `${BASE}/shopping`) await load(page, '/shopping');
+async function list({ page }: Device, reads?: number) {
+  if (page.url() !== `${BASE}/shopping`) await load(page, '/shopping', reads);
   await page.getByRole('textbox', { name: 'Add an item' }).and(page.locator(':enabled')).waitFor();
   await page.getByText('Opening the shopping list...').waitFor({ state: 'detached' });
 }
@@ -207,9 +228,23 @@ async function when(page: Page, condition: { row?: string; ticked?: boolean; row
   return await found.jsonValue() as number;
 }
 
+/** B's own reads of a change it has not shown after `SLOW`, at each of `PROBES` after the tap. */
+async function probe({ page }: Device, item: string, tapped: number, arrival: Promise<number | null>): Promise<Read[]> {
+  const soon = await Promise.race([arrival, sleep(tapped + PROBES[0] - Date.now(), undefined)]);
+  if (typeof soon === 'number') return [];
+  return Promise.all(PROBES.map(async after => {
+    await sleep(Math.max(0, tapped + after - Date.now()));
+    await budget.spend(PROBE_READS);
+    return separateRead(page, {
+      documents: DOCUMENTS, apiKey: config.apiKey, token: await token(), collection: 'testShopping',
+      since: new Date(tapped - 120_000).toISOString(), item,
+    });
+  }));
+}
+
 /** One change: `act` taps on the sender, then both sides are timed until `condition` holds. */
-async function sample(kind: string, pattern: string, from: Device, to: Device, item: string, condition: Parameters<typeof when>[1], act: () => Promise<void>, timeStored = true) {
-  await budget.spend(CHANGE_READS);
+async function sample(kind: string, pattern: string, from: Device, to: Device, item: string, condition: Parameters<typeof when>[1], act: () => Promise<void>, timeStored = true, fresh?: { wait: number; asked: Asked[] }) {
+  await budget.spend(fresh ? NEW_CHANGE_READS : CHANGE_READS);
   const n = samples.length + 1;
   // The tap's own time, taken in the sender's page as it lands.
   await from.page.evaluate(() => {
@@ -219,7 +254,8 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
   await act();
   const tapped = await from.page.evaluate(() => (window as any).tapped as number | undefined) ?? before;
   // unreported: a change that never shows is recorded as never arriving
-  const [shown, arrived] = await Promise.all([when(from.page, condition), when(to.page, condition).catch(() => null)]);
+  const arrival = when(to.page, condition).catch(() => null);
+  const [shown, arrived, reads] = await Promise.all([when(from.page, condition), arrival, fresh ? probe(to, item, tapped, arrival) : undefined]);
   // When Firestore stored it. A checklist is many documents: the last of them.
   let commit: number | null = null;
   for (let tries = 0; timeStored && tries < 10 && commit === null; tries += 1) {
@@ -231,8 +267,13 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
     n, kind, pattern, from: from.name, item, at: new Date(tapped).toISOString(),
     shown: shown - tapped, stored: commit === null ? null : commit - tapped, arrived: arrived === null ? null : arrived - tapped,
   };
+  if (fresh) {
+    const listen = fresh.asked.find(one => one.what.startsWith('Listen '));
+    Object.assign(record, { wait: fresh.wait, listening: listen ? tapped - listen.sent : null, reads });
+  }
   samples.push(record);
   await say(`${String(n).padStart(3)} ${record.at} ${kind.padEnd(9)} ${pattern.padEnd(14)} ${from.name} shown ${record.shown} stored ${record.stored} arrived ${record.arrived}`);
+  for (const [index, read] of (reads ?? []).entries()) await say(`      separate read at ${PROBES[index] / 1000} s: status ${read.status ?? read.failed} took ${read.took} ms, item ${read.found ? 'there' : 'not there'}`);
   if (record.arrived === null || record.arrived > SLOW) {
     await writeFile(join(out, `slow-${n}.txt`), heard.filter(one => one.at >= tapped - 30_000 && one.at <= (arrived ?? Date.now()) + 2000)
       .map(one => `${new Date(one.at).toISOString()} ${one.at - tapped} ${one.device} ${one.what}`).join('\n') + '\n');
@@ -242,8 +283,9 @@ async function sample(kind: string, pattern: string, from: Device, to: Device, i
 
 async function save() {
   await writeFile(join(out, 'samples.json'), JSON.stringify(samples, null, 1));
-  const head = ['n', 'at', 'kind', 'pattern', 'from', 'item', 'shown_ms', 'stored_ms', 'arrived_ms'];
-  await writeFile(join(out, 'samples.tsv'), [head, ...samples.map(one => [one.n, one.at, one.kind, one.pattern, one.from, one.item, one.shown, one.stored ?? '', one.arrived ?? 'never'])]
+  const head = ['n', 'at', 'kind', 'pattern', 'from', 'item', 'shown_ms', 'stored_ms', 'arrived_ms', 'wait_s', 'listening_ms', 'separate_reads'];
+  const read = (one: Read) => `${one.found ? 'there' : one.status ?? one.failed}:${one.took}`;
+  await writeFile(join(out, 'samples.tsv'), [head, ...samples.map(one => [one.n, one.at, one.kind, one.pattern, one.from, one.item, one.shown, one.stored ?? '', one.arrived ?? 'never', one.wait ?? '', one.listening ?? '', one.reads?.map(read).join(',') ?? ''])]
     .map(row => row.join('\t')).join('\n') + '\n');
 }
 
@@ -334,6 +376,48 @@ async function marked(profile: string) {
   }
 }
 
+async function newBrowsers(rounds: number) {
+  await mkdir(join(out, 'traffic'), { recursive: true, mode: 0o700 });
+  await empty();
+  const sender = await open('phoneA');
+  devices.push(sender);
+  await list(sender, NEW_OPEN_READS);
+  let slow = 0;
+  for (let round = 0; round < rounds && slow < SLOW_ROUNDS; round += 1) {
+    // 3 to 12 seconds, each once in every ten rounds.
+    const wait = 3 + (round * 3) % 10;
+    let receiver: Device | undefined;
+    let asked: Asked[] = [];
+    let taken: Sample | null = null;
+    try {
+      receiver = await open('phoneB');
+      devices.push(receiver);
+      asked = await recordFirestore(receiver.page, FIRESTORE);
+      await list(receiver, NEW_OPEN_READS);
+      await receiver.page.waitForTimeout(wait * 1000);
+      const item = next();
+      await sample('add', `new-${wait}s`, sender, receiver, item, { row: item }, await type(sender, item), true, { wait, asked });
+      taken = samples.at(-1)!;
+      if (taken.arrived === null || taken.arrived > SLOW) slow += 1;
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
+      broken += 1;
+      await say(`round ${round + 1} could not be run: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
+    } finally {
+      await writeFile(join(out, 'traffic', `round-${String(round + 1).padStart(3, '0')}.json`), JSON.stringify({ sample: taken, asked }, null, 1));
+      const connections = new Set(asked.flatMap(one => one.connection === undefined ? [] : [`${one.connection} ${one.protocol}`]));
+      await say(`round ${round + 1}: ${asked.length} requests from phone B on ${connections.size} connection(s): ${[...connections].join(', ')}`);
+      // Closed before the list is emptied, so that it reads none of that.
+      await receiver?.browser.close();
+      if (receiver) devices.splice(devices.indexOf(receiver), 1);
+    }
+    await empty();
+    // The sender's page may have been what failed.
+    await list(sender, NEW_OPEN_READS);
+  }
+  if (slow >= SLOW_ROUNDS) await say(`== stopped after ${slow} slow rounds`);
+}
+
 let counter = 0;
 let broken = 0;
 const next = () => `${FOODS[counter % FOODS.length]} ${String(++counter).padStart(3, '0')}`;
@@ -345,6 +429,7 @@ try {
     await mkdir(values.profile, { recursive: true, mode: 0o700 });
     await marked(resolve(values.profile));
   }
+  if (Number(values.new)) await newBrowsers(Number(values.new));
   if (values.reloads) {
     await empty();
     const [a, b] = await fresh();
@@ -355,7 +440,7 @@ try {
       await add('first-reload', ...(round % 2 ? [b, a] : [a, b]) as [Device, Device], next());
     }
   }
-  for (let round = 0; !values.reloads && !values.profile && round < Number(values.rounds); round += 1) {
+  for (let round = 0; !values.reloads && !values.profile && !Number(values.new) && round < Number(values.rounds); round += 1) {
     // A step of the run that could not be made is said, and the next round starts afresh.
     try {
       await empty();
