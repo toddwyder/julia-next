@@ -9,7 +9,7 @@
 //
 // The listing ends with the day's Firestore document reads against the free 50,000 and when they
 // start again (scripts/firestore-usage.ts); with --site test, the test site's project. The full listing
-// also says how old the newest backup copy on GitHub is, STALE past a day (scripts/backup-copy.ts).
+// also says how old the newest backup copy on GitHub is, STALE past 26 hours (scripts/backup-copy.ts).
 //
 // It reads its tokens from ~/.config/julia-agents/keys.json, or else 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.

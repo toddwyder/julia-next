@@ -17,7 +17,8 @@ export const BRANCH = 'main';
 const KEPT_DAYS = 7;
 /** The backup's own file names: the day, then the run of that day from the second on. */
 export const DAILY = /^julia-(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.json$/;
-export const STALE_AFTER = 24 * 3_600_000;
+/** A day and two hours: a daily run that starts late, or the 25-hour day in autumn, is not a missed one. */
+export const STALE_AFTER = 26 * 3_600_000;
 
 /** `refused` is a safety rule saying no; `failed` is something that did not work. */
 export class Stopped extends Error {

@@ -9,7 +9,7 @@ import test from 'node:test';
 
 import { blobSha, describeCopy, fetchCopy, REPOSITORY } from './backup-copy-github.ts';
 import { copy, newestLocal, report, type Result } from './backup-copy.ts';
-import { backupText, buildBackup } from './backup-format.ts';
+import { backupText, buildBackup, type StoredDocument } from './backup-format.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
 
 const PLACE = { repository: REPOSITORY, branch: 'main' };
@@ -17,7 +17,7 @@ const NOW = Date.parse('2026-12-31T12:00:00.000Z');
 
 /** A backup file made at noon UTC on `day`. */
 function backupOf(day: string, title = day) {
-  const documents = [{ path: 'recipes/made-up', fields: { title: { stringValue: title } } }];
+  const documents: StoredDocument[] = [{ path: 'household/members', fields: {} }, { path: 'recipes/made-up', fields: { title: { stringValue: title } } }];
   const backup = buildBackup(HOUSEHOLD_PROJECT, `${day}T12:00:00.000Z`, documents);
   return { name: `julia-${day}.json`, content: Buffer.from(backupText(backup)), backup };
 }
@@ -163,6 +163,13 @@ test('a branch that changed since it was read is left as it is', async () => {
   assert.equal(at.state.head, 'someone-else');
 });
 
+test('a daily run some minutes late, or on the 25-hour day, is not stale', async () => {
+  const file = backupOf('2026-12-30');
+  const hours = (n: number) => Date.parse(file.backup.capturedAt) + n * 3_600_000;
+  assert.equal((await sendIt(fake(), file, hours(25.5))).outcome, 'ok');
+  assert.equal((await sendIt(fake(), file, hours(26.5))).outcome, 'stale');
+});
+
 test('a change made by hand stops the next send until it is accepted, and nothing is overwritten', async () => {
   const edits: ((held: ReturnType<Fake['held']>) => ReturnType<Fake['held']>)[] = [
     // A file added or deleted on github.com: a commit on top.
@@ -189,13 +196,45 @@ test('a change made by hand stops the next send until it is accepted, and nothin
   }
 });
 
-test('only a household backup that passes its checks is sent', async t => {
+test('a file with no recipes, no member list or a document that cannot be restored is not sent', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'julia-copy-test-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const good = backupOf('2026-12-29');
+  const members: StoredDocument = { path: 'household/members', fields: {} };
+  const recipe: StoredDocument = { path: 'recipes/made-up', fields: {} };
+  const bad = [[members], [recipe], [members, recipe, { path: 'recipes/other', fields: { title: { unknownValue: 'x' } } }]];
+  for (const documents of bad) {
+    // The checksum of each is right.
+    writeFileSync(join(folder, 'julia-2026-12-31.json'), backupText(buildBackup(HOUSEHOLD_PROJECT, '2026-12-31T12:00:00.000Z', documents)));
+    const at = fake();
+    const result = await copy(async () => at.github, PLACE, () => newestLocal(folder), NOW);
+    assert.equal(result.outcome, 'refused');
+    assert.deepEqual(at.state.calls, []);
+  }
+});
+
+test('when the newest household file fails its checks, an older one is sent and the run still fails', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'julia-copy-test-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const good = backupOf('2026-12-31');
   writeFileSync(join(folder, good.name), good.content);
-  writeFileSync(join(folder, 'julia-2026-12-30.json'), backupOf('2026-12-30').content.toString().replace('2026-12-30"', 'edited"'));
-  assert.equal(newestLocal(folder)?.name, good.name);
+  const damaged = good.content.toString().replace('made-up', 'edited');
+  const empty = backupText(buildBackup(HOUSEHOLD_PROJECT, '2026-12-31T13:00:00.000Z', []));
+  for (const later of [damaged, empty]) {
+    writeFileSync(join(folder, 'julia-2026-12-31-2.json'), later);
+    const at = fake();
+    const result = await copy(async () => at.github, PLACE, () => newestLocal(folder), NOW);
+    assert.equal(result.outcome, 'failed');
+    assert.match(result.message, /julia-2026-12-31-2\.json/);
+    assert.deepEqual(at.names(), ['README.md', good.name]);
+  }
+  // A bad file older than the newest good one holds nothing back.
+  rmSync(join(folder, 'julia-2026-12-31-2.json'));
+  writeFileSync(join(folder, 'julia-2026-12-30.json'), damaged);
+  assert.equal((await copy(async () => fake().github, PLACE, () => newestLocal(folder), NOW)).outcome, 'ok');
+});
+
+test('only a household backup that passes its checks is sent', async () => {
+  const good = backupOf('2026-12-29');
   const at = fake();
   const refused = await copy(async () => at.github, PLACE, () => { throw new Error('The SHA-256 does not match'); });
   assert.equal(refused.outcome, 'refused');
@@ -219,10 +258,10 @@ test('every run is reported to Axiom, and all but ok to Sentry', async () => {
   ]);
 });
 
-test('observe says STALE from a day after the newest copy was backed up, however it got there', () => {
+test('observe says STALE from 26 hours after the newest copy was backed up, however it got there', () => {
   const say = (newest: string | undefined, byHand = false) => describeCopy({ newest, byHand }, NOW);
-  assert.doesNotMatch(say('2026-12-30T12:00:00.000Z'), /STALE/);
-  assert.match(say('2026-12-30T11:59:59.000Z'), /STALE, the newest was backed up/);
+  assert.doesNotMatch(say('2026-12-30T10:00:00.000Z'), /STALE/);
+  assert.match(say('2026-12-30T09:59:59.000Z'), /STALE, the newest was backed up/);
   assert.match(say(undefined), /STALE, there is none/);
   assert.match(say('2026-12-31T00:00:00.000Z', true), /CHANGED BY HAND/);
 });

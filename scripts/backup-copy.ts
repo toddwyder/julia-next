@@ -9,7 +9,9 @@
 //   ... --repo <owner/name> --branch <name>           a practice place; its events are marked as tests
 //
 // Nothing is sent unless GitHub says moments before that the repository is private, and only a file
-// that passes the backup's own checks is sent. The repository keeps 7 daily and 4 weekly copies, in
+// that passes the backup's own checks is sent: its hash and schema, at least one recipe, the member list
+// and documents that can all be restored. When the newest file in the folder fails them, the newest that
+// passes is sent and the run is `failed`. The repository keeps 7 daily and 4 weekly copies, in
 // one commit with no parent, so it cannot grow without end. A copy is dropped by that rule alone:
 // what is missing from this server's folder stays on GitHub. No file there is replaced.
 //
@@ -18,11 +20,11 @@
 // changed, put back what should not have gone, then run once with --accept-hand-change, which keeps
 // what the branch holds then and adds to it.
 //
-// Exit codes: 0 the copy is there and was backed up within a day. 1 refused, nothing sent.
-// 2 failed. 3 the copy is there, but it was backed up over a day ago. The last line is JSON.
+// Exit codes: 0 the copy is there and was backed up within 26 hours. 1 refused, nothing sent.
+// 2 failed. 3 the copy is there, but it was backed up over 26 hours ago. The last line is JSON.
 //
 // `pnpm observe` shows `julia-next.backup-copy` with outcome ok, refused, failed or stale (all but
-// ok also go to Sentry), and reads GitHub to say when the newest copy there is over a day old.
+// ok also go to Sentry), and reads GitHub to say when the newest copy there is over 26 hours old.
 // JULIA_BACKUP_COPY_TEST=1 marks the events as tests.
 //
 // Getting the recipes back with this server gone: sign in to GitHub as the repository's owner,
@@ -36,7 +38,7 @@ import { parseArgs } from 'node:util';
 import { captureApplicationError, sendAxiomEvent } from '../lib/delivery-events.ts';
 import { testTag } from '../lib/test-events.ts';
 import { BRANCH, DAILY, fetchCopy, githubToken, REPOSITORY, send, STALE_AFTER, Stopped, type GitHub, type Place } from './backup-copy-github.ts';
-import { BACKUP_FOLDER, insideCheckout, parseBackup, type Backup } from './backup-format.ts';
+import { BACKUP_FOLDER, checkDocuments, insideCheckout, parseBackup, recipeCount, type Backup } from './backup-format.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { keptKey } from './observe-read.ts';
@@ -47,24 +49,53 @@ const CHECKOUT = join(import.meta.dirname, '..');
 export type Result = { outcome: 'ok' | 'stale' | 'refused' | 'failed'; message: string; file?: string; bytes?: number; capturedAt?: string };
 const EXIT = { ok: 0, refused: 1, failed: 2, stale: 3 } as const;
 
-type Chosen = { name: string; content: Buffer; backup: Backup };
+/** `passedOver` says what is wrong with a household file newer than this one. */
+type Chosen = { name: string; content: Buffer; backup: Backup; passedOver?: string };
+
+/** What `pnpm -s backup` refuses to write, or a restore to take, throws. */
+function checkWhole({ project, documents }: Backup): void {
+  if (!recipeCount(documents)) throw new Error('It holds no recipes');
+  if (!documents.some(document => document.path === 'household/members')) throw new Error('household/members is not in it');
+  checkDocuments(documents, project);
+}
 
 function readWhole(path: string): Chosen {
   const content = readFileSync(path);
-  return { name: basename(path), content, backup: parseBackup(content.toString('utf8')) };
+  const backup = parseBackup(content.toString('utf8'));
+  checkWhole(backup);
+  return { name: basename(path), content, backup };
 }
 
-/** The household backup made last, by the time written in it. A file that fails its checks is passed over. */
+/** A file name's place in order: its day, then the run of that day. */
+const place = (name: string) => name.replace(DAILY, (_, day, run = 1) => `${day} ${String(run).padStart(4, '0')}`);
+
+/**
+ * The household backup made last, by the time written in it, among those that pass their checks.
+ * One that fails them and is newer is named in `passedOver`, or thrown when none passes. A file
+ * too damaged to say when it was made is placed by its name.
+ */
 export function newestLocal(directory: string): Chosen | undefined {
   let newest: Chosen | undefined;
+  const failed: { name: string; why: string; capturedAt?: string }[] = [];
   for (const name of readdirSync(directory).filter(name => DAILY.test(name))) {
+    let backup: Backup | undefined;
     try {
       const path = join(directory, name);
-      const found = lstatSync(path).isFile() ? readWhole(path) : undefined;
-      if (found?.backup.project === HOUSEHOLD_PROJECT && (!newest || found.backup.capturedAt > newest.backup.capturedAt)) newest = found;
-    } catch {}
+      if (!lstatSync(path).isFile()) throw new Error('It is not a file');
+      const content = readFileSync(path);
+      backup = parseBackup(content.toString('utf8'));
+      if (backup.project !== HOUSEHOLD_PROJECT) continue;
+      checkWhole(backup);
+      if (!newest || backup.capturedAt > newest.backup.capturedAt) newest = { name, content, backup };
+    } catch (thrown) {
+      failed.push({ name, why: (thrown as Error).message, capturedAt: backup?.capturedAt });
+    }
   }
-  return newest;
+  const later = failed.filter(bad => !newest || (bad.capturedAt ? bad.capturedAt > newest.backup.capturedAt : place(bad.name) > place(newest.name)));
+  const passedOver = later.map(bad => `${bad.name} failed its checks (${bad.why})`).join('; ');
+  if (!passedOver) return newest;
+  if (!newest) throw new Error(passedOver);
+  return { ...newest, passedOver };
 }
 
 /** Sends one backup and says how it went. Never throws. */
@@ -83,11 +114,13 @@ export async function copy(github: () => Promise<GitHub>, place: Place, choose: 
     // The name says the day, whatever the file was called.
     const name = DAILY.test(chosen.name) ? chosen.name : `julia-${backup.capturedAt.slice(0, 10)}.json`;
     const file = await send(await github(), place, { name, content, capturedAt: backup.capturedAt }, acceptHandChange);
+    const sent = { file, bytes: content.length, capturedAt: backup.capturedAt };
+    if (chosen.passedOver) return { outcome: 'failed', message: `${chosen.passedOver}. The older ${file} is on GitHub`, ...sent };
     const stale = now - Date.parse(backup.capturedAt) > STALE_AFTER;
     return {
       outcome: stale ? 'stale' : 'ok',
-      message: stale ? `${file} is on GitHub, but it was backed up over a day ago` : `${file} is on GitHub`,
-      file, bytes: content.length, capturedAt: backup.capturedAt,
+      message: stale ? `${file} is on GitHub, but it was backed up over ${STALE_AFTER / 3_600_000} hours ago` : `${file} is on GitHub`,
+      ...sent,
     };
   } catch (thrown) {
     return thrown instanceof Stopped ? { outcome: thrown.outcome, message: thrown.message } : { outcome: 'failed', message: (thrown as Error).message };
