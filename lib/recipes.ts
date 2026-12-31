@@ -1,5 +1,6 @@
-import { collection, doc, getDoc, getDocs, orderBy, query, runTransaction, type Firestore } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocFromServer, getDocs, onSnapshot, orderBy, query, runTransaction, type Firestore, type QuerySnapshot } from 'firebase/firestore';
 
+import type { LibrarySource } from './live-library.ts';
 import { isRecipe, recipeRecord, type Recipe } from './recipe-record.js';
 
 export { newRecipeId } from './recipe-record.js';
@@ -28,17 +29,34 @@ export async function saveRecipe(db: Firestore, id: string, fields: Parameters<t
   });
 }
 
-/**
- * Recipes newest first. `search` matches any part of a title, ignoring case;
- * an empty or whitespace-only search returns everything.
- */
-export async function listRecipes(db: Firestore, search = ''): Promise<Recipe[]> {
-  const needle = String(search).trim().toLowerCase();
-  const snapshot = await getDocs(query(collection(db, 'recipes'), orderBy('createdAt', 'desc')));
-  const recipes = snapshot.docs.map(stored => stored.data() as Recipe);
-  if (needle === '') return recipes;
-  return recipes.filter(recipe => recipe.title.toLowerCase().includes(needle));
+/** A whole library, newest first. The app listens to it once (lib/live-library.ts). */
+export const newestFirst = (db: Firestore, library = 'recipes') => query(collection(db, library), orderBy('createdAt', 'desc'));
+
+/** One collection of recipes as the live library reads it, each recipe as `show` makes it. */
+export function librarySource<R>(db: Firestore, library: string, show: (recipe: Recipe) => R, report: LibrarySource<R>['report']): LibrarySource<R> {
+  const everything = newestFirst(db, library);
+  const answer = (snapshot: QuerySnapshot) => ({ recipes: snapshot.docs.map(stored => show(stored.data() as Recipe)), fromServer: !snapshot.metadata.fromCache });
+  return {
+    listen: (next, refused) => onSnapshot(everything, { includeMetadataChanges: true }, snapshot => {
+      try {
+        next(answer(snapshot));
+      } catch (thrown) {
+        // Reported by the library, as a refusal is: a recipe the screen cannot show.
+        refused(thrown);
+      }
+    }, refused),
+    get: async () => answer(await getDocs(everything)),
+    report,
+  };
 }
+
+/**
+ * Brings the live list up to date with a transaction this device has just made. A transaction writes
+ * past the copy on the device, so the list may not hold its result yet; reading the recipe back from
+ * the server does. The write has happened either way, so a failure here is not the write's.
+ */
+export const catchUp = (db: Firestore, library: string, id: string): Promise<void> =>
+  getDocFromServer(doc(db, library, id)).then(() => {}, () => {});
 
 export async function getRecipe(db: Firestore, id: string): Promise<Recipe | null> {
   const stored = await getDoc(doc(db, 'recipes', id));

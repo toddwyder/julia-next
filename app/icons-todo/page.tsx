@@ -10,7 +10,7 @@ import styles from '../recipes/recipes.module.css';
 export default function IconsTodoPage() {
   const read = useRecipeLibrary() as LibraryRead;
   const [copied, setCopied] = useState('');
-  const list = read.status === 'ready' ? missingIcons(read.recipes) : null;
+  const list = 'recipes' in read && read.recipes ? missingIcons(read.recipes) : null;
 
   async function copy() {
     try {

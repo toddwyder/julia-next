@@ -19,6 +19,8 @@ export type RecipeLibrary = {
   scope: string;
   /** Every recipe, ready to display. */
   loadLibrary: () => Promise<LibraryRecipe[]>;
+  /** Tells what the list shows now and after each change, until the returned function is called. */
+  followLibrary: (follower: (read: LibraryRead) => void) => () => void;
   loadRecipe: (id: string) => Promise<LibraryRecipe | null>;
   /** Stores an import once under `id`. */
   keepRecipe: (id: string, fields: Record<string, unknown>) => Promise<unknown>;
@@ -51,6 +53,13 @@ export function PracticeRecipeProvider({ dataset, children }: { dataset: { id: s
     return {
       scope: `demo:${dataset.id}`,
       loadLibrary,
+      // Another tab of this preview keeping or deleting shows here too, as the household library does.
+      followLibrary: follower => {
+        const tell = () => follower({ status: 'ready', recipes: [...dataset.recipes, ...practiceRecipes()] });
+        tell();
+        window.addEventListener('storage', tell);
+        return () => window.removeEventListener('storage', tell);
+      },
       loadRecipe: async id => (await loadLibrary()).find(recipe => recipe.id === id) ?? null,
       keepRecipe: async (id, fields) => keepPracticeRecipe(window.localStorage, id, fields),
       updateRecipe: async (id, opened, edited) => updatePracticeRecipe(window.localStorage, id, opened, edited),
@@ -76,14 +85,7 @@ export function PracticeRecipeProvider({ dataset, children }: { dataset: { id: s
 export function useRecipeLibrary() {
   const source = useRecipeSource();
   const [read, setRead] = useState<LibraryRead>({ status: 'loading' });
-  useEffect(() => {
-    let current = true;
-    source.loadLibrary().then(
-      recipes => { if (current) setRead({ status: 'ready', recipes }); },
-      () => { if (current) setRead({ status: 'error' }); },
-    );
-    return () => { current = false; };
-  }, [source]);
+  useEffect(() => source.followLibrary(setRead), [source]);
   return read;
 }
 

@@ -6,6 +6,7 @@ import { doc, onSnapshot, waitForPendingWrites, type Firestore } from 'firebase/
 
 import { forgetDevice, household, onMemoryFallback } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
+import { forgetLibraries } from '../../lib/live-library';
 import { LIBRARY_KEY, moveBrowserRecipes } from '../../lib/recipes';
 import { errorCode, reportRecipeEvent, sendHeldReports } from '../../lib/report-recipe-event';
 import { checkUnsent } from '../../lib/shopping/household';
@@ -84,6 +85,8 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     const failed = (thrown: unknown) => {
       if (user) reportRecipeEvent(user, { action: 'sign-out', outcome: 'failed', code: errorCode(thrown) });
     };
+    // Before the sign-out, which would have the recipe listener refused.
+    forgetLibraries(null);
     await signOut(auth).catch(failed);
     // unreported: the failure is told on the next line
     const left = await forgetDevice().catch(thrown => thrown);
@@ -114,6 +117,8 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     let stopMembers = () => {};
     const stopAuth = onAuthStateChanged(auth, user => {
       stopMembers();
+      // Signed out here or in another tab, or another account: nothing of the last one stays.
+      forgetLibraries(user?.uid ?? null);
       if (leaving.current) return;
       if (!user) {
         // Signed out in another tab: start again, letting go of the copy this tab holds open.

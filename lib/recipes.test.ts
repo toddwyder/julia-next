@@ -4,7 +4,7 @@ import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, TODD } from './household-emulator.ts';
 import { libraryFor, TEST_EMAIL } from './test-household.ts';
-import { getRecipe, LIBRARY_KEY, listRecipes, moveBrowserRecipes, newRecipeId, saveRecipe } from './recipes.ts';
+import { getRecipe, LIBRARY_KEY, moveBrowserRecipes, newestFirst, newRecipeId, saveRecipe } from './recipes.ts';
 
 let household: Awaited<ReturnType<typeof householdEmulator>>;
 before(async () => { household = await householdEmulator(); });
@@ -17,6 +17,7 @@ const TYPED = {
   steps: '  Brown the bird.\n\n\tSimmer 40 minutes.\n  Rest, then carve.\n',
 };
 
+const listed = async (db: Parameters<typeof newestFirst>[0]) => (await getDocs(newestFirst(db))).docs.map(stored => stored.id);
 const storedIds = async () => (await household.admin(db => getDocs(collection(db, 'recipes')))).docs.map(stored => stored.id).sort();
 
 // The browser's Storage, reduced to the two methods the move uses.
@@ -86,14 +87,11 @@ test('a title that is empty or only whitespace is refused and nothing is stored'
   assert.deepEqual(await storedIds(), []);
 });
 
-test('the library lists newest first and finds any part of a title in any case', async () => {
+test('the library lists newest first', async () => {
   const db = household.as(TODD);
   await saveRecipe(db, 'old', { ...TYPED, title: 'Chicken Soup' }, '2026-01-01T00:00:00.000Z');
   await saveRecipe(db, 'new', { ...TYPED, title: 'Coq au Vin' }, '2026-02-01T00:00:00.000Z');
-  assert.deepEqual((await listRecipes(db)).map(({ id }) => id), ['new', 'old']);
-  assert.deepEqual((await listRecipes(db, '  ')).map(({ id }) => id), ['new', 'old']);
-  assert.deepEqual((await listRecipes(db, 'CHICK')).map(({ id }) => id), ['old']);
-  assert.deepEqual(await listRecipes(db, 'lasagne'), []);
+  assert.deepEqual(await listed(db), ['new', 'old']);
 });
 
 test('get returns null for an id that is not stored', async () => {
@@ -105,7 +103,7 @@ test('the move stores each browser recipe under its id and date, then empties th
   assert.equal(await moveBrowserRecipes(household.as(TODD), storage), 2);
   assert.equal(storage.has(), false);
   assert.deepEqual(await getRecipe(household.as(KATINA), 'a'), browserRecipe('a', 'Bread', '2025-05-01T00:00:00.000Z'));
-  assert.deepEqual((await listRecipes(household.as(KATINA))).map(({ id }) => id), ['b', 'a']);
+  assert.deepEqual(await listed(household.as(KATINA)), ['b', 'a']);
 });
 
 test('a move cut off before the browser is emptied, then run again, stores each recipe once', async () => {

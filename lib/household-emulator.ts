@@ -17,9 +17,10 @@ const database = (context: RulesTestContext) => context.firestore() as unknown a
 export async function householdEmulator() {
   const emulators = await startEmulators();
   const { projectId, ports } = emulators.stack;
+  const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   const env = await initializeTestEnvironment({
     projectId,
-    firestore: { host: '127.0.0.1', port: ports.firestore, rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+    firestore: { host: '127.0.0.1', port: ports.firestore, rules },
   });
   const seed = () => env.withSecurityRulesDisabled(context => setDoc(doc(database(context), 'household', 'members'), { emails: [TODD.email, KATINA.email] }));
   await seed();
@@ -32,6 +33,13 @@ export async function householdEmulator() {
       let result!: T;
       await env.withSecurityRulesDisabled(async context => { result = await callback(database(context)); });
       return result;
+    },
+    /** Publishes the rules as `change` makes them; an open listener they refuse is ended. */
+    async publish(change: (rules: string) => string) {
+      const response = await fetch(`http://127.0.0.1:${ports.firestore}/emulator/v1/projects/${projectId}:securityRules`, {
+        method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: change(rules) }] } }),
+      });
+      if (!response.ok) throw new Error(`Firestore answered ${response.status}: ${await response.text()}`);
     },
     async clear() {
       await env.clearFirestore();

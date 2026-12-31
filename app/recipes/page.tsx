@@ -22,7 +22,7 @@ export default function LibraryPage() {
   const [recent, setRecent] = useState<LibraryRecipe[]>([]);
   const read = useRecipeLibrary() as LibraryRead;
   const { scope } = useRecipeSource();
-  const recipes = read.status === 'ready' ? read.recipes : null;
+  const recipes = 'recipes' in read ? read.recipes ?? null : null;
   useEffect(() => {
     if (!recipes) return;
     const refresh = () => setRecent(recentRecipes(browserRecipeStorage(), scope, recipes));
