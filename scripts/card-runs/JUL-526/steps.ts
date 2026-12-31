@@ -100,7 +100,14 @@ export default (async ({ page, base, see, say, keep }) => {
   const fresh = async (link: string, look: (recipe: string) => Promise<void>) => {
     let recipe = '';
     try {
-      await keep(link);
+      // A preview's library has a demonstration recipe of the same name, so Julia asks first.
+      await keep(link).catch(async error => {
+        const too = page.getByRole('button', { name: 'Keep this one too' });
+        if (!await too.count()) throw error;
+        await too.click();
+        await page.waitForURL(/\/recipes\/(?!import)[^/]+$/, { timeout: 30_000 });
+        await page.getByTestId('recipe-title').waitFor();
+      });
       recipe = page.url();
       await look(recipe);
     } finally {
