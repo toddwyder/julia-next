@@ -39,5 +39,6 @@ export const HANDLED: Handled[] = [
   { event: REPORTS, action: 'save', outcome: 'turned-away', reason: 'Save was pressed on an edit with no connection; the report was held until it came back.' },
   { event: REPORTS, action: 'clip', outcome: 'turned-away', reason: 'The browser button’s page or link gave no recipe, or the button was not this browser’s; the screen says so.' },
   { event: REPORTS, action: 'share', outcome: 'turned-away', reason: 'What was shared had no link or gave no recipe, or there was no connection; the screen says so.' },
+  { title: /julia-next: recipe load failed \(dropped\)$/, reason: 'The phone lost its connection to the recipe list for over a minute; the list stayed on screen and caught up. A used-up day of free reads looks the same here: `pnpm observe` shows the reads, and keep-sync’s own failures still reach a builder.' },
   { title: /julia-next: controlled application error proof/, reason: 'Thrown on purpose by app/api/observability-proof.' },
 ];

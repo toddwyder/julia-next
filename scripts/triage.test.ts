@@ -60,6 +60,15 @@ test('only errors are taken from Sentry, and not the proof error thrown on purpo
   assert.deepEqual(found.map(i => i.id), ['1']);
 });
 
+test('a dropped connection to the recipe list is handled, and a refused list still goes to a builder', () => {
+  const found = sentryErrors([
+    issue('1', 'Error: julia-next: recipe load failed (dropped)'),
+    issue('2', 'Error: julia-next: recipe load failed (permission-denied)'),
+    issue('3', 'Error: julia-next: recipe keep-sync failed (failed)'),
+  ]);
+  assert.deepEqual(found.map(i => i.id), ['2', '3']);
+});
+
 const empty: State = { handed: [] };
 const at = (day: number) => `2026-02-0${day}T00:00:00.000Z`;
 /** A run that started and finished its reading on that day. */
