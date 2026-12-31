@@ -94,8 +94,9 @@ export default (async ({ page, base, see, say, keep }) => {
   say(`  Double, checklist: ${listed}`);
   await claim('Double: the checklist says 12 leaves of sage, not "sages"', /12 leaves/.test(listed) && !/sages/i.test(listed));
 
-  // A reading is one of a few, so none is spent on a run that has already failed.
-  if (failed || base === LIVE && !process.env.JULIA_SHORTCAKE) return;
+  // A reading is one of a few: on a preview none is spent on a run that has already failed. On the live
+  // site the bags are read all the same, as the run before the change has to show their fault.
+  if (base === LIVE ? !process.env.JULIA_SHORTCAKE : failed) return;
   const fresh = async (link: string, look: (recipe: string) => Promise<void>) => {
     let recipe = '';
     try {
@@ -117,6 +118,7 @@ export default (async ({ page, base, see, say, keep }) => {
     const bags = await row(/cranberries/i);
     await claim('Double: the cranberries say "6 bags", each still 12 ounces', /^6 bags .*cranberries.*\b12-ounce/.test(bags) && !/24-ounce/.test(bags));
   });
+  if (failed) return;
   await fresh(SHORTCAKE, async recipe => {
     for (const size of ['Half', 'Double'] as const) {
       await open(recipe, size);
