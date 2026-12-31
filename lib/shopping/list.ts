@@ -1,5 +1,5 @@
 import { pluralizeName } from '../recipe-reading/pluralize.js';
-import { COUNTING, noEighthCups, scaleAmount } from '../scale.ts';
+import { COUNTING, noEighthCups, numberOf, scaleAmount } from '../scale.ts';
 import { unitOf } from '../units.ts';
 import { STANDARD_ORDER, type AisleOrder } from './aisle-order.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
@@ -88,8 +88,10 @@ function lineOf(key: string, items: ShoppingItem[]): Line {
   // What was put on the list before may still say an eighth of a cup, in its amount or its name.
   if (items.length === 1) return { key, name: noEighthCups(first.name), aisle, done, amount: noEighthCups(first.amount ?? ''), items };
   // What was added as "pieces" counts the pieces, so the thing itself keeps its name.
-  const counted = first.unit === '' && !countingWord(items) && items.reduce((sum, item) => sum + item.quantity!, 0) > 1 && !items.some(item => /\bpieces?$/.test(item.amount ?? ''));
-  return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount: total(items), items };
+  const amount = total(items);
+  // The name agrees with the number as it is said: 1.2 lemons is "1 lemon".
+  const counted = first.unit === '' && !countingWord(items) && numberOf(amount) > 1 && !items.some(item => /\bpieces?$/.test(item.amount ?? ''));
+  return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount, items };
 }
 
 /**

@@ -60,6 +60,9 @@ const QUARTERS = [0, 1 / 4, 1 / 2, 3 / 4, 1];
 // Less than the smallest spoon there is.
 const PINCH = 'a pinch of';
 
+// In a line or a note, the "of" goes where the words go on with their own, or stop.
+const pinchSaid = (text: string) => text.replace(/(a pinch) of(?=\s+(?:of|each|plus|and|or)(?![\p{L}])|\s*(?:[,;:)\]+/]|\.?\s*$))/giu, '$1');
+
 /** The nearest measurable amount, never nothing unless there was nothing; halfway between two goes up. */
 function nearest(number: number, parts: number[]): number {
   if (number === 0) return 0;
@@ -472,6 +475,9 @@ const PACKAGE_WORD = /^(\s*(?:x\s*)?(?:\d[^\s,;()]*\s?(?:g|kg|ml|l|oz|ounces?|-\
 // "1 carrots yield" and "1 ordinary oranges": one of them is said as one.
 const PLURAL_NEXT = /^(\s+(?:(?:large|small|smaller|medium|big|ordinary|regular)\s+)?)(\p{L}+s)(?![\p{L}])(\s+yield(?![\p{L}]))?/u;
 
+// A counting word that ends what is said, "from 1 bunch": not "1 loaf pan".
+const HELD = new RegExp(`^(\\s+)(${Object.keys(COUNTING).join('|')})(?=\\s*(?:[,;)\\]]|$))`, 'iu');
+
 // Where the words a bare number counts end.
 const COUNTED_END = /[()[\]/.:,;\d½¼¾]|\s-\s|\s(?=(?:yields?|total|each)(?![\p{L}]))/iu;
 // Words that leave what is counted to the line: "or 2 small ones".
@@ -552,6 +558,12 @@ function growAmounts(text: string, factor: number, system: System, context: Line
       done += counted.phrase.length;
       return;
     }
+    const held = grown.value > 1 && HELD.exec(words.slice(done));
+    if (held) {
+      out += `${held[1]}${agreeWord(held[2], grown.value)}`;
+      done += held[0].length;
+      return;
+    }
     const single = grown.value <= 1 && PLURAL_NEXT.exec(words.slice(done));
     if (!single) return;
     const [matched, size, word, yields] = single;
@@ -588,7 +600,7 @@ export function growNote(notes: string, factor: number, system: System, grow: (o
       own = parts[index];
     }
   }
-  return `${out}${own && grow(own)}`;
+  return pinchSaid(`${out}${own && grow(own)}`);
 }
 
 // Beside ml, litres, cups or fluid ounces, "oz" is fluid ounces: "(240 ml / 8 oz)".
@@ -766,7 +778,7 @@ export function scaleLine(line: string, factor: number, system: System = 'writte
   // At the recipe's own size, Imperial leaves such an amount as the recipe wrote it.
   const words = plain(line, factor !== 1 || system !== 'imperial');
   const said = scaleOpening(words, factor, system, estimate ? [] : undefined);
-  return noEighthCups(said === words ? line : said);
+  return noEighthCups(said === words ? line : pinchSaid(said));
 }
 
 // "2 1/8 cups", "⅜ cup", "1/8 to 1/4 cup": an amount in cups, or a range of them.

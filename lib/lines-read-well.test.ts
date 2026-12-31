@@ -191,3 +191,46 @@ test('the shopping list says what the recipe page says, and the same rows join a
   assert.deepEqual(list(...add(reading(2, 'pound', 'potato', '2 oz/1kg'), '2 lb 2 oz/1kg potatoes')), ['2 lb 2 oz | potato']);
   assert.deepEqual(list(...add(reading(0.125, 'teaspoon', 'sumac'), '1/8 teaspoon sumac', 0.5)), ['a pinch of | sumac']);
 });
+
+test('a size with a fraction keeps its whole number beside a counting word', () => {
+  const knob = (size: string) => row(reading(1, null, 'ginger', `${size} knob, peeled`), 2, '');
+  for (const size of ['1 1/2-inch', '1 ½-inch', '1½-inch', '1-1/2-inch', '1 1/2 inch', '2 1/2-inch', '1.5-inch']) {
+    assert.equal(knob(size), `2 knobs | ginger | ${size}, peeled`);
+  }
+  assert.equal(row(reading(1, null, 'cabbage', '2 1/2-pound head'), 1, ''), '1 head | cabbage | 2 1/2-pound');
+  assert.equal(row(reading(2, null, 'cabbage', '2 1/2-pound heads'), 1, ''), '2 heads | cabbage | 2 1/2-pound');
+  // A whole number before a size is the count.
+  assert.equal(row(reading(1, null, 'tomato', '1 14-ounce can'), 2, ''), '2 cans | tomato | 14-ounce');
+});
+
+test('the word and the number come from the same rounded amount', () => {
+  const tarragon = reading(1, null, 'tarragon', 'bunch');
+  assert.equal(row(tarragon, 1.2, ''), '1 bunch | tarragon');
+  assert.equal(row(tarragon, 1.5, ''), '1½ bunches | tarragon');
+  assert.equal(row(tarragon, 0.75, ''), '¾ bunch | tarragon');
+  assert.equal(row(reading(1, 'cup', 'oil'), 1.001, ''), '1 cup | oil');
+  assert.equal(row(reading(1, 'clove', 'garlic'), 1.2, ''), '1 clove | garlic');
+  assert.equal(row(reading(1, null, 'lemon'), 1.2, ''), '1 | lemon');
+  assert.equal(scaleLine('1 jar pesto', 1.2), '1 jar pesto');
+  // A note that counts pieces and a jar is odd, and still shows.
+  assert.match(row(reading(1, null, 'ginger', 'pieces, jar'), 2, ''), /^2 pieces jars \| ginger/);
+  // Two recipes' worth that the list says as one is one.
+  const items = [0, 1].flatMap(id => itemsFromRecipe({ id: `r${id}`, title: 'R', content: { kind: 'written', ingredients: '1 lemon', reading: reading(1, null, 'lemon') } }, 0.6)
+    .map(item => ({ ...item, id: `${id}`, done: false, createdAt: '2026-12-31T00:00:00.000Z' })));
+  assert.deepEqual(combine(items).map(line => `${line.amount} | ${line.name}`), ['1 | lemon']);
+});
+
+test('a counting word further along a line agrees with its own number', () => {
+  assert.equal(scaleLine('1/2 cup onion (from 1 bunch), divided', 2), '1 cup onion (from 2 bunches), divided');
+  assert.equal(scaleLine('1/2 cup onion, from 1 bunch', 2), '1 cup onion, from 2 bunches');
+  // A word that says what kind of thing follows stays.
+  assert.equal(scaleLine('1 cup batter, for 1 loaf pan', 2), '2 cups batter, for 1 loaf pan');
+});
+
+test('a pinch says "of" once, and not before a comma or nothing', () => {
+  assert.equal(scaleLine('1/8 teaspoon of cayenne pepper', 0.5), 'a pinch of cayenne pepper');
+  assert.equal(scaleLine('1/8 teaspoon, divided, salt', 0.5), 'a pinch, divided, salt');
+  assert.equal(scaleLine('1/8 teaspoon each salt and pepper', 0.5), 'a pinch each salt and pepper');
+  assert.equal(scaleLine('salt, 1/8 teaspoon', 0.5), 'salt, 1/8 teaspoon');
+  assert.equal(row(reading(0.125, 'teaspoon', 'cayenne', 'plus 1/8 teaspoon'), 0.5, ''), 'a pinch of | cayenne | plus a pinch');
+});

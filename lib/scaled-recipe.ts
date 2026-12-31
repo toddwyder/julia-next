@@ -8,7 +8,7 @@ import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { isCounting, pluralInLine, shownReading, tidyNotes, wordOf } from './shown-reading.ts';
-import { agreeWord, CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
+import { agreeWord, CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, numberOf, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -91,10 +91,14 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const read = byId.get(row.ingredientId)!;
     if (row.heading || share === null || read.quantity === null) return row;
     const word = wordOf(read);
+    // The word agrees with the number as it is said: 1.2 bunches is "1 bunch".
     const quantity = read.quantity * share * factor;
+    // Where the amount ends in words, "2 pieces", the scaled quantity is all there is to go by.
+    const figure = /(?:\d+\s+)?[\d.,/½¼¾⅓⅔⅛]+\s*$/.exec(row.amount ?? '')?.[0];
+    const number = figure ? numberOf(figure) : quantity;
     return {
       ...row,
-      ...(word ? { amount: `${row.amount} ${agreeWord(word, quantity)}`, name: read.name } : {}),
+      ...(word ? { amount: `${row.amount} ${agreeWord(word, number)}`, name: read.name } : {}),
       ...(isCounting(word ?? read.unit) ? { name: pluralInLine(read.name, writtenLines?.[read.line] ?? '') } : {}),
       notes: row.notes && tidyNotes(row.notes, word ?? read.unit, quantity, Boolean(word)),
     };

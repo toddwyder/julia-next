@@ -10,9 +10,12 @@ import { unitOf } from './units.ts';
 type Ingredient = Reading['ingredients'][number];
 
 const WORDS = Object.entries(COUNTING).flat().sort((a, b) => b.length - a.length).join('|');
-const SIZE = String.raw`(?:large|small|medium|big|generous|heaping|good|thumb-sized|\([^)]*\)|[\d./½¼¾]+[\s-]?(?:inch|cm|ounces?|oz|grams?|g|ml)(?![\p{L}])\.?)`;
-// A whole part of a note: "bunch", "1 can", "2.5-inch knob", "large handfuls", "(14 oz) can".
-const COUNTED = new RegExp(String.raw`^(?:([\d½¼¾][\d./½¼¾]*)\s+)?((?:${SIZE}[\s-]+)*)(${WORDS})(\s*\([^)]*\))?$`, 'iu');
+const FIGURES = String.raw`[\d./½¼¾⅓⅔⅛⅜⅝⅞]+`;
+// Where a fraction starts. A whole number before one is part of it, "1 1/2-inch", and is no count.
+const FRACTION = String.raw`(?:\d+\/|[½¼¾⅓⅔⅛⅜⅝⅞])`;
+const SIZE = String.raw`(?:large|small|medium|big|generous|heaping|good|thumb-sized|\([^)]*\)|(?:\d+(?:\s+|-)(?=${FRACTION}))?${FIGURES}[\s-]?(?:inch|cm|ounces?|oz|pounds?|lbs?|grams?|g|ml)(?![\p{L}])\.?)`;
+// A whole part of a note: "bunch", "1 can", "1 1/2-inch knob", "large handfuls", "(14 oz) can".
+const COUNTED = new RegExp(String.raw`^(?:(${FIGURES})\s+(?!${FRACTION}))?((?:${SIZE}[\s-]+)*)(${WORDS})(\s*\([^)]*\))?$`, 'iu');
 
 const FLUID = String.raw`(?:fluid\s*(?:ounces?|oz\.?)|fl\.?\s*oz\.?)`;
 const FLUID_NOTE = new RegExp(`^(?:fluid|${FLUID})$`, 'i');
