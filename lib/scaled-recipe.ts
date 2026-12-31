@@ -33,8 +33,8 @@ const FIGURE = String.raw`(?:\d+(?:\s+|-)(?=\d+\/|[½¼¾⅓⅔⅛]))?[\d./½¼�
 const WEIGHT = String.raw`(?:fl\.? ?oz\.?|g|kg|ml|l|grams?|kilograms?|millilit(?:er|re)s?|lit(?:er|re)s?|oz\.?|ounces?|lbs?|pounds?)(?![\p{L}])`;
 const SPOONS = String.raw`(?:teaspoons?|tablespoons?|tsp|tbsp)(?![\p{L}])`;
 const SIZE_OF_ONE = new RegExp(String.raw`(?<![\p{L}\d./])(?<!\d )(?<!(?:about|approx\.?|approximately|total) )(\(?${FIGURE}${WEIGHT}(?!\s*total))(?:(\s+or\s+)(${FIGURE}${SPOONS}))?`, 'giu');
-// "2 200 g jars": the line gives the size of one before the word, however many there are.
-const SIZED_WORD = new RegExp(String.raw`(${FIGURE}${WEIGHT})\.?\)?[\s-]*(?:${Object.entries(COUNTING).flat().join('|')})(?![\p{L}])`, 'iu');
+// "2 200 g jars", "14 oz per package": a size before the word is one's, however many there are.
+const SIZED_WORD = new RegExp(String.raw`(${FIGURE}${WEIGHT})\.?\)?[\s-]*(?:(?:per|each|an?)\s+)?(?:${Object.entries(COUNTING).flat().join('|')})(?![\p{L}])`, 'iu');
 
 /** `grow` with each size of one that `ofOne` picks left out of it, then said in `system`. */
 function keepingSizes(notes: string, ofOne: (size: string) => boolean, system: System, grow: (rest: string) => string): string {
@@ -165,7 +165,8 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     // With one of it, or "each", any size is one's; with more, only the size the line puts before the word.
     const holds = unit === null && HOLDS.test(wordOf(byId.get(row.ingredientId)!) ?? '');
     const every = quantity === 1 || /(?<![\p{L}])each(?![\p{L}])/iu.test(left ?? '');
-    const before = SIZED_WORD.exec(writtenLines?.[line] ?? '')?.[1];
+    const noted = saved.ingredients.find(one => one.id === row.ingredientId)?.notes;
+    const before = (SIZED_WORD.exec(writtenLines?.[line] ?? '') ?? SIZED_WORD.exec(noted ?? ''))?.[1];
     const figures = (size: string) => size.replace(/[^\d½¼¾⅓⅔⅛./]/g, '');
     const ofOne = (size: string) => every || before !== undefined && figures(size) === figures(before);
     const grow = (rest: string) => growNote(rest, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name })

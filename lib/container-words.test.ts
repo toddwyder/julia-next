@@ -31,6 +31,12 @@ test('the word the line opens with stands with the amount, and the size of one s
     ['2 200 g jars chickpeas', reading(2, 'chickpeas', '200 g jars'), '1 jar | chickpeas | 200 g', '2 jars | chickpeas | 200 g', '4 jars | chickpeas | 200 g'],
     ['1 (14 ounce) package smoked tofu', reading(1, 'smoked tofu', 'one 14 ounce/396 gram package'), '½ package | smoked tofu | 14 ounce/396 gram', '1 package | smoked tofu | 14 ounce/396 gram', '2 packages | smoked tofu | 14 ounce/396 gram'],
     ['1 bunch fresh mint, top leaves only', reading(1, 'mint', 'bunch of fresh mint, top leaves only'), '½ bunch | mint | fresh mint, top leaves only', '1 bunch | mint | fresh mint, top leaves only', '2 bunches | mint | fresh mint, top leaves only'],
+    ['1 package (14 oz per package) seitan', reading(1, 'seitan', '14 oz per package'), '½ package | seitan | 14 oz', '1 package | seitan | 14 oz', '2 packages | seitan | 14 oz'],
+    ['2 packages seitan, 14 oz a package', reading(2, 'seitan', '14 oz a package'), '1 package | seitan | 14 oz', '2 packages | seitan | 14 oz', '4 packages | seitan | 14 oz'],
+    ['2 jars pesto', reading(2, 'pesto', '6 oz each jar'), '1 jar | pesto | 6 oz', '2 jars | pesto | 6 oz', '4 jars | pesto | 6 oz'],
+    ['1 750-ml bottle red wine', reading(1, 'red wine', '750-ml bottle of Barolo'), '½ bottle | red wine | 750-ml Barolo', '1 bottle | red wine | 750-ml Barolo', '2 bottles | red wine | 750-ml Barolo'],
+    ['1 (17-ounce) package puff pastry', reading(1, 'puff pastry', '17-ounce package of frozen sheets'), '½ package | puff pastry | 17-ounce frozen sheets', '1 package | puff pastry | 17-ounce frozen sheets', '2 packages | puff pastry | 17-ounce frozen sheets'],
+    ['½ packet filo pastry', reading(0.5, 'filo pastry', 'half a packet of thick frozen filo'), '¼ packet | filo pastry | thick frozen filo', '½ packet | filo pastry | thick frozen filo', '1 packet | filo pastry | thick frozen filo'],
   ];
   for (const [line, read, ...expected] of cases) assert.deepEqual([0.5, 1, 2].map(factor => row(read, line, factor)), expected, line);
 });
@@ -41,12 +47,10 @@ test('a word the line does not open with stays where it is', () => {
   assert.equal(row(reading(1, 'cabbage', 'leaves'), '1 cabbage, leaves', 1), '1 | cabbage | leaves');
 });
 
-test('a range, a thumb size and a note that needs its word stay as they were read', () => {
+test('a range, a thumb size and two sizes of pack stay as they were read', () => {
   const said = (quantity: number, name: string, notes: string, line: string) => row(reading(quantity, name, notes), line, 1);
   assert.equal(said(1, 'chard', '1 to 2 bunches', '1 to 2 bunches chard'), '1 | chard | 1 to 2 bunches');
   assert.equal(said(1, 'ginger', 'thumb size piece', '1 thumb size piece ginger'), '1 | ginger | thumb size piece');
-  assert.equal(said(1, 'red wine', '750-ml bottle of port', '1 750-ml bottle red wine'), '1 | red wine | 750-ml bottle of port');
-  assert.equal(said(1, 'pastry', 'half a packet of filo', '1 packet filo pastry'), '1 | pastry | half a packet of filo');
   assert.equal(said(1, 'spinach', '10-ounce packages or 16-ounce bags', '1 10-ounce package spinach'), '1 | spinach | 10-ounce packages or 16-ounce bags');
 });
 
