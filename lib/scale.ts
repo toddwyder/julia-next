@@ -869,12 +869,15 @@ export function noteRange(notes: string, quantity: number, unit: string | null, 
   const [whole, low, join, high, gap, written = ''] = found;
   const same = written ? (measureOf(written) ?? PIECE.get(written.toLowerCase())) === (measureOf(unit ?? '') ?? PIECE.get((unit ?? '').toLowerCase())) : true;
   if (!same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
-  if (factor === 1 && !converts(numberOf(low), written || unit, system)) {
+  const asWritten = factor === 1 && (system === 'written' || !converts(numberOf(low), written || unit, system));
+  if (asWritten) {
     // Where nothing converts, a range is moved only where nothing else is said of it: "2-3 inches long" is no amount.
     const own = unit ? String.raw`(?:\s*${unit}s?)?` : '';
     if (!atOwnSize || !new RegExp(`^${own}\\s*(?:$|[,;])`, 'i').test(plain(notes).slice(whole.length))) return null;
   }
-  const amount = scaled(low, join, high, gap || ' ', written || unit || '', factor, system, egg);
+  // At the recipe's own size a unit the note names stays that unit: "6 to 9 tablespoons" is not made cups.
+  const amount = asWritten && written ? `${servingsText(numberOf(low))}${join}${servingsText(numberOf(high))} ${written}`
+    : scaled(low, join, high, gap || ' ', written || unit || '', factor, system, egg);
   const rest = plain(notes).slice(whole.length).replace(/^[\s,;]+/, '');
   return amount === null ? null : { amount: amount.trim(), rest: rest || null };
 }

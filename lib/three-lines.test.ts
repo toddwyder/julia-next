@@ -42,6 +42,10 @@ test('a range in the note is said once, in place of the amount, at every size', 
   assert.equal(listed(reading(2, null, 'basil leaf', '2-3, torn'), '2-3 torn basil leaves', 1)[0].amount, '2-3');
 });
 
+test('a range in the note keeps its unit at the recipe\'s own size', () => {
+  assert.equal(row(reading(6, 'tablespoon', 'stock', '6 to 9 tablespoons, divided'), '6 to 9 tablespoons stock, divided', 1), '6 to 9 tablespoons | stock | divided');
+});
+
 test('a counted part takes the count, and the plant is never made plural', () => {
   assert.deepEqual(sizes(reading(4, null, 'mint', 'leaves'), '4 leaves mint'), ['2 | mint leaves', '4 | mint leaves', '8 | mint leaves']);
   assert.deepEqual(sizes(reading(1, null, 'mint', 'leaf'), '1 leaf mint'), ['½ | mint leaf', '1 | mint leaf', '2 | mint leaves']);
@@ -74,8 +78,12 @@ test('an ingredient that is said to be absent gets no amount', () => {
   for (const step of ['Check there is no treacle left in the jug.', 'Bake it without treacle.', 'Scrape so no more treacle is stuck.', 'Pour in the remaining treacle.']) {
     assert.equal(cooked(line, step), step);
   }
-  // The mention that uses it still takes the amount.
-  assert.equal(cooked(line, 'Use no treacle yet. Later stir in the treacle.'), 'Use no treacle yet. Later stir in [2 tablespoons] treacle.');
+  // The amount is not handed on to a later mention, and no new one appears.
+  for (const step of ['Pour in the remaining treacle and set the treacle jug aside.', 'Stir in the remaining two tablespoons of treacle.']) {
+    assert.equal(cooked(line, step), step);
+  }
+  assert.equal(cooked('2 tablespoons treacle\n1 cup oats', 'Toast the oats without fat until no longer pale. Stir in the treacle.'), 'Toast [1 cup] oats without fat until no longer pale. Stir in [2 tablespoons] treacle.');
+  assert.equal(cooked('2 tablespoons treacle\n1 cup oats', 'Toast the oats and the nuts until no longer pale. Stir in the treacle.'), 'Toast [1 cup] oats and the nuts until no longer pale. Stir in [2 tablespoons] treacle.');
   assert.equal(cooked(line, 'Stir in the treacle.'), 'Stir in [2 tablespoons] treacle.');
   assert.equal(cooked(line, 'Without stirring, pour the treacle.'), 'Without stirring, pour [2 tablespoons] treacle.');
   assert.equal(cooked('2 tablespoons butter', 'Add the remaining 2 tablespoons butter.'), 'Add the remaining 2 tablespoons butter.');
