@@ -1,50 +1,56 @@
-// The cookies Julia read on 31 December once without any of their gram weights and once with all of
-// them. Each line's written weight shows on the review screen, and on the kept recipe at its own
-// servings and doubled.
+// BBC Good Food's tomato soup, whose "1.2 litres/2 pints hot vegetable stock" Julia once read with
+// no unit, so that the page said "1⅕ vegetable stocks". On the live site the two copies already
+// saved in the test household are looked at, and kept. On the change, where no saved copy is, the
+// soup is read anew from its link.
 import type { Steps } from '../../card-run.ts';
 import { awaitReview, keepReviewed, pasteAndRead } from '../../card-run.ts';
+import { LIVE } from '../../card-run-plan.ts';
+import { call, password, signIn } from '../../test-session.ts';
+import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project.ts';
 
-const LINK = 'https://sallysbakingaddiction.com/chewy-chocolate-chip-cookies/';
-const LINES = [
-  { what: /all-purpose flour/i, grams: 281 },
-  { what: /unsalted butter/i, grams: 170 },
-  { what: /brown sugar/i, grams: 150 },
-  { what: /granulated sugar/i, grams: 100 },
-  { what: /chocolate (chips|chunks)/i, grams: 225 },
-];
+/** The copy read without the unit, and the one read with it. */
+const COPIES = ['db031ed7', 'bc56bd86'];
+const AMOUNT = { Original: /1(?:\.2|⅕) l\b/, Double: /2(?:\.4|½) l\b/, Half: /(?:0\.6|½) l\b/ } as const;
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
-const says = (text: string, grams: number) => new RegExp(`(?<![\\d.,])${grams} ?g(?![a-z])`, 'i').test(text);
+
+/** The saved copies' addresses, and the link the first was imported from. */
+async function saved() {
+  const { idToken } = await signIn(await password(false));
+  const documents = `https://firestore.googleapis.com/v1/projects/${FIREBASE_WEB_CONFIG!.projectId}/databases/(default)/documents`;
+  const { answer } = await call(`${documents}/testRecipes?pageSize=300`, { token: idToken });
+  const found = COPIES.map(start => (answer.documents ?? []).find((one: { name: string }) => one.name.split('/').at(-1)!.startsWith(start)));
+  if (found.some(one => !one)) throw new Error('A saved copy of the soup is not in the test household');
+  return {
+    ids: found.map(one => one.name.split('/').at(-1)!),
+    link: /https:\/\/www\.bbcgoodfood\.com\/[\w/-]+/.exec(JSON.stringify(found[0].fields))?.[0],
+  };
+}
 
 export default (async ({ page, base, see, say }) => {
-  await pasteAndRead(page, base, LINK);
-  await awaitReview(page);
-  const missing: number[] = [];
-  for (const { what, grams } of LINES) {
-    const line = page.locator('li', { has: page.getByRole('textbox') }).filter({ hasText: what }).first();
-    await line.waitFor();
-    // The written line above the fields always has the weight, so only what was read is looked at.
-    const note = flat((await line.locator('p', { hasText: /^Note:/ }).allInnerTexts()).join(' '));
-    say(`  review screen, ${grams} g: ${note || '(no note)'}`);
-    if (!says(note, grams)) missing.push(grams);
+  const { ids, link } = await saved();
+  const addresses: string[] = [];
+  if (base === LIVE) addresses.push(...ids.map(id => `${base}/recipes/${id}`));
+  else {
+    if (!link) throw new Error('The saved soup has no BBC Good Food link');
+    await pasteAndRead(page, base, link);
+    await awaitReview(page);
+    await keepReviewed(page);
+    addresses.push(page.url());
   }
-  await see(`review screen: every gram weight is in its line’s reading${missing.length ? ` (missing: ${missing.join(', ')} g)` : ''}`, !missing.length);
 
-  await keepReviewed(page);
-  const recipe = page.url();
-  for (const [size, times] of [['Original', 1], ['Double', 2]] as const) {
-    await page.goto(recipe);
-    await page.getByTestId('recipe-title').waitFor();
-    await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: 'As written' }).click();
-    if (size !== 'Original') await page.getByRole('group', { name: 'Servings' }).getByRole('button', { name: size }).click();
-    const lost: number[] = [];
-    for (const { what, grams } of LINES) {
-      const row = page.getByTestId('recipe-ingredients').first().locator('li', { hasText: what }).first();
+  for (const [index, address] of addresses.entries()) {
+    const copy = base === LIVE ? `saved copy ${COPIES[index]}` : 'new reading';
+    for (const size of ['Original', 'Double', 'Half'] as const) {
+      await page.goto(address);
+      await page.getByTestId('recipe-title').waitFor();
+      await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: 'As written' }).click();
+      if (size !== 'Original') await page.getByRole('group', { name: 'Servings' }).getByRole('button', { name: size }).click();
+      const row = page.getByTestId('recipe-ingredients').first().locator('li', { hasText: 'vegetable stock' }).first();
       await row.waitFor();
       const shown = flat(await row.innerText());
-      say(`  kept recipe, ${size.toLowerCase()}, ${grams * times} g: ${shown}`);
-      if (!says(shown, grams * times)) lost.push(grams * times);
+      say(`  ${copy}, ${size.toLowerCase()}: ${shown}`);
+      await see(`${copy}, ${size.toLowerCase()}: the stock is said in litres`, AMOUNT[size].test(shown));
     }
-    await see(`kept recipe, ${size.toLowerCase()}: every gram weight is in its line${lost.length ? ` (missing: ${lost.join(', ')} g)` : ''}`, !lost.length);
   }
 }) satisfies Steps;
