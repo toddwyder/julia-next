@@ -41,3 +41,9 @@ test('only eggs, yolks and whites are rounded', () => {
   assert.deepEqual([scaleLine('1-2 eggs', 0.5), scaleLine('3 Clarence Court eggs as fresh as possible', 0.5), scaleLine('2 white onions', 1.25)],
     ['1 egg', '2 Clarence Court eggs as fresh as possible', '2½ white onions']);
 });
+
+test('a note’s grown amount said with a “+” is grown only once, and its added yolk once', () => {
+  const note = (notes: string) => scaledReading({ version: 1, steps: [], ingredients: [{ id: 'y', line: 0, quantity: 1, unit: 'pot', name: 'yoghurt', notes }] }, 2).ingredients[0].notes;
+  assert.equal(note('7 tablespoons'), '¾ cup + 2 tablespoons');
+  assert.equal(note('7 tablespoons, thick + 1 egg yolk'), '¾ cup + 2 tablespoons, thick + 2 egg yolks');
+});

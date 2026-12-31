@@ -429,9 +429,14 @@ function eachAmount(notes: string, factor: number, system: System): string {
   }).join('');
 }
 
-/** A note's added amounts, "large + 1 egg yolk", scaled as a line of their own. */
-export const noteAdditions = (notes: string, factor: number, system: System = 'written') =>
-  notes.split(/(\s*\+\s+|\bplus\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleLine(part, factor, system) : part).join('');
+/**
+ * A note grown by `grow`, with its added amounts, "large + 1 egg yolk", scaled as lines of their
+ * own. They are split off first, so that the "+" a grown amount is said with is not scaled again.
+ */
+export function grownNote(notes: string, factor: number, system: System, grow: (part: string) => string): string {
+  const [own, ...added] = notes.split(/(\s*\+\s+|\bplus\s+)/i);
+  return grow(own) + added.map((part, index) => index % 2 ? scaleLine(grow(part), factor, system) : part).join('');
+}
 
 // Beside ml, litres, cups or fluid ounces, "oz" is fluid ounces: "(240 ml / 8 oz)".
 const isOunce = (one: Said) => unitOf(one.unit)?.kind === 'weight' && unitOf(one.unit)!.size === OUNCE_G;
