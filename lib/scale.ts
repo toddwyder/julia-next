@@ -47,7 +47,7 @@ const SHORT = /^(?:tsps?|tbsps?|tbs|tbls|tbl|c|pts?|qt|oz|lbs?)$/i;
 export const COUNTING = { bunch: 'bunches', handful: 'handfuls', knob: 'knobs', chunk: 'chunks', thumb: 'thumbs', pinch: 'pinches', dash: 'dashes', jar: 'jars', tin: 'tins', can: 'cans', pack: 'packs', packet: 'packets', package: 'packages', bottle: 'bottles', block: 'blocks', bag: 'bags', loaf: 'loaves', head: 'heads', bulb: 'bulbs', sheet: 'sheets' };
 
 // Words that count pieces of a thing, and so agree with the number.
-const PIECES = new Map(Object.entries({ ...COUNTING, clove: 'cloves', piece: 'pieces', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
+const PIECES = new Map(Object.entries({ ...COUNTING, leaf: 'leaves', clove: 'cloves', piece: 'pieces', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
 const PIECE = new Map([...PIECES].flatMap(([one, many]) => [[one, one], [many, one]]));
 
 const EPSILON = 1e-9;
@@ -481,6 +481,11 @@ const PLURAL_NEXT = /^(\s+(?:(?:large|small|smaller|medium|big|ordinary|regular)
 // A counting word that ends what is said, "from 1 bunch": not "1 loaf pan".
 const HELD = new RegExp(`^(\\s+)(${Object.keys(COUNTING).join('|')})(?=\\s*(?:[,;)\\]]|$))`, 'iu');
 
+// One counted thing that ends what is said, "from about 1 lime": it takes its plural as a name does.
+const SOURCE = /\b(?:from|about|approx\.?|approximately)\s+$/i;
+const ONE_THING = /^(\s+(?:(?:large|small|smaller|medium|big|ripe)\s+)?)(\p{L}+)(?=\s*(?:[,;)\]]|$))/u;
+const NO_THING = /^(?:large|small|smaller|medium|big|bigger|ripe|ones?|more|total|each)$/i;
+
 // Where the words a bare number counts end.
 const COUNTED_END = /[()[\]/.:,;\d½¼¾]|\s-\s|\s(?=(?:yields?|total|each)(?![\p{L}]))/iu;
 // Words that leave what is counted to the line: "or 2 small ones".
@@ -565,6 +570,12 @@ function growAmounts(text: string, factor: number, system: System, context: Line
     if (held) {
       out += `${held[1]}${agreeWord(held[2], grown.value)}`;
       done += held[0].length;
+      return;
+    }
+    const thing = grown.value > 1 && SOURCE.test(words.slice(0, one.start)) && ONE_THING.exec(words.slice(done));
+    if (thing && !NO_THING.test(thing[2]) && !unitOf(thing[2])) {
+      out += `${thing[1]}${agreeWord(thing[2], grown.value)}`;
+      done += thing[0].length;
       return;
     }
     const single = grown.value <= 1 && PLURAL_NEXT.exec(words.slice(done));
@@ -850,13 +861,17 @@ const NOTE_RANGE = new RegExp(`^\\s*(?:range\\b[\\s:]*(?:of\\s+)?)?(${NUMBER})(?
  * note. That note's range, scaled, and whatever else the note says; null when the
  * note is no such range.
  */
-export function noteRange(notes: string, quantity: number, unit: string | null, factor: number, system: System = 'written', egg = false): { amount: string; rest: string | null } | null {
+export function noteRange(notes: string, quantity: number, unit: string | null, factor: number, system: System = 'written', egg = false, atOwnSize = false): { amount: string; rest: string | null } | null {
   const found = NOTE_RANGE.exec(plain(notes));
   if (!found) return null;
   const [whole, low, join, high, gap, written = ''] = found;
   const same = written ? (measureOf(written) ?? PIECE.get(written.toLowerCase())) === (measureOf(unit ?? '') ?? PIECE.get((unit ?? '').toLowerCase())) : true;
   if (!same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
-  if (factor === 1 && !converts(numberOf(low), written || unit, system)) return null;
+  if (factor === 1 && !converts(numberOf(low), written || unit, system)) {
+    // Where nothing converts, a range is moved only where nothing else is said of it: "2-3 inches long" is no amount.
+    const own = unit ? String.raw`(?:\s*${unit}s?)?` : '';
+    if (!atOwnSize || !new RegExp(`^${own}\\s*(?:$|[,;])`, 'i').test(plain(notes).slice(whole.length))) return null;
+  }
   const amount = scaled(low, join, high, gap || ' ', written || unit || '', factor, system, egg);
   const rest = plain(notes).slice(whole.length).replace(/^[\s,;]+/, '');
   return amount === null ? null : { amount: amount.trim(), rest: rest || null };
