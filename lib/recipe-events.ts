@@ -11,7 +11,7 @@ type Options = any;
 // out of the library, the AI's reading, a screen that crashed and a failed disk clean on the server. Nothing else is accepted, so no
 // recipe text, item name or email address can reach Sentry or Axiom.
 const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'delete', 'import', 'move', 'clip', 'share',
-  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'shopping-slow', 'keep-sync', 'keep-import', 'wake-lock', 'voice', 'load', 'reading', 'screen', 'clean-server']);
+  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'shopping-slow', 'shopping-guard', 'keep-sync', 'keep-import', 'wake-lock', 'voice', 'load', 'reading', 'screen', 'clean-server']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
 export function parseRecipeEvent(body: unknown): RecipeEvent | null {
@@ -28,13 +28,22 @@ export function parseRecipeEvent(body: unknown): RecipeEvent | null {
   };
 }
 
-/** Every event goes to Axiom; a failure also goes to Sentry. */
+/** A headless browser refuses every wake lock, and nobody in the household uses one. */
+const fromTestBrowser = (event: RecipeEvent, userAgent: unknown) => event.action === 'wake-lock' && /\bHeadlessChrome\//.test(String(userAgent));
+
+/**
+ * Every event goes to Axiom; a failure also goes to Sentry, as one issue for each action and
+ * reason. A test browser's own failure is marked as a test and goes to Axiom alone.
+ */
 export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
   const env = options?.env ?? process.env;
-  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'page', 'jsonld', 'found', 'commit', 'test'], { ...event, commit: env.VERCEL_GIT_COMMIT_SHA, ...testTag(env) }, options);
-  if (event.outcome !== 'failed') return { axiom };
+  const headless = fromTestBrowser(event, options?.userAgent);
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'page', 'jsonld', 'found', 'commit', 'test'], { ...event, commit: env.VERCEL_GIT_COMMIT_SHA, ...(headless ? { test: 'headless' } : {}), ...testTag(env) }, options);
+  if (event.outcome !== 'failed' || headless) return { axiom };
   const error = new Error(`julia-next: recipe ${event.action} failed (${event.code ?? 'unknown'})`);
-  const sentry = await captureApplicationError(error, { routePath: '/api/recipe-events', routeType: 'route' }, options);
+  const sentry = await captureApplicationError(error, {
+    routePath: '/api/recipe-events', routeType: 'route', fingerprint: ['julia-next.recipes', event.action, event.code ?? 'unknown'],
+  }, options);
   return { axiom, sentry };
 }
 

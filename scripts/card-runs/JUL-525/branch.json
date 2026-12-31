@@ -1,31 +1,66 @@
 {
   "card": "JUL-525",
   "run": "branch",
-  "site": "https://julia-next-aekyvrmf6-toddwyder-2186s-projects.vercel.app",
-  "commit": "c3aad010382bb64a286d9f8001c41fb68145c655",
-  "at": "2026-12-31T11:35:39.496Z",
-  "steps": "4eb2943523e0ac1d81cb217bbccc6ab31672757392d40aa9d4e9df708ad71623",
+  "site": "https://julia-next-mt76zfdrx-toddwyder-2186s-projects.vercel.app",
+  "commit": "47b32627dd4ecf21ef4af9efd528953070f2b671",
+  "at": "2026-12-31T15:49:31.982Z",
+  "steps": "3262a2d89f425a829f16ba9252840438a943a381632a07d7f48412d3ab48937d",
   "outcome": "passed",
   "seen": [
     {
-      "line": "review screen: every gram weight is in its line’s reading",
+      "line": "new reading, as written, original: the stock is said in litres",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-35-23-485Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/01.png"
     },
     {
-      "line": "kept recipe, original: every gram weight is in its line",
+      "line": "new reading, as written, original: the tomatoes' range is in the amount's place, with no stray slash",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-35-23-485Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/02.png"
     },
     {
-      "line": "kept recipe, double: every gram weight is in its line",
+      "line": "new reading, as written, double: the stock is said in litres",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-35-23-485Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/03.png"
+    },
+    {
+      "line": "new reading, as written, double: the tomatoes' range is in the amount's place, with no stray slash",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/04.png"
+    },
+    {
+      "line": "new reading, as written, half: the stock is said in litres",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/05.png"
+    },
+    {
+      "line": "new reading, as written, half: the tomatoes' range is in the amount's place, with no stray slash",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/06.png"
+    },
+    {
+      "line": "new reading, metric, double: the stock is said once",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/07.png"
+    },
+    {
+      "line": "new reading, metric, double: the tomatoes are said once",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/08.png"
+    },
+    {
+      "line": "new reading, imperial, double: the stock is said once",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/09.png"
+    },
+    {
+      "line": "new reading, imperial, double: the tomatoes are said once",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T15-49-11-973Z/10.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-aekyvrmf6-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-aekyvrmf6-toddwyder-2186s-projects.vercel.app/recipes/99718d24-5fd1-4036-ae37-0d65c569e17a"
+    "https://julia-next-mt76zfdrx-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-mt76zfdrx-toddwyder-2186s-projects.vercel.app/recipes/28726dd3-49d8-4725-9556-ef4358c85286"
   ]
 }

@@ -2,9 +2,10 @@
 // that ounces are fluid ones, and the second half of "2 lb 2 oz". For display only, so that a
 // recipe already saved reads right too; nothing here is stored.
 
+import { lostUnit } from './recipe-reading/kept-units.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import { isHeading, type Reading } from './recipe-reading/shape.js';
-import { COUNTING, mixedOpening, NOTE_BREAK, numberOf, withoutParts } from './scale.ts';
+import { COUNTING, mixedOpening, NOTE_BREAK, numberOf, withoutParts, SIZE_UNITS } from './scale.ts';
 import { unitOf } from './units.ts';
 
 type Ingredient = Reading['ingredients'][number];
@@ -13,7 +14,7 @@ const WORDS = Object.entries(COUNTING).flat().sort((a, b) => b.length - a.length
 const FIGURES = String.raw`(?:\d{1,3}(?:,\d{3})+|[\d./½¼¾⅓⅔⅛⅜⅝⅞]+)`;
 // Where a fraction starts. A whole number before one is part of it, "1 1/2-inch", and is no count.
 const FRACTION = String.raw`(?:\d+\/|[½¼¾⅓⅔⅛⅜⅝⅞])`;
-const SIZE = String.raw`(?:large|small|medium|big|generous|heaping|good|thumb-sized|\([^)]*\)|(?:\d+(?:\s+|-)(?=${FRACTION}))?${FIGURES}[\s-]?(?:inch|cm|ounces?|oz|pounds?|lbs?|grams?|g|ml)(?![\p{L}])\.?)`;
+const SIZE = String.raw`(?:large|small|medium|big|generous|heaping|good|thumb-sized|\([^)]*\)|(?:\d+(?:\s+|-)(?=${FRACTION}))?${FIGURES}[\s-]?(?:inch|cm|${SIZE_UNITS})(?![\p{L}])\.?)`;
 // A whole part of a note: "bunch", "1 can", "1 1/2-inch knob", "large handfuls", "(14 oz) can".
 const COUNTED = new RegExp(String.raw`^(?:(${FIGURES})\s+(?!${FRACTION}))?((?:${SIZE}[\s-]+)*)(${WORDS})(\s*\([^)]*\))?$`, 'iu');
 
@@ -100,14 +101,93 @@ export function tidyNotes(notes: string, unit: string | null, quantity: number, 
   return joined(partsOf(notes)) === tidied ? notes : tidied;
 }
 
+// Parts of a plant that a recipe counts: "6 leaves sage" is six sage leaves.
+export const PARTS = { leaf: 'leaves', sprig: 'sprigs', clove: 'cloves', stalk: 'stalks', stick: 'sticks', rib: 'ribs' };
+
+/** A count whose note is only the part counted goes to that part: "sage leaf", never "sages". */
+function counted(row: Ingredient, line: string | undefined): Ingredient {
+  if (row.unit !== null || row.quantity === null) return row;
+  const parts = partsOf(row.notes);
+  const at = parts.findIndex(part => Object.entries(PARTS).some(forms => forms.includes(part.toLowerCase())));
+  if (at < 0) return row;
+  const [part, many] = Object.entries(PARTS).find(forms => forms.includes(parts[at].toLowerCase()))!;
+  const either = new RegExp(`(?<![\\p{L}])(?:${part}|${many})(?![\\p{L}])`, 'iu');
+  // "1 cabbage, leaves" counts cabbages: the part stands before the line's first comma.
+  if (either.test(row.name) || line !== undefined && !either.test(line.replace(/\([^)]*\)/g, ' ').split(/[,;]/)[0])) return row;
+  return { ...row, name: `${row.name} ${part}`, notes: joined(parts.toSpliced(at, 1)) };
+}
+
+// Sizes before a word, "14 oz / 400 g" among them.
+const SIZES = String.raw`(?:${SIZE}(?:\s*\/\s*|[\s-]+))*`;
+// "2 (12-oz) bags", "a bunch of": a line that opens with its count, an optional size and a counting word.
+// "1 14-oz. package" is one package: only a fraction joins the whole number before it.
+const NUMBERED = String.raw`(?:(?:\d+\s+(?=${FRACTION}))?${FIGURES})`;
+const OPENS = new RegExp(String.raw`^[^\p{L}\d½¼¾⅓⅔⅛⅜⅝⅞]*(one|two|three|four|five|six|a|an|${NUMBERED})\s*(?:[x×]\s*)?${SIZES}(${WORDS})(?![\p{L}-]|\s+sized?(?![\p{L}]))`, 'iu');
+// "10-ounce packages or 16-ounce bags": two sizes of pack, and each needs its word.
+const NEEDED = new RegExp(String.raw`(?<![\p{L}])or\s[^,;]*(?<![\p{L}-])(?:${WORDS})(?![\p{L}-])`, 'iu');
+const SPELLED = ['a', 'one', 'two', 'three', 'four', 'five', 'six'];
+// "one 14 ounce/396 gram": the count before a size says the amount again.
+const SPELLED_SIZE = /(?<![\p{L}])(?:one|two|three|four|five|six)\s+(?=\d)/iu;
+
 /**
- * `reading` with its amounts as they were meant: fluid ounces, and both halves of "2 lb 2 oz".
+ * "1 bunch kale" read with no unit: the word the line opens with is this row's, wherever the note
+ * left it. It becomes a part of the note by itself, where `wordOf` finds it, and leaves the others
+ * with the "one", "in" or "per" before it. A range, and a note that needs the word, stay as they are.
+ */
+function opened(row: Ingredient, line: string, alone: boolean): Ingredient {
+  const found = row.unit === null && row.quantity !== null && alone && !NEEDED.test(row.notes ?? '') ? OPENS.exec(line) : null;
+  if (!found) return row;
+  const [, count, word] = found;
+  const number = /^an?$/i.test(count) ? 1 : SPELLED.includes(count.toLowerCase()) ? SPELLED.indexOf(count.toLowerCase()) : numberOf(count);
+  const [one, many] = Object.entries(COUNTING).find(forms => forms.includes(word.toLowerCase()))!;
+  const either = String.raw`(?<![\p{L}])(?:${many}|${one})(?![\p{L}-])`;
+  if (Math.abs(number - row.quantity!) > 0.01 || new RegExp(either, 'iu').test(row.name)) return row;
+  const said = new RegExp(String.raw`(?:(?<![\p{L}\d./-])(?:(?:(?:half|[½¼¾])\s+(?:of\s+)?)?an?|one|two|three|four|five|six|in|\d+(?!\s+${FRACTION}))(?:\s*[x×]\s*|\s+))?(${SIZES})(?:(?<![\p{L}])(?:per|each|an?)\s+)?${either}(?:\s+of(?=\s+\p{L}))?`, 'iu');
+  const parts = partsOf(row.notes);
+  const at = parts.findIndex(part => new RegExp(either, 'iu').test(part));
+  const rest = at < 0 ? parts : parts.with(at, parts[at].replace(said, '$1').replace(/\s{2,}/g, ' ').replace(/[\s-]+$/, '').replace(SPELLED_SIZE, '').trim()).filter(Boolean);
+  return { ...row, notes: joined([one, ...rest]) };
+}
+
+/**
+ * A recipe already saved without its unit: put back where the line opens with it and the note
+ * says the same amount, "hot, 1.2 litres/2 pints".
+ */
+function unitBack(row: Ingredient, line: string, alone: boolean): Ingredient {
+  const unit = alone ? lostUnit(row, line) : null;
+  if (!unit) return row;
+  const noted = partsOf(row.notes).some(part => lostUnit(row, part) === unit);
+  return noted ? { ...row, unit } : row;
+}
+
+/**
+ * `reading` with each unit its saving lost put back, so that everything after reads it as it would a
+ * unit that was stored.
+ */
+export function withUnits(reading: Reading, text?: string): Reading {
+  if (text === undefined) return reading;
+  const lines = text.split('\n');
+  return {
+    ...reading,
+    ingredients: reading.ingredients.map(row => isHeading(row) ? row
+      : unitBack(row, lines[row.line] ?? '', reading.ingredients.filter(one => one.line === row.line).length === 1)),
+  };
+}
+
+/**
+ * `reading` with its amounts as they were meant: fluid ounces, both halves of "2 lb 2 oz", the
+ * part a count is of and a unit it lost.
  * `text` is the ingredient lines it is of, where they are at hand.
  */
 export function shownReading(reading: Reading, text?: string): Reading {
   const lines = text?.split('\n');
   return {
     ...reading,
-    ingredients: reading.ingredients.map(row => isHeading(row) ? row : fluid(mixed(row, lines?.[row.line] ?? ''), lines?.[row.line] ?? '')),
+    ingredients: withUnits(reading, text).ingredients.map(row => {
+      if (isHeading(row)) return row;
+      const line = lines?.[row.line];
+      const alone = reading.ingredients.filter(one => one.line === row.line).length === 1;
+      return counted(opened(fluid(mixed(row, line ?? ''), line ?? ''), line ?? '', alone), line);
+    }),
   };
 }

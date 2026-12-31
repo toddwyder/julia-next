@@ -132,10 +132,15 @@ const SUCCESS = new Set(['ok', 'recipe']);
 export const abnormal = (failed: number, total: number) => failed >= 3 || (failed >= 2 && failed * 2 >= total);
 
 /** countsApl with the error code, which tells one failed save from another. */
-export const FAILURES_APL = `['${AXIOM_DATASET}'] ${REAL_ONLY} | summarize n=count() by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", ""), code=column_ifexists("code", "")`;
+export const FAILURES_APL = `['${AXIOM_DATASET}'] ${REAL_ONLY} | summarize n=count(), at=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", ""), code=column_ifexists("code", ""), job=column_ifexists("job", "")`;
 
 const expected = (row: Row, handled: Handled[]) => handled.find(entry => 'event' in entry && entry.event === row.event
-  && entry.outcome === row.outcome && (entry.action === undefined || entry.action === (row.action ?? '')));
+  && entry.outcome === row.outcome && (entry.action === undefined || entry.action === (row.action ?? ''))
+  && (entry.code === undefined || entry.code === (row.code ?? '')));
+
+/** The jobs on this server, whose one failure needs a builder. The keep sync's rows share their action with browsers', so it marks its own. */
+const JOBS = new Set(['julia-next.backup backup', 'julia-next.backup-copy copy', 'julia-next.recipes clean-server', 'julia-next.recipes free-slot']);
+const fromJob = (name: string, row: Row) => JOBS.has(name) || row.job === 'server';
 
 /** How often each handled failure happened, from FAILURES_APL's rows, most first. */
 export function handledCounts(counts: Row[], handled: Handled[] = HANDLED): { reason: string; count: number }[] {
@@ -164,7 +169,7 @@ function inSentry(row: Row, sent: SentrySent[], from: string): boolean {
 
 /** The abnormal failure groups among FAILURES_APL's rows. `sent` is what Sentry has since `from`. */
 export function axiomWork(counts: Row[], sent: SentrySent[] = [], from = '', handled: Handled[] = HANDLED): Work[] {
-  const groups = new Map<string, { total: number; failed: number; outcomes: Map<string, number> }>();
+  const groups = new Map<string, { total: number; failed: number; outcomes: Map<string, number>; jobFailed?: string; jobOk?: string }>();
   for (const row of counts) {
     const [event, action, outcome] = [row.event, row.action, row.outcome].map(value => String(value ?? ''));
     if (!outcome) continue;
@@ -172,11 +177,18 @@ export function axiomWork(counts: Row[], sent: SentrySent[] = [], from = '', han
     const group = groups.get(name) ?? { total: 0, failed: 0, outcomes: new Map<string, number>() };
     groups.set(name, group);
     group.total += Number(row.n);
-    if (SUCCESS.has(outcome) || expected(row, handled) || inSentry(row, sent, from)) continue;
+    const job = fromJob(name, row);
+    const later = (a = '') => (a > String(row.at ?? '') ? a : String(row.at ?? ''));
+    if (job && SUCCESS.has(outcome)) group.jobOk = later(group.jobOk);
+    // A job sends nothing to Sentry, so a browser's issue there does not stand for it.
+    if (SUCCESS.has(outcome) || expected(row, handled) || (!job && inSentry(row, sent, from))) continue;
+    if (job) group.jobFailed = later(group.jobFailed);
     group.failed += Number(row.n);
     group.outcomes.set(outcome, (group.outcomes.get(outcome) ?? 0) + Number(row.n));
   }
-  return [...groups].filter(([, group]) => abnormal(group.failed, group.total)).map(([name, group]) => ({
+  // A job's failure counts from the first, until the job has succeeded again.
+  return [...groups].filter(([, group]) => abnormal(group.failed, group.total)
+    || (group.jobFailed !== undefined && !(group.jobOk! > group.jobFailed))).map(([name, group]) => ({
     key: `axiom:${name}`,
     source: 'axiom' as const,
     title: `${clean(name)} keeps failing`,

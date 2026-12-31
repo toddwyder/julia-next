@@ -124,11 +124,10 @@ export function arrived({ content, backup, passedOver }: Chosen, file: string, n
   return { outcome: 'ok', message: `${file} is on GitHub`, ...sent };
 }
 
-/** What is reported for an outcome: always the event, and for all but ok an error too. */
+/** What is reported for an outcome. */
 export const reportOf = (outcome: Result['outcome']) => ({
   name: 'julia-next.backup-copy',
   fields: { action: 'copy', outcome },
-  error: outcome === 'ok' ? undefined : `julia-next: backup copy ${outcome}`,
 });
 
 /** What `pnpm observe` says about the newest copy. It reads GitHub, so a send that never ran shows. */

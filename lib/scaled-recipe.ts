@@ -7,8 +7,8 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { isCounting, pluralInLine, shownReading, tidyNotes, wordOf } from './shown-reading.ts';
-import { agreeWord, CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, numberOf, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
+import { isCounting, pluralInLine, shownReading, tidyNotes, withUnits, wordOf } from './shown-reading.ts';
+import { agreeWord, CONTAINER, converts, COUNTING, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -23,7 +23,37 @@ export type Linked = { baseServings: number; ingredients: { id: string; name: st
 type Match = { key: string; id: string | number; amount: string };
 
 // A reading may write ⅔ as 0.66: that is an ordinary fraction, and is said as one.
+const RANGE = /[\d½¼¾⅓⅔⅛]\s*(?:-|–|to|or)\s*[\d½¼¾⅓⅔⅛]/;
 const FRACTIONS = [0, 1 / 8, 1 / 4, 1 / 3, 3 / 8, 1 / 2, 5 / 8, 2 / 3, 3 / 4, 7 / 8, 1];
+
+// What a counted row's number counts where it is sold by its size: a weight beside one is that one's.
+const HOLDS = /^(?:cans?|tins?|jars?|bottles?|packs?|packets?|packages?|bags?|blocks?|loaf|loaves)$/;
+// A bunch, handful, knob, chunk, thumb, pinch, dash, head, bulb or sheet is also a measure, "2 knobs
+// (50 g)": its weight is one's only where it stands before the word or says "each".
+// The size of one: a weight or a bottle's volume the note does not call a total, and its spoons. A
+// range, "14–16 ounces", follows the servings.
+const FIGURE = String.raw`(?:\d+(?:\s+|-)(?=\d+\/|[½¼¾⅓⅔⅛]))?[\d./½¼¾⅓⅔⅛]+[\s-]?`;
+const WEIGHT = String.raw`(?:${SIZE_UNITS})(?![\p{L}])`;
+// "14 oz / 400 g" is one size said twice.
+const PAIR = String.raw`${FIGURE}${WEIGHT}(?:\s*\/\s*${FIGURE}${WEIGHT})?`;
+const SPOONS = String.raw`(?:teaspoons?|tablespoons?|tsp|tbsp)(?![\p{L}])`;
+const SIZE_OF_ONE = new RegExp(String.raw`(?<![\p{L}\d./])(?<!\d )(?<![\d½¼¾⅓⅔⅛]\s*(?:-|–|to)\s*)(?<!(?:about|approx\.?|approximately|total) )(\(?${PAIR}(?!\s*total)\)?)(?:(\s+or\s+)(${FIGURE}${SPOONS}))?`, 'giu');
+// "2 200 g jars", "14 oz (400 g) cans", "14 oz per package": a size before the word is one's, however many there are.
+const SIZED_WORD = new RegExp(String.raw`(${PAIR}(?:\s*\(\s*${PAIR})?)\.?\)?[\s-]*(?:(?:per|each|an?)\s+)?(?:${Object.entries(COUNTING).flat().join('|')})(?![\p{L}])`, 'iu');
+const FIGURED = new RegExp(NUMBER, 'g');
+// "14.5-oz" in the line is "14 1/2 oz" in the note.
+const figures = (size: string) => (size.match(FIGURED) ?? []).map(numberOf);
+
+/** `grow` with each size of one that `ofOne` picks left out of it, then said in `system`. */
+function keepingSizes(notes: string, ofOne: (size: string) => boolean, system: System, grow: (rest: string) => string): string {
+  const sizes: string[] = [];
+  const masked = notes.replace(SIZE_OF_ONE, (all, size: string, or = '', spoons = '') => {
+    if (!ofOne(size)) return all;
+    sizes.push(sizesIn(size, system) + or + spoons);
+    return '';
+  });
+  return grow(masked).replace(//g, () => sizes.shift()!);
+}
 
 /**
  * The amount at the recipe's own size, said again where the reading's number is no kitchen figure,
@@ -68,7 +98,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
   const reading = shownReading(saved, text);
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
-  const before = new Map(saved.ingredients.map(ingredient => [ingredient.id, ingredient]));
+  const before = new Map(withUnits(saved, text).ingredients.map(ingredient => [ingredient.id, ingredient]));
   const own = (row: Row, share: number | null): Row => {
     const read = byId.get(row.ingredientId)!;
     const was = before.get(row.ingredientId)!;
@@ -96,8 +126,11 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     // Where the amount ends in words, "2 pieces", the scaled quantity is all there is to go by.
     const figure = /(?:\d+\s+)?[\d.,/½¼¾⅓⅔⅛]+\s*$/.exec(row.amount ?? '')?.[0];
     const number = figure ? numberOf(figure) : quantity;
+    // "1-1½" of a thing is more than one of it, whatever its low end.
+    const several = read.unit === null && !word && number > 1 && RANGE.test(row.amount ?? '');
     return {
       ...row,
+      ...(several ? { name: pluralizeName(row.name, number) } : {}),
       ...(word ? { amount: `${row.amount} ${agreeWord(word, number)}`, name: read.name } : {}),
       ...(isCounting(word ?? read.unit) ? { name: pluralInLine(read.name, writtenLines?.[read.line] ?? '') } : {}),
       notes: row.notes && tidyNotes(row.notes, word ?? read.unit, quantity, Boolean(word), row.amount),
@@ -107,7 +140,17 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     ingredients.map(row => worded(row, 1)),
     reading.steps.map((step): [string, Row[]] => [`written-${step.line}`, steps.get(`written-${step.line}`)!.map((row, i) => worded(row, step.uses[i].share))]),
   );
-  if (factor === 1 && system === 'written') return written(shown.ingredients, shown.steps);
+  // A note that gives the amount as a range is said in the amount's place, at the recipe's own size too.
+  const ranged = (row: Row, share: number | null): Row => {
+    const read = byId.get(row.ingredientId)!;
+    if (row.heading || share === null || read.quantity === null || !row.notes) return row;
+    const range = noteRange(row.notes, read.quantity, read.unit, share, 'written', read.unit === null && isEgg(read.name), true);
+    return range ? { ...row, amount: range.amount, notes: range.rest } : row;
+  };
+  if (factor === 1 && system === 'written') {
+    return written(shown.ingredients.map(row => ranged(row, 1)), new Map(reading.steps.map((step): [string, Row[]] =>
+      [`written-${step.line}`, shown.steps.get(`written-${step.line}`)!.map((row, i) => ranged(row, step.uses[i].share))])));
+  }
   const lines = system === 'metric' ? text?.split('\n') : undefined;
   const sized = (notes: string | null | undefined, unit: string | null) =>
     notes && (CONTAINER.test(unit ?? '') ? sizeNote(notes, system) : sizesIn(notes, system));
@@ -121,11 +164,22 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const said = restated(row.notes, quantity, unit, system);
     const own = said.quantity === quantity && said.unit === unit;
     const egg = unit === null && isEgg(name);
-    const range = own && said.notes ? noteRange(said.notes, quantity, unit, times, system, egg) : null;
+    // Half of a doubled recipe is the recipe's own amount, whatever rounding a third leaves.
+    const span = Math.abs(factor * share - 1) < 0.02 ? 1 : times;
+    const range = own && said.notes ? noteRange(said.notes, quantity, unit, span, system, egg, true) : null;
     const left = range ? range.rest : said.notes;
     // A second amount of the same thing follows the servings: "dark (110 grams)", "about 4".
-    const after = left && growNote(left, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name })
+    // Where the number counts containers, a figure in the note is the size of one, and never multiplied.
+    // With one of a thing sold by size, or "each", any size is one's; else only the size given before the word.
+    const word = wordOf(byId.get(row.ingredientId)!) ?? '';
+    const holds = unit === null && word !== '';
+    const every = HOLDS.test(word) && quantity === 1 || /(?<![\p{L}])each(?![\p{L}])/iu.test(left ?? '');
+    const noted = saved.ingredients.find(one => one.id === row.ingredientId)?.notes;
+    const before = figures((SIZED_WORD.exec(writtenLines?.[line] ?? '') ?? SIZED_WORD.exec(noted ?? ''))?.[1] ?? '');
+    const ofOne = (size: string) => every || figures(size).some(figure => before.includes(figure));
+    const grow = (rest: string) => growNote(rest, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name })
       : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, times, system), unit)!);
+    const after = left && (holds ? keepingSizes(left, ofOne, system, grow) : grow(left));
     // At the recipe's own size, what does not convert stays exactly as it was.
     if (factor === 1 && own && !range && !converts(quantity * share, unit, system)) return { ...row, notes: after };
     const amount = scaleAmount(said.quantity * share, said.unit, factor, system, egg);
@@ -185,7 +239,7 @@ function placedCookStep(content: Written, step: Step, factor: number, system: Sy
   if (factor === 1 && !content.reading && (system === 'written' || scaledLines(content.ingredients, 1, system) === scaledLines(content.ingredients, 1))) return cookStep(content, step);
   if (!content.reading) return { pieces: [{ text: step.instruction }] };
   // Where an amount goes is decided by the recipe as written.
-  const { pieces, rows } = cookStep(content, step);
+  const { pieces, rows } = cookStep({ ...content, reading: withUnits(content.reading, content.ingredients) }, step);
   const scaledRows = scaledReading(content.reading, factor, system, content.ingredients).steps.get(step.id)!;
   const matched: Match[] = namedIngredients(rows);
   const swapped = pieces.map(piece => {

@@ -81,14 +81,14 @@ function StepUses({ rows, factor }: { rows: Row[]; factor: number }) {
   </ul>;
 }
 
-// The full list reads each row as a cook says it, "2 cups flour". A compact list, a step's in
-// Preparation or cook mode's own, keeps the name first and the amount at the far side.
+// Each row reads as a cook says it, "2 cups flour". A compact list, a step's in Preparation or cook
+// mode's own, goes without the pictures.
 function IngredientRows({ rows, factor, compact = false }: { rows: Row[]; factor: number; compact?: boolean }) {
   return <ul className={compact ? styles.portionIngredients : styles.fullIngredients}>
     {rows.map(row => {
       if (row.heading) return <li key={row.ingredientId} className={styles.ingredientHeading}><h3>{row.name}</h3></li>;
-      const words = compact || row.amount ? null : wordAmount(row.name, row.notes);
-      const amount = compact ? '' : words?.amount ?? row.amount ?? '';
+      const words = row.amount ? null : wordAmount(row.name, row.notes);
+      const amount = words?.amount ?? row.amount ?? '';
       const after = followsName(amount);
       return <li key={row.ingredientId} data-ingredient-id={row.ingredientId}>
         {compact ? null : <img src={iconSrc(row.icon)} width="56" height="56" alt="" />}
@@ -100,7 +100,6 @@ function IngredientRows({ rows, factor, compact = false }: { rows: Row[]; factor
             : row.notes ? <span className={styles.ingredientNotes}>, {row.notes}</span> : null}
           <SeasonNote name={row.name} factor={factor} />
         </span>
-        {compact ? <strong className={styles.amount}>{row.amount}</strong> : null}
       </li>;
     })}
   </ul>;

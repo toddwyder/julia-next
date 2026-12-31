@@ -1,202 +1,95 @@
 {
   "card": "JUL-526",
   "run": "branch",
-  "site": "https://julia-next-bme1e3c5f-toddwyder-2186s-projects.vercel.app",
-  "commit": "626b6c074acf1e07a5d66576190a8c820004e791",
-  "at": "2026-12-31T11:51:00.166Z",
-  "steps": "547c21a744fa93a95074706bc1f4d02a9f0858ed037a94bce134e851f14bd9c6",
+  "site": "https://julia-next-fp7qhxij0-toddwyder-2186s-projects.vercel.app",
+  "commit": "4ff15fc67b203ddb7956a266cd78e46e0b72efc5",
+  "at": "2026-12-31T17:25:46.491Z",
+  "steps": "7958f0aacfa48ff53c7ff25cf9cdee834a7d7f5c2e3be6462ec76eb618550f75",
   "outcome": "passed",
   "seen": [
     {
-      "line": "Original: the recipe says \"Makes 2 cups\"",
+      "line": "Half: the omelette says \"1-1½ tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/01.png"
     },
     {
-      "line": "Original: half a pineapple halves",
+      "line": "Half: the turkey says \"3 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/02.png"
     },
     {
-      "line": "Original: half of ⅛ teaspoon is a pinch",
+      "line": "Original: the omelette says \"2-3 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/03.png"
     },
     {
-      "line": "Original: a plus-amount is cups and spoons",
+      "line": "Original: the turkey says \"6 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/04.png"
     },
     {
-      "line": "Original: the bunch stands with the amount",
+      "line": "Double: the omelette says \"4-6 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/05.png"
     },
     {
-      "line": "Original: the jar stands with the amount",
+      "line": "Double: the turkey says \"12 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/06.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/06.png"
     },
     {
-      "line": "Original: fluid ounces stay a volume",
+      "line": "Double: cook mode's \"Ingredients, scaled\" says \"12 sage leaves\", amount first",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/07.png"
     },
     {
-      "line": "Original: the pinch is said once",
+      "line": "Double: the checklist says 12 leaves of sage, not \"sages\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/08.png"
     },
     {
-      "line": "Original: the size of one chicken stays",
+      "line": "Double: the cranberries say \"6 bags\", each still 12 ounces",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/09.png"
     },
     {
-      "line": "Original, Metric: the juice is in millilitres",
+      "line": "Half: the salt line, as it reads",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/10.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/10.png"
     },
     {
-      "line": "Half: the recipe says \"Makes 1 cup\"",
+      "line": "Half: the lime juice says \"about ½ lime\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/11.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/11.png"
     },
     {
-      "line": "Half: half a pineapple halves",
+      "line": "Half: the lime zest says \"about ½ lime\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/12.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/12.png"
     },
     {
-      "line": "Half: half of ⅛ teaspoon is a pinch",
+      "line": "Double: the salt says \"1 teaspoon Diamond Crystal or ½ teaspoon Morton\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/13.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/13.png"
     },
     {
-      "line": "Half: a plus-amount is cups and spoons",
+      "line": "Double: the lime juice says \"about 2 limes\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/14.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/14.png"
     },
     {
-      "line": "Half: the bunch stands with the amount",
+      "line": "Double: the lime zest says \"about 2 limes\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/15.png"
-    },
-    {
-      "line": "Half: the jar stands with the amount",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/16.png"
-    },
-    {
-      "line": "Half: fluid ounces stay a volume",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/17.png"
-    },
-    {
-      "line": "Half: the pinch is said once",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/18.png"
-    },
-    {
-      "line": "Half: the size of one chicken stays",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/19.png"
-    },
-    {
-      "line": "Half, Metric: the juice is in millilitres",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/20.png"
-    },
-    {
-      "line": "Double: the recipe says \"Makes 4 cups\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/21.png"
-    },
-    {
-      "line": "Double: half a pineapple halves",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/22.png"
-    },
-    {
-      "line": "Double: half of ⅛ teaspoon is a pinch",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/23.png"
-    },
-    {
-      "line": "Double: a plus-amount is cups and spoons",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/24.png"
-    },
-    {
-      "line": "Double: the bunch stands with the amount",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/25.png"
-    },
-    {
-      "line": "Double: the jar stands with the amount",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/26.png"
-    },
-    {
-      "line": "Double: fluid ounces stay a volume",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/27.png"
-    },
-    {
-      "line": "Double: the pinch is said once",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/28.png"
-    },
-    {
-      "line": "Double: the size of one chicken stays",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/29.png"
-    },
-    {
-      "line": "Double, Metric: the juice is in millilitres",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/30.png"
-    },
-    {
-      "line": "Plus says \"Makes 3 cups\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/31.png"
-    },
-    {
-      "line": "Minus says \"Makes 2 cups\" again",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/32.png"
-    },
-    {
-      "line": "Cook mode, doubled, says \"makes 4 cups\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/33.png"
-    },
-    {
-      "line": "Double: the checklist says the recipe page's amount of tarragon",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/34.png"
-    },
-    {
-      "line": "Double: the checklist says the recipe page's amount of pesto",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/35.png"
-    },
-    {
-      "line": "Double: the checklist says the recipe page's amount of plum",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/36.png"
-    },
-    {
-      "line": "Double: the checklist says the recipe page's amount of pineapple",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T11-50-35-499Z/37.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T17-24-38-103Z/15.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-bme1e3c5f-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-bme1e3c5f-toddwyder-2186s-projects.vercel.app/recipes/681513a8-2896-44c7-abf6-a37c7c900c9c",
-    "https://julia-next-bme1e3c5f-toddwyder-2186s-projects.vercel.app/recipes"
+    "https://julia-next-fp7qhxij0-toddwyder-2186s-projects.vercel.app/recipes",
+    "https://julia-next-fp7qhxij0-toddwyder-2186s-projects.vercel.app/recipes/2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4",
+    "https://julia-next-fp7qhxij0-toddwyder-2186s-projects.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f",
+    "https://julia-next-fp7qhxij0-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-fp7qhxij0-toddwyder-2186s-projects.vercel.app/recipes/e9ea94e6-0342-441c-9722-b8cf81da59e1",
+    "https://julia-next-fp7qhxij0-toddwyder-2186s-projects.vercel.app/recipes/d045a090-2a0c-4d87-8333-2e6a42fc1c48"
   ]
 }
