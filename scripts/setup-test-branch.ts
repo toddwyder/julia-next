@@ -24,9 +24,6 @@ import { Refusal, safeMessage } from './safe-error.ts';
 
 // Google's free allowance for the current Flash model in the test project: 20 requests a day.
 const READS_PER_DAY = '20';
-// The test site's own model: the real Julia's default did not answer on the test project's free key
-// (30 Dec: five tries, timeouts and 503). The lighter one answers, and reads less well.
-const MODEL = 'gemini-flash-lite-latest';
 
 type Variable = { key: string; value: string; secret?: boolean };
 type Setting = { key: string; target?: string[]; gitBranch?: string | null };
@@ -72,7 +69,6 @@ async function main() {
     { key: 'AXIOM_TOKEN', value: await onePassword('Julia Axiom', 'AXIOM_TOKEN'), secret: true },
     { key: 'GEMINI_API_KEY', value: await aiKeyValue(google), secret: true },
     { key: 'AI_READS_PER_DAY', value: READS_PER_DAY },
-    { key: 'GEMINI_MODEL', value: MODEL },
   ]);
   const { failed } = await vercel<{ failed?: unknown[] }>(token, 'POST', `/v10/projects/${PROJECT.id}/env?upsert=true`, variables);
   if (failed?.length) throw new Refusal(`Vercel did not take ${failed.length} of the settings`);
