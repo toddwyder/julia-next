@@ -47,7 +47,8 @@ export default {
   ...(area.offline
     ? { testRunner: 'command', commandRunner: { command: area.tests.map(file => `node --test --test-timeout=60000 --test-reporter=dot ${file}`).join(' && ') } }
     : { testRunner: 'tap' }),
-  plugins: ['@stryker-mutator/tap-runner'],
+  plugins: ['@stryker-mutator/tap-runner', new URL('stryker-printing.ts', import.meta.url).href],
+  ignorers: area.offline ? ['printing'] : [],
   tap: {
     testFiles: area.tests,
     // A broken loop can fill memory long before it times out, so each test process has a ceiling.
