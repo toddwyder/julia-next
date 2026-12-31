@@ -13,7 +13,7 @@
 
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
-import { grows, mentions, type Context, type Mention } from './second-amounts.ts';
+import { grows, mentions, type Context, type Mention, FILLED } from './second-amounts.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
@@ -224,6 +224,9 @@ export function scaleAmount(quantity: number, unit: string | null, factor: numbe
 
 export const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘]|\d+\/\d+|\d{1,3}(?:,\d{3})+|\d*\.\d+|\d+|[½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘])`;
 const QUANTITY = String.raw`(${NUMBER})(?:(\s*(?:-|–|to|or)\s*)(${NUMBER}))?`;
+// The units a size is given in, of a can, a bag or a bottle.
+export const SIZE_UNITS = String.raw`fl\.? ?oz\.?|g|kg|ml|l|grams?|kilograms?|millilit(?:er|re)s?|lit(?:er|re)s?|oz\.?|ounces?|lbs?|pounds?`;
+
 export const UNIT_WORDS = String.raw`fl\.?\s?oz\.?|fluid\s?(?:ounces?|oz)|gallons?|millilit(?:er|re)s?|mls|kgs?|${[...MEASURES.keys()].sort((a, b) => b.length - a.length).join('|')}|ml|kilograms?|grams?|g|litres?|liters?|l|cloves?|cans?|sticks?`;
 const UNIT = String.raw`(${UNIT_WORDS})(?![\p{L}])\.?`;
 // More of the same amount: "1 lb 4 oz", "1 cup plus 2 tbsp".
@@ -530,10 +533,22 @@ function lineContext(quantity: number | null, unit: string | null, words: string
   };
 }
 
+const FILLING = new RegExp(FILLED, 'i');
+
 /** One grown amount as it is written, or null where it cannot be said. */
 function said(text: string, one: Mention, factor: number, system: System, egg: boolean): { text: string; value: number } | null {
   const all = text.slice(one.start, one.end);
   const stop = all.endsWith('.') ? '.' : '';
+  // A rounded spoon doubled is two rounded spoons, never a bigger measure that loses the word. Each
+  // part of "1 heaping cup 2 tbsp" grows in its own measure.
+  if (one.unit && FILLING.test(one.gap)) {
+    const grown = (word: string) => scaleAmount(numberOf(word), '', factor, 'written');
+    const named = (unit: string, value: number) => unit.replace(/^(cup|teaspoon|tablespoon)s?$/i, (_, word: string) => value > 1 ? `${word}s` : word);
+    const [low, high] = [one.low, one.high ?? one.low].map(grown);
+    const rest = all.slice(all.indexOf(one.gap + one.unit) + (one.gap + one.unit).length)
+      .replace(new RegExp(`(${NUMBER})(\\s*)(${UNIT_WORDS})(?![\\p{L}])`, 'giu'), (_, word: string, gap: string, unit: string) => `${grown(word).text}${gap}${named(unit, grown(word).value)}`);
+    return { text: `${one.high ? `${low.text}${one.join}` : ''}${high.text}${one.gap}${named(one.unit, high.value)}${rest || stop}`, value: high.value };
+  }
   if (one.unit) {
     const fluid = fluidOunces(saidIn(text), system).some(other => other.unit === one.unit);
     // Square brackets are read in metric only, so elsewhere their figure keeps its unit.
