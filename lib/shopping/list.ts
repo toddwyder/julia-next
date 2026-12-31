@@ -72,11 +72,25 @@ function countingWord(items: ShoppingItem[]): string {
   return said.every(word => word === said[0]) ? said[0] : '';
 }
 
-/** The amounts of items that combine, said once, in the first one's unit. */
+// An amount that says a weight alone: "85 g", "1.5 kg".
+const WEIGHT = /^(\d[\d,]*(?:\.\d+)?) ?(kg|g)$/;
+
+/** The grams of rows added up by volume, where the amount of every one is a weight the recipe gave; else null. */
+function weighed(items: ShoppingItem[]): number | null {
+  const grams = items.map(item => {
+    const said = WEIGHT.exec(item.amount ?? '');
+    return said && Number(said[1].replaceAll(',', '')) * unitOf(said[2])!.size;
+  });
+  return grams.every(gram => gram !== null) ? grams.reduce((sum, gram) => sum + gram, 0) : null;
+}
+
+/** The amounts of items that combine, said once, in the first one's unit; a weight where every one says a weight. */
 function total(items: ShoppingItem[]): string {
   const [first] = items;
   if (!first.quantity) return '';
   const measure = unitOf(first.unit);
+  const grams = measure?.kind === 'volume' ? weighed(items) : null;
+  if (grams !== null) return `${Math.round(grams).toLocaleString('en')} g`;
   const sum = items.reduce((sum, item) => sum + item.quantity! * (unitOf(item.unit)?.size ?? 1), 0);
   if (measure?.of === 'metric') return `${Math.round(sum).toLocaleString('en')} ${measure.kind === 'volume' ? 'ml' : 'g'}`;
   return scaleAmount(sum / (measure?.size ?? 1), first.unit || countingWord(items), 1).text;
