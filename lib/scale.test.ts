@@ -578,3 +578,25 @@ test('a unit written in capitals is the same unit, and every amount in the words
   assert.equal(scaleLine('1 cup TO 2 cups flour', 1, 'metric', true), 'about 125–250 g flour');
   assert.equal(noEighthCups('1/8 Cup oil and 3/8 cup milk'), '2 tablespoons oil and ¼ cup + 2 tablespoons milk');
 });
+
+test('a second figure after a slash is the same amount: one is said where a system is chosen', () => {
+  const note = 'hot, 1.2 litres/2 pints (made with 2 stock cubes)';
+  assert.deepEqual(restated(note, 1.2, 'l', 'metric'), { quantity: 1.2, unit: 'l', notes: 'hot (made with 2 stock cubes)' });
+  assert.deepEqual(restated(note, 1.2, 'l', 'imperial'), { quantity: 2, unit: 'pints', notes: 'hot (made with 2 stock cubes)' });
+  assert.deepEqual(restated(note, 1.2, 'l', 'written'), { quantity: 1.2, unit: 'l', notes: note });
+  assert.deepEqual(restated('900g/2lb 4oz', 900, 'g', 'imperial'), { quantity: 2.25, unit: 'lb', notes: null });
+  // A slash that says something else is left alone.
+  for (const other of ['1/2 cup reserved', 'salt/pepper', 'and/or parsley', '120 g/ml']) {
+    assert.deepEqual(restated(other, 1, 'cup', 'metric'), { quantity: 1, unit: 'cup', notes: other }, other);
+  }
+});
+
+test('a range said again after a slash leaves no slash, and is said once where a system is chosen', () => {
+  const note = '1-1.25kg/2lb 4oz-2lb 12oz';
+  for (const factor of [1, 2]) {
+    assert.equal(noteRange(note, 1, 'kg', factor, 'written', false, true)?.rest, '2lb 4oz-2lb 12oz');
+    assert.equal(noteRange(note, 1, 'kg', factor, 'metric', false, true)?.rest, null);
+    assert.equal(noteRange(note, 1, 'kg', factor, 'imperial', false, true)?.rest, null);
+  }
+  assert.equal(noteRange(note, 1, 'kg', 1, 'written', false, true)?.amount, '1-1¼ kg');
+});
