@@ -3,15 +3,15 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
-const cli = join(import.meta.dirname, 'check-agent-links.mjs');
+const cli = join(import.meta.dirname, 'check-agent-links.ts');
 
-function fixture(t) {
+function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'agent-links-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   for (const file of ['AGENTS.md', 'CLAUDE.md', 'CODING_STANDARDS.md']) writeFileSync(join(root, file), '# Work\n');
-  const write = (file, content) => {
+  const write = (file: string, content: string) => {
     mkdirSync(join(root, file, '..'), { recursive: true });
     writeFileSync(join(root, file), content);
   };
@@ -20,7 +20,7 @@ function fixture(t) {
 }
 
 test('agent entry points resolve their actual destinations', () => {
-  const result = spawnSync(process.execPath, ['scripts/check-agent-links.mjs'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['scripts/check-agent-links.ts'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 });
 
@@ -87,4 +87,71 @@ test('a skill may point at a repository-root script or its own script', t => {
   assert.equal(f.run().status, 0);
   f.write('.claude/skills/review/SKILL.md', 'Run `node scripts/missing.mjs`.\n');
   assert.match(f.run().stderr, /does not exist; fix the reference or restore \.claude\/skills\/review\/scripts\/missing\.mjs or scripts\/missing\.mjs/);
+});
+
+test('skill and feature backticked paths must exist from the skill folder or repository root', t => {
+  const f = fixture(t);
+  f.write('.agents/skills/sample/SKILL.md', 'The app lives in `app/` and installs with `package-lock.json`.\n');
+  f.write('.agents/skills/sample/features/guide.md', 'See `tests/a.e2e.ts`, `missing/`, `../tests/` and `docs/root.md`.\n');
+  let result = f.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /\.agents\/skills\/sample\/SKILL\.md:1: app\/ does not exist/);
+  assert.match(result.stderr, /\.agents\/skills\/sample\/SKILL\.md:1: package-lock\.json does not exist/);
+  assert.match(result.stderr, /\.agents\/skills\/sample\/features\/guide\.md:1: tests\/a\.e2e\.ts does not exist/);
+  assert.match(result.stderr, /\.agents\/skills\/sample\/features\/guide\.md:1: missing\/ does not exist/);
+  assert.match(result.stderr, /\.agents\/skills\/sample\/features\/guide\.md:1: \.\.\/tests\/ does not exist/);
+  assert.match(result.stderr, /\.agents\/skills\/sample\/features\/guide\.md:1: docs\/root\.md does not exist/);
+  mkdirSync(join(f.root, 'app'), { recursive: true });
+  mkdirSync(join(f.root, '.agents/skills/sample/tests'), { recursive: true });
+  mkdirSync(join(f.root, '.agents/skills/sample/features/missing'), { recursive: true });
+  mkdirSync(join(f.root, 'docs'), { recursive: true });
+  f.write('.agents/skills/sample/tests/a.e2e.ts', '');
+  f.write('docs/root.md', '');
+  f.write('package-lock.json', '');
+  result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('npm commands are wrong and pnpm commands must name a package.json script or a pnpm command', t => {
+  const f = fixture(t);
+  f.write('package.json', JSON.stringify({ scripts: { 'test:e2e': 'e2e', build: 'next build' } }));
+  f.write('.agents/skills/sample/SKILL.md', 'Run `npm run test:e2e` or `npm ci` or `npm install`.\n');
+  let result = f.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /SKILL\.md:1: npm run test:e2e uses npm; this repository installs and runs scripts with pnpm/);
+  assert.match(result.stderr, /SKILL\.md:1: npm ci uses npm/);
+  assert.match(result.stderr, /SKILL\.md:1: npm install uses npm/);
+  f.write('.agents/skills/sample/SKILL.md', 'Run `pnpm run build`, `pnpm test:e2e` and `pnpm install --frozen-lockfile`.\n');
+  result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  f.write('.agents/skills/sample/SKILL.md', 'Run `pnpm run missing`.\n');
+  result = f.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /SKILL\.md:1: pnpm run missing names script `missing`, which is not in package\.json/);
+  f.write('.agents/skills/sample/SKILL.md', 'Run `pnpm missing`.\n');
+  result = f.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /SKILL\.md:1: pnpm missing names script `missing`, which is not in package\.json/);
+});
+
+test('commands inside code fences are checked while paths inside fences stay unchecked', t => {
+  const f = fixture(t);
+  f.write('package.json', JSON.stringify({ scripts: { build: 'next build' } }));
+  f.write('.agents/skills/sample/SKILL.md', '```bash\npnpm install --frozen-lockfile\nnpm run build\nmissing/folder/\n```\n');
+  let result = f.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /SKILL\.md:3: npm run build uses npm/);
+  assert.doesNotMatch(result.stderr, /missing\/folder/);
+  f.write('.agents/skills/sample/SKILL.md', '```bash\npnpm install --frozen-lockfile\nmissing/folder/\n```\n');
+  result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('placeholders and git-ignored paths need not exist', t => {
+  const f = fixture(t);
+  f.write('.gitignore', '.e2e/\n');
+  spawnSync('git', ['init', '-q'], { cwd: f.root });
+  f.write('.agents/skills/sample/SKILL.md', 'Output goes in `.e2e/`, `<run>/` and `scripts/out/<id>.json`.\n');
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
 });

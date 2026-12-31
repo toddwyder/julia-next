@@ -28,6 +28,7 @@ This file holds what is specific to Julia, the household recipe app.
 - A change to `firestore.rules` reaches the live site only through `pnpm publish:rules --publish`, never `pnpm provision:firebase`, which also rewrites the household's member list; `scripts/publish-rules.ts` says the rest.
 - The household project has 50,000 free document reads a day, and `pnpm observe` shows how many are used. A script that repeats work runs only on the emulator or the test site, and a live check stops before the allowance is gone; `scripts/repeat-guard.ts` says how, and `docs/audits/household-reads.md` what else reads it.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
+- `pnpm -s backup-copy`, run after it, sends the newest backup to a private GitHub repository, and `pnpm observe` says when that copy is over 26 hours old; `scripts/backup-copy.ts` says the rest.
 - `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
 
 ## Enforced rules
@@ -37,8 +38,8 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Rule | Check |
 | --- | --- |
 | Skill names are unique. | `scripts/check-skill-names.mjs` |
-| Agent-read files point at paths that exist. | `scripts/check-agent-links.mjs` |
-| This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.mjs` |
+| Agent-read files point at paths that exist. | `scripts/check-agent-links.ts` |
+| This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.ts` |
 | `docs/adr` stays retired. | `scripts/check-no-adr-folder.mjs` |
 | Agent-facing docs and card briefs name no specific model. | `scripts/check-doc-models.mjs`, `scripts/check-agent-brief.ts` |
 | A script with a rounds, runs or reloads option refuses the household project. | `scripts/repeat-guard.test.ts` |

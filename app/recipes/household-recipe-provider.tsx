@@ -17,7 +17,7 @@ import type { LibraryRead, LibraryRecipe } from './library-read';
 import { RecipeSource, type RecipeLibrary } from './recipe-provider';
 
 // The test household (lib/test-household.ts) reads recipes of its own; firestore.rules refuses it
-// the household's. Here it reads, keeps and deletes them: it cannot edit one.
+// the household's. Here it reads, keeps, edits and deletes them.
 async function readRecipe(db: Firestore, email: string | null, id: string) {
   const from = libraryFor(email).recipes;
   if (from === 'recipes') return getRecipe(db, id);
@@ -58,8 +58,8 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
       },
       updateRecipe: async (id, opened, edited) => {
         try {
-          await updateRecipe(db, id, opened, edited);
-          await catchUp(db, 'recipes', id);
+          await updateRecipe(db, id, opened, edited, from);
+          await catchUp(db, from, id);
           reportRecipeEvent(user, { action: 'save', outcome: 'ok' });
         } catch (thrown) {
           reportRecipeEvent(user, { action: 'save', outcome: 'failed', code: errorCode(thrown) });

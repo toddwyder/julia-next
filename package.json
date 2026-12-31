@@ -23,6 +23,7 @@
     "smoke": "node scripts/smoke.ts",
     "backup": "bun scripts/backup.ts",
     "restore": "bun scripts/restore.ts",
+    "backup-copy": "node scripts/backup-copy.ts",
     "keep-sync": "node scripts/keep-sync.ts",
     "install-keep-sync": "node scripts/install-keep-sync.ts",
     "guard:boundaries": "depcruise --config .dependency-cruiser.mjs app lib",
