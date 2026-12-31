@@ -1,0 +1,279 @@
+{
+  "card": "JUL-512",
+  "run": "branch",
+  "site": "https://julia-next-reu961hdw-toddwyder-2186s-projects.vercel.app",
+  "commit": "16272752a02182b99a8316f874b2fac210fcb93e",
+  "at": "2026-12-31T08:51:38.342Z",
+  "steps": "7db74c080ecc0fe62798c4fc5378743105280116116be8091e01daf9d5cecd41",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "omelette, original: the recipe page says 3",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/01.png"
+    },
+    {
+      "line": "omelette, original: cook mode says 3 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/02.png"
+    },
+    {
+      "line": "omelette, original: the checklist says 3",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/03.png"
+    },
+    {
+      "line": "omelette, original: the shopping list says 3",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/04.png"
+    },
+    {
+      "line": "omelette, half: the recipe page says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/05.png"
+    },
+    {
+      "line": "omelette, half: cook mode says 2 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/06.png"
+    },
+    {
+      "line": "omelette, half: the checklist says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/07.png"
+    },
+    {
+      "line": "omelette, half: the shopping list says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/08.png"
+    },
+    {
+      "line": "omelette, double: the recipe page says 6",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/09.png"
+    },
+    {
+      "line": "omelette, double: cook mode says 6 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/10.png"
+    },
+    {
+      "line": "omelette, double: the checklist says 6",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/11.png"
+    },
+    {
+      "line": "omelette, double: the shopping list says 6",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/12.png"
+    },
+    {
+      "line": "omelette, double, phone size: the recipe page says 6",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/13.png"
+    },
+    {
+      "line": "omelette, double, phone size: cook mode says 6 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/14.png"
+    },
+    {
+      "line": "omelette, double, phone size: the checklist says 6",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/15.png"
+    },
+    {
+      "line": "omelette, double, phone size: the shopping list says 6",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/16.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, original: the recipe page says 1",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/17.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, original: cook mode says 1 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/18.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, original: the checklist says 1",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/19.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, original: the shopping list says 1",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/20.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, half: the recipe page says 1",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/21.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, half: cook mode says 1 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/22.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, half: the checklist says 1",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/23.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, half: the shopping list says 1",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/24.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double: the recipe page says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/25.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double: the recipe page's second butter amounts and added yolks double",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/26.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double: cook mode says 2 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/27.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double: cook mode's second butter amounts and added yolks double",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/28.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double: the checklist says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/29.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double: the shopping list says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/30.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double, phone size: the recipe page says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/31.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double, phone size: the recipe page's second butter amounts and added yolks double",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/32.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double, phone size: cook mode says 2 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/33.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double, phone size: cook mode's second butter amounts and added yolks double",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/34.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double, phone size: the checklist says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/35.png"
+    },
+    {
+      "line": "Chocolate Chip Cookies, double, phone size: the shopping list says 2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/36.png"
+    },
+    {
+      "line": "brulee, original: the recipe page says 5",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/37.png"
+    },
+    {
+      "line": "brulee, original: cook mode says 5 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/38.png"
+    },
+    {
+      "line": "brulee, original: the checklist says 5",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/39.png"
+    },
+    {
+      "line": "brulee, original: the shopping list says 5",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/40.png"
+    },
+    {
+      "line": "brulee, half: the recipe page says 3",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/41.png"
+    },
+    {
+      "line": "brulee, half: cook mode says 3 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/42.png"
+    },
+    {
+      "line": "brulee, half: the checklist says 3",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/43.png"
+    },
+    {
+      "line": "brulee, half: the shopping list says 3",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/44.png"
+    },
+    {
+      "line": "brulee, double: the recipe page says 10",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/45.png"
+    },
+    {
+      "line": "brulee, double: cook mode says 10 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/46.png"
+    },
+    {
+      "line": "brulee, double: the checklist says 10",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/47.png"
+    },
+    {
+      "line": "brulee, double: the shopping list says 10",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/48.png"
+    },
+    {
+      "line": "brulee, double, phone size: the recipe page says 10",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/49.png"
+    },
+    {
+      "line": "brulee, double, phone size: cook mode says 10 under its step and in its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/50.png"
+    },
+    {
+      "line": "brulee, double, phone size: the checklist says 10",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/51.png"
+    },
+    {
+      "line": "brulee, double, phone size: the shopping list says 10",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-512/branch-2026-12-31T08-49-28-742Z/52.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-reu961hdw-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-reu961hdw-toddwyder-2186s-projects.vercel.app/recipes/cc22d857-182c-48f2-b666-f596fd22818d",
+    "https://julia-next-reu961hdw-toddwyder-2186s-projects.vercel.app/shopping",
+    "https://julia-next-reu961hdw-toddwyder-2186s-projects.vercel.app/recipes/6406a603-467f-425e-addc-1f25c0718e9e",
+    "https://julia-next-reu961hdw-toddwyder-2186s-projects.vercel.app/recipes/4db235ff-50a6-4162-948c-0eeea4d6e17d"
+  ]
+}
