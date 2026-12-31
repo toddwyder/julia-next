@@ -1,31 +1,31 @@
 {
   "card": "JUL-525",
   "run": "branch",
-  "site": "https://julia-next-7rsf6j3su-toddwyder-2186s-projects.vercel.app",
-  "commit": "66a440bc24bbebb869f0dc19922f4c168ab4695d",
-  "at": "2026-12-31T11:01:15.057Z",
+  "site": "https://julia-next-lwr94w36b-toddwyder-2186s-projects.vercel.app",
+  "commit": "906e89b3484a1722a3b18e5882b14ed3bb091c90",
+  "at": "2026-12-31T11:25:12.264Z",
   "steps": "4eb2943523e0ac1d81cb217bbccc6ab31672757392d40aa9d4e9df708ad71623",
   "outcome": "passed",
   "seen": [
     {
       "line": "review screen: every gram weight is in its line’s reading",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-00-54-539Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-24-54-313Z/01.png"
     },
     {
       "line": "kept recipe, original: every gram weight is in its line",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-00-54-539Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-24-54-313Z/02.png"
     },
     {
       "line": "kept recipe, double: every gram weight is in its line",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-00-54-539Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-525/branch-2026-12-31T11-24-54-313Z/03.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-7rsf6j3su-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-7rsf6j3su-toddwyder-2186s-projects.vercel.app/recipes/2c45faf4-7788-474c-93ce-1ea9d9520ecc"
+    "https://julia-next-lwr94w36b-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-lwr94w36b-toddwyder-2186s-projects.vercel.app/recipes/b69b679e-707c-47a2-a500-57b1b530a46e"
   ]
 }
