@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { scaledReading } from '../scaled-recipe.ts';
+import { scaledCookStep, scaledReading } from '../scaled-recipe.ts';
 import { itemsFromRecipe } from '../shopping/from-recipe.ts';
 import { shownReading } from '../shown-reading.ts';
 import { keptUnits } from './kept-units.ts';
@@ -70,4 +70,34 @@ test('the recipe page, cook mode and the shopping checklist all say the unit', (
   assert.equal(shown.steps.get('written-0')![0].amount, '2.4 l');
   const [item] = itemsFromRecipe({ id: 'r', title: 'Soup', content: { kind: 'written', ...content } }, 2);
   assert.match(JSON.stringify(item), /2\.4 l/);
+});
+
+test('a unit put back when shown says exactly what the stored unit says, on every screen', () => {
+  for (const [quantity, written, unit] of [
+    [1.2, 'litres', 'l'], [1.25, 'kg', 'kg'], [0.75, 'kg', 'kg'], [1.063, 'kg', 'kg'],
+    [250, 'g', 'g'], [250, 'ml', 'ml'], [1.5, 'cups', 'cup'], [0.66, 'cup', 'cup'], [3, 'tablespoons', 'tablespoon'],
+  ] as const) {
+    const line = `${quantity} ${written} vegetable stock`;
+    const content = (stored: string | null) => ({
+      ingredients: line,
+      steps: `Add the vegetable stock.\nPour in ${quantity} ${written} vegetable stock.`,
+      reading: {
+        ...read(row(quantity, stored, 'vegetable stock', `hot, ${quantity} ${written}`)),
+        steps: [{ line: 0, uses: [{ ingredientId: '0-vegetable stock', share: 0.5 }] }, { line: 1, uses: [{ ingredientId: '0-vegetable stock', share: 1 }] }],
+      },
+    });
+    for (const system of ['written', 'metric', 'imperial'] as const) {
+      for (const factor of [0.5, 1, 2, 3]) {
+        const shown = (stored: string | null) => {
+          const recipe = content(stored);
+          return {
+            page: scaledReading(recipe.reading, factor, system, line),
+            cook: recipe.steps.split('\n').map((instruction, at) => scaledCookStep(recipe, { id: `written-${at}`, instruction }, factor, system)),
+            list: itemsFromRecipe({ id: 'r', title: 'Soup', content: { kind: 'written', ...recipe } }, factor, system),
+          };
+        };
+        assert.deepEqual(shown(null), shown(unit), `${line} ${system} x${factor}`);
+      }
+    }
+  }
 });

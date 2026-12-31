@@ -600,3 +600,13 @@ test('a range said again after a slash leaves no slash, and is said once where a
   }
   assert.equal(noteRange(note, 1, 'kg', 1, 'written', false, true)?.amount, '1-1¼ kg');
 });
+
+test('a slashed pair that is not about the ingredient’s amount stays in the note', () => {
+  const note = '100g/3.5oz (for dusting)';
+  for (const system of ['written', 'metric', 'imperial'] as const) {
+    assert.deepEqual(restated(note, 500, 'g', system), { quantity: 500, unit: 'g', notes: note }, system);
+  }
+  // Near enough is the same amount, and a pair of another kind has nothing to be held against.
+  assert.deepEqual(restated('450g/1lb', 500, 'g', 'imperial'), { quantity: 1, unit: 'lb', notes: null });
+  assert.deepEqual(restated('13¼ oz/375 g', 2, 'cup', 'metric'), { quantity: 375, unit: 'g', notes: null });
+});
