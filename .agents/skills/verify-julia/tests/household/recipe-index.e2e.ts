@@ -5,7 +5,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { chromium } from 'playwright';
 
-import { KATINA, RULES, TODD, firestoreDocuments, publishRules, recordRecipeEvents, resetHousehold, rows, signIn } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, resetHousehold, rows, signIn } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const SEEDS = [['cake', 'Plain Cake'], ['soup', 'Leek Soup'], ['tea', 'Mint Tea']];
@@ -111,4 +111,17 @@ test('where the index is refused, the list is read as before and the refusal is 
   } finally {
     await publishRules(RULES);
   }
+});
+
+test('with the library out of reach, a reload shows what the device holds, as before', { tags: ['household'] }, async ({ app, browser }) => {
+  const events = await recordRecipeEvents(browser);
+  await signIn(browser, TODD);
+  await expect.poll(listed(browser)).toEqual(['Leek Soup', 'Mint Tea', 'Plain Cake']);
+  await browser.route(new RegExp(`^${firestoreOrigin()}/`), route => route.abort());
+  events.length = 0;
+  const from = Date.now();
+  await app.open('/recipes');
+  await expect.poll(listed(browser)).toEqual(['Leek Soup', 'Mint Tea', 'Plain Cake']);
+  console.log(`listed with the library out of reach after ${Date.now() - from} ms`);
+  expect(loads(events)).toEqual([]);
 });
