@@ -128,6 +128,19 @@ test('an entry with no recipe behind it, though the count agrees, reads everythi
   assert.deepEqual(phone.told, [['ok', 'full/mismatch', 4]]);
 });
 
+// Accepted, and pinned here: a page from before the release leaves the index alone, so deleting one
+// recipe and adding another keeps the count, and neither entry has moved.
+test('a delete and an add that both left the index alone show only at the next whole read', async () => {
+  const phone = device(4);
+  await phone.open(0);
+  phone.server.delete('r1');
+  phone.server.set('r8', recipe('r8'));
+  assert.deepEqual(await phone.open(1), ['r3', 'r2', 'r1', 'r0']);
+  assert.deepEqual([phone.reads.whole, phone.reads.some], [0, []]);
+  assert.deepEqual((await phone.open(DAY)).toSorted(), ['r0', 'r2', 'r3', 'r8']);
+  assert.ok('r8' in phone.index && !('r1' in phone.index));
+});
+
 test('everything is read once a day in a device\'s first week, then once a week', async () => {
   const phone = device(3);
   await phone.open(0);
