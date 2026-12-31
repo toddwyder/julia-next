@@ -128,16 +128,21 @@ test('a job on the list is let in, and one that reads the database keeps to the 
   const report = async (code: string) => { refusals.push(code); };
   const inside = { report, say: () => {}, emulated: false };
   await assert.rejects(enterHousehold('timing' as never, inside), /Refused: timing is not on the list of jobs/);
-  await assert.rejects(enterHousehold('smoke', { ...inside, read: async () => 20_000 }), /does not start once 20,000 are used/);
+  await assert.rejects(enterHousehold('live-check', { ...inside, read: async () => 20_000 }), /does not start once 20,000 are used/);
   assert.deepEqual(refusals, ['not-allowed', 'over-limit']);
   (await enterHousehold('keep-sync', { ...inside, read: never }))();
-  (await enterHousehold('smoke', { ...inside, emulated: true, read: never }))();
+  (await enterHousehold('live-check', { ...inside, emulated: true, read: never }))();
 });
 
 test('the household’s own jobs are never held back by the agents’ limit', async () => {
   for (const job of ['live-site', 'backup', 'keep-sync', 'restore'] as const) {
     (await enterHousehold(job, { report: quiet, say: () => {}, emulated: false, read: never }))();
   }
+});
+
+// `pnpm smoke --test-site` enters as this job too, to ask the household's project one refusal.
+test('smoke, the test site’s run too, starts when the household’s reads are over the limit', async () => {
+  (await enterHousehold('smoke', { report: quiet, say: () => {}, emulated: false, read: async () => 45_000 }))();
 });
 
 test('a repeating script aimed at the household is reported', async () => {

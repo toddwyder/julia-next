@@ -33,7 +33,7 @@ export const HOUSEHOLD = HOUSEHOLD_WEB_CONFIG.projectId;
 export const HOUSEHOLD_JOBS = {
   'live-site': { watched: false },
   'live-check': { watched: true },
-  smoke: { watched: true },
+  smoke: { watched: false },
   backup: { watched: false },
   restore: { watched: false },
   'keep-sync': { watched: false },

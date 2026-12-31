@@ -3,19 +3,18 @@
 // Julia stopped answering until midnight Pacific. The list of jobs that may reach the project is in
 // lib/site.ts; scripts/check-doorway.ts fails on code that connects around this.
 //
-//   A job names itself with `enterHousehold` before it connects. One marked `watched` there does
-//   not start over 60% of the day's reads, stops at 80%, and is refused where they cannot be read.
+//   A job names itself with `enterHousehold` before it connects. One marked `watched` there is kept
+//   to `watchReads`: it does not start once 20,000 of the day's reads are used and stops at 30,000,
+//   which leaves the rest to the household.
 //
 //   A script that repeats work (loops, rounds, reloads, timing probes) calls `repeatTarget` before
 //   it does anything. It runs only on the emulator or on the test site's own project (JUL-511), and
 //   on the test site it counts its reads with `testSiteBudget` and stops at 20,000 a day.
 //   scripts/doorway.test.ts fails on a repeat script that does not.
 //
-//   A live check does touch the household project. `watchReads` refuses to start it once 20,000
-//   of the day's reads are used and stops it at 30,000, which leaves the rest to the household.
-//
 // Where the reads cannot be read, both refuse. A run stopped or refused, for its reads or because
-// its job is not on the list (lib/site.ts), is shown by `pnpm observe` as stage=read-guard (JULIA_READ_GUARD_TEST=1 marks the event as a test).
+// its job is not on the list (lib/site.ts), is shown by `pnpm observe` as stage=read-guard
+// (JULIA_READ_GUARD_TEST=1 marks the event as a test).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 

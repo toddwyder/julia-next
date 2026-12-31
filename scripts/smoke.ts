@@ -144,7 +144,6 @@ async function look(session: Session) {
   }
 }
 
-let endWatch = () => {};
 try {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   if (args.some(arg => arg !== '--setup' && arg !== '--test-site')) throw new Refusal('usage: pnpm smoke [--test-site] [--setup]');
@@ -155,7 +154,7 @@ try {
     throw new Refusal(`refused: ${base} with ${EMULATED ? 'the emulators' : `the real project ${PROJECT}`}`);
   }
   // The test household lives in the household's project, and the test site's run asks it one refusal.
-  endWatch = await enterHousehold('smoke');
+  await enterHousehold('smoke');
   const secret = await password(setUp);
   if (setUp) await setup(secret);
   const session = await signIn(secret);
@@ -169,6 +168,4 @@ try {
 } catch (error) {
   console.error(`SMOKE FAILED: ${safeMessage(error)}`);
   process.exitCode = 1;
-} finally {
-  endWatch();
 }
