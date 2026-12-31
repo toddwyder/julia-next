@@ -6,7 +6,7 @@ import { copyNote } from '../../../lib/copy-note';
 import { editedReading, fieldsToKeep, missingNote, readingAnswer, readingText } from '../../../lib/import-review';
 import type { IngredientEdit } from '../../../lib/recipe-edit';
 import type { Reading } from '../../../lib/recipe-reading/shape';
-import { flagsFor } from '../../../lib/recipe-reading/validate';
+import { readingFlags } from '../../../lib/recipe-reading/whole-amounts';
 import { isWebAddress } from '../../../lib/recipe-record';
 import GrowingBox from '../growing-box';
 import type { LibraryRecipe } from '../library-read';
@@ -220,7 +220,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
 
   const stale = Boolean(read && boxes && !sameText(read.text, boxes));
   const copy = copyNote(draft.copy);
-  const flagged = edited ? flagsFor(edited.reading, read!.text).length : 0;
+  const flagged = edited ? readingFlags(edited.reading, read!.text).length : 0;
 
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>

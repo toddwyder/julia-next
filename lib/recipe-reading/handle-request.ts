@@ -5,6 +5,7 @@ import { testTag } from '../test-events.ts';
 import { countRead, readsPerDay } from './daily-cap.ts';
 import { geminiModel, shownDetail } from './gemini.js';
 import { ModelError, readRecipe } from './read-recipe.js';
+import { readingFlags, wholeAmounts } from './whole-amounts.ts';
 import { linesOf, MAX_LINES } from './shape.js';
 import { standInModel } from './stand-in.js';
 
@@ -154,7 +155,9 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
     }
     uncounted = taken === 'uncounted';
     const model: Model = demo ? standIn : geminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, fetchImpl });
-    const { reading, flags } = await ask(text, model, { ...timing, signal: request.signal });
+    const read = await ask(text, model, { ...timing, signal: request.signal });
+    const reading = wholeAmounts(read.reading, text.ingredients);
+    const flags = readingFlags(reading, text);
     return {
       response: Response.json({ reading, flags, standIn: demo }),
       event: { outcome: 'ok', flags: flags.length, ...counted() },

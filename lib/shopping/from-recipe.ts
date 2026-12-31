@@ -1,6 +1,6 @@
 // What a recipe would put on the shopping list at the size chosen, and which of it is a pantry
 // staple. Pure: nothing here writes anything.
-import { CONTAINER } from '../scale.ts';
+import { CONTAINER, isEgg, wholeEggs } from '../scale.ts';
 import { scaledLines, scaledLinked, scaledReading, type Linked } from '../scaled-recipe.ts';
 import { isHeading, type Reading } from '../recipe-reading/shape.js';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from '../units.ts';
@@ -27,6 +27,11 @@ function measured(quantity: number, unit: string, system: System) {
   return { quantity, unit: unit.slice(0, MAX_UNIT) };
 }
 
+/** `quantity` of `name` at `factor` times the recipe; eggs are bought whole, as they are shown. */
+function times(name: string, quantity: number, unit: string, factor: number): number {
+  return factor !== 1 && (unit === '' || unit === 'each') && isEgg(name) ? wholeEggs(quantity * factor) : quantity * factor;
+}
+
 function candidate(recipe: Addable, name: string, amount: string, measure: { quantity: number; unit: string } | null): Candidate {
   const said = name.trim().slice(0, MAX_NAME).trim();
   return {
@@ -45,7 +50,7 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
       const { amount } = ingredient;
       if ('text' in amount) return candidate(recipe, ingredient.name, amount.text, null);
       const { value, unit } = system === 'metric' && amount.metric && unitOf(amount.us.unit) ? amount.metric : amount.us;
-      return candidate(recipe, ingredient.name, rows[index].amount ?? '', measured(value * factor, unit === 'each' ? '' : unit, system));
+      return candidate(recipe, ingredient.name, rows[index].amount ?? '', measured(times(ingredient.name, value, unit, factor), unit === 'each' ? '' : unit, system));
     });
   }
   const { reading } = content;
@@ -61,7 +66,7 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
     const row = rows[index];
     // Which can or packet it is matters in the shop, so its size stays with the name.
     const name = CONTAINER.test(unit ?? '') && row.notes ? `${row.name} (${row.notes})` : row.name;
-    const measure = quantity === null ? { quantity: 0, unit: '' } : measured(quantity * factor, unit ?? '', system);
+    const measure = quantity === null ? { quantity: 0, unit: '' } : measured(times(ingredient.name, quantity, unit ?? '', factor), unit ?? '', system);
     return [candidate(recipe, name, row.amount ?? '', measure)];
   });
 }

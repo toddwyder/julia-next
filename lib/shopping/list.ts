@@ -81,7 +81,8 @@ function lineOf(key: string, items: ShoppingItem[]): Line {
   const { aisle, done } = first;
   // What was put on the list before may still say an eighth of a cup, in its amount or its name.
   if (items.length === 1) return { key, name: noEighthCups(first.name), aisle, done, amount: noEighthCups(first.amount ?? ''), items };
-  const counted = first.unit === '' && items.reduce((sum, item) => sum + item.quantity!, 0) > 1;
+  // What was added as "pieces" counts the pieces, so the thing itself keeps its name.
+  const counted = first.unit === '' && items.reduce((sum, item) => sum + item.quantity!, 0) > 1 && !items.some(item => /\bpieces?$/.test(item.amount ?? ''));
   return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount: total(items), items };
 }
 
