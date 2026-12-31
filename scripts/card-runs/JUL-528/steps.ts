@@ -19,7 +19,7 @@ export default (async ({ page, base, keep, see, say }) => {
     const opened = listed && await shown(page.getByTestId('recipe-title')) && new URL(page.url()).pathname === kept;
     await see('The kept recipe opens from the list, with its ingredients', opened && await shown(page.getByTestId('recipe-ingredients').filter({ hasText: /tortilla/i })));
 
-    await page.getByRole('button', { name: 'Start cooking' }).click();
+    await page.getByRole('button', { name: 'Start cooking', exact: true }).click();
     await see('Cook mode opens on the first step', await shown(page.getByRole('group', { name: 'Cook mode' })));
   } finally {
     // The test household is shared, so what this run kept goes again.
