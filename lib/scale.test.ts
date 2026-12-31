@@ -34,7 +34,8 @@ test('eighths are for teaspoons only, and teaspoons have no thirds', () => {
     [1, 'teaspoon', 1 / 3, '¼ teaspoon'],
     // Halfway between ½ and ¾ goes up.
     [1, 'teaspoon', 0.625, '¾ teaspoon'],
-    [0.125, 'teaspoon', 0.5, '⅛ teaspoon'],
+    // Less than the smallest spoon.
+    [0.125, 'teaspoon', 0.5, 'a pinch of'],
     [1, 'tsp', 1.5, '1½ tsp'],
   ]);
 });
@@ -73,11 +74,11 @@ test('an amount no one measure holds is said in two, never as a heap of small sp
   }
 });
 
-test('other units and counted things are whole or halves only', () => {
+test('other units and counted things are whole or halves, and quarters of a count below the recipe', () => {
   table([
     [2, '', 1.5, '3'],
     [1, '', 1.5, '1½'],
-    [1, '', 1 / 3, '½'],
+    [1, '', 1 / 3, '¼'],
     [1, 'clove', 1.25, '1½ cloves'],
     [1, 'can', 1.2, '1 can'],
     [125, 'g', 1.5, '187½ g'],

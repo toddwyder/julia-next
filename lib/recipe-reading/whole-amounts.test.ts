@@ -49,9 +49,10 @@ for (const [how, amount] of Object.entries(SPLITS)) {
       ['written', 1, '2 cups + 2 tablespoons', '2 cups + 2 tablespoons'],
       ['imperial', 1, '2 cups + 2 tablespoons', '2 cups + 2 tablespoons'],
       ['imperial', 0.5, '1 cup + 1 tablespoon', '1 cup + 1 tablespoon'],
-      ['metric', 1, '266 g', '503 ml'],
-      ['metric', 0.5, '133 g', '251 ml'],
-      ['metric', 2, '532 g', '1,006 ml'],
+      // The line's 266g, which no split above read, is put back (JUL-525), so the list says it too.
+      ['metric', 1, '266 g', '266 g'],
+      ['metric', 0.5, '133 g', '133 g'],
+      ['metric', 2, '532 g', '532 g'],
     ] as const) {
       assert.equal(scaledReading(reading, factor, system, LINE).ingredients[0].amount, said);
       const cook = scaledCookStep(content, { id: 'written-0', instruction: STEP }, factor, system);
@@ -77,6 +78,7 @@ test('only an amount that is one amount is made whole', () => {
 test('a note about a use of its own, or about something else, is kept', async () => {
   for (const notes of ['2 tablespoons for dusting', 'plus more for shaping', '+ coarse sugar', 'about 8 oz']) {
     const { reading } = await read(LINE, { quantity: 2, unit: 'cup', notes });
-    assert.equal(reading.ingredients[0].notes, notes);
+    // Beside the note, the weight the reading left out (JUL-525).
+    assert.equal(reading.ingredients[0].notes, `266g, ${notes}`);
   }
 });
