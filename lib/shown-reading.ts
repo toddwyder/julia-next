@@ -2,6 +2,7 @@
 // that ounces are fluid ones, and the second half of "2 lb 2 oz". For display only, so that a
 // recipe already saved reads right too; nothing here is stored.
 
+import { lostUnit } from './recipe-reading/kept-units.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import { isHeading, type Reading } from './recipe-reading/shape.js';
 import { COUNTING, mixedOpening, NOTE_BREAK, numberOf, withoutParts } from './scale.ts';
@@ -101,13 +102,30 @@ export function tidyNotes(notes: string, unit: string | null, quantity: number, 
 }
 
 /**
- * `reading` with its amounts as they were meant: fluid ounces, and both halves of "2 lb 2 oz".
+ * A recipe already saved without its unit: put back where the line opens with it and the note
+ * says the same amount, "hot, 1.2 litres/2 pints".
+ */
+function unitBack(row: Ingredient, line: string, alone: boolean): Ingredient {
+  const unit = alone ? lostUnit(row, line) : null;
+  if (!unit) return row;
+  const noted = partsOf(row.notes).some(part => lostUnit(row, part) === unit);
+  return noted ? { ...row, unit } : row;
+}
+
+/**
+ * `reading` with its amounts as they were meant: fluid ounces, both halves of "2 lb 2 oz",
+ * and a unit it lost.
  * `text` is the ingredient lines it is of, where they are at hand.
  */
 export function shownReading(reading: Reading, text?: string): Reading {
   const lines = text?.split('\n');
   return {
     ...reading,
-    ingredients: reading.ingredients.map(row => isHeading(row) ? row : fluid(mixed(row, lines?.[row.line] ?? ''), lines?.[row.line] ?? '')),
+    ingredients: reading.ingredients.map(row => {
+      if (isHeading(row)) return row;
+      const line = lines?.[row.line] ?? '';
+      const alone = reading.ingredients.filter(one => one.line === row.line).length === 1;
+      return fluid(mixed(unitBack(row, line, alone), line), line);
+    }),
   };
 }
