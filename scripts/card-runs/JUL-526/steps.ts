@@ -3,8 +3,9 @@
 // counted leaf that made a plural of the herb. No AI reading is made for those two, and nothing on
 // the live site is changed. A preview has an empty library, so they are put in it as saved.
 //
-// A third recipe, a food counted in a note ("from about 2 limes"), is read by the real AI: on a
-// preview, and on the live site only with JULIA_SHORTCAKE=1, and then it is deleted again.
+// Cook mode's folded list is read on the turkey. Two recipes are read by the real AI, a line of bags
+// ("3 (12-oz) bags fresh cranberries") and a food counted in a note ("from about 2 limes"): on a
+// preview, and on the live site only with JULIA_SHORTCAKE=1, and then they are deleted again.
 import type { Page } from 'playwright';
 
 import type { Steps } from '../../card-run.ts';
@@ -17,6 +18,7 @@ import { PRACTICE_KEY } from '../../../lib/practice-library.js';
 const OMELETTE = '2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4';
 const TURKEY = '324e0184-2cc9-4f29-938f-1c7ede57045f';
 const SHORTCAKE = 'https://www.theperfectloaf.com/strawberry-shortcake-with-sourdough-discard-drop-biscuits/';
+const CRANBERRIES = 'https://www.epicurious.com/recipes/food/views/cranberry-apple-and-walnut-conserve-236412';
 const SIZES = ['Half', 'Original', 'Double'] as const;
 type Size = typeof SIZES[number];
 
@@ -75,6 +77,12 @@ export default (async ({ page, base, see, say, keep }) => {
     await claim(`${size}: the turkey says "${sage[size]} sage leaves"`, new RegExp(`^${sage[size]} sage leaves$`).test(await row(/sage/i)));
   }
 
+  await open(`${base}/recipes/${TURKEY}`, 'Double');
+  await page.getByRole('button', { name: 'Start cooking' }).click();
+  await page.getByText('Ingredients, scaled').click();
+  await claim('Double: cook mode\'s "Ingredients, scaled" says "12 sage leaves", amount first', /^12 sage leaves$/.test(await row(/sage/i)));
+  await page.getByRole('button', { name: 'Exit cooking' }).click();
+
   // The checklist is only read, so nothing goes on anybody's list.
   await open(`${base}/recipes/${TURKEY}`, 'Double');
   await page.getByRole('button', { name: 'Add to shopping list' }).click();
@@ -86,12 +94,30 @@ export default (async ({ page, base, see, say, keep }) => {
   say(`  Double, checklist: ${listed}`);
   await claim('Double: the checklist says 12 leaves of sage, not "sages"', /12 leaves/.test(listed) && !/sages/i.test(listed));
 
-  // The reading is one of a few, so it is not spent on a run that has already failed.
+  // A reading is one of a few, so none is spent on a run that has already failed.
   if (failed || base === LIVE && !process.env.JULIA_SHORTCAKE) return;
-  let recipe = '';
-  try {
-    await keep(SHORTCAKE);
-    recipe = page.url();
+  const fresh = async (link: string, look: (recipe: string) => Promise<void>) => {
+    let recipe = '';
+    try {
+      await keep(link);
+      recipe = page.url();
+      await look(recipe);
+    } finally {
+      if (base === LIVE && /\/recipes\/(?!import)[^/]+$/.test(recipe)) {
+        await page.goto(recipe);
+        await page.getByTestId('recipe-title').waitFor();
+        await page.getByRole('button', { name: 'Delete', exact: true }).click();
+        await page.getByRole('button', { name: 'Delete recipe' }).click();
+        await page.waitForURL(address => address.pathname === '/recipes', { timeout: 30_000 });
+      }
+    }
+  };
+  await fresh(CRANBERRIES, async recipe => {
+    await open(recipe, 'Double');
+    const bags = await row(/cranberries/i);
+    await claim('Double: the cranberries say "6 bags", each still 12 ounces', /^6 bags .*cranberries.*\b12-ounce/.test(bags) && !/24-ounce/.test(bags));
+  });
+  await fresh(SHORTCAKE, async recipe => {
     for (const size of ['Half', 'Double'] as const) {
       await open(recipe, size);
       const salt = await row(/kosher salt/i);
@@ -102,13 +128,5 @@ export default (async ({ page, base, see, say, keep }) => {
         await claim(`${size}: the lime ${what} says "${size === 'Half' ? 'about ½ lime' : 'about 2 limes'}"`, limes.test(await row(new RegExp(`lime ${what}`, 'i'))));
       }
     }
-  } finally {
-    if (base === LIVE && /\/recipes\/(?!import)[^/]+$/.test(recipe)) {
-      await page.goto(recipe);
-      await page.getByTestId('recipe-title').waitFor();
-      await page.getByRole('button', { name: 'Delete', exact: true }).click();
-      await page.getByRole('button', { name: 'Delete recipe' }).click();
-      await page.waitForURL(address => address.pathname === '/recipes', { timeout: 30_000 });
-    }
-  }
+  });
 }) satisfies Steps;
