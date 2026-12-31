@@ -1,84 +1,84 @@
 {
   "card": "JUL-526",
   "run": "branch",
-  "site": "https://julia-next-csajbp7l7-toddwyder-2186s-projects.vercel.app",
-  "commit": "e950d9e3e8a1da5c5a322b380dba04ff89aae691",
-  "at": "2026-12-31T14:12:01.805Z",
+  "site": "https://julia-next-dsaxlddtd-toddwyder-2186s-projects.vercel.app",
+  "commit": "9dfd2e977f33e06edaa36b599d98128522aa6d00",
+  "at": "2026-12-31T14:44:08.799Z",
   "steps": "83228b9c3576a4489972124979a4380991b73c3c8c9dc53e2b54775973d2b8f6",
   "outcome": "passed",
   "seen": [
     {
       "line": "Half: the omelette says \"1-1½ tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/01.png"
     },
     {
       "line": "Half: the turkey says \"3 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/02.png"
     },
     {
       "line": "Original: the omelette says \"2-3 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/03.png"
     },
     {
       "line": "Original: the turkey says \"6 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/04.png"
     },
     {
       "line": "Double: the omelette says \"4-6 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/05.png"
     },
     {
       "line": "Double: the turkey says \"12 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/06.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/06.png"
     },
     {
       "line": "Double: the checklist says 12 leaves of sage, not \"sages\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/07.png"
     },
     {
       "line": "Half: the salt line, as it reads",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/08.png"
     },
     {
       "line": "Half: the lime juice says \"about ½ lime\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/09.png"
     },
     {
       "line": "Half: the lime zest says \"about ½ lime\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/10.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/10.png"
     },
     {
       "line": "Double: the salt says \"1 teaspoon Diamond Crystal or ½ teaspoon Morton\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/11.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/11.png"
     },
     {
       "line": "Double: the lime juice says \"about 2 limes\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/12.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/12.png"
     },
     {
       "line": "Double: the lime zest says \"about 2 limes\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-11-36-201Z/13.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/branch-2026-12-31T14-43-44-279Z/13.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-csajbp7l7-toddwyder-2186s-projects.vercel.app/recipes",
-    "https://julia-next-csajbp7l7-toddwyder-2186s-projects.vercel.app/recipes/2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4",
-    "https://julia-next-csajbp7l7-toddwyder-2186s-projects.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f",
-    "https://julia-next-csajbp7l7-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-csajbp7l7-toddwyder-2186s-projects.vercel.app/recipes/63e68dea-c822-4258-8c62-9c38bf142749"
+    "https://julia-next-dsaxlddtd-toddwyder-2186s-projects.vercel.app/recipes",
+    "https://julia-next-dsaxlddtd-toddwyder-2186s-projects.vercel.app/recipes/2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4",
+    "https://julia-next-dsaxlddtd-toddwyder-2186s-projects.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f",
+    "https://julia-next-dsaxlddtd-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-dsaxlddtd-toddwyder-2186s-projects.vercel.app/recipes/3e506544-bf02-41f9-80a1-fd51a95476c5"
   ]
 }
