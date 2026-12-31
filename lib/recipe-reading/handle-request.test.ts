@@ -28,7 +28,7 @@ test('the stand-in\'s recipe is answered with a reading and counts only in the l
   assert.deepEqual(answered.flags, []);
   assert.equal(answered.reading.version, 1);
   assert.ok(event);
-  assert.deepEqual(Object.keys(event).sort(), ['flags', 'ingredients', 'ms', 'outcome', 'steps']);
+  assert.deepEqual(Object.keys(event).sort(), ['flags', 'ingredients', 'ms', 'outcome', 'steps', 'weightsPutBack']);
   assert.deepEqual([event.outcome, event.ingredients, event.steps], ['ok', 5, 5]);
 });
 
@@ -317,4 +317,11 @@ test('logging that cannot run or throws does not take the answer with it', async
   t.after(() => { process.env = before; });
   const response = await POST(post(body));
   assert.equal(response.status, 200);
+});
+
+test('a weight the AI left out is answered in the note, and counted in the log', async () => {
+  const dropped = { ingredients: [{ id: 'i1', line: 0, quantity: 1, unit: 'cup', name: 'caster sugar', notes: null, icon: null }], steps: [{ line: 0, uses: [] }] };
+  const { response, event } = await run(JSON.stringify({ ingredients: '1 cup (200g) caster sugar', steps: 'Stir.' }), { standIn: async () => dropped });
+  assert.equal((await response.json()).reading.ingredients[0].notes, '200g');
+  assert.equal(event?.weightsPutBack, 1);
 });
