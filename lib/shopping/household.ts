@@ -4,10 +4,12 @@
 import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
 import { isStandard, readOrder } from './aisle-order.ts';
+import { freshList } from './fresh-list.ts';
 import { isKeepStatus, type KeepStatus } from './keep.ts';
 import { isShoppingItem, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingFailure, type ShoppingSource } from './source.ts';
+import { arrivals, onReturned, timeWrite, type Half } from './slow.ts';
 import { forgetChanges, latestChanges, leftovers, refusedChanges, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
 
 const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear' };
@@ -43,15 +45,18 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
   }
 }
 
-export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles', orderFrom = 'aisleOrder'): ShoppingSource {
+export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles', orderFrom = 'aisleOrder', slow: (half: Half, seconds: number) => void = () => {}): ShoppingSource {
   /** Only the real household has a Keep list (scripts/keep-sync.ts). */
   const keep = from === 'shopping' ? doc(db, 'keepSync', 'status') : null;
   const at = (id: string) => doc(db, from, id);
   /** The household's one aisle order. No document means the standard order. */
   const walked = doc(db, orderFrom, 'household');
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
-  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem) =>
-    tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item);
+  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem) => {
+    const written = tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item);
+    timeWrite(written, seconds => slow('sending', seconds));
+    return written;
+  };
   const changing = latestChanges();
   /** Reports a refused staple, aisle or aisle order change. A database that has stopped working throws at once. */
   const reported = async (action: ShoppingFailure, write: () => Promise<void>) => {
@@ -65,15 +70,27 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
   return {
     shared: true,
     report,
-    subscribe: listener => onSnapshot(
-      collection(db, from),
-      { includeMetadataChanges: true },
-      snapshot => listener.items(snapshot.docs.map(stored => stored.data()).filter(isShoppingItem), snapshot.metadata.fromCache),
-      thrown => {
-        report('shopping-sync', thrown);
-        listener.error();
-      },
-    ),
+    subscribe: listener => {
+      const watch = arrivals();
+      const stopWaiting = onReturned(watch.restart);
+      const stop = onSnapshot(
+        freshList(db, from),
+        { includeMetadataChanges: true },
+        snapshot => {
+          const items = snapshot.docs.map(stored => stored.data()).filter(isShoppingItem);
+          for (const seconds of watch.hear(items)) if (document.visibilityState === 'visible') slow('hearing', seconds);
+          listener.items(items, snapshot.metadata.fromCache);
+        },
+        thrown => {
+          report('shopping-sync', thrown);
+          listener.error();
+        },
+      );
+      return () => {
+        stopWaiting();
+        stop();
+      };
+    },
     add: item => told('add', item.id, () => setDoc(at(item.id), item), item),
     setDone: (item, done) => {
       const superseded = changing(item.id);

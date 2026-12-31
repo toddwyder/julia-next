@@ -7,6 +7,7 @@ import { MAX_TITLE_LENGTH } from './recipe-record.js';
 import type { Reading, ReadIngredient, ReadStep } from './recipe-reading/shape.js';
 import { isHeading } from './recipe-reading/shape.js';
 import { INGREDIENT_ICONS } from './ingredient-icons-list.js';
+import { enteredYield, servingsBox } from './servings.ts';
 import { linkSteps } from './step-links.ts';
 
 export type IngredientEdit = { quantity?: string; unit?: string; name?: string; icon?: string | null };
@@ -18,6 +19,10 @@ export type StepRow = { key: string; words: string; original: string; blank: boo
 
 export type Draft = {
   title: string;
+  /** The words the recipe keeps for what it makes, such as "about 24 bars"; null where it has none. */
+  yield: string | null;
+  /** The Servings box: the number in those words, or what the person typed instead. */
+  servings: string;
   hasReading: boolean;
   /** The share of each ingredient all the steps took together when opened. */
   totals: Record<string, number>;
@@ -27,13 +32,15 @@ export type Draft = {
   edits: Record<string, IngredientEdit>;
 };
 
-type Content = { ingredients: string; steps: string; reading?: Reading };
+type Content = { ingredients: string; steps: string; yield?: string | null; reading?: Reading };
 
-export function draftOf(title: string, { ingredients, steps, reading }: Content): Draft {
+export function draftOf(title: string, { ingredients, steps, yield: made = null, reading }: Content): Draft {
   const read = new Map(reading?.ingredients.map(item => [item.line, item]));
   const uses = new Map(reading?.steps.map(item => [item.line, item.uses]));
   return {
     title,
+    yield: made,
+    servings: servingsBox(made),
     hasReading: Boolean(reading),
     edits: {},
     totals: (reading?.steps.flatMap(step => step.uses) ?? []).reduce<Record<string, number>>(
@@ -74,7 +81,7 @@ function written(ingredient: ReadIngredient): string {
   return `${[amount || ingredient.unit, name].filter(Boolean).join(' ')}${aside}`;
 }
 
-export type Fields = { title: string; ingredients: string; steps: string; reading?: Reading };
+export type Fields = { title: string; ingredients: string; steps: string; yield?: string; reading?: Reading };
 export type Checked = { fields: Fields } | { problem: string };
 
 /** The fields Save stores, or a plain sentence about what to put right. */
@@ -82,6 +89,10 @@ export function fieldsToSave(draft: Draft): Checked {
   const { title, hasReading, edits } = draft;
   if (!title.trim()) return { problem: 'A recipe needs a title.' };
   if (title.length > MAX_TITLE_LENGTH) return { problem: 'That title is too long. Shorten it before you save.' };
+
+  // A box left as it was keeps the words as they are, "about" included.
+  const made = draft.servings === servingsBox(draft.yield) ? draft.yield : enteredYield(draft.yield, draft.servings);
+  if (made === undefined) return { problem: 'Servings must be a number from 0.5 to 1000, or empty.' };
 
   const lines: { words: string; read: ReadIngredient | null }[] = [];
   const before: ReadIngredient[] = [];
@@ -114,7 +125,7 @@ export function fieldsToSave(draft: Draft): Checked {
   const ingredientText = lines.map(line => line.words).join('\n');
   const stepText = steps.map(step => step.words).join('\n');
   if (!ingredientText.trim() && !stepText.trim()) return { problem: 'Add the ingredients or the preparation before you save.' };
-  const fields = { title, ingredients: ingredientText, steps: stepText };
+  const fields = { title, ingredients: ingredientText, steps: stepText, ...(made === null ? {} : { yield: made }) };
   if (!hasReading) return { fields };
 
   const ingredients = lines.flatMap(({ read }, line) => (read ? [{ ...read, line }] : []));

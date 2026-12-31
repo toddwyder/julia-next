@@ -43,7 +43,7 @@ const WRITTEN: Record<Measure, { words: [string, string]; short: [string, string
 const SHORT = /^(?:tsps?|tbsps?|tbs|tbls|tbl|c|pts?|qt|oz|lbs?)$/i;
 
 // Words that count pieces of a thing, and so agree with the number.
-const PIECES = new Map(Object.entries({ clove: 'cloves', can: 'cans', tin: 'tins', pinch: 'pinches', dash: 'dashes', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', head: 'heads', bunch: 'bunches', packet: 'packets', package: 'packages', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
+const PIECES = new Map(Object.entries({ clove: 'cloves', piece: 'pieces', can: 'cans', tin: 'tins', pinch: 'pinches', dash: 'dashes', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', head: 'heads', bunch: 'bunches', packet: 'packets', package: 'packages', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
 const PIECE = new Map([...PIECES].flatMap(([one, many]) => [[one, one], [many, one]]));
 
 const EPSILON = 1e-9;
@@ -174,16 +174,24 @@ function inSystem(value: number, unit: string, system: System): Amount | null {
 /** Whether `quantity` of `unit` is said differently in `system`. */
 export const converts = (quantity: number, unit: string | null, system: System) => inSystem(quantity, unit ?? '', system) !== null;
 
+/** Eggs, yolks and whites, as the name or the counted words say them: "egg", "large egg yolks". */
+export const isEgg = (name: string) => !/\bdozen\b/i.test(name)
+  && /(?:^|\s)(?:eggs?(?:\s+(?:yolks?|whites?))?|yolks?)$/i.test(name.replace(/\([^)]*\)/g, '').split(/[,;]/)[0].trim());
+
+/** A scaled number of eggs is whole: the nearest, a half rounding up, never less than one. */
+export const wholeEggs = (value: number) => Math.max(1, Math.floor(value + 0.5 + EPSILON));
+
 /** `quantity` of `unit` (null or '' for a counted thing), times `factor`, as a kitchen can measure it. */
-export function scaleAmount(quantity: number, unit: string | null, factor: number, system: System = 'written'): Amount {
+export function scaleAmount(quantity: number, unit: string | null, factor: number, system: System = 'written', egg = false): Amount {
   const given = unit === 'each' ? '' : unit ?? '';
   const value = quantity * factor;
   const other = inSystem(value, given, system);
   if (other) return other;
   const measure = measureOf(given);
   if (measure) return converted(value, measure, SHORT.test(given.replace(/\.$/, '')));
-  const rounded = nearest(value, HALVES);
   const one = PIECE.get(given.toLowerCase());
+  // At the recipe's own size, an egg amount is the recipe's.
+  const rounded = egg && !one && factor !== 1 ? wholeEggs(value) : nearest(value, HALVES);
   const label = one ? (rounded > 1 ? PIECES.get(one)! : one) : given;
   return { value: rounded, unit: label, text: `${numberText(rounded)}${label ? ` ${label}` : ''}` };
 }
@@ -195,7 +203,7 @@ const QUANTITY = String.raw`(${NUMBER})(?:(\s*(?:-|–|to|or)\s*)(${NUMBER}))?`;
 const UNIT_WORDS = String.raw`fl\.?\s?oz\.?|fluid\s?(?:ounces?|oz)|gallons?|millilit(?:er|re)s?|mls|kgs?|${[...MEASURES.keys()].sort((a, b) => b.length - a.length).join('|')}|ml|kilograms?|grams?|g|litres?|liters?|l|cloves?|cans?|sticks?`;
 const UNIT = String.raw`(${UNIT_WORDS})(?![\p{L}])\.?`;
 // More of the same amount: "1 lb 4 oz", "1 cup plus 2 tbsp".
-const MORE = String.raw`(?:(?:\s*\+\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?)`;
+const MORE = String.raw`(?:(?:\s*[+&]\s*|\s+(?:plus|and)\s+|\s+)${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?)`;
 // A number that is the size of something, not an amount of it: "9-inch", "9x13".
 const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d+(?![\d.]|\s*(?:g|kg|ml|l|oz|lb)\b)|×|(?:inch|in\b|cm\b|°))/u;
 const PART = new RegExp(`(${NUMBER})\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
@@ -228,16 +236,17 @@ export function numberOf(words: string): number {
 }
 
 /** One "quantity unit", or a range of them, scaled: each end is said by the same unit rules. */
-function scaled(low: string, join: string | undefined, high: string | undefined, gap: string, unit: string, factor: number, system: System): string | null {
+function scaled(low: string, join: string | undefined, high: string | undefined, gap: string, unit: string, factor: number, system: System, egg = false): string | null {
   const numbers = [low, high ?? low].map(numberOf);
   if (numbers.some(number => tooBig(number * factor))) return null;
   // "250g" stays closed up; a converted measure is written with a space.
   const closed = !gap && !measureOf(unit) && !converts(1000, unit, system);
   const [first, last] = numbers.sort((a, b) => a - b).map(number => {
-    const amount = scaleAmount(number, unit, factor, system);
+    const amount = scaleAmount(number, unit, factor, system, egg);
     return closed ? { ...amount, text: `${numberText(amount.value)}${amount.unit}` } : amount;
   });
-  if (!high) return first.text;
+  // Rounding to whole eggs can bring the two ends of a range together.
+  if (!high || egg && first.text === last.text) return first.text;
   // One unit after both ends where one holds both: "2-4 cups", but "1 lb–1 lb 4 oz".
   const simple = (end: Amount) => closed || end.text === `${numberText(end.value)}${end.unit ? ` ${end.unit}` : ''}`;
   const kind = (end: Amount) => measureOf(end.unit) ?? PIECE.get(end.unit) ?? end.unit;
@@ -251,13 +260,18 @@ const SIZES: Partial<Record<Measure, ['volume' | 'weight', number]>> = {
   ounce: ['weight', 1], pound: ['weight', 16],
 };
 
+/** The parts of a mixed amount such as "1 lb 4 oz", each a smaller measure of the same kind as the one before, or null. */
+function mixedParts(amount: string) {
+  const parts = [...amount.matchAll(PART)].map(([, number, unit]) => ({ number: numberOf(number), unit, measure: measureOf(unit)!, size: SIZES[measureOf(unit)!] }));
+  const one = parts.length > 1 && parts.every(({ size }, i) => size
+    && (i === 0 || size[0] === parts[i - 1].size![0] && size[1] < parts[i - 1].size![1]));
+  return one ? parts : null;
+}
+
 /** A mixed amount such as "1 lb 4 oz" as one total, or null when its parts are not one amount. */
 function together(amount: string, factor: number, system: System): string | null {
-  const parts = [...amount.matchAll(PART)].map(([, number, unit]) => ({ number: numberOf(number), unit, size: SIZES[measureOf(unit)!] }));
-  // Each part a smaller measure of the same kind as the one before.
-  const one = parts.length > 1 && parts.every(({ number, size }, i) => !tooBig(number * factor) && size
-    && (i === 0 || size[0] === parts[i - 1].size![0] && size[1] < parts[i - 1].size![1]));
-  if (!one) return null;
+  const parts = mixedParts(amount);
+  if (!parts || parts.some(({ number }) => tooBig(number * factor))) return null;
   const total = parts.reduce((sum, { number, size }) => sum + number * size![1], 0) * factor;
   const short = SHORT.test(parts[0].unit);
   const [of, to] = parts[0].size![0] === 'volume' ? ['teaspoon', short ? 'tsp' : 'teaspoon'] : ['ounce', short ? 'oz' : 'ounce'];
@@ -272,33 +286,45 @@ const FOOD_ADJECTIVES = 'all[- ]purpose|plain|self[- ]raising|bread|cake|whole[-
 const FOODS = 'flour|sugar|water|milk|buttermilk|stock|broth|rice|oil|butter|cream|yogurt|yoghurt|oats?|juice|cheese|honey|syrup|wine|vinegar|sauce|beans?|lentils?|peas|nuts|walnuts|pecans|almonds|chips|raisins|cranberries|berries|tomatoes|onions?|carrots?|celery|spinach|mushrooms|corn|pasta|quinoa|couscous|breadcrumbs|crumbs|cocoa|mayonnaise|salsa|pumpkin|apples?|bananas?|coconut|mix|shortening|lard|molasses|cider|beer|coffee|tea|chocolate|sprouts|greens|basil|parsley|cilantro|herbs|chicken|vegetables|fruit|zucchini|potatoes|squash|kale|cabbage|cauliflower|broccoli|peppers|olives|granola|cornmeal|semolina|starch|half-and-half';
 const BEFORE_FOOD = new RegExp(`^\\.?\\s+(?:of\\s+)?(?:(?:${FOOD_ADJECTIVES})[\\s-]+){0,3}(?:${FOODS})(?![\\p{L}])`, 'iu');
 
+// "-ies" is the plural of "-y", as in "berries", except in these, whose single word ends "-ie",
+// and "chillies", which is of "chilli".
+const OF_IE = /^(?:(?:pot)?pies|\p{L}*(?:cookie|brownie|smoothie|veggie|blondie|hoagie|pierogie)s)$/iu;
+const CHILLIES = /(chill?i)es$/i;
+
 /** `word` as said of `quantity` of the thing: "egg" and "eggs". */
 export function agreeWord(word: string, quantity: number): string {
   const piece = PIECE.get(word.toLowerCase());
   if (piece) return quantity > 1 ? PIECES.get(piece)! : piece;
-  const singular = [word.replace(/ies$/, 'y'), word.replace(/es$/, ''), word.replace(/s$/, '')]
+  if (CHILLIES.test(word)) return quantity > 1 ? word : word.replace(CHILLIES, '$1');
+  const singular = OF_IE.test(word) ? word.slice(0, -1) : [word.replace(/ies$/, 'y'), word.replace(/es$/, ''), word.replace(/s$/, '')]
     .find(one => one !== word && pluralizeName(one, 2) === word) ?? word;
   return quantity > 1 ? pluralizeName(singular, quantity) : singular;
 }
 
 // The ingredient's own name in the rest of a counted line: what comes before any
 // note, without a package size such as "(14 oz)".
-const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+-\p{L}+\s+)*)([^,(;]*)([\s\S]*)$/u;
+const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-\p{L}+\s+)*)([^,(;]*)([\s\S]*)$/u;
 
 // How it is prepared follows what is counted: "eggs lightly beaten", "eggs at
 // room temperature". The noun is the last word before any of that.
 const PREPARATION = /^(?:\p{L}+ly|(?!(?:seed|bread)$)[\p{L}-]+ed|beaten|frozen|thawed|shaken|well|fine|thin|boneless|skinless|optional|room|temperature)$/iu;
-const AFTER_NOUN = /^(?:of|or|and|for|to|plus|at|in|with|from|into|on)$/i;
+const AFTER_NOUN = /^(?:as|of|or|and|for|to|plus|at|in|with|from|into|on)$/i;
 
-function agreeName(rest: string, quantity: number): string {
+/** A counted line's words after its number, and where the ingredient's own name ends among them. */
+function countedName(rest: string) {
   const [, size, name, note] = NAMED.exec(rest)!;
   const words = name.split(/(\s+)/);
   const filled = words.flatMap((word, index) => word.trim() ? [index] : []);
-  if (!filled.length) return rest;
   const stop = filled.findIndex(index => AFTER_NOUN.test(words[index]));
   const named = filled.slice(0, stop > 0 ? stop : filled.length);
   while (named.length > 1 && PREPARATION.test(words[named.at(-1)!])) named.pop();
-  const at = filled.find(index => PIECE.has(words[index].toLowerCase())) ?? named.at(-1)!;
+  return { size, words, note, filled, noun: named.at(-1) };
+}
+
+function agreeName(rest: string, quantity: number): string {
+  const { size, words, note, filled, noun } = countedName(rest);
+  if (noun === undefined) return rest;
+  const at = filled.find(index => PIECE.has(words[index].toLowerCase())) ?? noun;
   words[at] = agreeWord(words[at], quantity);
   return `${size}${words.join('')}${note}`;
 }
@@ -383,15 +409,43 @@ export function noteEquivalent(notes: string, unit: string | null, factor: numbe
 /** A container's note gives the size of one: converted to `system`, never multiplied. */
 export const sizeNote = (notes: string, system: System) => system === 'written' ? notes : sizesIn(eachAmount(notes, 1, system), system);
 
-// Every part of a note that is nothing but an amount, scaled and in `system`.
+// Between two ways of saying one amount, "170g/12 Tbsp"; the slash of "1/2" is not one.
+const OTHERWISE = /((?<!\d)\s*\/\s*|\s+\/\s+|\s*\|\s*)/;
+
+// Every part of a note that is nothing but amounts, scaled and in `system`.
 function eachAmount(notes: string, factor: number, system: System): string {
   return notes.split(/(;\s*|,\s+)/).map(part => {
-    const found = RESTATED.exec(plain(part));
-    if (!found || maybeCelsius(found[6])) return part;
-    const [, open, low, join, high, gap, of, close] = found;
-    if (factor === 1 && !converts(numberOf(low), of, system)) return part;
-    const same = scaled(low, join, high, gap, of, factor, system);
-    return same === null ? part : `${open}${same}${close}`;
+    const pieces = part.split(OTHERWISE);
+    // At the recipe's own size, a note that says one amount two ways stays as written.
+    if (pieces.length > 1 && factor === 1) return part;
+    const fluid = fluidOunces(saidIn(plain(part)), system);
+    const said = pieces.map((one, index) => {
+      if (index % 2) return one;
+      const found = RESTATED.exec(plain(one));
+      if (!found || maybeCelsius(found[6])) return null;
+      const [, open, low, join, high, gap, of, close] = found;
+      // An "oz" read as fluid ounces is grown, and never called a weight.
+      const into = fluid.some(other => other.unit === of) ? 'written' : system;
+      if (factor === 1 && !converts(numberOf(low), of, into)) return one;
+      const same = scaled(low, join, high, gap, of, factor, into);
+      return same === null ? null : `${open}${same}${close}`;
+    });
+    return said.includes(null) ? part : said.join('');
+  }).join('');
+}
+
+// A note's parts, and "+" or "plus" before one the recipe adds: "large + 1 egg yolk".
+const NOTE_PARTS = /(;\s*|,\s+|\s*\+\s+|\bplus\s+)/i;
+
+/**
+ * A note at another size. An added part is scaled as a line of its own; every other part is grown
+ * by `grow`. No part goes through both, so nothing is multiplied twice.
+ */
+export function grownNote(notes: string, factor: number, system: System, grow: (part: string) => string): string {
+  const parts = notes.split(NOTE_PARTS);
+  return parts.map((part, index) => {
+    if (index % 2) return part;
+    return /\+|plus/i.test(parts[index - 1] ?? '') ? sizesIn(scaleLine(part, factor, system), system) : grow(part);
   }).join('');
 }
 
@@ -482,7 +536,8 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     const said = mixed === null ? matched.slice(0, matched.length - (more?.length ?? 0)) : matched;
     after = line.slice(lead.length + said.length);
     const following = line.slice(lead.length + matched.length - (more?.length ?? 0) - (unit.length + 1));
-    if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
+    // "2 c plus 2 tbsp" is cups: no temperature has spoons added to it.
+    if (maybeCelsius(unit) && (numberOf(high ?? low) >= 100 || HEAT.test(line) || !mixedParts(matched) && !BEFORE_FOOD.test(following.slice(following.indexOf(unit) + 1)))) return line;
     // "1 cup (120 g)" gives the amount twice: one of the two is said.
     let chosen: Said = { low, join, high, gap, unit };
     // What follows "plus" is an amount of its own, with its own brackets.
@@ -539,9 +594,13 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
   } else {
     const rest = line.slice(whole.length);
     if (HEAT_OR_TIME.test(rest) || !FOOD_WORD.test(rest)) return line;
-    const [first, last] = [low, high ?? low].map(words => scaleAmount(numberOf(words), '', factor));
-    amount = high ? `${first.text}${join}${last.text}` : last.text;
-    after = agreeName(rest, last.value);
+    // "1 egg + 1 egg yolk": what is added is counted on its own, below.
+    const [own, ...added] = rest.split(/(?=\s+(?:plus|\+)\s)/i);
+    const { words, noun } = countedName(own);
+    const egg = noun !== undefined && isEgg(words.slice(0, noun + 1).join(''));
+    const [first, last] = [low, high ?? low].map(number => scaleAmount(numberOf(number), '', factor, 'written', egg));
+    amount = high && !(egg && first.text === last.text) ? `${first.text}${join}${last.text}` : last.text;
+    after = `${agreeName(own, last.value)}${added.join('')}`;
   }
   // "plus 2 tbsp for dusting" is an amount of its own.
   const others = sizesIn(after, system).split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleOpening(part, factor, system, weights) : part);
@@ -582,6 +641,15 @@ export function lineWeight(line: string, factor: number): Weight | null {
   return weights[0] ?? null;
 }
 
+// "2.5-inch piece, peeled": a reading has no "piece" unit, so the count's words are in the note.
+const PIECE_NOTE = /^((?:(?:[\d./½¼¾]+[\s-]*(?:inch|cm)|\([^)]*\))\s+)?)pieces?(?![\p{L}-])\s*(?:[,;]\s*|$)/iu;
+
+/** Where a note says the number counts pieces: the size, and the rest of the note. */
+export function notedPieces(notes: string | null | undefined, quantity: number): { words: string; rest: string | null } | null {
+  const found = PIECE_NOTE.exec(notes ?? '');
+  return found && { words: `${found[1]}${agreeWord('piece', quantity)}`, rest: notes!.slice(found[0].length) || null };
+}
+
 // ---- what a number alone cannot say
 
 // Salts, leavening, spices, chilies and herbs. A pepper or a clove counts only
@@ -617,14 +685,14 @@ const NOTE_RANGE = new RegExp(`^\\s*(?:range\\b[\\s:]*(?:of\\s+)?)?(${NUMBER})(?
  * note. That note's range, scaled, and whatever else the note says; null when the
  * note is no such range.
  */
-export function noteRange(notes: string, quantity: number, unit: string | null, factor: number, system: System = 'written'): { amount: string; rest: string | null } | null {
+export function noteRange(notes: string, quantity: number, unit: string | null, factor: number, system: System = 'written', egg = false): { amount: string; rest: string | null } | null {
   const found = NOTE_RANGE.exec(plain(notes));
   if (!found) return null;
   const [whole, low, join, high, gap, written = ''] = found;
   const same = written ? (measureOf(written) ?? PIECE.get(written.toLowerCase())) === (measureOf(unit ?? '') ?? PIECE.get((unit ?? '').toLowerCase())) : true;
   if (!same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
   if (factor === 1 && !converts(numberOf(low), written || unit, system)) return null;
-  const amount = scaled(low, join, high, gap || ' ', written || unit || '', factor, system);
+  const amount = scaled(low, join, high, gap || ' ', written || unit || '', factor, system, egg);
   const rest = plain(notes).slice(whole.length).replace(/^[\s,;]+/, '');
   return amount === null ? null : { amount: amount.trim(), rest: rest || null };
 }
@@ -668,4 +736,47 @@ export function servingsOf(content: { kind: 'linked'; baseServings: number } | {
   const [, count, named] = found.length > 1 ? found : [];
   const made = found.length > 1 ? (count ? numberOf(count) : DOZEN_WORDS[named.toLowerCase()]) * 12 : numberOf(found[0]);
   return made >= 0.5 && made <= 1000 ? made : null;
+}
+
+// ---- a mixed amount that a reading has to say as one
+
+/** The one amount of a line that opens with a mixed one, "2 cups + 2 tablespoons", in its first measure. */
+export type Mixed = { quantity: number; unit: string; parts: { number: number; measure: string }[] };
+
+export function mixedOpening(line: string): Mixed | null {
+  const text = plain(line);
+  const found = LINE.exec(text);
+  if (!found || found[4]) return null;
+  AT_AMOUNT.lastIndex = found[1].length;
+  const measured = AT_AMOUNT.exec(text);
+  const parts = measured && mixedParts(measured[0]);
+  // "… to 3 tablespoons" makes it a range, which is not one amount.
+  if (!parts || /^\s*(?:-|–|to\b)\s*[\d½¼¾⅓⅔⅛⅜⅝⅞]/i.test(text.slice(found[1].length + measured![0].length))) return null;
+  const quantity = parts.reduce((sum, { number, size }) => sum + number * size![1], 0) / parts[0].size![1];
+  return tooBig(quantity) ? null : { quantity, unit: parts[0].measure, parts };
+}
+
+const JOIN = String.raw`(?:\+|&|plus(?!\p{L})|and(?!\p{L}))`;
+const SAID_PART = String.raw`${NUMBER}\s*(?:${UNIT_WORDS})(?![\p{L}])\.?(?:\s+more(?!\p{L}))?`;
+const OPENS = new RegExp(String.raw`^(\(?\s*)((?:${JOIN}\s*)?${SAID_PART}(?:\s*(?:${JOIN}\s*)?${SAID_PART})*(?:\s*${JOIN})?)\s*`, 'iu');
+const ENDS = new RegExp(String.raw`\s*((?:${JOIN}\s*${SAID_PART}\s*)+)(\)?)$`, 'iu');
+
+/** `words` without the parts of `mixed` said again at their start or, after "plus" or the like, at their end. */
+export function withoutParts(words: string, { parts }: Mixed): string | null {
+  const known = (run: string) => [...run.matchAll(PART)].every(([, number, unit]) =>
+    parts.some(part => part.measure === measureOf(unit) && Math.abs(part.number - numberOf(number)) < EPSILON));
+  const cut = words.split(/([;,]\s*)/).map((piece, index) => {
+    if (index % 2) return piece;
+    let left = piece.trim();
+    const opening = OPENS.exec(left);
+    // "2 tablespoons for dusting" is a use of its own, not the amount said again.
+    if (opening && known(opening[2]) && (new RegExp(`^${JOIN}`, 'iu').test(opening[2]) || /^(?:$|[()])/.test(left.slice(opening[0].length)))) {
+      const rest = left.slice(opening[0].length);
+      left = rest.startsWith(')') ? rest.slice(1).trim() : opening[1] + rest;
+    }
+    const ending = ENDS.exec(left);
+    if (ending && known(ending[1])) left = left.slice(0, ending.index) + ending[2];
+    return left.replace(/^\(([^()]*)\)$/, '$1').trim();
+  });
+  return cut.join('').replace(/^[\s,;]+|[\s,;]+$/g, '').replace(/([,;]\s*){2,}/g, '$1') || null;
 }
