@@ -13,6 +13,7 @@
 
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
+import { grows, mentions, type Context, type Mention } from './second-amounts.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
@@ -434,19 +435,105 @@ function eachAmount(notes: string, factor: number, system: System): string {
   }).join('');
 }
 
+// ---- amounts further along a line
+
+const SPOKEN = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+// Where a weight after a count of these is usually the weight of each.
+const PORTIONS = /\b(?:fillets?|breasts?|thighs?|chops?|portions?)\b/i;
+const PACKAGE_WORD = /^(\s*(?:x\s*)?(?:\d[^\s,;()]*\s?(?:g|kg|ml|l|oz|ounces?|-\p{L}+)\.?\s+|(?:large|small|medium|big)\s+)?)(can|tin|jar|package|packet|bottle|carton|one)(s?)(?![\p{L}])/iu;
+
+// "1 carrots yield" and "1 ordinary oranges": one of them is said as one.
+const PLURAL_NEXT = /^(\s+(?:(?:large|small|smaller|medium|big|ordinary|regular)\s+)?)(\p{L}+s)(?![\p{L}])(\s+yield(?![\p{L}]))?/u;
+
+/** What the line as a whole says about the numbers further along it. */
+function lineContext(quantity: number | null, unit: string | null, words: string): Context {
+  return {
+    quantity, packaged: CONTAINER.test(unit ?? ''), beforeName: false,
+    pieces: (quantity ?? 0) >= 2 && !unitOf(unit) && PORTIONS.test(words),
+  };
+}
+
+/** One grown amount as it is written, or null where it cannot be said. */
+function said(text: string, one: Mention, factor: number, system: System): { text: string; value: number } | null {
+  const all = text.slice(one.start, one.end);
+  const stop = all.endsWith('.') ? '.' : '';
+  if (one.unit) {
+    const fluid = fluidOunces(saidIn(text), system).some(other => other.unit === one.unit);
+    // Square brackets are read in metric only, so elsewhere their figure keeps its unit.
+    const squared = system === 'imperial' && /\[[^\]]*$/.test(text.slice(0, one.start));
+    const into = fluid || squared ? 'written' : system;
+    const amount = one.mixed ? together(all, factor, into) : scaled(one.low, one.join, one.high, one.gap, one.unit, factor, into);
+    return amount === null ? null : { text: `${amount}${stop}`, value: numberOf(one.high ?? one.low) * factor };
+  }
+  const numbers = [one.low, one.high ?? one.low].map(word => SPOKEN.indexOf(word.toLowerCase()) + 1 || numberOf(word));
+  if (numbers.some(number => !Number.isFinite(number) || tooBig(number * factor))) return null;
+  const [low, high] = numbers.map((number, index) => {
+    const { value, text: figure } = scaleAmount(number, '', factor);
+    const spoken = !/\d/.test(index ? one.high ?? one.low : one.low) && SPOKEN[value - 1];
+    return { value, text: spoken || figure };
+  });
+  return { text: one.high ? `${low.text}${one.join}${high.text}` : low.text, value: high.value };
+}
+
+/** `text` with every further amount of the ingredient at `factor` times the recipe; sizes stay. */
+function growAmounts(text: string, factor: number, system: System, context: Context): string {
+  const words = plain(text);
+  const pattern = { number: NUMBER, unit: UNIT_WORDS };
+  const all = mentions(words, pattern);
+  let out = '';
+  let done = 0;
+  all.forEach((one, index) => {
+    if (!grows(words, all, index, pattern, context)) return;
+    const grown = said(words, one, factor, system);
+    if (!grown) return;
+    out += words.slice(done, one.start) + grown.text;
+    done = one.end;
+    // "one 15-ounce can" doubled is "two 15-ounce cans".
+    if (one.unit) return;
+    const counted = PACKAGE_WORD.exec(words.slice(done));
+    if (counted) {
+      const [matched, size, word] = counted;
+      out += `${size}${grown.value > 1 ? `${word}s` : word}`;
+      done += matched.length;
+      return;
+    }
+    const single = grown.value <= 1 && PLURAL_NEXT.exec(words.slice(done));
+    if (!single) return;
+    const [matched, size, word, yields] = single;
+    out += `${size}${agreeWord(word, 1)}${yields ? `${yields}s` : ''}`;
+    done += matched.length;
+  });
+  return done ? out + words.slice(done) : text;
+}
+
+/** A note's own amounts, grown with its line's: "dark (110 grams)", "about 4". */
+export function noteAmounts(notes: string, factor: number, system: System, line: { quantity: number; unit: string | null; name: string }): string {
+  return growAmounts(notes, factor, system, lineContext(line.quantity, line.unit, `${line.name} ${notes}`));
+}
+
 // A note's parts, and "+" or "plus" before one the recipe adds: "large + 1 egg yolk".
 const NOTE_PARTS = /(;\s*|,\s+|\s*\+\s+|\bplus\s+)/i;
 
 /**
- * A note at another size. An added part is scaled as a line of its own; every other part is grown
- * by `grow`. No part goes through both, so nothing is multiplied twice.
+ * A note at another size. An added part is scaled as a line of its own; the parts between are grown
+ * together by `grow`, which reads them as one. Nothing goes through both, so nothing is multiplied twice.
  */
-export function grownNote(notes: string, factor: number, system: System, grow: (part: string) => string): string {
+export function growNote(notes: string, factor: number, system: System, grow: (own: string) => string): string {
   const parts = notes.split(NOTE_PARTS);
-  return parts.map((part, index) => {
-    if (index % 2) return part;
-    return /\+|plus/i.test(parts[index - 1] ?? '') ? sizesIn(scaleLine(part, factor, system), system) : grow(part);
-  }).join('');
+  let out = '';
+  let own = '';
+  for (let index = 0; index < parts.length; index += 2) {
+    const before = parts[index - 1] ?? '';
+    if (/\+|plus/i.test(before)) {
+      out += `${own && grow(own)}${before}${sizesIn(scaleLine(parts[index], factor, system), system)}`;
+      own = '';
+    } else if (own) own += before + parts[index];
+    else {
+      out += before;
+      own = parts[index];
+    }
+  }
+  return `${out}${own && grow(own)}`;
 }
 
 // Beside ml, litres, cups or fluid ounces, "oz" is fluid ounces: "(240 ml / 8 oz)".
@@ -530,6 +617,7 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
   const measured = AT_AMOUNT.exec(line);
   let amount: string;
   let after: string;
+  let context: Context | undefined;
   if (measured) {
     const [matched, , , , gap, unit, more] = measured;
     const mixed = !high && more ? together(matched, factor, system) : null;
@@ -586,7 +674,8 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     if (weight) after = weight.rest;
     // The full stop that ends the line is not part of the unit.
     amount = weight ? weight.said : !kept && said.endsWith('.') && !after.trim() ? `${converted}.` : converted;
-    if (!CONTAINER.test(unit)) after = scaleAgain(after, factor, system);
+    if (factor === 1 && !CONTAINER.test(unit)) after = scaleAgain(after, factor, system);
+    context = lineContext(numberOf(low), unit, line);
   } else if (factor === 1) {
     // Counted things stay exactly as written; only a package's size is converted.
     amount = whole.slice(lead.length);
@@ -601,9 +690,15 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     const [first, last] = [low, high ?? low].map(number => scaleAmount(numberOf(number), '', factor, 'written', egg));
     amount = high && !(egg && first.text === last.text) ? `${first.text}${join}${last.text}` : last.text;
     after = `${agreeName(own, last.value)}${added.join('')}`;
+    context = { ...lineContext(numberOf(low), null, line), beforeName: true };
   }
-  // "plus 2 tbsp for dusting" is an amount of its own.
-  const others = sizesIn(after, system).split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => index && index % 2 === 0 ? scaleOpening(part, factor, system, weights) : part);
+  // "plus 2 tbsp for dusting" is an amount of its own. It is split off before anything
+  // grows, so that the "+" a grown amount is said with is not scaled again.
+  const others = after.split(/(\s+plus\s+|\s+\+\s+)/i).map((part, index) => {
+    if (index % 2) return part;
+    if (index) return scaleOpening(sizesIn(part, system), factor, system, weights);
+    return sizesIn(factor === 1 ? part : growAmounts(part, factor, system, context!), system);
+  });
   return `${lead}${amount}${others.join('')}`;
 }
 
