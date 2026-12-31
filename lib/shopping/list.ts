@@ -1,5 +1,5 @@
 import { pluralizeName } from '../recipe-reading/pluralize.js';
-import { noEighthCups, scaleAmount } from '../scale.ts';
+import { COUNTING, noEighthCups, scaleAmount } from '../scale.ts';
 import { unitOf } from '../units.ts';
 import { STANDARD_ORDER, type AisleOrder } from './aisle-order.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
@@ -66,6 +66,12 @@ function combinesAs(item: ShoppingItem): string | null {
   return `${sameName(item.name)}|${fits}`;
 }
 
+/** The counting word every one of the items says its amount in, "1 bunch" and "2 bunches"; '' where they differ. */
+function countingWord(items: ShoppingItem[]): string {
+  const said = items.map(item => Object.entries(COUNTING).find(forms => forms.includes(item.amount?.split(' ').at(-1) ?? ''))?.[0] ?? '');
+  return said.every(word => word === said[0]) ? said[0] : '';
+}
+
 /** The amounts of items that combine, said once, in the first one's unit. */
 function total(items: ShoppingItem[]): string {
   const [first] = items;
@@ -73,7 +79,7 @@ function total(items: ShoppingItem[]): string {
   const measure = unitOf(first.unit);
   const sum = items.reduce((sum, item) => sum + item.quantity! * (unitOf(item.unit)?.size ?? 1), 0);
   if (measure?.of === 'metric') return `${Math.round(sum).toLocaleString('en')} ${measure.kind === 'volume' ? 'ml' : 'g'}`;
-  return scaleAmount(sum / (measure?.size ?? 1), first.unit!, 1).text;
+  return scaleAmount(sum / (measure?.size ?? 1), first.unit || countingWord(items), 1).text;
 }
 
 function lineOf(key: string, items: ShoppingItem[]): Line {
@@ -82,7 +88,7 @@ function lineOf(key: string, items: ShoppingItem[]): Line {
   // What was put on the list before may still say an eighth of a cup, in its amount or its name.
   if (items.length === 1) return { key, name: noEighthCups(first.name), aisle, done, amount: noEighthCups(first.amount ?? ''), items };
   // What was added as "pieces" counts the pieces, so the thing itself keeps its name.
-  const counted = first.unit === '' && items.reduce((sum, item) => sum + item.quantity!, 0) > 1 && !items.some(item => /\bpieces?$/.test(item.amount ?? ''));
+  const counted = first.unit === '' && !countingWord(items) && items.reduce((sum, item) => sum + item.quantity!, 0) > 1 && !items.some(item => /\bpieces?$/.test(item.amount ?? ''));
   return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount: total(items), items };
 }
 

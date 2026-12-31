@@ -7,7 +7,8 @@ import { projectAmounts, readingAmounts } from './recipe-display.js';
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
-import { CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
+import { shownReading, tidyNotes, wordOf } from './shown-reading.ts';
+import { agreeWord, CONTAINER, converts, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, restated, scaleAmount, scaleLine, sizeNote, sizesIn, tooBig, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -22,6 +23,20 @@ export type Linked = { baseServings: number; ingredients: { id: string; name: st
 type Match = { key: string; id: string | number; amount: string };
 
 /** Each thing that shows an amount, a row or a cook mode piece, with no eighth of a cup in it. */
+// A reading may write ⅔ as 0.66: that is an ordinary fraction, and is said as one.
+const FRACTIONS = [0, 1 / 8, 1 / 4, 1 / 3, 3 / 8, 1 / 2, 5 / 8, 2 / 3, 3 / 4, 7 / 8, 1];
+
+/**
+ * The amount at the recipe's own size, said again where the reading's number is no kitchen figure,
+ * "1.063 cups", or where the amount was made whole from the note. Null where it stands as it is.
+ */
+function retold(amount: string, quantity: number, unit: string | null, changed: boolean): string | null {
+  const decimal = /\d\.\d/.test(amount) && unitOf(unit)?.of === 'us';
+  if (!decimal && !changed) return null;
+  const near = FRACTIONS.find(part => Math.abs(quantity % 1 - part) < 0.01);
+  return scaleAmount(near === undefined ? quantity : Math.floor(quantity) + near, unit, 1).text;
+}
+
 const measurable = <T extends { amount?: string; notes?: string | null }>(all: T[]): T[] => all.map(one => ({
   ...one,
   ...(one.amount ? { amount: noEighthCups(one.amount) } : {}),
@@ -48,12 +63,42 @@ function readWeight(line: string, quantity: number, unit: string | null, times: 
  * `readingAmounts` at `factor` times the recipe, in `system`. Given the ingredient text the
  * reading is of, metric cups and spoons are said as estimated weights where one is sure.
  */
-export function scaledReading(reading: Reading, factor: number, system: System = 'written', text?: string): { ingredients: Row[]; steps: Map<string, Row[]> } {
+export function scaledReading(saved: Reading, factor: number, system: System = 'written', text?: string): { ingredients: Row[]; steps: Map<string, Row[]> } {
+  const reading = shownReading(saved, text);
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
+  const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
+  const before = new Map(saved.ingredients.map(ingredient => [ingredient.id, ingredient]));
+  const own = (row: Row, share: number | null): Row => {
+    const read = byId.get(row.ingredientId)!;
+    const was = before.get(row.ingredientId)!;
+    if (row.heading || share === null || read.quantity === null) return row;
+    const amount = retold(row.amount!, read.quantity * share, read.unit, read.unit !== was.unit || read.quantity !== was.quantity);
+    return amount === null ? row : { ...row, amount };
+  };
+  shown.ingredients = shown.ingredients.map(row => own(row, 1));
+  for (const step of reading.steps) {
+    const id = `written-${step.line}`;
+    shown.steps.set(id, shown.steps.get(id)!.map((row, i) => own(row, step.uses[i].share)));
+  }
   const said = (ingredients: Row[], steps: [string, Row[]][]) =>
     ({ ingredients: measurable(ingredients), steps: new Map(steps.map(([id, rows]) => [id, measurable(rows)])) });
-  if (factor === 1 && system === 'written') return said(shown.ingredients, [...shown.steps]);
-  const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
+  // A counting word found in the note stands with the amount, and the note goes without it.
+  const worded = (row: Row, share: number | null): Row => {
+    const read = byId.get(row.ingredientId)!;
+    if (row.heading || share === null || read.quantity === null) return row;
+    const word = wordOf(read);
+    const quantity = read.quantity * share * factor;
+    return {
+      ...row,
+      ...(word ? { amount: `${row.amount} ${agreeWord(word, quantity)}`, name: read.name } : {}),
+      notes: row.notes && tidyNotes(row.notes, word ?? read.unit, quantity, Boolean(word)),
+    };
+  };
+  const written = (ingredients: Row[], steps: Map<string, Row[]>) => said(
+    ingredients.map(row => worded(row, 1)),
+    reading.steps.map((step): [string, Row[]] => [`written-${step.line}`, steps.get(`written-${step.line}`)!.map((row, i) => worded(row, step.uses[i].share))]),
+  );
+  if (factor === 1 && system === 'written') return written(shown.ingredients, shown.steps);
   const lines = system === 'metric' ? text?.split('\n') : undefined;
   const sized = (notes: string | null | undefined, unit: string | null) =>
     notes && (CONTAINER.test(unit ?? '') ? sizeNote(notes, system) : sizesIn(notes, system));
@@ -87,7 +132,7 @@ export function scaledReading(reading: Reading, factor: number, system: System =
     const id = `written-${step.line}`;
     return [id, shown.steps.get(id)!.map((row, i) => scaled(row, step.uses[i].share))];
   });
-  return said(shown.ingredients.map(row => scaled(row, 1)), steps);
+  return written(shown.ingredients.map(row => scaled(row, 1)), new Map(steps));
 }
 
 /** `projectAmounts` for a linked recipe at `factor` times the recipe, in `system`; `estimate` adds estimated weights. */
@@ -127,7 +172,8 @@ export function scaledCookStep(content: Written, step: Step, factor: number, sys
 
 function placedCookStep(content: Written, step: Step, factor: number, system: System): { pieces: Piece[]; rows?: Row[] } {
   // Where no line changes, such as a US recipe in imperial, cook mode is as written.
-  if (factor === 1 && (system === 'written' || !content.reading && scaledLines(content.ingredients, 1, system) === scaledLines(content.ingredients, 1))) return cookStep(content, step);
+  // A reading's amounts may be said otherwise even at the recipe's own size, so they are always asked for.
+  if (factor === 1 && !content.reading && (system === 'written' || scaledLines(content.ingredients, 1, system) === scaledLines(content.ingredients, 1))) return cookStep(content, step);
   if (!content.reading) return { pieces: [{ text: step.instruction }] };
   // Where an amount goes is decided by the recipe as written.
   const { pieces, rows } = cookStep(content, step);

@@ -3,6 +3,7 @@
 import { CONTAINER, isEgg, wholeEggs } from '../scale.ts';
 import { scaledLines, scaledLinked, scaledReading, type Linked } from '../scaled-recipe.ts';
 import { isHeading, type Reading } from '../recipe-reading/shape.js';
+import { shownReading } from '../shown-reading.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from '../units.ts';
 import { aisleFor } from './aisles.ts';
 import { MAX_NAME, sameName, type ShoppingItem } from './list.ts';
@@ -59,13 +60,16 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
     return scaledLines(content.ingredients, factor, system).split('\n').map(line => line.trim())
       .filter(line => line && !line.endsWith(':')).map(line => candidate(recipe, line, '', null));
   }
-  const rows = scaledReading(reading, factor, system).ingredients;
+  const shown = shownReading(reading, content.ingredients);
+  const rows = scaledReading(shown, factor, system).ingredients;
   return reading.ingredients.flatMap((ingredient, index) => {
     if (isHeading(ingredient) || !rows[index].name.trim()) return [];
-    const { quantity, unit } = ingredient;
+    // A counting word found in the note is said, and changes nothing about which rows join; fluid
+    // ounces do, since a volume is not added to a weight.
+    const { quantity, unit } = shown.ingredients[index];
     const row = rows[index];
     // Which can or packet it is matters in the shop, so its size stays with the name.
-    const name = CONTAINER.test(unit ?? '') && row.notes ? `${row.name} (${row.notes})` : row.name;
+    const name = CONTAINER.test(ingredient.unit ?? '') && row.notes ? `${row.name} (${row.notes})` : row.name;
     const measure = quantity === null ? { quantity: 0, unit: '' } : measured(times(ingredient.name, quantity, unit ?? '', factor), unit ?? '', system);
     return [candidate(recipe, name, row.amount ?? '', measure)];
   });

@@ -43,14 +43,22 @@ const WRITTEN: Record<Measure, { words: [string, string]; short: [string, string
 };
 const SHORT = /^(?:tsps?|tbsps?|tbs|tbls|tbl|c|pts?|qt|oz|lbs?)$/i;
 
+/** Words that say what a bare number counts, "2 bunches", and that a reading may leave in the note. */
+export const COUNTING = { bunch: 'bunches', handful: 'handfuls', knob: 'knobs', chunk: 'chunks', thumb: 'thumbs', pinch: 'pinches', dash: 'dashes', jar: 'jars', tin: 'tins', can: 'cans', pack: 'packs', packet: 'packets', package: 'packages', bottle: 'bottles', block: 'blocks', bag: 'bags', loaf: 'loaves', head: 'heads', bulb: 'bulbs', sheet: 'sheets' };
+
 // Words that count pieces of a thing, and so agree with the number.
-const PIECES = new Map(Object.entries({ clove: 'cloves', piece: 'pieces', can: 'cans', tin: 'tins', pinch: 'pinches', dash: 'dashes', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', head: 'heads', bunch: 'bunches', packet: 'packets', package: 'packages', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
+const PIECES = new Map(Object.entries({ ...COUNTING, clove: 'cloves', piece: 'pieces', slice: 'slices', stick: 'sticks', sprig: 'sprigs', rib: 'ribs', stalk: 'stalks', gram: 'grams', gallon: 'gallons', 'fluid ounce': 'fluid ounces' }));
 const PIECE = new Map([...PIECES].flatMap(([one, many]) => [[one, one], [many, one]]));
 
 const EPSILON = 1e-9;
 const EIGHTHS = [0, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1];
 const CUP_PARTS = [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1];
 const HALVES = [0, 1 / 2, 1];
+// Where less than the recipe is made, halves would round a half back up to what it was.
+const QUARTERS = [0, 1 / 4, 1 / 2, 3 / 4, 1];
+
+// Less than the smallest spoon there is.
+const PINCH = 'a pinch of';
 
 /** The nearest measurable amount, never nothing unless there was nothing; halfway between two goes up. */
 function nearest(number: number, parts: number[]): number {
@@ -93,6 +101,7 @@ const both = (first: Amount, second: Amount): Amount => ({ ...first, text: `${fi
  * next size up. From a cup up, cups always lead.
  */
 function volume(total: number, short: boolean): Amount {
+  if (total > 0 && total < 1 / 8 - EPSILON) return { value: total, unit: 'pinch', text: PINCH };
   if (total < 3 - 1 / 16) {
     const spoons = nearest(total, EIGHTHS);
     return written(spoons, 'teaspoon', short);
@@ -126,7 +135,7 @@ function volume(total: number, short: boolean): Amount {
 
 /** Sixteen ounces and more are said in pounds and ounces: "1 lb 4 oz". */
 function weight(ounces: number, short: boolean): Amount {
-  const rounded = nearest(ounces, HALVES);
+  const rounded = nearest(ounces, ounces < 1 ? QUARTERS : HALVES);
   if (rounded < 16) return written(rounded, 'ounce', short);
   const pounds = Math.floor(rounded / 16 + EPSILON);
   const rest = rounded - pounds * 16;
@@ -177,7 +186,7 @@ export const converts = (quantity: number, unit: string | null, system: System) 
 
 /** Eggs, yolks and whites, as the name or the counted words say them: "egg", "large egg yolks". */
 export const isEgg = (name: string) => !/\bdozen\b/i.test(name)
-  && /(?:^|\s)(?:eggs?(?:\s+(?:yolks?|whites?))?|yolks?)$/i.test(name.replace(/\([^)]*\)/g, '').split(/[,;]/)[0].trim());
+  && /(?:(?:^|\s)(?:eggs?(?:\s+(?:yolks?|whites?))?|yolks?)|^whites?)$/i.test(name.replace(/\([^)]*\)/g, '').split(/[,;]/)[0].trim());
 
 /** A scaled number of eggs is whole: the nearest, a half rounding up, never less than one. */
 export const wholeEggs = (value: number) => Math.max(1, Math.floor(value + 0.5 + EPSILON));
@@ -203,7 +212,7 @@ export function scaleAmount(quantity: number, unit: string | null, factor: numbe
   if (factor !== 1 && DECIMAL.test(given)) return decimal(value, given);
   const one = PIECE.get(given.toLowerCase());
   // At the recipe's own size, an egg amount is the recipe's.
-  const rounded = egg && !one && factor !== 1 ? wholeEggs(value) : nearest(value, HALVES);
+  const rounded = egg && !one && factor !== 1 ? wholeEggs(value) : nearest(value, factor < 1 && (!unitOf(given) || value <= 1 / 4) ? QUARTERS : HALVES);
   const label = one ? (rounded > 1 ? PIECES.get(one)! : one) : given;
   return { value: rounded, unit: label, text: `${numberText(rounded)}${label ? ` ${label}` : ''}` };
 }
@@ -259,6 +268,7 @@ function scaled(low: string, join: string | undefined, high: string | undefined,
   });
   // Rounding to whole eggs can bring the two ends of a range together.
   if (!high || egg && first.text === last.text) return first.text;
+  if (first.text === PINCH) return last.text === PINCH ? PINCH : `a pinch to ${last.text}`;
   // One unit after both ends where one holds both: "2-4 cups", but "1 lb–1 lb 4 oz".
   const simple = (end: Amount) => closed || end.text === `${servingsText(end.value)}${end.unit ? ` ${end.unit}` : ''}`;
   const kind = (end: Amount) => measureOf(end.unit) ?? PIECE.get(end.unit) ?? end.unit;
@@ -335,7 +345,13 @@ function countedName(rest: string) {
 
 function agreeName(rest: string, quantity: number): string {
   const { size, words, note, filled, noun } = countedName(rest);
+  // "1 large (about 2 cups) turnip": the size is not what is counted.
   if (noun === undefined) return rest;
+  if (/^(?:large|medium|small)$/i.test(words[noun]) && note.startsWith('(')) {
+    // What is counted comes after the bracket, "(4 ounces) garlic head".
+    return `${size}${words.join('')}${note.replace(/^(\([^)]*\)[^,;(]*?)(?<![\p{L}-])(\p{L}+)(?=\s*(?:[,;(]|$))/u,
+      (all, before, word) => PIECE.has(word.toLowerCase()) ? `${before}${agreeWord(word, quantity)}` : all)}`;
+  }
   const at = filled.find(index => PIECE.has(words[index].toLowerCase())) ?? noun;
   words[at] = agreeWord(words[at], quantity);
   return `${size}${words.join('')}${note}`;
@@ -470,12 +486,18 @@ function countedAfter(after: string, eggLine: boolean): { egg: boolean; phrase: 
   return { egg, phrase: egg ? phrase : '' };
 }
 
-type LineContext = Context & { eggs: boolean };
+type LineContext = Context & { eggs: boolean; counted: boolean };
+
+// "2 chickens, 3 pound": a weight written out in the singular after a count is the size of one when
+// it is more than one. "1 pound" and "1/2 pound" are singular anyway, "lb" has no plural, and
+// "14 ounce total" says it is all of them.
+const sizeOfOne = (text: string, one: Mention) => /^(?:pound|ounce|gram|kilogram)$/i.test(one.unit ?? '') && numberOf(one.high ?? one.low) > 1
+  && !/^\s*(?:in )?total\b/i.test(text.slice(one.end));
 
 /** What the line as a whole says about the numbers further along it. */
 function lineContext(quantity: number | null, unit: string | null, words: string, eggs: boolean): LineContext {
   return {
-    eggs, quantity, packaged: CONTAINER.test(unit ?? ''), beforeName: false,
+    eggs, quantity, packaged: CONTAINER.test(unit ?? ''), counted: !unit, beforeName: false,
     pieces: (quantity ?? 0) >= 2 && !unitOf(unit) && PORTIONS.test(words),
   };
 }
@@ -510,7 +532,7 @@ function growAmounts(text: string, factor: number, system: System, context: Line
   let out = '';
   let done = 0;
   all.forEach((one, index) => {
-    if (!grows(words, all, index, pattern, context)) return;
+    if (!grows(words, all, index, pattern, context) || context.counted && sizeOfOne(words, one)) return;
     const counted = countedAfter(words.slice(one.end), context.eggs);
     const grown = said(words, one, factor, system, !one.unit && counted.egg);
     if (!grown) return;
