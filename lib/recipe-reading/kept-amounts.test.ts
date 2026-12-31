@@ -57,7 +57,7 @@ test('a line read as two ingredients gives its lost weight to one of them, the n
   const { reading: after, weightsPutBack } = keptWeights(reading([1, null, 'egg', null], [1, 'cup', 'flour', null, 1], [1, 'tablespoon', 'sugar', null, 1]), lines);
   assert.deepEqual(after.ingredients.map(one => one.notes), [null, '125g', null]);
   assert.equal(weightsPutBack, 1);
-  assert.deepEqual(notesAfter('rice and peas (300g peas)', [null, null, 'rice', null], [null, null, 'pea', null]), [null, '300g']);
+  assert.deepEqual(notesAfter('rice and (300g) peas', [null, null, 'rice', null], [null, null, 'pea', null]), [null, '300g']);
 });
 
 const doubled = (line: string, read: Read) => {
@@ -178,4 +178,28 @@ test('a weight beside a word that only looks like a vessel or a weight is judged
   for (const line of ['1 slice of a pound cake', '1 pound cake']) {
     assert.deepEqual(notesAfter(line, [1, null, 'cake', null]), [null], line);
   }
+});
+
+// The re-check of #894: with two foods on a line, any doubt about whose weight it is leaves it out.
+test('two foods of which one is named inside the other get no weight', () => {
+  for (const [line, first, second] of [
+    ['1 cup brown sugar (200g) and 1/2 cup sugar (100g)', 'brown sugar', 'sugar'],
+    ['1 cup olive oil (200g) and 1 tablespoon oil (15g)', 'olive oil', 'oil'],
+    ['1 cup buttermilk (240g) and 1/2 cup milk (120g)', 'buttermilk', 'milk'],
+    ['1 cup rye flour (120g) and 1/2 cup rye flour (60g)', 'rye flour', 'rye flour'],
+  ]) {
+    assert.deepEqual(notesAfter(line, [1, 'cup', first, null], [0.5, 'cup', second, null]), [null, null], line);
+  }
+});
+
+test('a food named twice on a line, or only inside a longer word, gets no weight, nor does the other', () => {
+  const two = (first: string, second: string) => [[1, 'cup', first, null], [1, 'cup', second, null]] as Read[];
+  assert.deepEqual(notesAfter('1 cup oats (90g), 1 cup dates and more oats', ...two('oat', 'date')), [null, null]);
+  assert.deepEqual(notesAfter('1 cup buttermilk (240g) and 1 cup dates', ...two('milk', 'date')), [null, null]);
+});
+
+test('a weight after a long name stays with it, and one halfway between two foods is left out', () => {
+  const two = (first: string, second: string) => [[1, 'cup', first, null], [1, null, second, null]] as Read[];
+  assert.deepEqual(notesAfter('1 cup unsweetened desiccated coconut (60g) and 1 egg', ...two('unsweetened desiccated coconut', 'egg')), ['60g', null]);
+  assert.deepEqual(notesAfter('dates (90g) oats', ...two('date', 'oat')), [null, null]);
 });

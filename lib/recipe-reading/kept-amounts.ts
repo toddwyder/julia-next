@@ -126,25 +126,31 @@ function wordsFor(line: string, group: Said[], notes: string) {
   return `${before}${line.slice(start, end)}${after}`.trim();
 }
 
-/** Where the line writes a food: its name, its last word, or how that word begins, as in "berries". */
-function placeOf({ name }: Ingredient, words: string): number {
-  const last = name.toLowerCase().split(' ').at(-1)!;
-  const tries = [name.toLowerCase(), last, ...last.length > 3 ? [last.slice(0, -1)] : []];
-  const found = name ? tries.map(one => words.indexOf(one)).find(at => at >= 0) : undefined;
-  return found ?? -1;
+type Span = { start: number; end: number };
+
+/** Every place a line writes a food's name, as a whole word, one or many: "berry" or "berries". */
+function placesOf({ name }: Ingredient, line: string): Span[] {
+  if (!name) return [];
+  const words = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const many = words.endsWith('y') ? `${words}|${words.slice(0, -1)}ies` : `${words}(?:e?s)?`;
+  return [...line.matchAll(new RegExp(`(?<![\\p{L}-])(?:${many})(?![\\p{L}-])`, 'giu'))]
+    .map(found => ({ start: found.index, end: found.index + found[0].length }));
 }
 
 /**
- * Of a line read as several ingredients, the one written nearest the weight; null where one of them
- * cannot be found in the line, as the weight could be its own.
+ * Of a line read as several ingredients, the one written beside the weight. Null on any doubt: a
+ * name inside another's, a food not written exactly once, or two foods as near as each other.
  */
-function nearest(all: Ingredient[], line: string, at: number): Ingredient | null {
+function nearest(all: Ingredient[], line: string, group: Said[]): Ingredient | null {
   if (all.length === 1) return all[0];
-  const words = line.toLowerCase();
-  const places = all.map(one => placeOf(one, words));
-  if (places.includes(-1)) return null;
-  const away = places.map(place => Math.abs(place - at));
-  return all[away.indexOf(Math.min(...away))];
+  const names = all.map(one => one.name.toLowerCase());
+  if (names.some((name, index) => names.some((other, at) => at !== index && other.includes(name)))) return null;
+  const places = all.map(one => placesOf(one, line));
+  if (places.some(found => found.length !== 1)) return null;
+  const [start, end] = [group[0].start, group.at(-1)!.end];
+  const away = places.map(([name]) => name.end <= start ? start - name.end : name.start - end);
+  const best = Math.min(...away);
+  return away.filter(one => one === best).length === 1 ? all[away.indexOf(best)] : null;
 }
 
 // "2 (3 pound)" or "2 x 200g": a weight straight after the count is the size of each.
@@ -188,7 +194,7 @@ export function keptWeights(reading: Reading, ingredientsText: string): { readin
     const groups = weightsIn(line);
     const read = readWeights(all);
     const lost = new Map<Ingredient, { front: string[]; beside: [amount: string, words: string][] }>();
-    const owners = groups.map(group => nearest(all, line, group[0].start));
+    const owners = groups.map(group => nearest(all, line, group));
     for (const group of unread(groups, read, owners)) {
       const into = owners[groups.indexOf(group)];
       if (!into) continue;
