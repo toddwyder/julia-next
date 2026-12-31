@@ -53,6 +53,25 @@ export async function readsToday(project: string, { now = new Date(), token = ac
   return reads;
 }
 
+/** Reads of `project` minute by minute between two times, each stamped at the minute's end. */
+export async function readsByMinute(project: string, from: Date, to: Date, { token = accessToken, fetchImpl = fetch }: Reading = {}): Promise<{ end: Date; reads: number }[]> {
+  const query = new URLSearchParams({
+    filter: 'metric.type="firestore.googleapis.com/document/read_count"',
+    'interval.startTime': from.toISOString(),
+    'interval.endTime': to.toISOString(),
+    'aggregation.alignmentPeriod': '60s',
+    'aggregation.perSeriesAligner': 'ALIGN_SUM',
+    'aggregation.crossSeriesReducer': 'REDUCE_SUM',
+  });
+  const response = await fetchImpl(`https://monitoring.googleapis.com/v3/projects/${project}/timeSeries?${query}`, {
+    headers: { authorization: `Bearer ${await token()}` }, signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Google's usage numbers for ${project} answered ${response.status}`);
+  const answer = await response.json() as { timeSeries?: { points: { interval: { endTime: string }; value: { int64Value: string } }[] }[]; nextPageToken?: string; executionErrors?: unknown[] };
+  if (answer.nextPageToken || answer.executionErrors?.length) throw new Error(`Google's usage numbers for ${project} came back incomplete`);
+  return (answer.timeSeries ?? []).flatMap(series => series.points).map(point => ({ end: new Date(point.interval.endTime), reads: Number(point.value.int64Value) }));
+}
+
 const number = (value: number) => value.toLocaleString('en-US');
 
 export function describeReads(project: string, reads: number, now = new Date()): string {
