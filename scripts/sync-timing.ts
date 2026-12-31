@@ -12,15 +12,24 @@
 // heard meanwhile: the Firestore channel, times and status only, never an address or a body, which
 // carry the sign-in token.
 //
+// `--profile <folder>` keeps phone B's browser, its copy of the list and the record of its queries,
+// from run to run, and times what a list query asked before does (lib/shopping/fresh-list.ts draws
+// one of MARKS). This script chooses the draw, in the browser it drives; the app has no hook for it.
+// `--fill n` opens the list n times with a mark not used yet. `--old n` reloads phone B with each
+// of those marks once, oldest first, checks that it asks to resume, and adds an item from phone A.
+// `--random n` does the same with the app's own draw. A round over SLOW, or one that did not resume
+// when it should, stops the run.
+//
 // `--rounds n` repeats the patterns (default 12, over 100 adds); `--idle 90,300` adds one add after
 // each of those quiet seconds. Exit 0: every change arrived. 1: one never did, or the run stopped.
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Page } from 'playwright';
 
 import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { MARKS } from '../lib/shopping/fresh-list.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
 import { repeatTarget, TEST_SITE, testSiteBudget } from './repeat-guard.ts';
 import { Refusal } from './safe-error.ts';
@@ -32,12 +41,13 @@ const CHANGE_READS = 10;
 const SLOW = 10_000;
 /** How long a change may take before it counts as never arriving. */
 const GIVE_UP = 120_000;
-/** Real recipes kept in the test household, for the checklist. */
-const RECIPES = ['43cfc1f7-ef2f-4873-a924-04261310d7bb', '32d26aec-1a15-4e3e-bbbb-9ad72ad7007e'];
+/** The test site's two seed recipes (scripts/smoke-seed.ts), for the checklist. */
+const RECIPES = ['smoke-seed-soup', 'smoke-seed-bake'];
 const FOODS = ['milk', 'butter', 'eggs', 'bananas', 'bread', 'rice', 'chicken', 'limes', 'onions', 'yogurt', 'coffee', 'oats'];
 
 type Heard = { at: number; device: string; what: string };
-type Device = { name: string; browser: Browser; page: Page };
+type Listened = { mark: string; resumes: boolean };
+type Device = { name: string; browser: { close(): Promise<void> }; page: Page; listened: Listened[] };
 type Sample = {
   n: number; kind: string; pattern: string; from: string; item: string; at: string;
   /** Milliseconds from the tap. */
@@ -50,8 +60,9 @@ const { values } = parseArgs({ options: {
   base: { type: 'string' },
   // Only reload both phones and add one item, over and over: where the slow ones were seen.
   reloads: { type: 'boolean', default: false }, 'no-quic': { type: 'boolean', default: false },
+  profile: { type: 'string' }, fill: { type: 'string', default: '0' }, old: { type: 'string', default: '0' }, random: { type: 'string', default: '0' },
 } });
-if (!values.out || !values.base) throw new Error('usage: node scripts/sync-timing.ts --out <folder> --base <address> [--rounds 12] [--idle 90,300] [--reloads] [--no-quic]');
+if (!values.out || !values.base) throw new Error('usage: node scripts/sync-timing.ts --out <folder> --base <address> [--rounds 12] [--idle 90,300] [--reloads] [--no-quic] [--profile <folder> --fill n --old n --random n]');
 const BASE = new URL(values.base).origin;
 // Before anything is read or signed in to.
 const project = await repeatTarget({ base: BASE }).catch(error => {
@@ -113,7 +124,7 @@ async function empty() {
 const channel = (url: string) => /\/google\.firestore\.v1\.Firestore\/(\w+)\/channel/.exec(url)?.[1];
 
 /** Writes down what the browser's Firestore channels do, by request. */
-async function listenIn(name: string, page: Page) {
+async function listenIn(name: string, page: Page, listened: Listened[]) {
   const note = (what: string) => heard.push({ at: Date.now(), device: name, what });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
@@ -129,6 +140,15 @@ async function listenIn(name: string, page: Page) {
     // Whether a listen asks to carry on from where this phone's kept copy left off. Never the body itself.
     const resumes = rpc === 'Listen' && /resumeToken|readTime/.test(decodeURIComponent(request.postData ?? ''));
     note(`${label} sent${resumes ? ' (resumes a kept copy)' : ''}`);
+    if (rpc !== 'Listen') return;
+    // What the list's own query left out and whether it resumed: nothing else of the body is kept.
+    for (const [key, value] of new URLSearchParams(request.postData ?? '')) {
+      if (!key.endsWith('__data__')) continue;
+      const target = JSON.parse(value).addTarget;
+      if (target?.query?.structuredQuery.from[0].collectionId !== 'testShopping') continue;
+      const mark = target.query.structuredQuery.where?.fieldFilter.value.referenceValue?.split('/').pop() ?? '';
+      listened.push({ mark, resumes: Boolean(target.resumeToken || target.readTime) });
+    }
   });
   cdp.on('Network.responseReceived', ({ requestId, response }) => {
     if (open.has(requestId)) note(`${open.get(requestId)} answered ${response.status} ${response.protocol}`);
@@ -147,16 +167,21 @@ async function listenIn(name: string, page: Page) {
   });
 }
 
-/** A phone of its own: nothing kept on it from before. */
-async function open(name: string): Promise<Device> {
-  const browser = await chromium.launch({ channel: 'chromium', args: values['no-quic'] ? ['--disable-quic'] : [] });
-  const context = await browser.newContext({ viewport: { width: 420, height: 900 }, hasTouch: true });
+/** A phone of its own: nothing kept on it from before, unless `profile` names a folder to keep it in. */
+async function open(name: string, profile?: string): Promise<Device> {
+  const args = values['no-quic'] ? ['--disable-quic'] : [];
+  const shape = { viewport: { width: 420, height: 900 }, hasTouch: true };
+  const browser = profile
+    ? await chromium.launchPersistentContext(profile, { channel: 'chromium', args, ...shape })
+    : await chromium.launch({ channel: 'chromium', args });
+  const context = 'newContext' in browser ? await browser.newContext(shape) : browser;
   const page = await context.newPage();
   page.setDefaultTimeout(GIVE_UP);
-  await listenIn(name, page);
+  const listened: Listened[] = [];
+  await listenIn(name, page, listened);
   await token();
   await signInPage(page, BASE, session);
-  return { name, browser, page };
+  return { name, browser, page, listened };
 }
 
 /** A page that reads, counted before it is opened. */
@@ -241,6 +266,74 @@ async function fresh() {
   return devices as [Device, Device];
 }
 
+/**
+ * Loads the list with the draw chosen, or with the app's own when `mark` is null, and says what the
+ * list's query left out and whether it asked to resume.
+ */
+async function drawn({ page, listened }: Device, mark: number | null): Promise<Listened> {
+  await page.evaluate(mark => mark === null ? localStorage.removeItem('julia-timing-mark') : localStorage.setItem('julia-timing-mark', String(mark)), mark);
+  listened.length = 0;
+  await load(page, '/shopping');
+  await list({ page } as Device);
+  for (let tries = 0; !listened.length && tries < 100; tries += 1) await page.waitForTimeout(100);
+  // The app's own draws again, once the query is made.
+  await page.evaluate(() => { const real = (window as any).realRandom; if (real) Math.random = real; });
+  const sent = listened[0];
+  if (!sent) throw new Refusal('the list sent no query that could be read');
+  if (mark !== null && sent.mark !== `julia-list-${mark}`) throw new Refusal(`the list asked with ${sent.mark}, not the mark chosen, julia-list-${mark}`);
+  return sent;
+}
+
+async function marked(profile: string) {
+  const kept = join(profile, 'marks.json');
+  const marks: { filled: number[]; reused: number } = await readFile(kept, 'utf8').then(JSON.parse, error => {
+    if (error.code === 'ENOENT') return { filled: [], reused: 0 };
+    throw error;
+  });
+  const keep = () => writeFile(kept, JSON.stringify(marks));
+  const receiver = await open('phoneB', join(profile, 'browser'));
+  devices.push(receiver);
+  await receiver.page.addInitScript(count => {
+    const mark = localStorage.getItem('julia-timing-mark');
+    if (mark === null) return;
+    const real = Math.random;
+    (window as any).realRandom = real;
+    Math.random = () => (Number(mark) + real()) / count;
+  }, MARKS);
+  await empty();
+  for (let i = 0; i < Number(values.fill); i += 1) {
+    const mark = marks.filled.length;
+    const sent = await drawn(receiver, mark);
+    // Long enough for the device to keep where the query got to.
+    await receiver.page.waitForTimeout(3000);
+    marks.filled.push(Date.now());
+    await keep();
+    await say(`fill ${String(mark).padStart(3)} ${new Date().toISOString()} resumed ${sent.resumes}`);
+  }
+  const rounds = Number(values.old) + Number(values.random);
+  if (!rounds) return;
+  const sender = await open('phoneA');
+  devices.push(sender);
+  await list(sender);
+  for (let round = 0; round < rounds; round += 1) {
+    const old = round < Number(values.old);
+    if (old && marks.reused >= marks.filled.length) throw new Refusal(`all ${marks.filled.length} filled marks have been reused; --fill more`);
+    if (round % 5 === 4) await empty();
+    const mark = old ? marks.reused : null;
+    const age = mark === null ? null : Math.round((Date.now() - marks.filled[mark]) / 60_000);
+    const sent = await drawn(receiver, mark);
+    if (old) {
+      marks.reused += 1;
+      await keep();
+    }
+    await say(`round ${round + 1} ${old ? 'old' : 'random'} ${sent.mark} resumed ${sent.resumes}${age === null ? '' : ` copy ${age} min old`}`);
+    if (old && !sent.resumes) throw new Refusal(`round ${round + 1} did not ask to resume`);
+    await add(`${old ? 'old' : 'random'}${sent.resumes ? '-resumed' : '-new'}`, sender, receiver, next());
+    const { arrived } = samples.at(-1)!;
+    if (arrived === null || arrived > SLOW) throw new Refusal(`round ${round + 1} took over ${SLOW} ms (${arrived ?? 'never arrived'}); the run stops here`);
+  }
+}
+
 let counter = 0;
 let broken = 0;
 const next = () => `${FOODS[counter % FOODS.length]} ${String(++counter).padStart(3, '0')}`;
@@ -248,17 +341,21 @@ const next = () => `${FOODS[counter % FOODS.length]} ${String(++counter).padStar
 try {
   const commit = (await (await fetch(`${BASE}/api/health`)).json() as { commit: string }).commit;
   await say(`== ${new Date().toISOString()} ${BASE} commit ${commit}, Chrome ${chromium.executablePath().split('/').at(-3)}`);
+  if (values.profile) {
+    await mkdir(values.profile, { recursive: true, mode: 0o700 });
+    await marked(resolve(values.profile));
+  }
   if (values.reloads) {
     await empty();
     const [a, b] = await fresh();
     for (let round = 0; round < Number(values.rounds); round += 1) {
-      if (round % 20 === 19) await empty();
+      if (round % 5 === 4) await empty();
       for (const device of [a, b]) await load(device.page);
       for (const device of [a, b]) await list(device);
       await add('first-reload', ...(round % 2 ? [b, a] : [a, b]) as [Device, Device], next());
     }
   }
-  for (let round = 0; !values.reloads && round < Number(values.rounds); round += 1) {
+  for (let round = 0; !values.reloads && !values.profile && round < Number(values.rounds); round += 1) {
     // A step of the run that could not be made is said, and the next round starts afresh.
     try {
       await empty();
@@ -331,7 +428,7 @@ try {
   if (broken || samples.some(one => one.arrived === null)) process.exitCode = 1;
   const times = samples.map(one => one.arrived ?? GIVE_UP).sort((x, y) => x - y);
   const at = (share: number) => times[Math.min(times.length - 1, Math.floor(times.length * share))];
-  await say(`== ${samples.length} changes, ${samples.filter(one => one.kind === 'add' || one.kind === 'checklist').length} adds; arrived median ${at(0.5)} ms, p95 ${at(0.95)} ms, worst ${times.at(-1)} ms, over ${SLOW} ms: ${times.filter(t => t > SLOW).length}`);
+  if (samples.length) await say(`== ${samples.length} changes, ${samples.filter(one => one.kind === 'add' || one.kind === 'checklist').length} adds; arrived median ${at(0.5)} ms, p95 ${at(0.95)} ms, worst ${times.at(-1)} ms, over ${SLOW} ms: ${times.filter(t => t > SLOW).length}`);
 } finally {
   for (const device of devices) await device.browser.close();
 }
