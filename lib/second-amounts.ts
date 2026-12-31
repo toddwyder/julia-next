@@ -36,6 +36,9 @@ const BETWEEN = /^\.?\s*[)\]]?\s*(?:[/,|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
 const OFFERED = /(?:\bor|\bplus|\+)\s*[([]?\s*(?:(?:about|sub|substitute)\s+)?$/i;
 // A length, a time or a share of something is never a count of the ingredient.
 const NOT_A_COUNT = /^\s*-?\s*(?:inch(?:es)?|in(?![\p{L}])|["”″]|cm(?![\p{L}])|mm(?![\p{L}])|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|degrees?|°|%|\/)/iu;
+const ABOUT = /(?:\babout|\bapprox(?:imately|\.)?)\s*$/i;
+// "1 heaping cup", "4 rounded tsp": how the measure is filled stands before its unit.
+export const FILLED = '(?:rounded|heaped|heaping|level|scant)';
 const COUNTS_NEXT = /(?:\babout|\bapprox(?:imately|\.)?|~|\bor|\bplus|\+|\bie,?|\bi\.e\.,?|\bfrom|\blower end of)\s*[([]?\s*$/i;
 const CUT = /\binto\s*$/i;
 // "3 cm of turmeric yields 1 teaspoon" is a ratio, and both sides of it stay.
@@ -47,7 +50,7 @@ export function mentions(text: string, words: Words): Mention[] {
   const one = `${words.number}|(?<![\\p{L}])(?:${spoken})(?=[\\s-]+(?:\\d|(?:${PACKAGE})(?![\\p{L}])))`;
   const unit = `(?:${words.unit})(?![\\p{L}])\\.?`;
   const more = `(?:\\s+(?:(?:plus|and)\\s+)?(?:${words.number})\\s*${unit})`;
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}.,])(?<!\\d\\/)(${one})(?:(\\s*(?:-|–|to(?![\\p{L}])|or(?![\\p{L}]))\\s*)(${one}))?(?:(\\s*-?\\s*)(${words.unit})(?![\\p{L}])\\.?(${more}*))?`, 'giu');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}.,])(?<!\\d\\/)(${one})(?:(\\s*(?:-|–|to(?![\\p{L}])|or(?![\\p{L}]))\\s*)(${one}))?(?:(\\s*-?\\s*(?:${FILLED}\\s+)?)(${words.unit})(?![\\p{L}])\\.?(${more}*))?`, 'giu');
   return [...text.matchAll(pattern)].map(found => {
     const [all, low, join, high, gap = '', measure, added] = found;
     return { start: found.index, end: found.index + all.length, low, join, high, gap, unit: measure, mixed: Boolean(added) };
@@ -70,7 +73,9 @@ function isSize(text: string, all: Mention[], index: number, context: Context): 
   if (context.beforeName && /^\s*\(\s*$/.test(text.slice(0, chain[0].start))) return true;
   if (chain.some(one => PER_ONE.test(text.slice(one.end)) || A_PACKAGE.test(text.slice(one.end)))) return true;
   if (context.pieces && !/^[^,;()]*\)?\s*(?:in )?total\b/i.test(text.slice(chain.at(-1)!.end))) return true;
-  return context.packaged && !OFFERED.test(text.slice(0, chain[0].start));
+  // "(about 4 1/2 cups)" beside the cans is what is in all of them.
+  const total = /^cups?$/i.test(chain[0].unit ?? '') && (ABOUT.test(text.slice(0, chain[0].start)) || new RegExp(FILLED, 'i').test(chain[0].gap));
+  return context.packaged && !total && !OFFERED.test(text.slice(0, chain[0].start));
 }
 
 /** Whether the number at `index` is an amount of the ingredient, and so follows the servings. */

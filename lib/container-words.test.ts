@@ -47,6 +47,55 @@ test('a word the line does not open with stays where it is', () => {
   assert.equal(row(reading(1, 'cabbage', 'leaves'), '1 cabbage, leaves', 1), '1 | cabbage | leaves');
 });
 
+test('a size given twice or written another way is still the size of one', () => {
+  const cases: [string, number, string, string][] = [
+    ['2 (14 oz / 400 g) cans tomatoes', 2, '14 oz / 400 g cans', '14 oz / 400 g'],
+    ['2 (14-oz) packages tofu', 2, '14 oz / 396 g packages', '14 oz / 396 g'],
+    ['2 14 oz (400 g) cans tomatoes', 2, '14 oz (400 g) cans', '14 oz (400 g)'],
+    ['2 (14.5-oz) cans tomatoes', 2, '14 1/2 oz cans', '14 1/2 oz'],
+    ['½ (14 oz / 400 g) can tomatoes', 0.5, 'half a 14 oz / 400 g can', '14 oz / 400 g'],
+    ['½ (14-oz) package tofu', 0.5, 'half of a 14-oz package', '14-oz'],
+    ['2 x 200 g jars chickpeas', 2, '2 x 200 g jars', '200 g'],
+    ['2 × 200 g jars chickpeas', 2, '2 × 200 g jars', '200 g'],
+    ['1 1-kg bag flour', 1, '1-kg bag', '1-kg'],
+    ['2 1-liter bottles water', 2, '1-liter bottles', '1-liter'],
+    ['2 12 fl oz cans beer', 2, '12 fl oz cans', '12 fl oz'],
+    ['1 (14 oz) block tofu', 1, '14 oz block', '14 oz'],
+    ['2 (8 oz) blocks cheese', 2, '8 oz blocks', '8 oz'],
+    ['1 (1 lb) loaf bread', 1, '1 lb loaf', '1 lb'],
+    ['1 2 lb head cauliflower', 1, '2 lb head', '2 lb'],
+    ['1 25 g knob butter', 1, '25 g knob', '25 g'],
+  ];
+  for (const [line, quantity, notes, size] of cases) for (const factor of [0.5, 1, 2]) {
+    const [said] = scaledReading(reading(quantity, 'thing', notes), factor, 'written', line).ingredients;
+    assert.equal(said.notes, size, `${line} at ${factor}`);
+  }
+});
+
+test('the size of one in brackets is still said in the reader\'s system', () => {
+  const [said] = scaledReading(reading(1, 'tamarind', 'block (5 ounces)'), 2, 'metric', '1 block tamarind (5 ounces)').ingredients;
+  assert.equal(said.notes, '(142 g)');
+});
+
+test('a weight beside a bunch or a knob is how much there is, unless it stands before the word or says each', () => {
+  assert.equal(row(reading(2, 'butter', 'knobs (50 g)'), '2 knobs butter (50 g)', 2), '4 knobs | butter | (100 g)');
+  assert.equal(row(reading(2, 'kale', 'bunches (8 oz each)'), '2 bunches kale (8 oz each)', 2), '4 bunches | kale | (8 oz each)');
+});
+
+test('half a packet with a weight after the word scales as before, as the line cannot say what it is of', () => {
+  assert.equal(row(reading(0.5, 'yeast', 'half a packet (7 g)'), '½ packet (7 g) yeast', 2), '1 packet | yeast | (14 g)');
+});
+
+test('a total follows the servings, however its amount is written', () => {
+  const total = (unit: string | null, notes: string) => scaledReading({ version: 1, ingredients: [{ id: 'i', line: 0, quantity: 3, unit, name: 'peas', notes }], steps: [] }, 2, 'written', '3 cans peas').ingredients[0].notes;
+  assert.equal(total('can', '(about 4 1/2 cups)'), '(about 9 cups)');
+  assert.equal(total('can', '(1 heaping cup)'), '(2 heaping cups)');
+  assert.equal(total(null, '(1 heaping cup)'), '(2 heaping cups)');
+  assert.equal(total(null, 'made with 4 rounded tsp bouillon powder or 2 stock cubes'), 'made with 8 rounded tsp bouillon powder or 4 stock cubes');
+  // The size of one can is not a total.
+  assert.equal(total('can', '(400 ml each)'), '(400 ml each)');
+});
+
 test('a range, a thumb size and two sizes of pack stay as they were read', () => {
   const said = (quantity: number, name: string, notes: string, line: string) => row(reading(quantity, name, notes), line, 1);
   assert.equal(said(1, 'chard', '1 to 2 bunches', '1 to 2 bunches chard'), '1 | chard | 1 to 2 bunches');
