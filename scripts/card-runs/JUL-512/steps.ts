@@ -2,32 +2,45 @@
 // mode, on the Add-to-list checklist and on the shopping list, at half, the recipe's own size and
 // double. The cookies also give second amounts inside their own lines, "170g/12 Tbsp" and
 // "+ 1 egg yolk", which change too. Real recipes: an omelette of 3 eggs, cookies of 1 egg and a
-// crème brûlée of 5 egg yolks.
+// crème brûlée of 5 egg yolks. Double is also read at phone size.
 import type { Page } from 'playwright';
 
 import type { Steps } from '../../card-run.ts';
 import { LIVE } from '../../card-run-plan.ts';
 import { call, password, signIn } from '../../test-session.ts';
 import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project.ts';
+import { sameName } from '../../../lib/shopping/list.ts';
 
 const SIZES = ['Original', 'Half', 'Double'] as const;
 const RECIPES = [
-  { link: 'https://www.bbcgoodfood.com/recipes/ultimate-french-omelette', title: 'omelette', what: /\beggs?\b/i, want: { Original: '3', Half: '2', Double: '6' } },
-  { link: 'https://sallysbakingaddiction.com/chewy-chocolate-chip-cookies/', title: 'Chocolate Chip Cookies', what: /\beggs?\b/i, want: { Original: '1', Half: '1', Double: '2' } },
-  { link: 'https://sallysbakingaddiction.com/creme-brulee/', title: 'Br', what: /\byolks?\b/i, want: { Original: '5', Half: '3', Double: '10' } },
+  { link: 'https://www.bbcgoodfood.com/recipes/ultimate-french-omelette', title: 'omelette', what: /(?<![a-z])eggs?(?![a-z])/i, want: { Original: '3', Half: '2', Double: '6' } },
+  { link: 'https://sallysbakingaddiction.com/chewy-chocolate-chip-cookies/', title: 'Chocolate Chip Cookies', what: /(?<![a-z])eggs?(?![a-z])/i, want: { Original: '1', Half: '1', Double: '2' } },
+  { link: 'https://sallysbakingaddiction.com/creme-brulee/', title: 'brulee', what: /(?<![a-z])yolks?(?![a-z])/i, want: { Original: '5', Half: '3', Double: '10' } },
 ];
 
+const VIEWS = [...SIZES.map(size => ({ size, phone: false })), { size: 'Double' as const, phone: true }];
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** Takes this recipe's items, and no others, off the list the run sees. */
+/**
+ * Takes this recipe's items, and no others, off the list the run sees. The test household's list is
+ * shared and never emptied, so this answers what other recipes left on it: the list's line adds
+ * those of the same name to this recipe's.
+ */
 async function clearList(page: Page, base: string, title: string) {
-  if (base !== LIVE) return page.evaluate(() => window.localStorage.removeItem('julia.practice-shopping.v1'));
+  if (base !== LIVE) {
+    await page.evaluate(() => window.localStorage.removeItem('julia.practice-shopping.v1'));
+    return [];
+  }
   const { idToken } = await signIn(await password(false));
   const documents = `https://firestore.googleapis.com/v1/projects/${FIREBASE_WEB_CONFIG!.projectId}/databases/(default)/documents`;
   const { answer } = await call(`${documents}/testShopping?pageSize=300`, { token: idToken });
+  const others: { name: string; amount: number }[] = [];
   for (const item of answer.documents ?? []) {
-    if (item.fields.recipe?.stringValue.includes(title)) await call(`https://firestore.googleapis.com/v1/${item.name}`, { method: 'DELETE', token: idToken });
+    if (plain(item.fields.recipe?.stringValue ?? '').includes(plain(title))) await call(`https://firestore.googleapis.com/v1/${item.name}`, { method: 'DELETE', token: idToken });
+    else if (!item.fields.done?.booleanValue) others.push({ name: item.fields.name?.stringValue ?? '', amount: Number(item.fields.amount?.stringValue) || 0 });
   }
+  return others;
 }
 
 export default (async ({ page, base, keep, see, say }) => {
@@ -41,8 +54,9 @@ export default (async ({ page, base, keep, see, say }) => {
       await group('Units').getByRole('button', { name: 'As written' }).click();
       if (size !== 'Original') await group('Servings').getByRole('button', { name: size }).click();
     };
-    for (const size of SIZES) {
-      const label = `${title}, ${size.toLowerCase()}:`;
+    for (const { size, phone } of VIEWS) {
+      await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1000, height: 900 });
+      const label = `${title}, ${size.toLowerCase()}${phone ? ', phone size' : ''}:`;
       const number = want[size];
       // The number, on its own, before or after the egg.
       const says = (text: string) => new RegExp(`(^|\\s)${number}(\\s|$)`).test(flat(text));
@@ -84,7 +98,7 @@ export default (async ({ page, base, keep, see, say }) => {
       }
       await page.getByRole('button', { name: 'Exit cooking' }).click();
 
-      await clearList(page, base, title);
+      const left = await clearList(page, base, title);
       await open(size);
       await page.getByRole('button', { name: 'Add to shopping list' }).click();
       const dialog = page.getByRole('dialog', { name: 'Add to shopping list' });
@@ -93,6 +107,9 @@ export default (async ({ page, base, keep, see, say }) => {
       await dialog.getByText('Checking your list and staples').waitFor({ state: 'hidden' });
       say(`  ${label} checklist: ${flat(await item.innerText())}`);
       await see(`${label} the checklist says ${number}`, says(await item.locator('strong').first().innerText()));
+      // The list's line for this ingredient, and what other recipes put on that same line.
+      const name = sameName(flat(await item.innerText()).replace(/\s*[\d¼½¾⅓⅔⅛].*$/, ''));
+      const others = left.filter(other => sameName(other.name) === name).reduce((sum, other) => sum + other.amount, 0);
       const tick = item.locator('input[type="checkbox"]');
       if (!await tick.isChecked()) await tick.check();
       await dialog.getByRole('button', { name: /^Add \d+ items?$/ }).click();
@@ -101,11 +118,13 @@ export default (async ({ page, base, keep, see, say }) => {
       await page.goto(`${base}/shopping`);
       await page.getByRole('heading', { name: 'Shopping List' }).waitFor();
       await page.waitForTimeout(3000);
-      const listedLine = page.locator('main li:visible', { hasText: what }).first();
+      const listedLine = page.locator('main li:visible', { hasText: new RegExp(`^\\s*${name}s?(?![a-z ])`, 'i') }).first();
       await listedLine.waitFor();
       await listedLine.scrollIntoViewIfNeeded();
       say(`  ${label} shopping list: ${flat(await listedLine.innerText())}`);
-      await see(`${label} the shopping list says ${number}`, says(await listedLine.innerText()));
+      const total = String(Number(number) + others);
+      const beside = others ? `, ${total} with the ${others} already there from other recipes` : '';
+      await see(`${label} the shopping list says ${number}${beside}`, new RegExp(`(^|\\s)${total}(\\s|$)`).test(flat(await listedLine.innerText()).replace(/From \d+ recipes?/, '')));
     }
     await clearList(page, base, title);
   }
