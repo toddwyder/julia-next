@@ -55,7 +55,7 @@ const KEPT: [string, ...string[]][] = [
   ['600g (2 x 300g tins) lentils', '300g (1 x 300g tin) lentils', '1,200g (4 x 300g tins) lentils', '1,800g (6 x 300g tins) lentils'],
   ['4 cups stock (from two 14-ounce cans)', '2 cups stock (from one 14-ounce can)', '8 cups stock (from four 14-ounce cans)', '12 cups stock (from six 14-ounce cans)'],
   ['4 to 5 small turnips (2 pounds total)', '2 to 2½ small turnips (1 pound total)', '8 to 10 small turnips (4 pounds total)', '12 to 15 small turnips (6 pounds total)'],
-  ['1 pound dough (or 1/2 of the other dough)', '8 ounces dough (or ½ of the other dough)', '2 pounds dough (or 1 of the other dough)', '3 pounds dough (or 1½ of the other dough)'],
+  ['1 pound dough (or 1/2 of the other dough)', '8 ounces dough (or ¼ of the other dough)', '2 pounds dough (or 1 of the other dough)', '3 pounds dough (or 1½ of the other dough)'],
   ['2 small beets (200g)', '1 small beet (100g)', '4 small beets (400g)', '6 small beets (600g)'],
   ['2 limes (2 limes yield 3 Tbsp juice)', '1 lime (1 lime yields 1½ Tbsp juice)', '4 limes (4 limes yield ¼ cup + 2 Tbsp juice)', '6 limes (6 limes yield ½ cup + 1 Tbsp juice)'],
 ];

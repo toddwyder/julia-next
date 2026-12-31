@@ -1,0 +1,108 @@
+// What a reading left in a row's note that belongs to its amount: the counting word ("bunch"),
+// that ounces are fluid ones, and the second half of "2 lb 2 oz". For display only, so that a
+// recipe already saved reads right too; nothing here is stored.
+
+import { pluralizeName } from './recipe-reading/pluralize.js';
+import { isHeading, type Reading } from './recipe-reading/shape.js';
+import { COUNTING, mixedOpening, NOTE_BREAK, numberOf, withoutParts } from './scale.ts';
+import { unitOf } from './units.ts';
+
+type Ingredient = Reading['ingredients'][number];
+
+const WORDS = Object.entries(COUNTING).flat().sort((a, b) => b.length - a.length).join('|');
+const FIGURES = String.raw`(?:\d{1,3}(?:,\d{3})+|[\d./½¼¾⅓⅔⅛⅜⅝⅞]+)`;
+// Where a fraction starts. A whole number before one is part of it, "1 1/2-inch", and is no count.
+const FRACTION = String.raw`(?:\d+\/|[½¼¾⅓⅔⅛⅜⅝⅞])`;
+const SIZE = String.raw`(?:large|small|medium|big|generous|heaping|good|thumb-sized|\([^)]*\)|(?:\d+(?:\s+|-)(?=${FRACTION}))?${FIGURES}[\s-]?(?:inch|cm|ounces?|oz|pounds?|lbs?|grams?|g|ml)(?![\p{L}])\.?)`;
+// A whole part of a note: "bunch", "1 can", "1 1/2-inch knob", "large handfuls", "(14 oz) can".
+const COUNTED = new RegExp(String.raw`^(?:(${FIGURES})\s+(?!${FRACTION}))?((?:${SIZE}[\s-]+)*)(${WORDS})(\s*\([^)]*\))?$`, 'iu');
+
+const FLUID = String.raw`(?:fluid\s*(?:ounces?|oz\.?)|fl\.?\s*oz\.?)`;
+const FLUID_NOTE = new RegExp(`^(?:fluid|${FLUID})$`, 'i');
+const FLUID_LINE = new RegExp(String.raw`^[^\p{L}]*${FLUID}(?![\p{L}])`, 'iu');
+
+const partsOf = (notes: string | null) => (notes ?? '').split(new RegExp(NOTE_BREAK)).map(part => part.trim()).filter(Boolean);
+const joined = (parts: string[]) => parts.join(', ') || null;
+
+/** The first part of a note that holds a counting word for a row of `quantity`, and its pieces. */
+function countedPart(parts: string[], quantity: number | null) {
+  for (const [index, part] of parts.entries()) {
+    const found = COUNTED.exec(part);
+    // "2 lemons, 1 jar": the number is of something else. A null quantity takes any number.
+    if (!found || quantity !== null && found[1] && Math.abs(numberOf(found[1]) - quantity) > 0.01) continue;
+    const [, , size, word, aside = ''] = found;
+    const unit = Object.entries(COUNTING).find(forms => forms.includes(word.toLowerCase()))![0];
+    return { index, unit, rest: `${size.replace(/[\s-]+$/, '')}${aside}`.trim() };
+  }
+  return null;
+}
+
+/** "1 tarragon, bunch" is one bunch of tarragon: the word, only where the row has no unit of its own. */
+export const wordOf = (row: Ingredient): string | null =>
+  row.unit === null && row.quantity !== null ? countedPart(partsOf(row.notes), row.quantity)?.unit ?? null : null;
+
+export const isCounting = (unit: string | null) => unit !== null && Object.hasOwn(COUNTING, unit);
+
+/** "radishes" for "radish" where the recipe's own line writes it so: "2 bunches radishes". No list of foods. */
+export function pluralInLine(name: string, line: string): string {
+  const plural = pluralizeName(name, 2);
+  const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim()} `;
+  return words(line).includes(words(plural)) ? plural : name;
+}
+
+/** An ounce the recipe calls fluid is a volume. */
+function fluid(row: Ingredient, line: string): Ingredient {
+  const parts = partsOf(row.notes);
+  if (!/^(?:ounces?|oz\.?)$/i.test(row.unit ?? '') || !FLUID_LINE.test(line) && !parts.some(part => FLUID_NOTE.test(part))) return row;
+  return { ...row, unit: 'fluid ounce', notes: joined(parts.filter(part => !FLUID_NOTE.test(part))) };
+}
+
+/** "2 lb 2 oz/1kg" read as 2 pounds, with "2 oz/1kg" in the note: the ounces belong to the amount. */
+function mixed(row: Ingredient, line: string): Ingredient {
+  const whole = mixedOpening(line);
+  const [first, second] = whole?.parts ?? [];
+  if (!whole || !second || row.quantity === null || Math.abs(row.quantity - first.number) > 0.001
+    || unitOf(row.unit) !== unitOf(first.measure)) return row;
+  // What is left of the second part, where the note still has it.
+  const notes = withoutParts(row.notes?.replace(/^\s*[\d./½¼¾⅓⅔]+\s*[\p{L}.]+\s*\/\s*/u, '') ?? '', whole);
+  return notes === row.notes ? row : { ...row, quantity: whole.quantity, notes };
+}
+
+/**
+ * A note as it stands beside its amount: without the counting word the amount now says (`word`),
+ * and without what only says the amount again, "generous pinch", "one large". The note is taken
+ * as already scaled, so that its own figures grow as they did with the word still in it.
+ */
+export function tidyNotes(notes: string, unit: string | null, quantity: number, word: boolean): string | null {
+  let parts = partsOf(notes);
+  if (word) {
+    const counted = countedPart(parts, null);
+    if (counted) parts = parts.with(counted.index, counted.rest).filter(Boolean);
+  }
+  const measure = unit && unitOf(unit);
+  const again = unit && new RegExp(`^(?:(large|small|good|big|generous|heaping)\\s+)?(?:${unit}|${(COUNTING as Record<string, string>)[unit] ?? `${unit}s`})$`, 'i');
+  parts = parts.flatMap(part => {
+    const said = again ? again.exec(part) : null;
+    if (said) return said[1] ? [said[1]] : [];
+    const one = /^\(?one(?:\s+(large|medium|small|big|recipe))?\)?$/i.exec(part);
+    if (one) return one[1] && one[1].toLowerCase() !== 'recipe' ? [one[1]] : [];
+    const amount = measure ? /^([\d½¼¾⅓⅔][\d.,/\s½¼¾⅓⅔]*?)\s*([\p{L}.]+)$/u.exec(part) : null;
+    const same = amount && unitOf(amount[2]);
+    return same && measure && same.kind === measure.kind && same.size === measure.size && Math.abs(numberOf(amount![1]) - quantity) < 0.001 ? [] : [part];
+  });
+  const tidied = joined(parts);
+  // Nothing to take out leaves the note exactly as it was written.
+  return joined(partsOf(notes)) === tidied ? notes : tidied;
+}
+
+/**
+ * `reading` with its amounts as they were meant: fluid ounces, and both halves of "2 lb 2 oz".
+ * `text` is the ingredient lines it is of, where they are at hand.
+ */
+export function shownReading(reading: Reading, text?: string): Reading {
+  const lines = text?.split('\n');
+  return {
+    ...reading,
+    ingredients: reading.ingredients.map(row => isHeading(row) ? row : fluid(mixed(row, lines?.[row.line] ?? ''), lines?.[row.line] ?? '')),
+  };
+}
