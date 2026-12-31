@@ -672,6 +672,10 @@ export function restated(notes: string | null | undefined, quantity: number, uni
     if (twice) {
       const both = [side(twice[1], twice[2], twice[3], twice[4]), side(twice[5], twice[6], twice[7], twice[8])];
       if (!both.every(one => one !== null)) return part;
+      // "500 g flour, 100g/3.5oz for dusting": a pair of the amount's own kind is about it only where one side is near it.
+      const lead = unitOf(unit)!;
+      const alike = both.filter(one => unitOf(one.unit)!.kind === lead.kind);
+      if (alike.length && !alike.some(one => Math.abs(numberOf(one.low) * unitOf(one.unit)!.size / (quantity * lead.size) - 1) < 0.1)) return part;
       others.push(...both);
       // A remark in brackets follows what stands before it without the comma.
       if (twice[9] && index) rest[index - 1] = ' ';

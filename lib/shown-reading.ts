@@ -129,6 +129,20 @@ function unitBack(row: Ingredient, line: string, alone: boolean): Ingredient {
 }
 
 /**
+ * `reading` with each unit its saving lost put back, so that everything after reads it as it would a
+ * unit that was stored.
+ */
+export function withUnits(reading: Reading, text?: string): Reading {
+  if (text === undefined) return reading;
+  const lines = text.split('\n');
+  return {
+    ...reading,
+    ingredients: reading.ingredients.map(row => isHeading(row) ? row
+      : unitBack(row, lines[row.line] ?? '', reading.ingredients.filter(one => one.line === row.line).length === 1)),
+  };
+}
+
+/**
  * `reading` with its amounts as they were meant: fluid ounces, both halves of "2 lb 2 oz", the
  * part a count is of and a unit it lost.
  * `text` is the ingredient lines it is of, where they are at hand.
@@ -137,11 +151,6 @@ export function shownReading(reading: Reading, text?: string): Reading {
   const lines = text?.split('\n');
   return {
     ...reading,
-    ingredients: reading.ingredients.map(row => {
-      if (isHeading(row)) return row;
-      const line = lines?.[row.line];
-      const alone = reading.ingredients.filter(one => one.line === row.line).length === 1;
-      return counted(fluid(mixed(unitBack(row, line ?? '', alone), line ?? ''), line ?? ''), line);
-    }),
+    ingredients: withUnits(reading, text).ingredients.map(row => isHeading(row) ? row : counted(fluid(mixed(row, lines?.[row.line] ?? ''), lines?.[row.line] ?? ''), lines?.[row.line])),
   };
 }
