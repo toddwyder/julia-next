@@ -7,7 +7,7 @@ import { doc, onSnapshot, waitForPendingWrites, type Firestore } from 'firebase/
 import { forgetDevice, household, onMemoryFallback } from '../../lib/firebase';
 import { FIREBASE_WEB_CONFIG, ON_PROOF_PROJECT } from '../../lib/firebase-project';
 import { LIBRARY_KEY, moveBrowserRecipes } from '../../lib/recipes';
-import { errorCode, reportRecipeEvent, sendHeldReports } from '../../lib/report-recipe-event';
+import { errorCode, reportRecipeEvent, reportSignInFailure, reportUncaught, sendHeldReports } from '../../lib/report-recipe-event';
 import { checkUnsent } from '../../lib/shopping/household';
 import type { ShoppingFailure } from '../../lib/shopping/source';
 import { discardUnsent } from '../../lib/shopping/unsent';
@@ -193,10 +193,12 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
       checkUnsent(db, window.localStorage, user.uid, shoppingFailed(user), libraryFor(user.email).shopping);
     };
     window.addEventListener('online', again);
+    const unwatch = reportUncaught(user);
     const unheard = onMemoryFallback(() => shoppingFailed(user)('shopping-offline', { code: 'memory-cache' }));
     return () => {
       window.removeEventListener('online', again);
       unheard();
+      unwatch();
     };
   }, [state]);
 
@@ -206,8 +208,8 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     setState({ status: 'checking' });
     try {
       await signInWithPopup(household().auth, new GoogleAuthProvider());
-    } catch {
-      // unreported: nobody is signed in yet, and only a signed-in browser can report
+    } catch (thrown) {
+      reportSignInFailure(thrown);
       signingIn.current = false;
       setState({ status: 'signed-out', error: 'Sign-in did not finish. Try again.' });
     }
@@ -218,8 +220,8 @@ export default function HouseholdGate({ children }: { children: ReactNode }) {
     setState({ status: 'checking' });
     try {
       await signInWithEmailAndPassword(household().auth, email, password);
-    } catch {
-      // unreported: nobody is signed in yet, and only a signed-in browser can report
+    } catch (thrown) {
+      reportSignInFailure(thrown);
       signingIn.current = false;
       setState({ status: 'signed-out', error: 'Sign-in did not finish. Try again.' });
     }

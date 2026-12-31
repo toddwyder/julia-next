@@ -68,3 +68,39 @@ test('a voice adding status that cannot be read is reported', { tags: ['househol
   await app.open('/settings/voice');
   await expect.poll(() => sent).toContain('keep-sync failed permission-denied 204');
 });
+
+test('a Google sign-in that did not finish is reported at the next one', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const sent = await reports(browser);
+  await app.open('/recipes');
+  const button = screen.getByRole('button', { name: 'Sign in with Google' });
+  await expect(button).toBeVisible();
+  // What a browser that refuses Google's window does.
+  await browser.evaluate(() => { window.open = () => null; });
+  await button.click();
+  await expect(screen.getByRole('alert').filter({ hasText: 'Sign-in did not finish' })).toBeVisible();
+  // Reloading the page is what people do next.
+  await signIn(browser, TODD);
+  await expect.poll(() => sent).toContain('sign-in failed auth/popup-blocked 204');
+});
+
+test('a voice adding sign-in that lands in the wrong browser is reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const sent = await reports(browser);
+  await signIn(browser, TODD);
+  await app.open('/settings/voice#code=oauth2_4%2Fplanted&nonce=someone-else');
+  await expect(screen.getByText('did not come from a file downloaded in this browser', { exact: false })).toBeVisible();
+  await expect.poll(() => sent).toContain('keep-sync failed wrongbrowser 204');
+});
+
+test('an error nothing caught, which leaves a button doing nothing, is reported once', { tags: ['household'] }, async ({ app, browser }) => {
+  const sent = await reports(browser);
+  await signIn(browser, TODD);
+  await app.open('/recipes');
+  await expect(browser.locator('body')).toContainText(`Signed in as ${TODD}`);
+  await browser.evaluate(() => {
+    for (let press = 0; press < 2; press += 1) setTimeout(() => { throw new TypeError('words that stay here'); });
+    void Promise.reject(new RangeError('and these'));
+  });
+  await expect.poll(() => sent).toContain('screen failed rangeerror 204');
+  await expect.poll(() => sent.filter(report => report.startsWith('screen'))).toHaveLength(2);
+  expect(sent).toContain('screen failed typeerror 204');
+});
