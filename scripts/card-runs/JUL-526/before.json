@@ -3,54 +3,54 @@
   "run": "before",
   "site": "https://julia-next-hazel.vercel.app",
   "commit": "b20ca81377c540a151ad182e19e09b0c53fb00a7",
-  "at": "2026-12-31T16:21:58.481Z",
-  "steps": "0db86e83b0fa69769e72218daf75c57226eede460ac4d6813eb21f477a1cdb52",
+  "at": "2026-12-31T16:26:37.551Z",
+  "steps": "dd1e0feb8819b3c14b44f010449cb0737a3c5133f24d51ad0e1fb8a2f25003da",
   "outcome": "failed",
   "seen": [
     {
       "line": "Half: the omelette says \"1-1½ tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/01.png"
     },
     {
       "line": "Half: the turkey says \"3 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/02.png"
     },
     {
       "line": "Original: the omelette says \"2-3 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/03.png"
     },
     {
       "line": "Original: the turkey says \"6 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/04.png"
     },
     {
       "line": "Double: the omelette says \"4-6 tarragon leaves, chopped\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/05.png"
     },
     {
       "line": "Double: the turkey says \"12 sage leaves\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/06.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/06.png"
     },
     {
       "line": "Double: cook mode's \"Ingredients, scaled\" says \"12 sage leaves\", amount first",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/07.png"
     },
     {
       "line": "Double: the checklist says 12 leaves of sage, not \"sages\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/08.png"
     },
     {
       "line": "Double: the cranberries say \"6 bags\", each still 12 ounces",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-20-57-281Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-25-36-737Z/09.png"
     }
   ],
   "failure": null,
@@ -59,7 +59,7 @@
     "https://julia-next-hazel.vercel.app/recipes/2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4",
     "https://julia-next-hazel.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f",
     "https://julia-next-hazel.vercel.app/recipes/import",
-    "https://julia-next-hazel.vercel.app/recipes/f3fa67f7-037d-454d-a388-0aebbea93ca3",
+    "https://julia-next-hazel.vercel.app/recipes/21e263de-dada-49f6-8b9d-5349b2c82153",
     "https://julia-next-hazel.vercel.app/recipes"
   ]
 }
