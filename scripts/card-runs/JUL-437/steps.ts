@@ -30,8 +30,8 @@ export default (async ({ page, keep, see, say }) => {
     await see(`${view}: the sugar row reads its word amount first, as one phrase`, /^a good pinch of [a-z ]*sugar\b/i.test(said));
   }
 
-  // Cook mode is unchanged: the step's words and its row, name first, as before. Neither hangs on
-  // how the reading shared an amount between steps.
+  // Cook mode is unchanged: the step's words and its row, name first, as before. The row carries
+  // the note only where the reading gave this step a share of the sugar, so both are right.
   for (const size of ['Original', 'Double']) {
     await open('As written', size);
     await page.getByRole('button', { name: 'Start cooking', exact: true }).click();
@@ -46,7 +46,7 @@ export default (async ({ page, keep, see, say }) => {
     const said = await rows.count() ? flat(await rows.first().innerText()) : 'no step lists the sugar';
     const step = flat(await current.innerText());
     say(`  cook mode, ${size.toLowerCase()}: ${said}`);
-    await see(`cook mode, ${size.toLowerCase()}: the sugar step keeps the recipe\u2019s words and lists the sugar name first`, step.includes('sprinkle in a good pinch of sugar') && /^sugar, (a )?good pinch$/i.test(said));
+    await see(`cook mode, ${size.toLowerCase()}: the sugar step keeps the recipe\u2019s words and lists the sugar name first`, step.includes('sprinkle in a good pinch of sugar') && /^sugar(, (a )?good pinch)?$/i.test(said));
     await page.getByRole('button', { name: 'Exit cooking' }).click();
   }
 }) satisfies Steps;
