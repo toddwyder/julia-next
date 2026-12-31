@@ -26,7 +26,7 @@ export type Mention = {
   mixed: boolean;
 };
 
-const PACKAGE = 'cans?|tins?|jars?|packages?|pkgs?|packets?|bottles?|blocks?|bags?|cartons?|box(?:es)?|tubs?|pouch(?:es)?|containers?';
+const PACKAGE = 'cans?|tins?|jars?|packages?|pkgs?|packets?|packs?|bottles?|blocks?|bags?|cartons?|box(?:es)?|tubs?|pouch(?:es)?|containers?';
 // "2 bottles (750 ml)": the size of each, said after the package.
 const OF_A_PACKAGE = new RegExp(`(?:^|[\\d½¼¾]|(?<![\\p{L}])(?:one|two|three|four|five|six))\\s*(?:x\\s*)?(?<![\\p{L}])(?:${PACKAGE})\\s*\\(\\s*(?:about\\s+)?$`, 'iu');
 const PER_ONE = /^\.?\s*[)\]]?\s*(?:each|apiece|per)(?![\p{L}])/iu;

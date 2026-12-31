@@ -163,3 +163,14 @@ test('eggs, yolks and whites counted in a note stay whole', () => {
 test('a yolk added inside a bracket stays whole', () => {
   assert.equal(scaleLine('1 cup custard (about 2 eggs plus 1 yolk)', 0.5), '½ cup custard (about 1 egg plus 1 yolk)');
 });
+
+test('a pack is a package: the packs are counted and the size of one stays', () => {
+  assert.deepEqual([scaleLine('2 x 200g packs butter', 2), scaleLine('2 (200g) packs butter', 2), scaleLine('400g butter (2 x 200g packs)', 2), scaleLine('400g butter (from two 200g packs)', 0.5)],
+    ['4 x 200g packs butter', '4 (200g) packs butter', '800g butter (4 x 200g packs)', '200g butter (from one 200g pack)']);
+  const note = (quantity: number, unit: string, notes: string) => scaledReading({ version: 1, steps: [], ingredients: [{ id: 'b', line: 0, quantity, unit, name: 'butter', notes }] }, 2).ingredients[0].notes;
+  assert.deepEqual([note(400, 'g', '2 x 200g packs'), note(2, 'pack', '200g'), note(2, 'packs', '(200g)')], ['4 x 200g packs', '200g', '(200g)']);
+});
+
+test('a size in brackets before the food of a line kept as written stays', () => {
+  assert.equal(scaleLine('2 (3 pound) chickens', 2), '4 (3 pound) chickens');
+});

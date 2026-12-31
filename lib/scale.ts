@@ -349,7 +349,7 @@ const AT_AMOUNT = new RegExp(`${QUANTITY}(\\s*)${UNIT}(${MORE}*)`, 'iuy');
 // repeats its unit, "1 cup to 2 cups".
 const AGAIN = new RegExp(`^(\\)?\\s*(?:[(/]|-|–|to\\b|or\\b)\\s*)${QUANTITY}(\\s*)${UNIT}`, 'iu');
 // Beside a container a weight is the size of each one, not the amount again.
-export const CONTAINER = /^(?:cans?|tins?|packages?|packets?|jars?|bottles?)$/i;
+export const CONTAINER = /^(?:cans?|tins?|packages?|packets?|packs?|jars?|bottles?)$/i;
 
 function scaleAgain(text: string, factor: number, system: System): string {
   const found = AGAIN.exec(text);
@@ -451,7 +451,7 @@ function eachAmount(notes: string, factor: number, system: System): string {
 const SPOKEN = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 // Where a weight after a count of these is usually the weight of each.
 const PORTIONS = /\b(?:fillets?|breasts?|thighs?|chops?|portions?)\b/i;
-const PACKAGE_WORD = /^(\s*(?:x\s*)?(?:\d[^\s,;()]*\s?(?:g|kg|ml|l|oz|ounces?|-\p{L}+)\.?\s+|(?:large|small|medium|big)\s+)?)(can|tin|jar|package|packet|bottle|carton|one)(s?)(?![\p{L}])/iu;
+const PACKAGE_WORD = /^(\s*(?:x\s*)?(?:\d[^\s,;()]*\s?(?:g|kg|ml|l|oz|ounces?|-\p{L}+)\.?\s+|(?:large|small|medium|big)\s+)?)(can|tin|jar|package|packet|pack|bottle|carton|one)(s?)(?![\p{L}])/iu;
 
 // "1 carrots yield" and "1 ordinary oranges": one of them is said as one.
 const PLURAL_NEXT = /^(\s+(?:(?:large|small|smaller|medium|big|ordinary|regular)\s+)?)(\p{L}+s)(?![\p{L}])(\s+yield(?![\p{L}]))?/u;
