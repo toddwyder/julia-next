@@ -58,6 +58,21 @@ test('a failure that could not be delivered is answered so the browser keeps the
   assert.equal(JSON.parse(String(line)).sentry, 'failed');
 });
 
+test('the route tells a headless browser’s wake lock from a household Chrome’s', async t => {
+  const token = await issuedToken('third@household.test');
+  t.mock.method(console, 'info', () => {});
+  // As above: Sentry cannot be reached, so a report that was meant for it is answered 502.
+  delete process.env.NEXT_PUBLIC_FIREBASE_EMULATOR;
+  process.env.NEXT_PUBLIC_SENTRY_DSN = 'http://key@127.0.0.1:9/1';
+  process.env.VERCEL_ENV = 'production';
+  t.after(() => { delete process.env.NEXT_PUBLIC_SENTRY_DSN; delete process.env.VERCEL_ENV; Object.assign(process.env, emulators.env); });
+  const status = async (browser: string) => (await POST(new Request('http://julia.example/api/recipe-events', {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'user-agent': browser }, body: '{"action":"wake-lock","outcome":"failed","code":"notallowederror"}',
+  }))).status;
+  assert.equal(await status('Mozilla/5.0 HeadlessChrome/159.0.0.0 Safari/537.36'), 204);
+  assert.equal(await status('Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36'), 502);
+});
+
 // Vercel's runtime cannot require() an ES module, which some server packages still try.
 test('the route loads where require() of an ES module is not allowed', () => {
   const loaded = spawnSync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '--eval', `await import(${JSON.stringify(route)})`], { encoding: 'utf8' });

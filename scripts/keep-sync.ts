@@ -13,9 +13,10 @@
 //
 // How it shows: the screen reads keepSync/status (lib/shopping/keep.ts) for its two warnings, and
 // `pnpm observe` shows `keep-import` (what was added) and `keep-sync` failures, with `why` being
-// `not-signed-in` (nobody has signed in yet), `rejected` (Google refused the sign-in),
-// `list-not-found`, `failed` or `stale`. A failure also goes to Sentry, at once and then
-// hourly while it lasts. With JULIA_KEEP_TEST=1 the events are marked as tests.
+// `never-signed-in` (no sign-in was ever kept), `not-signed-in` (the one kept is gone),
+// `rejected` (Google refused the sign-in), `list-not-found`, `failed` or `stale`. Before the first
+// sign-in only `never-signed-in` is sent, and no `stale`; `pnpm triage` hands that one to nobody.
+// A failure also goes to Sentry, at once and then hourly while it lasts. With JULIA_KEEP_TEST=1 the events are marked as tests.
 //
 // Against emulators (JULIA_KEEP_EMULATOR=host:port, JULIA_KEEP_PROJECT), events are marked as
 // tests, and JULIA_KEEP_TOKEN stands in for the file's token.
@@ -29,7 +30,7 @@ import { connect, HOUSEHOLD_PROJECT, projectId, type Database } from './backup-f
 import { lookEvery, readAccount, writeAccount, type Account } from './keep-account.ts';
 import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
 import { askKeep, deviceFor, KeepError } from './keep-helper.ts';
-import { dueReport, failureOf, type Reported } from './keep-report.ts';
+import { dueReport, failureOf, signInWasKept, type Reported } from './keep-report.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
 
@@ -115,7 +116,7 @@ async function round() {
     status ??= await readStatus(db) ?? { startedAt: new Date().toISOString(), needsPerson: false };
     await signInFromPage(db, status);
     const held = account();
-    if (!held) throw new KeepError('not-signed-in');
+    if (!held) throw new KeepError(signInWasKept(status) ? 'not-signed-in' : 'never-signed-in');
     const { email, token } = held;
     const request = { email, token, device: deviceFor(email) };
     const { items } = await askKeep<{ items: KeepItem[] }>({ op: 'list', ...request });
@@ -132,12 +133,14 @@ async function round() {
   try {
     if (status) await writeStatus(await household(), status);
   } catch (thrown) {
-    problem ??= 'failed';
+    // `never-signed-in` is handed to nobody, so it does not stand in for a status that was not saved.
+    if (!problem || problem === 'never-signed-in') problem = 'failed';
     console.error(`keep sync: ${(thrown as Error).message}`);
   }
   if (added) await tell({ action: 'keep-import', outcome: 'ok', count: added });
   await tell(problem ? { action: 'keep-sync', outcome: 'failed', code: problem } : { action: 'keep-sync', outcome: 'ok' });
-  if (status && keepWarning({ ...status, needsPerson: false }, Date.now()) === 'stale') await tell({ action: 'keep-sync', outcome: 'failed', code: 'stale' });
+  // A sync that has never had a sign-in has nothing to be behind on.
+  if (problem !== 'never-signed-in' && status && keepWarning({ ...status, needsPerson: false }, Date.now()) === 'stale') await tell({ action: 'keep-sync', outcome: 'failed', code: 'stale' });
 }
 
 /** Waits for the next round, which a new sign-in brings on at once. */

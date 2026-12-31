@@ -47,7 +47,7 @@ export async function sendAxiomEvent(name: string, keys: string[], fields: Recor
 /**
  * Sent only when Sentry answers that it took the event: a flush succeeds on a refusal too.
  */
-export async function captureApplicationError(error: unknown, context: { routePath?: string; routeType?: string }, { env = process.env, sentryImpl, transport }: Options = {}): Promise<Delivery> {
+export async function captureApplicationError(error: unknown, context: { routePath?: string; routeType?: string; fingerprint?: string[] }, { env = process.env, sentryImpl, transport }: Options = {}): Promise<Delivery> {
   if (!env.NEXT_PUBLIC_SENTRY_DSN) return { status: 'unconfigured' };
   if (!sendsToSentry(env)) return { status: 'test-not-sent' };
   let stopListening: (() => void) | undefined;
@@ -66,7 +66,10 @@ export async function captureApplicationError(error: unknown, context: { routePa
         });
       });
     }
-    const eventId: string | undefined = sentry.captureException(error, { tags: { route: context.routePath, routeType: context.routeType, ...testTag(env) } });
+    const eventId: string | undefined = sentry.captureException(error, {
+      tags: { route: context.routePath, routeType: context.routeType, ...testTag(env) },
+      ...(context.fingerprint ? { fingerprint: context.fingerprint } : {}),
+    });
     wanted = eventId;
     if (!eventId || !await sentry.flush(5000)) return { status: 'failed', reason: 'Sentry did not flush the application exception' };
     if (answered) {
