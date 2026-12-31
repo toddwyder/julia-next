@@ -101,6 +101,22 @@ export function tidyNotes(notes: string, unit: string | null, quantity: number, 
   return joined(partsOf(notes)) === tidied ? notes : tidied;
 }
 
+// Parts of a plant that a recipe counts: "6 leaves sage" is six sage leaves.
+export const PARTS = { leaf: 'leaves', sprig: 'sprigs', clove: 'cloves', stalk: 'stalks', stick: 'sticks', rib: 'ribs' };
+
+/** A count whose note is only the part counted goes to that part: "sage leaf", never "sages". */
+function counted(row: Ingredient, line: string | undefined): Ingredient {
+  if (row.unit !== null || row.quantity === null) return row;
+  const parts = partsOf(row.notes);
+  const at = parts.findIndex(part => Object.entries(PARTS).some(forms => forms.includes(part.toLowerCase())));
+  if (at < 0) return row;
+  const [part, many] = Object.entries(PARTS).find(forms => forms.includes(parts[at].toLowerCase()))!;
+  const either = new RegExp(`(?<![\\p{L}])(?:${part}|${many})(?![\\p{L}])`, 'iu');
+  // "1 cabbage, leaves" counts cabbages: the part stands before the line's first comma.
+  if (either.test(row.name) || line !== undefined && !either.test(line.replace(/\([^)]*\)/g, ' ').split(/[,;]/)[0])) return row;
+  return { ...row, name: `${row.name} ${part}`, notes: joined(parts.toSpliced(at, 1)) };
+}
+
 /**
  * A recipe already saved without its unit: put back where the line opens with it and the note
  * says the same amount, "hot, 1.2 litres/2 pints".
@@ -113,8 +129,8 @@ function unitBack(row: Ingredient, line: string, alone: boolean): Ingredient {
 }
 
 /**
- * `reading` with its amounts as they were meant: fluid ounces, both halves of "2 lb 2 oz",
- * and a unit it lost.
+ * `reading` with its amounts as they were meant: fluid ounces, both halves of "2 lb 2 oz", the
+ * part a count is of and a unit it lost.
  * `text` is the ingredient lines it is of, where they are at hand.
  */
 export function shownReading(reading: Reading, text?: string): Reading {
@@ -123,9 +139,9 @@ export function shownReading(reading: Reading, text?: string): Reading {
     ...reading,
     ingredients: reading.ingredients.map(row => {
       if (isHeading(row)) return row;
-      const line = lines?.[row.line] ?? '';
+      const line = lines?.[row.line];
       const alone = reading.ingredients.filter(one => one.line === row.line).length === 1;
-      return fluid(mixed(unitBack(row, line, alone), line), line);
+      return counted(fluid(mixed(unitBack(row, line ?? '', alone), line ?? ''), line ?? ''), line);
     }),
   };
 }

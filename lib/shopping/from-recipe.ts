@@ -70,9 +70,12 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
     const { quantity, unit } = shown.ingredients[index];
     const row = rows[index];
     // Which can or packet it is matters in the shop, so its size stays with the name.
-    const name = CONTAINER.test(ingredient.unit ?? '') && row.notes ? `${row.name} (${row.notes})` : row.name;
+    // Where the page counts a part, "8 mint leaves", the list keeps the plant's name, so that the same
+    // rows join, and says the part with the amount.
+    const part = shown.ingredients[index].name !== ingredient.name;
+    const name = part ? ingredient.name : CONTAINER.test(ingredient.unit ?? '') && row.notes ? `${row.name} (${row.notes})` : row.name;
     const measure = quantity === null ? { quantity: 0, unit: '' } : measured(times(ingredient.name, quantity, unit ?? '', factor), unit ?? '', system);
-    return [candidate(recipe, name, row.amount ?? '', measure)];
+    return [candidate(recipe, name, part && row.amount ? `${row.amount} ${row.name.split(' ').at(-1)}` : row.amount ?? '', measure)];
   });
 }
 
