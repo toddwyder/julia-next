@@ -314,8 +314,8 @@ export function agreeWord(word: string, quantity: number): string {
 }
 
 // The ingredient's own name in the rest of a counted line: what comes before any
-// note, without a package size such as "(14 oz)".
-const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-\p{L}+\s+)*)([^,(;]*)([\s\S]*)$/u;
+// note or closing bracket, without a package size such as "(14 oz)".
+const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-\p{L}+\s+)*)([^,(;)\]]*)([\s\S]*)$/u;
 
 // How it is prepared follows what is counted: "eggs lightly beaten", "eggs at
 // room temperature". The noun is the last word before any of that.
@@ -456,16 +456,32 @@ const PACKAGE_WORD = /^(\s*(?:x\s*)?(?:\d[^\s,;()]*\s?(?:g|kg|ml|l|oz|ounces?|-\
 // "1 carrots yield" and "1 ordinary oranges": one of them is said as one.
 const PLURAL_NEXT = /^(\s+(?:(?:large|small|smaller|medium|big|ordinary|regular)\s+)?)(\p{L}+s)(?![\p{L}])(\s+yield(?![\p{L}]))?/u;
 
+// Where the words a bare number counts end.
+const COUNTED_END = /[()[\]/.:,;\d½¼¾]|\s-\s|\s(?=(?:yields?|total|each)(?![\p{L}]))/iu;
+// Words that leave what is counted to the line: "or 2 small ones".
+const OF_THE_LINE = /^(?:large|small|smaller|medium|big|bigger|ones?|more)$/i;
+
+/** Whether a bare number further along counts eggs, and the words to agree with it where it names them. */
+function countedAfter(after: string, eggLine: boolean): { egg: boolean; phrase: string } {
+  const phrase = after.split(COUNTED_END)[0];
+  const { words, noun } = countedName(phrase);
+  if (noun === undefined || OF_THE_LINE.test(words[noun])) return { egg: eggLine, phrase: '' };
+  const egg = isEgg(words.slice(0, noun + 1).join(''));
+  return { egg, phrase: egg ? phrase : '' };
+}
+
+type LineContext = Context & { eggs: boolean };
+
 /** What the line as a whole says about the numbers further along it. */
-function lineContext(quantity: number | null, unit: string | null, words: string): Context {
+function lineContext(quantity: number | null, unit: string | null, words: string, eggs: boolean): LineContext {
   return {
-    quantity, packaged: CONTAINER.test(unit ?? ''), beforeName: false,
+    eggs, quantity, packaged: CONTAINER.test(unit ?? ''), beforeName: false,
     pieces: (quantity ?? 0) >= 2 && !unitOf(unit) && PORTIONS.test(words),
   };
 }
 
 /** One grown amount as it is written, or null where it cannot be said. */
-function said(text: string, one: Mention, factor: number, system: System): { text: string; value: number } | null {
+function said(text: string, one: Mention, factor: number, system: System, egg: boolean): { text: string; value: number } | null {
   const all = text.slice(one.start, one.end);
   const stop = all.endsWith('.') ? '.' : '';
   if (one.unit) {
@@ -479,15 +495,15 @@ function said(text: string, one: Mention, factor: number, system: System): { tex
   const numbers = [one.low, one.high ?? one.low].map(word => SPOKEN.indexOf(word.toLowerCase()) + 1 || numberOf(word));
   if (numbers.some(number => !Number.isFinite(number) || tooBig(number * factor))) return null;
   const [low, high] = numbers.map((number, index) => {
-    const { value, text: figure } = scaleAmount(number, '', factor);
+    const { value, text: figure } = scaleAmount(number, '', factor, 'written', egg);
     const spoken = !/\d/.test(index ? one.high ?? one.low : one.low) && SPOKEN[value - 1];
     return { value, text: spoken || figure };
   });
-  return { text: one.high ? `${low.text}${one.join}${high.text}` : low.text, value: high.value };
+  return { text: one.high && !(egg && low.text === high.text) ? `${low.text}${one.join}${high.text}` : high.text, value: high.value };
 }
 
 /** `text` with every further amount of the ingredient at `factor` times the recipe; sizes stay. */
-function growAmounts(text: string, factor: number, system: System, context: Context): string {
+function growAmounts(text: string, factor: number, system: System, context: LineContext): string {
   const words = plain(text);
   const pattern = { number: NUMBER, unit: UNIT_WORDS };
   const all = mentions(words, pattern);
@@ -495,17 +511,23 @@ function growAmounts(text: string, factor: number, system: System, context: Cont
   let done = 0;
   all.forEach((one, index) => {
     if (!grows(words, all, index, pattern, context)) return;
-    const grown = said(words, one, factor, system);
+    const counted = countedAfter(words.slice(one.end), context.eggs);
+    const grown = said(words, one, factor, system, !one.unit && counted.egg);
     if (!grown) return;
     out += words.slice(done, one.start) + grown.text;
     done = one.end;
     // "one 15-ounce can" doubled is "two 15-ounce cans".
     if (one.unit) return;
-    const counted = PACKAGE_WORD.exec(words.slice(done));
-    if (counted) {
-      const [matched, size, word] = counted;
+    const packaged = PACKAGE_WORD.exec(words.slice(done));
+    if (packaged) {
+      const [matched, size, word] = packaged;
       out += `${size}${grown.value > 1 ? `${word}s` : word}`;
       done += matched.length;
+      return;
+    }
+    if (counted.phrase) {
+      out += agreeName(counted.phrase, grown.value);
+      done += counted.phrase.length;
       return;
     }
     const single = grown.value <= 1 && PLURAL_NEXT.exec(words.slice(done));
@@ -519,7 +541,7 @@ function growAmounts(text: string, factor: number, system: System, context: Cont
 
 /** A note's own amounts, grown with its line's: "dark (110 grams)", "about 4". */
 export function noteAmounts(notes: string, factor: number, system: System, line: { quantity: number; unit: string | null; name: string }): string {
-  return growAmounts(notes, factor, system, lineContext(line.quantity, line.unit, `${line.name} ${notes}`));
+  return growAmounts(notes, factor, system, lineContext(line.quantity, line.unit, `${line.name} ${notes}`, isEgg(line.name)));
 }
 
 // A note's parts, and "+" or "plus" before one the recipe adds: "large + 1 egg yolk".
@@ -628,7 +650,7 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
   const measured = AT_AMOUNT.exec(line);
   let amount: string;
   let after: string;
-  let context: Context | undefined;
+  let context: LineContext | undefined;
   if (measured) {
     const [matched, , , , gap, unit, more] = measured;
     const mixed = !high && more ? together(matched, factor, system) : null;
@@ -686,7 +708,7 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     // The full stop that ends the line is not part of the unit.
     amount = weight ? weight.said : !kept && said.endsWith('.') && !after.trim() ? `${converted}.` : converted;
     if (factor === 1 && !CONTAINER.test(unit)) after = scaleAgain(after, factor, system);
-    context = lineContext(numberOf(low), unit, line);
+    context = lineContext(numberOf(low), unit, line, isEgg(after));
   } else if (factor === 1) {
     // Counted things stay exactly as written; only a package's size is converted.
     amount = whole.slice(lead.length);
@@ -701,7 +723,7 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
     const [first, last] = [low, high ?? low].map(number => scaleAmount(numberOf(number), '', factor, 'written', egg));
     amount = high && !(egg && first.text === last.text) ? `${first.text}${join}${last.text}` : last.text;
     after = `${agreeName(own, last.value)}${added.join('')}`;
-    context = { ...lineContext(numberOf(low), null, line), beforeName: true };
+    context = { ...lineContext(numberOf(low), null, line, egg), beforeName: true };
   }
   // "plus 2 tbsp for dusting" is an amount of its own. It is split off before anything
   // grows, so that the "+" a grown amount is said with is not scaled again.

@@ -134,3 +134,32 @@ test('two brackets in a row: the weight in the first follows the servings', () =
   assert.deepEqual(said('metric'), ['240 g, (240 g) (sifted twice)', '120 g, (120 g) (sifted twice)', '480 g, (480 g) (sifted twice)']);
   assert.deepEqual(said('imperial'), ['2 cups + 2 tablespoons, (8½ oz) (sifted twice)', '1 cup + 1 tablespoon, (4 oz) (sifted twice)', '4¼ cups, (1 lb 1 oz) (sifted twice)']);
 });
+
+test('eggs, yolks and whites counted in a note stay whole', () => {
+  // [line or name and note, at half, at one and a half]
+  const kept = [
+    ['2 large eggs (plus 1 egg yolk)', '1 large egg (plus 1 egg yolk)', '3 large eggs (plus 2 egg yolks)'],
+    ['2 large eggs (plus 1 yolk)', '1 large egg (plus 1 yolk)', '3 large eggs (plus 2 yolks)'],
+    ['2 large eggs (plus 1 egg white)', '1 large egg (plus 1 egg white)', '3 large eggs (plus 2 egg whites)'],
+    ['1/2 cup pumpkin puree (or 1 egg)', '¼ cup pumpkin puree (or 1 egg)', '¾ cup pumpkin puree (or 2 eggs)'],
+    ['2 large eggs (or 3 small ones)', '1 large egg (or 2 small ones)', '3 large eggs (or 5 small ones)'],
+    ['1/2 cup egg whites (about 3)', '¼ cup egg whites (about 2)', '¾ cup egg whites (about 5)'],
+  ];
+  for (const [text, half, more] of kept) {
+    assert.deepEqual([scaleLine(text, 0.5), scaleLine(text, 1), scaleLine(text, 1.5)], [half, text, more], text);
+  }
+  const read: [number, string | null, string, string, string, string][] = [
+    [2, null, 'eggs', 'large (plus 1 egg yolk)', 'large (plus 1 egg yolk)', 'large (plus 2 egg yolks)'],
+    [2, null, 'eggs', 'plus 1 egg white', 'plus 1 egg white', 'plus 2 egg whites'],
+    [0.5, 'cup', 'pumpkin puree', 'or 1 egg', 'or 1 egg', 'or 2 eggs'],
+    [2, null, 'eggs', 'large, or 3 small', 'large, or 2 small', 'large, or 5 small'],
+  ];
+  for (const [quantity, unit, name, notes, half, more] of read) {
+    const at = (factor: number) => scaledReading({ version: 1, steps: [], ingredients: [{ id: 'a', line: 0, quantity, unit, name, notes }] }, factor).ingredients[0].notes;
+    assert.deepEqual([at(0.5), at(1), at(1.5)], [half, notes, more], notes);
+  }
+});
+
+test('a yolk added inside a bracket stays whole', () => {
+  assert.equal(scaleLine('1 cup custard (about 2 eggs plus 1 yolk)', 0.5), '½ cup custard (about 1 egg plus 1 yolk)');
+});
