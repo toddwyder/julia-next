@@ -123,3 +123,14 @@ test('doubled kilograms and litres are not rounded to halves', () => {
   assert.equal(scaledReading(reading(1.1, 'kg', 'onion', 'red'), 2).ingredients[0].amount, '2.2 kg');
   assert.equal(scaleLine('1.1 kg potatoes', 1), '1.1 kg potatoes');
 });
+
+test('two brackets in a row: the weight in the first follows the servings', () => {
+  const read = reading(2.125, 'cup', 'oat flour', '(240g) (sifted twice)');
+  const said = (system: 'written' | 'metric' | 'imperial') => [1, 0.5, 2].map(factor => {
+    const [row] = scaledReading(read, factor, system, '2 1/8 cups (240g) oat flour (sifted twice)').ingredients;
+    return `${row.amount}, ${row.notes}`;
+  });
+  assert.deepEqual(said('written'), ['2 cups + 2 tablespoons, (240g) (sifted twice)', '1 cup + 1 tablespoon, (120g) (sifted twice)', '4¼ cups, (480g) (sifted twice)']);
+  assert.deepEqual(said('metric'), ['240 g, (240 g) (sifted twice)', '120 g, (120 g) (sifted twice)', '480 g, (480 g) (sifted twice)']);
+  assert.deepEqual(said('imperial'), ['2 cups + 2 tablespoons, (8½ oz) (sifted twice)', '1 cup + 1 tablespoon, (4 oz) (sifted twice)', '4¼ cups, (1 lb 1 oz) (sifted twice)']);
+});
