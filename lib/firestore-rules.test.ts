@@ -1,6 +1,6 @@
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { deleteDoc, doc, getDoc, getDocs, collection, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, deleteField, doc, getDoc, getDocs, collection, setDoc, updateDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, STRANGER, TODD } from './household-emulator.ts';
 import { TEST_EMAIL } from './test-household.ts';
@@ -111,15 +111,38 @@ test('an AI reading is optional, and refused unless it is a version 1 map of two
   await assertFails(setDoc(doc(db, 'recipes', 'wrong'), recipe('wrong', { reading, readBy: 'someone' })));
 });
 
-test('a change cannot touch the source, yield or total time of a kept recipe', async () => {
+test('a change cannot touch the source or total time of a kept recipe, with or without new servings', async () => {
   const facts = { yield: '4 servings', totalMinutes: 45, source: 'https://kitchen.example/stew' };
   await household.admin(db => setDoc(doc(db, 'recipes', 'r1'), recipe('r1', facts)));
   const db = household.as(TODD);
-  for (const wrong of [{ yield: '8' }, { totalMinutes: 5 }, { source: 'https://elsewhere.example/x' }]) {
+  for (const wrong of [{ totalMinutes: 5 }, { source: 'https://elsewhere.example/x' }, { createdAt: '2027-01-01T00:00:00.000Z' }, { id: 'r2' }, { createdBy: TODD.email }]) {
     await assertFails(updateDoc(doc(db, 'recipes', 'r1'), wrong));
+    await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { ...wrong, yield: '8 servings' }));
   }
   await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { yield: facts.yield, totalMinutes: facts.totalMinutes })));
   await assertSucceeds(updateDoc(doc(db, 'recipes', 'r1'), { title: 'Stew' }));
+});
+
+test('either member can change, remove and add the servings, to short text only', async () => {
+  await household.admin(db => setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { yield: 'about 4 servings' })));
+  for (const person of [TODD, KATINA]) {
+    const ref = doc(household.as(person), 'recipes', 'r1');
+    await assertSucceeds(updateDoc(ref, { yield: `${person.uid} servings` }));
+    await assertSucceeds(updateDoc(ref, { yield: deleteField() }));
+    await assertSucceeds(updateDoc(ref, { yield: '6' }));
+    for (const wrong of [null, 6, '  ', 'x'.repeat(201)]) await assertFails(updateDoc(ref, { yield: wrong }));
+  }
+  for (const db of [household.as(STRANGER), household.as(SMOKE), household.as(TODD, { verified: false }), household.signedOut()]) {
+    await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { yield: '8' }));
+  }
+});
+
+test('the test account can change the servings of its own recipes and no other field it could not before', async () => {
+  await testListed();
+  await household.admin(db => setDoc(doc(db, 'testRecipes', 'r1'), recipe('r1', { yield: 'about 4 servings', totalMinutes: 45 })));
+  const ref = doc(household.as(SMOKE), 'testRecipes', 'r1');
+  await assertSucceeds(updateDoc(ref, { yield: '6 servings' }));
+  await assertFails(updateDoc(ref, { totalMinutes: 5 }));
 });
 
 const item = (id: string, extra = {}) => ({ id, name: 'Milk', aisle: 'dairy', done: false, createdAt: '2026-12-28T00:00:00.000Z', ...extra });
