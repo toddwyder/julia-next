@@ -28,7 +28,8 @@ const AREAS: Record<string, Area> = {
   household: { mutate: ['lib/shopping/household.ts'], tests: ['lib/shopping/household.test.ts'] },
   // Its commands run as child processes, which Stryker's coverage does not see: the tap runner would
   // call those breaks untested. So each break runs the test files in this order until one fails. A break
-  // can also remove what keeps restore off the household project: `offline`.
+  // can also remove what keeps restore off the household project: `offline`. Stryker does not see those
+  // tests change either, so after a test is added give it --force, on the lines that were missed.
   backup: {
     mutate: ['scripts/backup.ts', 'scripts/backup-firestore.ts', 'scripts/backup-format.ts', 'scripts/backup-lock.ts', 'scripts/restore.ts'],
     tests: ['scripts/backup.test.ts', '.agents/skills/verify-julia/tests/decisions/backup.test.ts', 'scripts/backup-restore.test.ts'],
@@ -65,6 +66,6 @@ export default {
   thresholds: { high: 100, low: 100, break: null },
   ignorePatterns: ['.impeccable', '.next', '.artifacts', '.e2e'],
   timeoutMS: 60000,
-  // The server is shared. The offline area is slow enough to take two, inside its container's memory cap.
-  concurrency: area.offline ? 2 : 1,
+  // One at a time: the server is shared.
+  concurrency: 1,
 };
