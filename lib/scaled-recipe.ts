@@ -50,20 +50,20 @@ export function scaledLines(text: string, factor: number, system: System = 'writ
 }
 
 /**
- * The grams `line` gives or is estimated at, at `times` its amount, for a reading of `quantity`
- * of `unit`. The recipe's own words decide what the ingredient is and what weight it states;
+ * The grams `line` gives, or with `estimate` is estimated at, at `times` its amount, for a
+ * reading of `quantity` of `unit`. The recipe's own words decide what the ingredient is and what weight it states;
  * where the reading gives an amount the line does not, neither is sure.
  */
-function readWeight(line: string, quantity: number, unit: string | null, times: number): string | null {
+function readWeight(line: string, quantity: number, unit: string | null, times: number, estimate: boolean): string | null {
   const weight = lineWeight(line, times);
   const measure = unitOf(unit);
-  return weight && measure?.kind === 'volume' && weight.ml.some(ml => Math.abs(ml - quantity * measure.size) < ml / 100) ? weight.said : null;
+  return weight && (estimate || weight.given) && measure?.kind === 'volume' && weight.ml.some(ml => Math.abs(ml - quantity * measure.size) < ml / 100) ? weight.said : null;
 }
 
 /**
  * `readingAmounts` at `factor` times the recipe, in `system`. Given the ingredient text the
- * reading is of, metric cups and spoons are said as estimated weights where one is sure, unless
- * `estimate` is false.
+ * reading is of, metric cups and spoons are said as the weight the recipe gives, or else as an
+ * estimated one where one is sure, unless `estimate` is false.
  */
 export function scaledReading(saved: Reading, factor: number, system: System = 'written', text?: string, estimate = true): { ingredients: Row[]; steps: Map<string, Row[]> } {
   const reading = shownReading(saved, text);
@@ -104,7 +104,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
       ...(several ? { name: pluralizeName(row.name, number) } : {}),
       ...(word ? { amount: `${row.amount} ${agreeWord(word, number)}`, name: read.name } : {}),
       ...(isCounting(word ?? read.unit) ? { name: pluralInLine(read.name, writtenLines?.[read.line] ?? '') } : {}),
-      notes: row.notes && tidyNotes(row.notes, word ?? read.unit, quantity, Boolean(word)),
+      notes: row.notes && tidyNotes(row.notes, word ?? read.unit, quantity, Boolean(word), row.amount),
     };
   };
   const written = (ingredients: Row[], steps: Map<string, Row[]>) => said(
@@ -122,7 +122,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     return written(shown.ingredients.map(row => ranged(row, 1)), new Map(reading.steps.map((step): [string, Row[]] =>
       [`written-${step.line}`, shown.steps.get(`written-${step.line}`)!.map((row, i) => ranged(row, step.uses[i].share))])));
   }
-  const lines = system === 'metric' && estimate ? text?.split('\n') : undefined;
+  const lines = system === 'metric' ? text?.split('\n') : undefined;
   const sized = (notes: string | null | undefined, unit: string | null) =>
     notes && (CONTAINER.test(unit ?? '') ? sizeNote(notes, system) : sizesIn(notes, system));
   const scaled = (row: Row, share: number | null): Row => {
@@ -147,7 +147,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const pieces = unit === null && factor !== 1 ? notedPieces(after, amount.value) : null;
     if (pieces) return { ...row, name, amount: `${amount.text} ${pieces.words}`, notes: pieces.rest };
     const named = unit === null ? pluralizeName(name, amount.value) : row.name;
-    const weight = lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share);
+    const weight = lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share, estimate);
     // A note that repeats the amount in another measure would stand unscaled beside the grams.
     return { ...row, name: named, amount: weight || (range?.amount ?? amount.text), notes: weight && after ? withoutAmounts(after) : after };
   };

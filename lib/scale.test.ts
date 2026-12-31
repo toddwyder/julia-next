@@ -516,7 +516,7 @@ test('cups and spoons of a sure ingredient are said as an estimated weight', () 
     ['1 cup or 2 cups flour', 'about 125 g or about 250 g flour'],
   ];
   for (const [line, shown] of lines) assert.equal(scaleLine(line, 1, 'metric', true), shown, line);
-  assert.deepEqual(lineWeight('1 cup (120 g) flour', 1), { said: '120 g', ml: [236.5882365] });
+  assert.deepEqual(lineWeight('1 cup (120 g) flour', 1), { said: '120 g', ml: [236.5882365], given: true });
 });
 
 test('a note that only repeats amounts is dropped, and the rest of a note stays', () => {
