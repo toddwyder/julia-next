@@ -1,0 +1,34 @@
+{
+  "card": "JUL-491",
+  "run": "branch",
+  "site": "https://julia-next-av27ml19o-toddwyder-2186s-projects.vercel.app",
+  "commit": "f240cc28ad9137ba2a670799c4a1210f52069253",
+  "at": "2026-12-31T10:36:26.510Z",
+  "steps": "ee1e43af3e7b4bba8443e8c15ad323b0884d118487741ec3bef205e73157c734",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "Settings offers the Send to Julia extension for Chrome",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-491/branch-2026-12-31T10-36-06-897Z/01.png"
+    },
+    {
+      "line": "Serious Eats comes into Julia from the open page, to check first",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-491/branch-2026-12-31T10-36-06-897Z/02.png"
+    },
+    {
+      "line": "The recipe is kept with its ingredients and directions",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-491/branch-2026-12-31T10-36-06-897Z/03.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-av27ml19o-toddwyder-2186s-projects.vercel.app/settings/browser-button",
+    "about:blank",
+    "https://julia-next-av27ml19o-toddwyder-2186s-projects.vercel.app/recipes/import#clip=https%3A%2F%2Fwww.seriouseats.com%2Fthe-food-lab-best-chocolate-chip-cookie-recipe&sent=card-run",
+    "https://julia-next-av27ml19o-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-av27ml19o-toddwyder-2186s-projects.vercel.app/recipes/f5cc0e25-cf5d-4c89-9dc2-4cfd5db112fe"
+  ]
+}

@@ -16,7 +16,7 @@ import AlreadyKept, { findSameSource } from './already-kept';
 import Review from './review';
 
 type Recipe = NonNullable<ReturnType<typeof findSameSource>>;
-/** A link that was sent to Julia: by the bookmark button, with the page if it arrived, or by the phone's Share menu. */
+/** A link that was sent to Julia: by the browser button, with the page if it arrived, or by the phone's Share menu. */
 type Sender = { by: 'button'; page?: ClippedPage } | { by: 'share' };
 type Draft = ImportDraft & { source?: string };
 type Open = ImportReview & { copyAllowed?: boolean };
@@ -25,6 +25,8 @@ type Problem = ReturnType<typeof problemFor>;
 const NO_LINK = 'Julia found no web link in what was shared, so there is nothing to read. Share the recipe’s page, or paste its link here.';
 
 const OTHER_BUTTON = 'That button was not made in this browser, so Julia has not read the page. Make it again in Settings, under Browser button, or press Read recipe to read the link.';
+
+const NOTHING_SENT = 'The page did not come across from the Send to Julia extension. Go back to the recipe, wait for it to finish loading and press the extension again, or press Read recipe to read the link.';
 
 const sameSite = (one: string, other: string) => new URL(one).hostname.replace(/^www\./, '') === new URL(other).hostname.replace(/^www\./, '');
 
@@ -110,7 +112,7 @@ export default function ImportPage() {
       startOver();
       setInput(sent.link);
       // The link stays in the box, for the person to read or not.
-      if (!madeHere(sent.key)) {
+      if ('key' in sent && !madeHere(sent.key)) {
         library.report(clipEvent('other-button'));
         return setProblem({ paste: false, how: '', text: OTHER_BUTTON });
       }
@@ -143,7 +145,13 @@ export default function ImportPage() {
       setIncoming(null);
       readLink(link, false, sender);
     };
-    if ('link' in incoming) return askForPage(incoming, page => read(incoming.link, { by: 'button', page }));
+    if ('link' in incoming) return askForPage(incoming, page => {
+      // Any site can open Julia with an address like the extension's, so a link that came with no page is not read unasked.
+      if (page || !('sent' in incoming)) return read(incoming.link, { by: 'button', page });
+      setIncoming(null);
+      reportEnd('button', 'nothing-sent', 'nothing');
+      setProblem({ paste: false, how: '', text: NOTHING_SENT });
+    });
     // A tick later, so that development's taking the screen down and back does not stop the reading.
     const timer = setTimeout(read, 0, incoming.shared, { by: 'share' });
     return () => clearTimeout(timer);
