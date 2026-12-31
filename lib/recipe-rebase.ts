@@ -3,6 +3,7 @@
 // a line added or removed.
 
 import { amountText } from './import-review.js';
+import { enteredYield } from './servings.ts';
 import type { Draft, IngredientEdit, IngredientRow } from './recipe-edit.ts';
 
 type Row = { key: string; words: string };
@@ -86,5 +87,8 @@ export function rebase(opened: Draft, mine: Draft, current: Draft): Draft {
   }
   steps.push(...mine.steps.filter(row => !opened.steps.some(was => was.key === row.key)));
 
-  return { ...current, title, ingredients, steps, edits };
+  // An entered number goes into the words as they are now, so it loses their "about" too.
+  const servings = mine.servings === opened.servings ? current.servings : mine.servings;
+  const entered = mine.servings === opened.servings ? undefined : enteredYield(current.yield, mine.servings);
+  return { ...current, title, yield: entered === undefined ? current.yield : entered, servings, ingredients, steps, edits };
 }

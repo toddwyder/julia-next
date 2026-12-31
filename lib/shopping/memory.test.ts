@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { groupList, newItem } from './list.ts';
-import { aisleMemory, correction, placeOf } from './memory.ts';
+import { aisleMemory, correction, isCorrection, placeOf } from './memory.ts';
 import { practiceShopping } from './practice.ts';
 
 const item = (name: string) => newItem(name, name, '2026-12-28T00:00:00.000Z')!;
@@ -42,4 +42,13 @@ test('a preview remembers a correction in the browser', async () => {
   let memory: ReadonlyMap<string, string> = new Map();
   practiceShopping(storage).subscribeAisles(next => { memory = next; });
   assert.deepEqual([...memory], [['gizmo', 'bakery']]);
+});
+
+test('the record a name is kept under, and which records are believed', () => {
+  // The household's saved corrections are under these ids: another spelling would orphan them.
+  assert.deepEqual(correction('2% Milk/Cream', 'dairy'), { id: 'n:2%25 milk%2Fcream', name: '2% milk/cream', aisle: 'dairy' });
+  const whole = correction('gizmo', 'bakery');
+  for (const wrong of [null, 'gizmo', { ...whole, id: 1 }, { ...whole, name: 1 }, { ...whole, aisle: 'garage' }]) assert.equal(isCorrection(wrong), false, JSON.stringify(wrong));
+  assert.equal(aisleMemory([null, whole]).get('gizmo'), 'bakery');
+  assert.equal(placeOf({ name: 'Milk', aisle: 'bakery' }, new Map()), 'bakery');
 });

@@ -1,0 +1,26 @@
+{
+  "card": "JUL-513",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "b1483dc01d0a52ebb75c85ee789250bfe1b1e5fd",
+  "at": "2026-12-30T08:02:04.897Z",
+  "steps": "62fd6ad7d0c411a891c140496371e14b656f48f84bbc6bce7e5260606e4cf9f6",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "An item typed on one phone shows on the other",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-513/before-2026-12-30T08-01-04-025Z/01.png"
+    },
+    {
+      "line": "A change over 10 seconds late is reported with its measured seconds",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-513/before-2026-12-30T08-01-04-025Z/02.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/shopping"
+  ]
+}

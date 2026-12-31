@@ -3,9 +3,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { importEvent, problemFor } from '../../../lib/import-events';
+import { importEvent, problemFor, spacesEvent } from '../../../lib/import-events';
 import { cameBack, loadProgress, saveProgress, type ImportDraft, type ImportReview } from '../../../lib/import-progress';
-import { readImportInput, readRecipeText } from '../../../lib/recipe-import';
+import { readRecipeText } from '../../../lib/lost-space';
+import { readImportInput } from '../../../lib/recipe-import';
 import { newRecipeId } from '../../../lib/recipe-record';
 import { shareEvent, sharedFrom } from '../../../lib/share-target';
 import { askForPage, clipEvent, clippedFrom, importBody, madeHere, type Clip, type ClippedPage } from '../../../lib/web-clipper';
@@ -230,6 +231,8 @@ export default function ImportPage() {
       readLink(pasted.url);
     } else {
       const draft = readRecipeText(pasted.text);
+      // A link's repair is in the server's import event; only this screen sees a paste's.
+      if (draft.lostSpaces) library.report(spacesEvent(draft.lostSpaces));
       // A page that names its own address on another site is not the page that failed.
       openReview({ ...draft, source: failedLink && (!draft.source || sameSite(draft.source, failedLink)) ? failedLink : draft.source });
     }

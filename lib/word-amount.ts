@@ -3,8 +3,10 @@
 
 import { pluralizeName } from './recipe-reading/pluralize.js';
 
-const MEASURE = '(?:pinch(?:es)?|dash(?:es)?|handfuls?|splash(?:es)?|drizzles?|squeezes?|sprinkles?|knobs?|drops?)';
-const LEAD = new RegExp(`^((?:a few|a couple of|an?) ${MEASURE}(?: of)?|a little(?: bit of| of)?|a bit(?: of)?|a few|a couple of|some)(?![\\w-])[\\s,]*(.*)$`, 'i');
+const MEASURE = '(?:pinch(?:es)?|dash(?:es)?|handfuls?|smidg[eo]ns?|splash(?:es)?|drizzles?|squeezes?|sprinkles?|knobs?|drops?)';
+const LEAD = new RegExp(`^((?:(?:a few|a couple of|an?) )?${MEASURE}(?: of)?|a little(?: bit of| of)?|a bit(?: of)?|a few|a couple of|some)(?![\\w-])[\\s,]*(.*)$`, 'i');
+// "pinch", as a reading may note it, is said "a pinch of"; "pinches" stands as it is.
+const BARE_ONE = /^(?:pinch|dash|handful|smidg[eo]n|splash|drizzle|squeeze|sprinkle|knob|drop)(?: of)?$/;
 const NEEDS_OF = new RegExp(`(?:${MEASURE}|a bit)$`, 'i');
 
 /** The row's words as one phrase, or null where the notes do not open with a word amount. */
@@ -12,7 +14,8 @@ export function wordAmount(name: string, notes: string | null | undefined): { am
   const found = LEAD.exec(notes?.trim() ?? '');
   if (!found) return null;
   const [, words, rest] = found;
-  const amount = words.toLowerCase();
+  const said = words.toLowerCase();
+  const amount = BARE_ONE.test(said) ? `a ${said}` : said;
   return {
     amount: NEEDS_OF.test(amount) ? `${amount} of` : amount,
     name: amount === 'a few' || amount === 'a couple of' ? pluralizeName(name, 2) : name,

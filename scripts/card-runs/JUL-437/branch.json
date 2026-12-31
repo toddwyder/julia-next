@@ -1,0 +1,87 @@
+{
+  "card": "JUL-437",
+  "run": "branch",
+  "site": "https://julia-next-5yvodrqus-toddwyder-2186s-projects.vercel.app",
+  "commit": "435dca12caa3b567145458fd07517d4dece68d24",
+  "at": "2026-12-31T09:16:43.407Z",
+  "steps": "268d57f2f059433fd1b938236370cd1b26403d537818fde33a09cab0f153b371",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "As written, original: the red pepper flakes row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/01.png"
+    },
+    {
+      "line": "As written, double: the red pepper flakes row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/02.png"
+    },
+    {
+      "line": "Metric, original: the red pepper flakes row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/03.png"
+    },
+    {
+      "line": "Metric, double: the red pepper flakes row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/04.png"
+    },
+    {
+      "line": "Imperial, original: the red pepper flakes row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/05.png"
+    },
+    {
+      "line": "Imperial, double: the red pepper flakes row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/06.png"
+    },
+    {
+      "line": "As written, double, phone size: the red pepper flakes row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/07.png"
+    },
+    {
+      "line": "As written, original: the cayenne row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/08.png"
+    },
+    {
+      "line": "As written, double: the cayenne row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/09.png"
+    },
+    {
+      "line": "Metric, original: the cayenne row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/10.png"
+    },
+    {
+      "line": "Metric, double: the cayenne row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/11.png"
+    },
+    {
+      "line": "Imperial, original: the cayenne row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/12.png"
+    },
+    {
+      "line": "Imperial, double: the cayenne row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/13.png"
+    },
+    {
+      "line": "As written, double, phone size: the cayenne row reads amount first as one phrase",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-437/branch-2026-12-31T09-16-06-347Z/14.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-5yvodrqus-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-5yvodrqus-toddwyder-2186s-projects.vercel.app/recipes/e485aced-ee89-407f-b376-3d0c4961f066",
+    "https://julia-next-5yvodrqus-toddwyder-2186s-projects.vercel.app/recipes/5a422786-84a0-42dd-b7b9-0c7ebdc75389"
+  ]
+}
