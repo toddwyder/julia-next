@@ -11,25 +11,49 @@ const MAX_NOTES = 500;
 
 type Said = { start: number; end: number; grams: number[]; weight: boolean };
 
-const AMOUNT = new RegExp(`(?<![\\p{L}\\p{N}.,])(?<!\\d\\/)(${NUMBER})(?:\\s*-?\\s*(?:-|–|to(?![\\p{L}])|or(?![\\p{L}]))\\s*(${NUMBER}))?\\s*-?\\s*(${UNIT_WORDS})(?![\\p{L}])\\.?`, 'giu');
+// A number, or one in words before a weight: "half a pound", "one pound", "half-kilo".
+const FIGURE = String.raw`${NUMBER}|(?:half(?:\s+an?(?![\p{L}])|(?=-))|(?:a\s+)?quarter(?:\s+of)?(?:\s+an?(?![\p{L}]))?|(?<![\p{L}])(?:one|an?))(?=[\s-]+(?:pound(?!\s+cake)|ounce|kilo))`;
+const AMOUNT = new RegExp(`(?<![\\p{L}\\p{N}.,])(?<!\\d\\/)(${FIGURE})(?:\\s*-?\\s*(?:-|–|to(?![\\p{L}])|or(?![\\p{L}]))\\s*(${FIGURE}))?\\s*-?\\s*(kilos?(?![\\p{L}])|${UNIT_WORDS})(?![\\p{L}]|(?<=pound)\\s+cake)\\.?`, 'giu');
+// "1 - 15 ounce can" is a count and a size, not a range.
+const COUNT_DASH = new RegExp(`^(\\s*\\d+\\s+[-–])(?=\\s+(?:${NUMBER})[\\s-]*(?:${UNIT_WORDS})\\s+(?:can|tin|jar|package|packet|bottle)s?(?![\\p{L}]))`, 'iu');
+
+const figure = (words: string) => /^half/i.test(words) ? 0.5 : /quarter/i.test(words) ? 0.25 : /^(?:one|an?)$/i.test(words) ? 1 : numberOf(words);
 
 /** Every weight and volume a text writes, each with its weight in grams. */
 function saidIn(text: string): Said[] {
-  return [...text.matchAll(AMOUNT)].map(found => {
+  // Blanked rather than cut, so that every place in the text stays where it was.
+  return [...text.replace(COUNT_DASH, count => ' '.repeat(count.length)).matchAll(AMOUNT)].map(found => {
     const [all, low, high, word] = found;
-    const unit = unitOf(word);
+    const unit = unitOf(word.replace(/^kilos?$/i, 'kg'));
     const weight = unit?.kind === 'weight';
-    return { start: found.index, end: found.index + all.length, weight, grams: weight ? [low, high ?? low].map(number => numberOf(number) * unit!.size) : [] };
+    return { start: found.index, end: found.index + all.length, weight, grams: weight ? [low, high ?? low].map(number => figure(number) * unit!.size) : [] };
   });
 }
 
-// Between two ways of saying one amount: "1 lb/500g", "1 kg | 2 lb", "1 lb 2 oz".
-const SAME_AMOUNT = /^\s*(?:[/|,;]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
+// Between two ways of saying one amount, or the ends of one range: "1 lb/500g", "1 lb 2 oz", "120g to 140g".
+const SAME_AMOUNT = /^\s*(?:[-–/|,;]|(?:or|to)(?![\p{L}]))?\s*[([]?\s*$/iu;
+
+// What is baked or roasted in, never an ingredient: "2-lb loaf pan", "in a 900g tin", "roasting bag".
+// A tin, bag or pot is one only when the line says so, as the food may come in it.
+const VESSEL = String.raw`(?:pan|dish|skillet|tray|mou?ld|basin|ramekin|bowl|wok|terrine|casserole|roaster|cooker)(?:e?s)?`;
+const HOLDER = String.raw`(?:tin|bag|pot)s?`;
+const FOR_COOKING = String.raw`(?:loaf|cake|baking|roasting|roast|oven|freezer|bundt|springform|muffin|pie|tart|turkey|goose|chicken)`;
+// A word between a size and its vessel, "2-lb loaf pan"; "30g for the pan" is butter, not the pan.
+const KIND = String.raw`(?:(?!(?:for|in|into|on|to|the|an?)(?![\p{L}]))[\p{L}-]+\s+)`;
+const VESSEL_AFTER = new RegExp(`^\\s*[)\\]]?[\\s-]*(?:${KIND}{0,2}${VESSEL}|${KIND}?${FOR_COOKING}\\s+${HOLDER})(?![\\p{L}-])`, 'iu');
+const VESSEL_BEFORE = new RegExp(`(?<![\\p{L}])(?:${VESSEL}|${FOR_COOKING}\\s+${HOLDER})\\s*[([]\\s*(?:about\\s+)?$`, 'iu');
+const INTO = new RegExp(`(?<![\\p{L}])(?:in|into|for|on)\\s+(?:a|an|the|your|one)\\s+(?:about\\s+)?$`, 'iu');
+const HELD = new RegExp(`^\\s*[)\\]]?[\\s-]*${HOLDER}(?![\\p{L}])`, 'iu');
+
+function isVessels(line: string, { start, end }: Said) {
+  const [before, after] = [line.slice(0, start), line.slice(end)];
+  return VESSEL_AFTER.test(after) || VESSEL_BEFORE.test(before) || INTO.test(before) && HELD.test(after);
+}
 
 /** The line's weights, two ways of saying one amount together. */
 function weightsIn(line: string): Said[][] {
   const groups: Said[][] = [];
-  for (const one of saidIn(line).filter(said => said.weight)) {
+  for (const one of saidIn(line).filter(said => said.weight && !isVessels(line, said))) {
     const group = groups.at(-1);
     if (group && SAME_AMOUNT.test(line.slice(group.at(-1)!.end, one.start))) group.push(one);
     else groups.push([one]);
@@ -37,35 +61,45 @@ function weightsIn(line: string): Said[][] {
   return groups;
 }
 
-const inWords = (text: string) => text
-  .replace(/\b(?:half (?:a|an)|a half)[\s-]+|\bhalf-(?=pound|kilo)/gi, '1/2 ')
-  .replace(/\b(?:a )?quarter(?: of)?(?: a| an)?[\s-]+(?=pound|kilo)/gi, '1/4 ')
-  .replace(/\b(?:a|an|one)[\s-]+(?=pound|ounce|kilo)/gi, '1 ')
-  .replace(/\bkilos?\b/gi, 'kg');
-
 type Ingredient = Reading['ingredients'][number];
+type Read = { of: Ingredient; grams: number };
 
-/** Every weight, in grams, that the reading of one line says, in whatever words. */
-function readWeights(all: Ingredient[]): number[] {
-  return all.flatMap(({ quantity, unit, name, notes }) => {
-    const own = unitOf(unit);
-    const written = saidIn(inWords(`${name}; ${notes ?? ''}`)).flatMap(said => said.grams);
-    return quantity !== null && own?.kind === 'weight' ? [quantity * own.size, ...written] : written;
+/** Every weight, in grams, that the reading of one line says, and of which food. */
+function readWeights(all: Ingredient[]): Read[] {
+  return all.flatMap(of => {
+    const own = unitOf(of.unit);
+    const written = saidIn(`${of.name}; ${of.notes ?? ''}`).flatMap(said => said.grams);
+    return (of.quantity !== null && own?.kind === 'weight' ? [of.quantity * own.size, ...written] : written).map(grams => ({ of, grams }));
   });
 }
 
-// A conversion is rounded: 8 oz is 227 g, and often said as 225 g.
-const near = (a: number, b: number) => Math.abs(a - b) <= b * 0.05;
+// A conversion is rounded: 8 oz is 227 g, often said as 225 g, and 1 oz as 30 g.
+const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(b * 0.05, 2);
 
-/** Whether the reading says this weight, or the sum of the line's weights that it is part of. */
-function isRead(group: Said[], all: Said[][], read: number[]) {
-  const total = all.flat().reduce((sum, said) => sum + said.grams[0], 0);
-  const together = group.reduce((sum, said) => sum + said.grams[0], 0);
-  return read.some(grams => [...group.flatMap(said => said.grams), together, total].some(written => near(grams, written)));
+/**
+ * The line's weights that the reading does not say. One weight it reads stands for one of the
+ * line's, its own food's first, so that two foods of 100g are not both covered by one.
+ */
+function unread(groups: Said[][], read: Read[], owners: (Ingredient | null)[]): Said[][] {
+  const sum = (all: Said[]) => all.reduce((total, said) => total + said.grams[0], 0);
+  if (groups.length > 1 && read.some(one => near(one.grams, sum(groups.flat())))) return [];
+  const left = new Set(read);
+  const found = new Set<Said[]>();
+  for (const ownOnly of [true, false]) {
+    for (const [index, group] of groups.entries()) {
+      if (found.has(group)) continue;
+      const written = [...group.flatMap(said => said.grams), sum(group)];
+      const one = [...left].find(one => (!ownOnly || one.of === owners[index]) && written.some(grams => near(one.grams, grams)));
+      if (!one) continue;
+      found.add(group);
+      left.delete(one);
+    }
+  }
+  return groups.filter(group => !found.has(group));
 }
 
 // What may stand in a bracket beside its amounts for the whole bracket to be worth keeping.
-const BESIDE = /\b(?:about|approx|approximately|or|each|total|plus|and|in|ml)\b|[\s\d½¼¾⅓⅔⅛.,;:/|+~-]/gi;
+const BESIDE = /\b(?:about|approx|approximately|or|to|each|total|plus|and|in|ml)\b|[\s\d½¼¾⅓⅔⅛.,;:/|+~-]/gi;
 const BRACKET = /[([]([^()[\]]*)[)\]]/g;
 const BEFORE = /(?:(?:\b(?:about|approx\.?|plus)|\+)\s*)+$/i;
 const AFTER = /^\s*(?:each|apiece|total)(?![\p{L}])/iu;
@@ -92,14 +126,25 @@ function wordsFor(line: string, group: Said[], notes: string) {
   return `${before}${line.slice(start, end)}${after}`.trim();
 }
 
-/** Of a line read as several ingredients, the one whose name is written nearest the weight. */
-function nearest(all: Ingredient[], line: string, at: number): Ingredient {
+/** Where the line writes a food: its name, its last word, or how that word begins, as in "berries". */
+function placeOf({ name }: Ingredient, words: string): number {
+  const last = name.toLowerCase().split(' ').at(-1)!;
+  const tries = [name.toLowerCase(), last, ...last.length > 3 ? [last.slice(0, -1)] : []];
+  const found = name ? tries.map(one => words.indexOf(one)).find(at => at >= 0) : undefined;
+  return found ?? -1;
+}
+
+/**
+ * Of a line read as several ingredients, the one written nearest the weight; null where one of them
+ * cannot be found in the line, as the weight could be its own.
+ */
+function nearest(all: Ingredient[], line: string, at: number): Ingredient | null {
+  if (all.length === 1) return all[0];
   const words = line.toLowerCase();
-  const away = ({ name }: Ingredient) => {
-    const found = name ? words.indexOf(name.toLowerCase()) : -1;
-    return found < 0 ? Infinity : Math.abs(found - at);
-  };
-  return all.reduce((best, one) => away(one) < away(best) ? one : best);
+  const places = all.map(one => placeOf(one, words));
+  if (places.includes(-1)) return null;
+  const away = places.map(place => Math.abs(place - at));
+  return all[away.indexOf(Math.min(...away))];
 }
 
 // "2 (3 pound)" or "2 x 200g": a weight straight after the count is the size of each.
@@ -115,7 +160,7 @@ function wouldTotal(line: string, group: Said[], words: string, { quantity, unit
  * For "1 tablespoon (15g) milk" after the line's own words: the amount before the bracket, when it
  * is not the ingredient's own, so that the weight is another food's. Otherwise null.
  */
-function othersAmount(line: string, group: Said[], { quantity, unit }: Ingredient): string | null {
+function othersAmount(line: string, group: Said[], { quantity, unit }: Ingredient, hasEarlier: boolean): string | null {
   const open = /\s*[([]\s*$/.exec(line.slice(0, group[0].start));
   if (!open) return null;
   const said = saidIn(line.slice(0, open.index));
@@ -128,7 +173,9 @@ function othersAmount(line: string, group: Said[], { quantity, unit }: Ingredien
   const written = new RegExp(`(${NUMBER})\\s*-?\\s*(\\p{L}.*?)\\.?$`, 'u').exec(amount);
   const own = unitOf(unit);
   const same = own && quantity !== null && written && unitOf(written[2])?.size === own.size && numberOf(written[1]) === quantity;
-  return same ? null : amount;
+  // Said a second time for one food, as in "plus 1 cup (200g) for topping", it is a second amount.
+  const again = hasEarlier && said.slice(0, -1).some(one => line.slice(one.start, one.end).toLowerCase() === amount.toLowerCase());
+  return same && !again ? null : amount;
 }
 
 /** `reading` of `ingredientsText` with every weight it lost back in a note, and how many there were. */
@@ -141,14 +188,16 @@ export function keptWeights(reading: Reading, ingredientsText: string): { readin
     const groups = weightsIn(line);
     const read = readWeights(all);
     const lost = new Map<Ingredient, { front: string[]; beside: [amount: string, words: string][] }>();
-    for (const group of groups.filter(one => !isRead(one, groups, read))) {
-      const into = nearest(all, line, group[0].start);
+    const owners = groups.map(group => nearest(all, line, group[0].start));
+    for (const group of unread(groups, read, owners)) {
+      const into = owners[groups.indexOf(group)];
+      if (!into) continue;
       const back = lost.get(into) ?? { front: [], beside: [] };
       const words = wordsFor(line, group, into.notes ?? '');
-      const others = othersAmount(line, group, into);
+      const others = othersAmount(line, group, into, owners.indexOf(into) < groups.indexOf(group));
       // Another food's weight stands beside its amount in the note; where the note lacks that, it is left out.
       if (others) {
-        if (into.notes?.includes(others)) back.beside.push([others, words]);
+        if (into.notes?.includes(others) && !into.notes.includes(`${others} (${words})`)) back.beside.push([others, words]);
       } else if (!wouldTotal(line, group, words, into)) back.front.push(words);
       lost.set(into, back);
     }

@@ -115,3 +115,67 @@ test('a lost size of one pack, read with no unit, goes back and is not doubled',
     assert.equal(doubled(line, [2, null, 'butter', 'packs']), '4 butter, 200g packs', line);
   }
 });
+
+// The review of #894: a wrong weight is worse than a missing one.
+test('the weight of a pan, a dish, a tin to bake in or a bag to roast in is never put back', () => {
+  for (const line of ['1 loaf brioche, baked in a 2kg pan', '2 cups rye flour, for a 2-lb loaf pan', '1 goose, in a 10-pound goose bag',
+    '1 cup rice, in a 1 kg baking dish', '1 cup rice, pressed into a 900g tin', '1 cup rice for a 900g loaf tin', '1 cup rice, in a loaf pan (about 2 lb)', '1 turkey (5 kg roasting bag)']) {
+    const before = reading([1, null, 'rice', null]);
+    assert.deepEqual(keptWeights(before, line), { reading: before, weightsPutBack: 0 }, line);
+  }
+  assert.deepEqual(notesAfter('1 cup (200g) sugar, baked in a 2kg pan', [1, 'cup', 'sugar', 'baked in a pan']), ['200g, baked in a pan']);
+});
+
+test('a tin, bag or pot the food comes in is still its size', () => {
+  assert.deepEqual(notesAfter('2 (400g) tins tomatoes', [2, 'can', 'tomato', null]), ['400g tins']);
+  assert.deepEqual(notesAfter('1 (5-pound) bag flour', [1, null, 'flour', 'bag']), ['5-pound, bag']);
+  assert.deepEqual(notesAfter('1 (500g) pot yogurt', [1, null, 'yogurt', null]), ['500g']);
+});
+
+test('a range with its unit at both ends is one weight, said once', () => {
+  for (const range of ['120g-140g', '120g–140g', '120g to 140g']) {
+    assert.deepEqual(notesAfter(`1 cup (${range}) spelt flour`, [1, 'cup', 'spelt flour', null]), [range], range);
+  }
+});
+
+test('a count, a dash and a size is not a range', () => {
+  assert.deepEqual(notesAfter('1 - 15 ounce can chickpeas', [1, 'can', 'chickpea', null]), ['15 ounce can']);
+});
+
+test('a food whose name the line writes otherwise still gets its own weight, or none', () => {
+  const two = (name: string) => [[1, 'cup', 'sugar', null], [1, 'cup', name, null]] as Read[];
+  assert.deepEqual(notesAfter('1 cup (150g) sugar and 1 cup (120g) berries', ...two('berry')), ['150g', '120g']);
+  assert.deepEqual(notesAfter('1 cup (150g) sugar and 1 cup (120g) garbanzos', ...two('chickpea')), [null, null]);
+});
+
+test('a second amount of the same food takes its own weight beside it', () => {
+  const line = '1 cup (200g) sugar, plus 1 cup (200g) for topping';
+  assert.deepEqual(notesAfter(line, [1, 'cup', 'sugar', 'plus 1 cup for topping']), ['200g, plus 1 cup (200g) for topping']);
+  assert.deepEqual(notesAfter(line, [1, 'cup', 'sugar', 'plus 1 cup (200g) for topping']), ['plus 1 cup (200g) for topping']);
+});
+
+test('a weight read for one food does not stand for the same weight of another', () => {
+  const line = '100g butter and 100g dark chocolate';
+  assert.deepEqual(notesAfter(line, [100, 'g', 'butter', null], [null, null, 'dark chocolate', null]), [null, '100g']);
+  assert.deepEqual(notesAfter(line, [null, null, 'butter', null], [100, 'g', 'dark chocolate', null]), ['100g', null]);
+  assert.deepEqual(notesAfter(line, [100, 'g', 'butter', null], [100, 'g', 'dark chocolate', null]), [null, null]);
+});
+
+test('a weight written in words is put back in those words', () => {
+  assert.deepEqual(notesAfter('1 cup (half a pound) butter', [1, 'cup', 'butter', null]), ['half a pound']);
+  assert.deepEqual(notesAfter('one pound ground beef', [null, null, 'ground beef', null]), ['one pound']);
+  assert.deepEqual(notesAfter('1 bag (half-kilo) flour', [1, null, 'flour', 'bag']), ['half-kilo, bag']);
+  assert.deepEqual(notesAfter('one pound ground beef', [1, 'pound', 'ground beef', null]), [null]);
+});
+
+test('a small weight said rounded in another measure is not said twice', () => {
+  assert.deepEqual(notesAfter('1 oz pecorino', [30, 'g', 'pecorino', null]), [null]);
+});
+
+test('a weight beside a word that only looks like a vessel or a weight is judged rightly', () => {
+  assert.deepEqual(notesAfter('2 tablespoons (30g) for the pan', [2, 'tablespoon', 'butter', null]), ['30g']);
+  assert.deepEqual(notesAfter('1 cup (100g) pan-fried shallots', [1, 'cup', 'shallot', null]), ['100g']);
+  for (const line of ['1 slice of a pound cake', '1 pound cake']) {
+    assert.deepEqual(notesAfter(line, [1, null, 'cake', null]), [null], line);
+  }
+});
