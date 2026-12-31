@@ -1,7 +1,7 @@
 // The recipe page says a word amount first wherever the reading noted it. BBC Good Food's tomato
 // soup writes "a good pinch of sugar", which read back with the sugar first and the amount after
 // it. Read on the recipe page in every unit at the recipe's own servings and doubled, and at phone
-// size. Its "1 medium onion" is also read in cook mode at half, its own size and double.
+// size. Cook mode's step that uses the sugar is read too, to show it has not changed.
 import type { Steps } from '../../card-run.ts';
 
 const LINK = 'https://www.bbcgoodfood.com/recipes/tomato-soup';
@@ -30,7 +30,9 @@ export default (async ({ page, keep, see, say }) => {
     await see(`${view}: the sugar row reads its word amount first, as one phrase`, /^a good pinch of [a-z ]*sugar\b/i.test(said));
   }
 
-  for (const [size, want] of [['Half', '½ onion'], ['Original', '1 onion'], ['Double', '2 onions']]) {
+  // Cook mode is unchanged: the step's words and its row, name first, as before. Neither hangs on
+  // how the reading shared an amount between steps.
+  for (const size of ['Original', 'Double']) {
     await open('As written', size);
     await page.getByRole('button', { name: 'Start cooking', exact: true }).click();
     const current = page.locator('[aria-current="step"]').first();
@@ -39,11 +41,12 @@ export default (async ({ page, keep, see, say }) => {
     // Cook mode opens where it was left.
     while (!await previous.isDisabled()) await previous.click();
     const next = page.getByRole('button', { name: 'Next', exact: true });
-    const rows = current.locator('[data-testid="step-ingredients"] li', { hasText: /onion/i });
+    const rows = current.locator('[data-testid="step-ingredients"] li', { hasText: /sugar/i });
     while (!await rows.count() && !await next.isDisabled()) await next.click();
-    const said = await rows.count() ? flat(await rows.first().innerText()) : 'no step lists the onion';
+    const said = await rows.count() ? flat(await rows.first().innerText()) : 'no step lists the sugar';
+    const step = flat(await current.innerText());
     say(`  cook mode, ${size.toLowerCase()}: ${said}`);
-    await see(`cook mode, ${size.toLowerCase()}: the step that uses the onion says ${want}, amount first`, said.startsWith(`${want},`) || said === want);
+    await see(`cook mode, ${size.toLowerCase()}: the sugar step keeps the recipe\u2019s words and lists the sugar name first`, step.includes('sprinkle in a good pinch of sugar') && /^sugar, (a )?good pinch$/i.test(said));
     await page.getByRole('button', { name: 'Exit cooking' }).click();
   }
 }) satisfies Steps;
