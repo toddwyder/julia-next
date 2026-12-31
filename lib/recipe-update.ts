@@ -31,7 +31,7 @@ function storedText(edited: string, stored: string): string {
 const sameReading = (one: Fields, other: Fields) =>
   JSON.stringify(parseReading(one.reading, one.ingredients, one.steps)) === JSON.stringify(parseReading(other.reading, other.ingredients, other.steps));
 
-type Changes = Partial<Pick<Recipe, 'title' | 'ingredients' | 'steps' | 'reading'>>;
+type Changes = Partial<Pick<Recipe, 'title' | 'ingredients' | 'steps' | 'reading' | 'yield'>>;
 
 /**
  * The person's changes, from the recipe they `opened` to what they `edited`,
@@ -44,18 +44,19 @@ function mergedChanges(stored: Recipe, opened: Draft, edited: Draft): Changes {
   const current = draftOf(shown.title, content);
   const merged = fieldsToSave(rebase(opened, edited, current));
   if ('problem' in merged) throw new Error(merged.problem);
-  return changesTo(stored, { title: shown.title, ingredients: content.ingredients, steps: content.steps, reading: content.reading }, merged.fields);
+  return changesTo(stored, { title: shown.title, ingredients: content.ingredients, steps: content.steps, yield: stored.yield, reading: content.reading }, merged.fields);
 }
 
 /**
  * What to write over `stored`, which shows as `opened`, to make it `edited`. A
- * reading of undefined is to be removed.
+ * reading or a yield of undefined is to be removed.
  */
 function changesTo(stored: Recipe, opened: Fields, edited: Fields): Changes {
   // The same checks as for a new recipe, on the words as the person sees them.
   recipeRecord(stored.id, edited, stored.createdAt);
   const changes: Changes = {};
   if (edited.title !== opened.title) changes.title = asStored(edited.title);
+  if (edited.yield !== opened.yield) changes.yield = edited.yield;
   if (edited.ingredients === opened.ingredients && edited.steps === opened.steps && sameReading(opened, edited)) return changes;
   const ingredients = storedText(edited.ingredients, stored.ingredients);
   const steps = storedText(edited.steps, stored.steps);
@@ -65,14 +66,16 @@ function changesTo(stored: Recipe, opened: Fields, edited: Fields): Changes {
   return changes;
 }
 
-export async function updateRecipe(db: Firestore, id: string, opened: Draft, edited: Draft): Promise<void> {
-  const ref = doc(db, 'recipes', id);
+/** `library` is the collection the signed-in account keeps its recipes in (lib/test-household.ts). */
+export async function updateRecipe(db: Firestore, id: string, opened: Draft, edited: Draft, library = 'recipes'): Promise<void> {
+  const ref = doc(db, library, id);
   await runTransaction(db, async transaction => {
     const stored = await transaction.get(ref);
     if (!stored.exists()) throw new Error('There is no recipe to change.');
     const changes = mergedChanges(stored.data() as Recipe, opened, edited);
     if (!Object.keys(changes).length) return;
-    transaction.update(ref, 'reading' in changes && !changes.reading ? { ...changes, reading: deleteField() } : changes);
+    // A fact the recipe no longer has is an absent key.
+    transaction.update(ref, Object.fromEntries(Object.entries(changes).map(([field, value]) => [field, value ?? deleteField()])));
   });
 }
 

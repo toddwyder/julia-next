@@ -8,6 +8,7 @@ import { isHeading, type Reading } from '../../lib/recipe-reading/shape';
 import { cookableSteps, yieldLabel } from '../../lib/recipe-display';
 import { scaledCookStep, scaledLines, scaledLinked, scaledReading, type Linked } from '../../lib/scaled-recipe';
 import { seasonNote, servingsOf, servingsText, stepSeasonings, unchangedNote } from '../../lib/scale';
+import { isGuess } from '../../lib/servings';
 import { namedIngredients, stepWithAmounts, unnamedRows } from '../../lib/step-amounts';
 import { agreeCounts } from '../../lib/step-count-words';
 import { readSystem, saveSystem, temperatureNote, type System } from '../../lib/units';
@@ -131,6 +132,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
   // Metric or imperial, remembered on this device. The recipe itself keeps its own words.
   const [system, setSystem] = useState<System>('written');
   const made = servingsOf(recipe.content);
+  const guess = recipe.content.kind === 'written' && isGuess(recipe.content.yield);
   const amounts = recipe.content.kind === 'linked' ? scaledLinked(recipe.content, factor, system, true) : null;
   const written = recipe.content.kind === 'written' ? recipe.content : null;
   const reading = written?.reading;
@@ -243,7 +245,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
         </p> : null}
         {!facts.length && !recipe.source ? <p className={styles.unavailable}>Servings and timing are unavailable for this written recipe.</p> : null}
       </div>
-      {!cooking ? <ServingsControl made={made} factor={factor} onChange={setFactor} /> : null}
+      {!cooking ? <ServingsControl made={made} guess={guess} factor={factor} onChange={setFactor} /> : null}
       {!cooking ? <UnitsControl system={system} onChange={chooseSystem} /> : null}
       {!cooking && changed ? <p className={styles.scaleNote}>{aside}</p> : null}
       {steps.length > 0 && !cooking ? <div className={styles.startRow}>
@@ -277,7 +279,7 @@ export default function RecipeView({ recipe }: { recipe: Recipe }) {
           <button type="button" onClick={exitCooking}>Exit cooking</button>
           <VoiceControl ref={voice} move={moveBySpeech} failed={code => report({ action: 'voice', outcome: 'failed', code })} />
         </div> : null}
-        {cooking && changed ? <p className={styles.scaleNote}>{factor === 1 ? null : `Amounts are scaled: ${made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${servingsText(made * factor)}`}. `}{system === 'written' ? null : `Amounts are in ${system} units. `}{aside}</p> : null}
+        {cooking && changed ? <p className={styles.scaleNote}>{factor === 1 ? null : `Amounts are scaled: ${made === null ? `${factor === 1 / 2 ? 'half' : factor === 2 ? 'double' : 'triple'} the recipe` : `servings ${guess ? 'about ' : ''}${servingsText(made * factor)}`}. `}{system === 'written' ? null : `Amounts are in ${system} units. `}{aside}</p> : null}
         {linked ? <div className={styles.linkedSteps} data-testid="recipe-steps">
           {steps.map((step, index) => <section key={step.id} id={`step-${step.id}`} data-step-id={step.id}
             ref={element => { if (element) elements.current.set(step.id, element); else elements.current.delete(step.id); }}
