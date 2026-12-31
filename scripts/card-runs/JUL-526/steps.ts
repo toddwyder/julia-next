@@ -123,7 +123,7 @@ export default (async ({ page, base, see, say, keep }) => {
   await fresh(CRANBERRIES, async recipe => {
     await open(recipe, 'Double');
     const bags = await row(/cranberries/i);
-    await claim('Double: the cranberries say "6 bags", each still 12 ounces', /^6 bags .*cranberries.*\b12-ounce/.test(bags) && !/24-ounce/.test(bags));
+    await claim('Double: the cranberries say "6 bags", each still 12 ounces', /^6 bags .*cranberries.*\b12-(oz|ounce)\b/.test(bags) && !/\b24-(oz|ounce)/.test(bags));
   });
   if (failed) return;
   await fresh(SHORTCAKE, async recipe => {
