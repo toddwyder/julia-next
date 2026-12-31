@@ -1,5 +1,6 @@
 import { pluralizeName } from '../recipe-reading/pluralize.js';
 import { COUNTING, noEighthCups, numberOf, scaleAmount } from '../scale.ts';
+import { PARTS } from '../shown-reading.ts';
 import { unitOf } from '../units.ts';
 import { STANDARD_ORDER, type AisleOrder } from './aisle-order.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
@@ -68,7 +69,7 @@ function combinesAs(item: ShoppingItem): string | null {
 
 /** The counting word every one of the items says its amount in, "1 bunch" and "2 bunches"; '' where they differ. */
 function countingWord(items: ShoppingItem[]): string {
-  const said = items.map(item => Object.entries(COUNTING).find(forms => forms.includes(item.amount?.split(' ').at(-1) ?? ''))?.[0] ?? '');
+  const said = items.map(item => Object.entries({ ...COUNTING, ...PARTS }).find(forms => forms.includes(item.amount?.split(' ').at(-1) ?? ''))?.[0] ?? '');
   return said.every(word => word === said[0]) ? said[0] : '';
 }
 
