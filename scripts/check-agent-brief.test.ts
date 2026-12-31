@@ -197,3 +197,39 @@ test('refuses a product files line that differs from the paths listed, in either
 test('the plan sentence quoted in a repository document is not copied text', t => {
   assert.deepEqual(trial(t, `${PLAN}\n${TOUCHES}`, `# Rules\n\nPut "${PLAN}" in a brief.\n`), []);
 });
+
+test('refuses a second line with any of the three labels, however it is written', t => {
+  const page = 'Files it will touch: `app/page.tsx`';
+  const cases: [string, string][] = [
+    ['Files it will touch', `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\n${page}\nProduct files: none`],
+    ['Product files', `${PLAN}\n${TOUCHES}\nProduct files: \`app/page.tsx\``],
+    ['This job is tiny', `This job is tiny: one word.\nThis job is tiny:\n${TOUCHES}`],
+    ...[`- ${page}`, `**Files it will touch:** \`app/page.tsx\``, page.toLowerCase(), `\n| ${page} |`]
+      .map((second): [string, string] => ['Files it will touch', `${PLAN}\n${TOUCHES}\n${second}`]),
+  ];
+  for (const [label, lines] of cases) {
+    const findings = trial(t, lines);
+    assert.deepEqual(findings, [`brief.md:1: more than one line starts with "${label}:"; put everything on one line`], lines);
+  }
+});
+
+test('refuses a label line that goes on below, where nothing reads it', t => {
+  const files = 'Files it will touch: `scripts/x.ts`';
+  const none = `${PLAN}\nProduct files: none\n${files}`;
+  for (const lines of [`${none}\n\`app/page.tsx\``, `${none}\n, \`app/page.tsx\``, `${none}\nand app/page.tsx`, `${none}\n\n- \`app/page.tsx\``, `${PLAN}\n${TOUCHES}\n\`app/page.tsx\``]) {
+    const findings = trial(t, lines);
+    assert.equal(findings.length, 1, lines);
+    assert.match(findings[0], /line goes on below it, where it is not read; put everything on one line/);
+  }
+  assert.deepEqual(trial(t, `${TOUCHES}\n${PLAN}\n\n\`\`\`\nnode x.ts\n\`\`\``), []);
+});
+
+test('refuses two paths in one pair of backticks', t => {
+  for (const paths of ['`scripts/x.ts, app/page.tsx`', '`scripts/x.ts app/page.tsx`']) {
+    assert.match(trial(t, `${PLAN}\nFiles it will touch: ${paths}\nProduct files: none`)[0], /does not name the files it touches/);
+  }
+});
+
+test('does not read the lines inside a code block', t => {
+  assert.equal(trial(t, `\`\`\`\n${PLAN}\n${TOUCHES}\n\`\`\``).length, 3);
+});

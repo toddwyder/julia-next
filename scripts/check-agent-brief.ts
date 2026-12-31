@@ -126,15 +126,41 @@ const PLAN = 'Before you change anything, send the supervisor your plan: what yo
 const PLAN_PATTERN = /Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd[’']s real case, and what is unclear\. Then end your turn and wait for the answer\./;
 const PLAN_LINE = new RegExp(`^[ \\t]*${PLAN_PATTERN.source}`, 'm');
 const EVERY_PLAN_SENTENCE = new RegExp(PLAN_PATTERN.source, 'g');
-const PATHS = /^`[^`]+`(?:\s*,\s*`[^`]+`)*\.?$/;
+const PATHS = /^`[^`,\s]+`(?:\s*,\s*`[^`,\s]+`)*\.?$/;
 const quoted = (paths: string[]) => paths.map(path => `\`${path}\``).join(', ');
 
 /** What follows `label` on the first line that starts with it, or null for no such line. */
 const lineAfter = (text: string, label: string) => new RegExp(`^[ \\t]*${label}(.*)$`, 'm').exec(text)?.[1].trim() ?? null;
 const pathsIn = (value: string) => PATHS.test(value) ? [...value.matchAll(/`([^`]+)`/g)].map(match => match[1]) : null;
 
-export function trialFindings(text: string) {
+// A code block shows an example, so what is inside one is not read.
+const FENCED = /^([ \t]*(```|~~~).*)$[^]*?^[ \t]*\2.*$/gm;
+
+const LABELS = ['This job is tiny', 'Files it will touch', 'Product files'];
+
+/** Lines that could pass for one with this label: also as a list item, a quote, a table cell or bold, in any case. */
+const labelled = (label: string) => new RegExp(`^(?:[-*+>|#_ \\t]|\\d+[.)])*${label}[*_]*:`, 'gim');
+
+/** Whether what a label's line says goes on below it, where nothing reads it. */
+function runsOn(text: string, label: string) {
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex(line => new RegExp(`^[ \\t]*${label}:`).test(line));
+  if (at < 0) return false;
+  const next = lines[at + 1]?.trim() ?? '';
+  const ownLine = /^(?:#|Before you change anything)/.test(next) || LABELS.some(other => next.search(labelled(other)) === 0);
+  const listed = lines.slice(at + 1).find(line => line.trim()) ?? '';
+  return (next !== '' && !ownLine) || /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:,|`(?!``))/.test(listed);
+}
+
+export function trialFindings(brief: string) {
   const findings: string[] = [];
+  const text = brief.replace(FENCED, '$1');
+  for (const label of LABELS) {
+    if ((text.match(labelled(label))?.length ?? 0) > 1) findings.push(`more than one line starts with "${label}:"; put everything on one line`);
+  }
+  for (const label of ['Files it will touch', 'Product files']) {
+    if (runsOn(text, label)) findings.push(`the "${label}:" line goes on below it, where it is not read; put everything on one line and leave a blank line after it`);
+  }
   const tiny = lineAfter(text, 'This job is tiny:');
   if (tiny !== null && !/[\p{L}\p{N}]/u.test(tiny)) findings.push('the line "This job is tiny:" gives no reason; write the reason on that line, or take the line out and ask for the plan');
   else if (tiny === null && !PLAN_LINE.test(text)) findings.push(`the brief does not ask for the plan first; add, on a line of its own: "${PLAN}" For a tiny job, add instead a line that starts with "This job is tiny: " and gives the reason.`);
