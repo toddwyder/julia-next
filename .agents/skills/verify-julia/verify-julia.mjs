@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { emulatorEnv, pickStack, reapOrphans, runProcesses } from '../../../lib/firebase-emulators.ts';
 import { scratchDir } from '../../../scripts/scratch-dir.mjs';
 
@@ -86,6 +86,8 @@ async function launch(args) {
     const port = await freePort();
     const distDir = join('.next', 'verify-julia', runId);
     mkdirSync(join(root, '.next', 'verify-julia'), { recursive: true });
+    // The run's tsconfig extends the tracked one; Next leaves a config that extends another one alone.
+    writeFileSync(join(root, dirname(distDir), 'tsconfig.json'), JSON.stringify({ extends: '../../tsconfig.json' }, null, 2) + '\n');
     mkdirSync(join(evidenceDir, 'next'), { recursive: true });
     symlinkSync(join(evidenceDir, 'next'), join(root, distDir), 'dir');
     const stack = await pickStack();
@@ -188,7 +190,10 @@ async function cleanup() {
     for (let i = 0; i < 50 && alive(run.pid); i++) await new Promise(r => setTimeout(r, 100));
     if (alive(run.pid)) process.kill(-run.pid, 'SIGKILL');
   }
-  if (run.distDir) rmSync(join(root, run.distDir), { recursive: true, force: true });
+  if (run.distDir) {
+    rmSync(join(root, run.distDir), { recursive: true, force: true });
+    rmSync(join(root, dirname(run.distDir), 'tsconfig.json'), { force: true });
+  }
   const emulators = run.emulators?.pid && alive(run.emulators.pid) ? run.emulators.pid : null;
   if (emulators) {
     process.kill(-emulators, 'SIGTERM');
