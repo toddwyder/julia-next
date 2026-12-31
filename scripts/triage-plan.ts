@@ -135,7 +135,8 @@ export const abnormal = (failed: number, total: number) => failed >= 3 || (faile
 export const FAILURES_APL = `['${AXIOM_DATASET}'] ${REAL_ONLY} | summarize n=count() by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", ""), code=column_ifexists("code", "")`;
 
 const expected = (row: Row, handled: Handled[]) => handled.find(entry => 'event' in entry && entry.event === row.event
-  && entry.outcome === row.outcome && (entry.action === undefined || entry.action === (row.action ?? '')));
+  && entry.outcome === row.outcome && (entry.action === undefined || entry.action === (row.action ?? ''))
+  && (entry.code === undefined || entry.code === (row.code ?? '')));
 
 /** How often each handled failure happened, from FAILURES_APL's rows, most first. */
 export function handledCounts(counts: Row[], handled: Handled[] = HANDLED): { reason: string; count: number }[] {
