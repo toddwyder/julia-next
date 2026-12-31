@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { itemFor, keepWarning, STALE_AFTER } from './keep.ts';
+import { isKeepStatus, itemFor, keepWarning, STALE_AFTER } from './keep.ts';
 
 test('a said item goes on the list, in its aisle', () => {
   const item = itemFor('keep-1', ' Oregano ', [], '2026-01-01T00:00:00.000Z');
@@ -31,4 +31,17 @@ test('the screen warns when Google turns Julia away, or nothing has been checked
   assert.equal(keepWarning(status, now), 'stale');
   assert.equal(keepWarning({ startedAt: ago(1000), needsPerson: false }, now), null);
   assert.equal(keepWarning({ ...status, lastSyncAt: ago(0), needsPerson: true }, now), 'needs-person');
+});
+
+test('a sync status is only believed when every field of it reads', () => {
+  const whole = { startedAt: '2026-01-02T00:00:00.000Z', needsPerson: false };
+  assert.equal(isKeepStatus(whole), true);
+  assert.equal(isKeepStatus({ ...whole, lastSyncAt: whole.startedAt }), true);
+  for (const wrong of [null, undefined, 'ok', {}, { ...whole, startedAt: 1 }, { ...whole, needsPerson: 'no' }, { ...whole, lastSyncAt: 1 }]) {
+    assert.equal(isKeepStatus(wrong), false, JSON.stringify(wrong));
+  }
+});
+
+test('something else waiting on the list does not stop a new item', () => {
+  assert.ok(itemFor('keep-4', 'oregano', [{ name: 'milk', done: false }]));
 });

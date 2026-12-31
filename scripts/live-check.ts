@@ -22,6 +22,9 @@
 // `--card JUL-n` takes a card's own steps instead of links; scripts/card-run.ts says how. With
 // `--before` or `--after` they run on the live site, which needs no preview and no secret.
 //
+// The preview and the live site use the household's database, so it does not start when more than
+// 30,000 of the day's 50,000 free reads are used, and stops at 40,000 (scripts/repeat-guard.ts).
+//
 // It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
 // could not be written.
 import { spawn } from 'node:child_process';
@@ -41,6 +44,7 @@ import { LIVE, type RunKind } from './card-run-plan.ts';
 import { awaitReview, keepReviewed, pasteAndRead, runCard, usable } from './card-run.ts';
 import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
+import { watchReads } from './repeat-guard.ts';
 import { password, signIn, signInPage } from './test-session.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -49,6 +53,8 @@ const work = join(scratchDir, 'live-check');
 const worktree = join(work, 'worktree');
 const secrets: string[] = [];
 const stop = new AbortController();
+/** Ends the watch on the day's reads, once nothing more of this run reads them. */
+let endWatch = () => {};
 const outcome: RunReport = { journeys: [], failure: null, cleanup: [], production: 'unchecked' };
 
 const say = (line: string) => console.log(redact(line, secrets));
@@ -363,6 +369,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   } finally {
     stop.signal.removeEventListener('abort', close);
     await browser.close().catch(() => {});
+    endWatch();
   }
   return failed;
 }
@@ -377,6 +384,8 @@ async function liveRun(card: string, run: RunKind, answered?: string): Promise<b
   useJuliaTmp();
   // The browser loads whatever the live site serves, so it is handed nothing from this shell.
   const browser = await chromium.launch({ env: { PATH: process.env.PATH!, HOME: process.env.HOME! } });
+  const close = () => void browser.close().catch(() => {});
+  stop.signal.addEventListener('abort', close);
   try {
     const record = await runCard({
       card, run, root, base: LIVE, commit: health.commit, answered, browser, say,
@@ -385,11 +394,17 @@ async function liveRun(card: string, run: RunKind, answered?: string): Promise<b
     });
     return usable(record);
   } finally {
+    stop.signal.removeEventListener('abort', close);
     await browser.close().catch(() => {});
+    endWatch();
   }
 }
 
 async function main(args: Command): Promise<boolean> {
+  // Before anything is made. Cleaning up reads nothing from the database, so it is never refused.
+  if (!args.cleanup) {
+    endWatch = await watchReads({ say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
+  }
   if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered);
   const api = vercel(await onePassword('Vercel Personal Access Token'));
   if (args.cleanup) return report(await cleanUp(api));
@@ -418,8 +433,9 @@ async function main(args: Command): Promise<boolean> {
     passed = !failed.length;
     say(passed ? '\nEvery journey finished.' : `\nFailed: ${failed.join(', ')}`);
   } catch (error) {
-    outcome.failure = stop.signal.aborted ? 'The run was stopped.' : reason(error);
-    say(stop.signal.aborted ? '\nStopped.' : `\nFailed: ${reason(error)}`);
+    const stopped = stop.signal.reason?.name === 'AbortError' ? 'The run was stopped.' : reason(stop.signal.reason);
+    outcome.failure = stop.signal.aborted ? stopped : reason(error);
+    say(stop.signal.aborted ? `\n${stopped}` : `\nFailed: ${reason(error)}`);
   } finally {
     passed = report(await cleanUp(api)) && passed;
   }

@@ -1,9 +1,16 @@
 // Which of the sync's events are worth sending: it runs a thousand times a day.
 import type { RecipeEvent } from '../lib/recipe-events.ts';
+import { KeepError } from './keep-helper.ts';
 
 const AGAIN_AFTER = 3_600_000;
 /** When each failure was last sent, by its code. */
 export type Reported = { [code: string]: number };
+
+/** What a round that threw is called, and whether only a person can put it right. */
+export function failureOf(thrown: unknown): { problem: string; needsPerson: boolean } {
+  const problem = thrown instanceof KeepError ? thrown.problem : 'failed';
+  return { problem, needsPerson: problem === 'not-signed-in' || problem === 'rejected' };
+}
 
 /**
  * Sends a failure at once and then hourly while it lasts, a success only when it ends a failure,

@@ -139,5 +139,6 @@ test('when GitHub cannot be read, Vercel\u2019s count is used, said and reported
   }, NOW);
   assert.match(said.line, /: 90 of 100; GitHub could not be read \(gh: HTTP 502\), using Vercel's 90;/);
   assert.equal(said.code, 4);
+  assert.equal(said.partial, true);
   assert.deepEqual(stages, ['vercel-cap-github']);
 });

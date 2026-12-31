@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { fromStoredRecipe } from './recipe-display.js';
 import { SAMPLE_ANSWER } from './recipe-reading/stand-in.js';
-import { scaleAmount, scaleLine, seasonNote, servingsOf, servingsText, unchangedNote } from './scale.ts';
+import { lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, seasonNote, servingsOf, servingsText, sizeNote, noEighthCups, stepSeasonings, unchangedNote, withoutAmounts } from './scale.ts';
 import { demoRecipes } from './recipe-demo-data.js';
 import { namedIngredients, stepWithAmounts } from './step-amounts.js';
 import { scaledCookStep as cookStep, scaledLinked, scaledReading, type Linked } from './scaled-recipe.ts';
@@ -398,4 +398,169 @@ test('real recipe lines keep their own weight, and say no eighth of a cup', () =
   const bare = '2 cups + 2 Tablespoons all-purpose flour (spooned & leveled)';
   const reading = { version: 1 as const, ingredients: [{ id: 'a', line: 0, quantity: 2.125, unit: 'cup', name: 'all-purpose flour', notes: null }], steps: [] };
   assert.equal(scaledReading(reading, 1, 'metric', bare).ingredients[0].amount, 'about 265 g');
+});
+
+// Below: faults the mutation audit (JUL-515) found no test for.
+
+test('one of a measure is said in the singular, and a short unit may end with a full stop', () => {
+  table([
+    [0.5, 'pint', 2, '1 pint'], [1, 'pint', 0.5, '½ pint'], [0.5, 'quart', 2, '1 quart'],
+    [2, 'ounce', 0.5, '1 ounce'], [1, 'ounce', 2, '2 ounces'], [1, 'pound', 1, '1 pound'],
+    [1 / 3, 'cup', 2, '⅔ cup'], [0, 'cup', 2, '0 cups'], [1, 'tsp.', 2, '2 tsp'], [2, 'tbsp.', 2, '¼ cup'],
+  ]);
+  assert.equal(scaleAmount(0, 'cup', 2, 'metric').text, '0 ml');
+});
+
+test('the nearest amount there is, the larger of two equally near, the largest measure first', () => {
+  table([
+    [5.5, 'teaspoon', 3, '⅓ cup + ½ teaspoon'],
+    [33, 'tablespoon', 0.5, '1 cup + ½ tablespoon'],
+    [49, 'teaspoon', 1, '1 cup + 1 teaspoon'],
+    [5.9, 'teaspoon', 1, '2 tablespoons'],
+    [4.375, 'teaspoon', 1, '1½ tablespoons'],
+    [1, 'qt', 2, '2 quarts'], [1, 'pt', 2, '2 pints'], [1, 'oz', 2, '2 oz'],
+    [0.5, 'pt', 2, '1 pint'], [0.5, 'qt', 2, '1 quart'], [2, 'oz', 0.5, '1 oz'],
+  ]);
+});
+
+test('each way of writing a fraction is read', () => {
+  const lines: [string, number, string][] = [
+    ['¼ cup milk', 2, '½ cup milk'], ['¾ cup milk', 2, '1½ cups milk'], ['⅔ cup milk', 2, '1⅓ cups milk'],
+    ['⅛ tsp salt', 4, '½ tsp salt'], ['⅜ cup milk', 2, '¾ cup milk'], ['⅝ cup milk', 2, '1¼ cups milk'],
+    ['⅞ cup milk', 2, '1¾ cups milk'], ['⅚ cup milk', 6, '5 cups milk'], ['⅕ cup milk', 5, '1 cup milk'],
+    ['⅖ cup milk', 5, '2 cups milk'], ['⅗ cup milk', 5, '3 cups milk'], ['⅘ cup milk', 5, '4 cups milk'],
+  ];
+  for (const [line, factor, shown] of lines) assert.equal(scaleLine(line, factor), shown, line);
+});
+
+test('the ways a web page writes an amount are read', () => {
+  const lines: [string, number, string][] = [
+    ['1-1/2 cups milk', 2, '3 cups milk'], ['10-1/2 oz pasta', 2, '1 lb 5 oz pasta'], ['1/4-1/2 tsp salt', 2, '½-1 tsp salt'],
+    ['12 and 1/2 oz pasta', 2, '1 lb 9 oz pasta'], ['2  and  1/2 cups flour', 2, '5 cups flour'], ['1 − 2 cups milk', 2, '2 - 4 cups milk'],
+    ['1,25 cups milk', 2, '2½ cups milk'], ['12,5 g yeast', 2, '25 g yeast'], ['2-1 cups stock', 2, '2-4 cups stock'],
+    ['2 x 400 g tins tomatoes', 2, '4 x 400 g tins tomatoes'], ['1 cup (240 mL) milk', 2, '2 cups (480 mL) milk'],
+    ['1 Cup TO 2 Cups stock', 2, '2 cups TO 4 cups stock'], ['2 C Flour', 2, '4 cups Flour'], ['2 c all-purpose flour', 2, '4 cups all-purpose flour'],
+    ['1 cup.', 2, '2 cups.'], ['2 cups', 2, '4 cups'], ['2 tbsp. sugar', 2, '¼ cup sugar'],
+  ];
+  for (const [line, factor, shown] of lines) assert.equal(scaleLine(line, factor), shown, line);
+});
+
+test('a range whose ends are different measures says both', () => {
+  assert.equal(scaleLine('1-3 tsp salt', 1.5), '1½ tsp–1½ Tbsp salt');
+  assert.equal(scaleLine('½-1 cup milk', 2), '1-2 cups milk');
+  assert.equal(scaleLine('1-2 cloves garlic', 2), '2-4 cloves garlic');
+});
+
+test('two measures of one ingredient are added only when they are one amount', () => {
+  const lines: [string, number, string][] = [
+    ['1 quart plus 1 cup stock', 2, '10 cups stock'], ['1 quart 1 cup stock', 0.5, '2½ cups stock'], ['1 pint plus 2 tbsp milk', 2, '4¼ cups milk'],
+    ['1 tablespoon plus 1 teaspoon oil', 3, '¼ cup oil'], ['1 pound 4 ounces beef', 2, '2 lb 8 oz beef'],
+    ['1 tsp + 1 cup water', 2, '2 tsp + 2 cups water'], ['1 lb plus 1 cup stock', 2, '2 lb plus 2 cups stock'], ['1-2 cups plus 2 tbsp flour', 2, '2-4 cups plus ¼ cup flour'],
+    ['1 cup plus 50 ml milk', 2, '2 cups plus 100 ml milk'], ['1 lb plus 2 tsp oil', 2, '2 lb plus 1 Tbsp + 1 tsp oil'], ['1 cup plus 1 cup milk', 2, '2 cups plus 2 cups milk'],
+  ];
+  for (const [line, factor, shown] of lines) assert.equal(scaleLine(line, factor), shown, line);
+  assert.equal(scaleLine('1 tbsp plus 1 tsp oil', 1, 'metric'), '20 ml oil');
+  assert.equal(scaleLine('1 pound 4 ounces beef', 1, 'metric'), '567 g beef');
+  assert.equal(scaleLine('1 lb plus 1 cup (240 ml) stock', 1, 'metric'), '454 g plus 240 ml stock');
+});
+
+test('a line that talks of heat, or a time, or only part of a name, is left exactly as written', () => {
+  const kept = ['40 c water, heated', '40 c water, preheated', '100 c sugar', '9 - inch pie crust', 'Juice of 1⁄2 lemon',
+    '2 days ahead', '1 day ahead', '10 minutes', '1 min per side', '1 sec', '3 secs', '2 hours', '1 hour', '2 hr', '2 h', '350 F', '200 degrees', '1 degree',
+    '1 second', '1 minute', '2 days', '3 mins', '350 F, fan'];
+  for (const line of kept) assert.equal(scaleLine(line, 2), line, line);
+});
+
+test('the counted word agrees with the new number, whatever the word looks like', () => {
+  const lines: [string, number, string][] = [
+    ['1 Clove garlic, crushed', 2, '2 cloves garlic, crushed'], ['2 bunches parsley', 0.5, '1 bunch parsley'],
+    ['2 cherries, pitted', 0.5, '1 cherry, pitted'], ['2 sausages', 0.5, '1 sausage'],
+    ['1 large lemon', 2, '2 large lemons'], ['1 salmon fillet', 2, '2 salmon fillets'], ['1 yellow onion', 2, '2 yellow onions'],
+    ['1 (3 pound) chicken', 2, '2 (3 pound) chickens'], ['1 12-inch pizza crust', 2, '2 12-inch pizza crusts'],
+  ];
+  for (const [line, factor, shown] of lines) assert.equal(scaleLine(line, factor), shown, line);
+});
+
+test('an amount given twice is said once, in the units chosen', () => {
+  const metric: [string, string][] = [
+    ['1 cup (240 ml / 8 oz) milk', '240 ml milk'], ['1 cup (8 oz) cream cheese', '227 g cream cheese'],
+    ['2 tbsp (1 oz) butter', '28 g butter'], ['2 tsp (1/3 oz) yeast', '9 g yeast'],
+    ['1 cup (2 sticks / 8 oz) butter', '227 g butter'], ['1 cup (2 sticks) butter', '237 ml (2 sticks) butter'],
+    ['250 ml (250 g) yogurt', '250 g yogurt'], ['1/4 cup (4 tbsp / 2 oz) butter', '57 g butter'], ['2 cups (500-600 g) berries', '500-600 g berries'], ['1 Cup (120 G) flour', '120 g flour'],
+  ];
+  for (const [line, shown] of metric) assert.equal(scaleLine(line, 1, 'metric'), shown, line);
+  assert.equal(scaleLine('250 ml (1 cup) milk', 1, 'imperial'), '1 cup milk');
+  assert.equal(scaleLine('250-500 ml (1-2 cups) stock', 1, 'imperial'), '1-2 cups stock');
+  assert.equal(noteEquivalent('8 oz', 'cup', 1, 'metric'), '227 g');
+  assert.equal(scaleLine('- 2 eggs (14 oz)', 1, 'metric'), '- 2 eggs (397 g)');
+});
+
+test('cups and spoons of a sure ingredient are said as an estimated weight', () => {
+  const lines: [string, string][] = [
+    ['1 cup (240 ml) flour', 'about 125 g flour'], ['1 teaspoon flour', 'about 2.5 g flour'],
+    ['1 cup milk plus 2 tablespoons flour', 'about 245 g milk plus about 16 g flour'],
+    ['1 cup or 2 cups flour', 'about 125 g or about 250 g flour'],
+  ];
+  for (const [line, shown] of lines) assert.equal(scaleLine(line, 1, 'metric', true), shown, line);
+  assert.deepEqual(lineWeight('1 cup (120 g) flour', 1), { said: '120 g', ml: [236.5882365] });
+});
+
+test('a note that only repeats amounts is dropped, and the rest of a note stays', () => {
+  assert.equal(withoutAmounts('240 ml, softened'), 'softened');
+  assert.equal(withoutAmounts('softened, 2 tbsp, chopped'), 'softened, chopped');
+  for (const note of ['(about 8 oz)', 'or 2 tbsp', '240 ml / 120 g']) assert.equal(withoutAmounts(note), null, note);
+  for (const note of ['sifted, 240 ml', '240 ml; sifted']) assert.deepEqual(restated(note, 1, 'cup', 'metric'), { quantity: 240, unit: 'ml', notes: 'sifted' }, note);
+  assert.deepEqual(restated('sifted, 240 ml, packed', 1, 'cup', 'metric'), { quantity: 240, unit: 'ml', notes: 'sifted, packed' });
+  assert.deepEqual(restated('120 g, 240 ml, sifted', 1, 'cup', 'metric'), { quantity: 120, unit: 'g', notes: 'sifted' });
+});
+
+test("a note's amount grows with the recipe, and the size of a container does not", () => {
+  assert.equal(noteEquivalent('180 g', 'cup', 2), '360 g');
+  assert.equal(noteEquivalent('180 g', null, 2), '180 g');
+  for (const container of ['can', 'cans', 'tin', 'tins', 'package', 'packages', 'packet', 'packets', 'jar', 'jars', 'bottle', 'bottles'])
+    assert.equal(noteEquivalent('14 oz', container, 2), '14 oz', container);
+  assert.equal(sizeNote('14 oz', 'metric'), '397 g');
+  assert.equal(sizeNote('14 oz', 'written'), '14 oz');
+});
+
+test("a range in a note is used only when it is this ingredient's own amount", () => {
+  assert.deepEqual(noteRange('1-2 cups, packed', 1, 'cup', 2), { amount: '2-4 cups', rest: 'packed' });
+  assert.deepEqual(noteRange('1-2 Cups', 1, 'cup', 2), { amount: '2-4 cups', rest: null });
+  assert.deepEqual(noteRange('1-2', 1, 'cup', 2), { amount: '2-4 cups', rest: null });
+  assert.deepEqual(noteRange('1-2 cans', 1, 'can', 2), { amount: '2-4 cans', rest: null });
+  assert.deepEqual(noteRange('1-2 cups', 1, 'cup', 1, 'metric'), { amount: '237-473 ml', rest: null });
+  for (const [note, quantity, unit, factor] of [['1-2 tbsp', 1, 'cup', 2], ['1-2 cups', 3, 'cup', 2], ['1-2 cups', 1, null, 2], ['1-2 cups', 1, 'cup', 1]] as const)
+    assert.equal(noteRange(note, quantity, unit, factor), null, `${note} ${quantity} ${unit} x${factor}`);
+});
+
+test('a number of servings that is no kitchen fraction is shown with two decimals', () => {
+  assert.deepEqual([2.4, 7 / 3, 2.4444].map(servingsText), ['2.4', '2⅓', '2.44']);
+  assert.deepEqual(['Makes 1/2 loaf', '2 Dozen', 'Makes HALF A Dozen'].map(words => servingsOf({ kind: 'written', yield: words })), [0.5, 24, 6]);
+});
+
+test('a step names the seasonings that were more than doubled', () => {
+  const ingredients = '1 tsp salt\n2 cups flour\n1 tsp Cinnamon\n1 tsp cumin';
+  assert.deepEqual(stepSeasonings(ingredients, 'Whisk the flour, salt and cinnamon. Add unsalted butter.', 3), ['salt', 'cinnamon']);
+  assert.deepEqual(stepSeasonings('1 tsp salt', 'Add salt.', 2), []);
+  assert.deepEqual(stepSeasonings('1 tsp salt', 'Salt the water.', 3), ['salt']);
+});
+
+test('each way of naming a pan, a heat or a time is noticed, and pan juices are no pan', () => {
+  const said: [string, string][] = [
+    ['Simmer in a 2-quart saucepan.', 'Pan size'], ['Use a 9x13 dish.', 'Pan size'], ['Use a loaf tin.', 'Pan size'], ['Bake in an 8-cup bundt pan.', 'Pan size'], ['A 23 cm tin.', 'Pan size'],
+    ['Bake at 180C.', 'Oven temperature'], ['Preheat to 200 C.', 'Oven temperature'], ['Gas mark 4.', 'Oven temperature'], ['Heat to 350 F.', 'Oven temperature'],
+    ['Simmer an hour.', 'Cooking time'], ['Wait a minute.', 'Cooking time'], ['Rest half an hour.', 'Cooking time'], ['Chill overnight.', 'Cooking time'],
+    ['Cook 2 hrs.', 'Cooking time'], ['Whisk 30 secs.', 'Cooking time'], ['Rest 2 h.', 'Cooking time'], ['A 5-minute rest.', 'Cooking time'],
+    ['Wait 1 second.', 'Cooking time'], ['Wait 1 sec.', 'Cooking time'], ['Cook 1 min.', 'Cooking time'], ['Cook 1 hour.', 'Cooking time'], ['Use a 2-quart heavy-bottomed pot.', 'Pan size'],
+  ];
+  for (const [words, named] of said) assert.equal(unchangedNote(words, 2), `${named} was not changed.`, words);
+  for (const words of ['Pour in 2 cups pan juices.', 'Add 2 c flour.']) assert.equal(unchangedNote(words, 2), null, words);
+});
+
+test('a unit written in capitals is the same unit, and every amount in the words is read', () => {
+  assert.equal(withoutAmounts('240 mL, softened'), 'softened');
+  assert.equal(noteEquivalent('240 mL', 'cup', 2), '480 mL');
+  assert.equal(sizeNote('one (14 OZ) and one (6 oz)', 'metric'), 'one (397 g) and one (170 g)');
+  assert.equal(scaleLine('1 cup TO 2 cups flour', 1, 'metric', true), 'about 125–250 g flour');
+  assert.equal(noEighthCups('1/8 Cup oil and 3/8 cup milk'), '2 tablespoons oil and ¼ cup + 2 tablespoons milk');
 });
