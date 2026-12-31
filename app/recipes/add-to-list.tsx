@@ -73,6 +73,8 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
   const [refused, setRefused] = useState(false);
   // The checklist last confirmed, so a refusal can bring it back; opening another makes it stale.
   const attempt = useRef(0);
+  // When each item was first added: a retry must write what the first try wrote, or the rules refuse it.
+  const stamps = useRef(new Map<string, string>());
   const [unsaved, setUnsaved] = useState(false);
   const held = useWhatIsHeld(source, offered !== null);
 
@@ -123,7 +125,11 @@ export default function AddToList({ recipe, factor, system }: { recipe: Addable;
     const checklist = offered;
     const mine = ++attempt.current;
     setRefused(false);
-    for (const item of chosen.flatMap(line => line.items)) {
+    // Stamped as they are added, not as the checklist opened: the other phone times their arrival.
+    const now = Date.now();
+    for (const [index, offer] of chosen.flatMap(line => line.items).entries()) {
+      const item = { ...offer, createdAt: stamps.current.get(offer.id) ?? new Date(now + index).toISOString() };
+      stamps.current.set(item.id, item.createdAt);
       // Not waited for: with no signal a write settles much later.
       // unreported: the shopping source reports a refused write
       source.add(item).catch(() => {
