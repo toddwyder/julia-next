@@ -144,3 +144,28 @@ test('the server takes halves of numbers and the timing’s words, and nothing t
   for (const wrong of [{ ...half, name: 'milk' }, { ...half, way: 'milk' }, { ...half, at: 'milk' }, { op: 'add', made: NOW }]) assert.equal(report(wrong), null);
   assert.equal(parseRecipeEvent({ action: 'shopping-timing', outcome: 'failed', code: 'unknown' })?.code, 'unknown');
 });
+
+test('a page hidden or offline after a look showed a change and before painting it is marked', async () => {
+  const { state, list } = await timing();
+  list.looked([['add', row('a', NOW + 1)]]);
+  page.visibilityState = 'hidden';
+  page.dispatchEvent(new Event('visibilitychange'));
+  mock.timers.tick(300_000);
+  page.visibilityState = 'visible';
+  list.looked([['add', row('b', NOW + 2)]]);
+  net.onLine = false;
+  window.dispatchEvent(new Event('offline'));
+  mock.timers.tick(16);
+  net.onLine = true;
+  await send();
+  assert.deepEqual(state.sent.map(half => half.mark), ['hidden', 'offline']);
+});
+
+test('each change the second look puts on the screen is reported, of all four kinds, once it is painted', async () => {
+  const { state, list } = await timing();
+  list.looked([['add', row('a', NOW + 1)], ['tick', row('b', NOW + 2)], ['untick', row('c', NOW + 3)], ['remove', row('d', NOW + 4)]]);
+  mock.timers.tick(16);
+  await send();
+  assert.deepEqual(state.sent.map(half => [half.kind, half.op, half.made - NOW, half.screen, half.mark]),
+    [['looked', 'add', 1, 16, undefined], ['looked', 'tick', 2, 16, undefined], ['looked', 'untick', 3, 16, undefined], ['looked', 'remove', 4, 16, undefined]]);
+});
