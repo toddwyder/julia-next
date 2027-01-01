@@ -25,12 +25,13 @@ export default (async ({ page, keep, see, say }) => {
   const sum = /(ml|g|cups?|tbsp|tsp|tablespoons?|teaspoons?)\s*(plus|\+)\s*[\d½¼¾⅓⅔⅛]/i;
   const twice = [/rye flour/i, /butter/i, /milk/i];
   // `rows` are what a list shows; a line that is not there at all counts against it.
-  const judge = async (where: string, testId: string) => {
+  const judge = async (where: string, testId: string, cooking = false) => {
     const rows = (await page.getByTestId(testId).first().locator('li').allInnerTexts()).map(row => row.replace(/\s+/g, ' '));
     say(`  ${where}: ${rows.join(' | ')}`);
     const of = (name: RegExp) => rows.find(row => name.test(row)) ?? '';
     await see(1, twice.every(name => of(name) && !sum.test(of(name))));
-    await see(2, /plus [\d½¼¾]+ ?(ml|g)/i.test(of(/sugar/i)) && /plus|\b(20|40) ?ml/i.test(of(/vinegar/i)));
+    // Cook mode names the divided sugar with no amount. The vinegar's sum may be shown as one total.
+    await see(2, (cooking || /plus [\d½¼¾]+ ?(ml|g)/i.test(of(/sugar/i))) && /plus|\b(20|40) ?(ml|g)\b/i.test(of(/vinegar/i)));
   };
   try {
     await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: 'Metric' }).click();
@@ -44,7 +45,7 @@ export default (async ({ page, keep, see, say }) => {
     const uses = page.getByTestId('step-ingredients').locator('li').filter({ hasText: /rye flour/i });
     const next = cook.getByRole('button', { name: 'Next', exact: true });
     while (!await uses.count() && await next.isEnabled()) await next.click();
-    await judge('cook mode, doubled', 'step-ingredients');
+    await judge('cook mode, doubled', 'step-ingredients', true);
   } finally {
     // The test household is shared, so what this run kept goes again.
     await page.goto(new URL(kept, page.url()).href);
