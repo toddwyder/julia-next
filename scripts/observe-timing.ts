@@ -55,6 +55,8 @@ export function formatTimings(events: Row[], most = 20): string {
     const when = halves.at(-1)!;
     const of = (kind: string) => halves.filter(one => one.kind === kind);
     const heard = of('heard');
-    return (heard.length ? heard : [undefined]).map(one => `${when._time} ${when.op}: ${line(of('sent')[0], one, of('looked')[0])}`);
+    // The line is named by when the item was added, which finds a change without naming the item.
+    const added = typeof when.made === 'number' && when.made > 1e12 ? ` of an item added ${new Date(when.made).toISOString()}` : '';
+    return (heard.length ? heard : [undefined]).map(one => `${when._time} ${when.op}${added}: ${line(of('sent')[0], one, of('looked')[0])}`);
   }).join('\n');
 }
