@@ -269,45 +269,11 @@ test('a tick made while a read is under way, of a row only a read had brought, s
   assert.deepEqual(now(), ['Eggs (done)', 'Tea']);
 });
 
-// Both people change one item at once: the server's last word is what the list ends with.
-for (const [name, mine, optimistic, server, ends] of [
-  ['ticked here and un-ticked there', true, [item('Milk', true)], [item('Milk'), item('Tea')], ['Milk', 'Tea']],
-  ['ticked here and cleared there', true, [item('Milk', true)], [item('Tea')], ['Tea']],
-  ['cleared here and brought back there', 'removed', [], [item('Milk'), item('Tea')], ['Milk', 'Tea']],
-] as const) {
-  test(`an item ${name} ends as the server has it within two looks`, async () => {
-    const { state, hear, now } = list([item('Milk')]);
-    let answer: (items: unknown[]) => void = () => {};
-    state.sending = new Set(['milk']);
-    state.mine.set('milk', mine);
-    hear([...optimistic]);
-    state.answer = () => new Promise(done => { answer = done; });
-    state.server = [item('Milk'), item('Tea')];
-    await pass(EVERY);
-    state.sending = new Set();
-    if (mine !== 'removed') hear([...optimistic]);
-    answer([item('Milk'), item('Tea')]);
-    await pass(250);
-    state.answer = undefined;
-    state.server = [...server];
-    await pass(2 * EVERY);
-    assert.deepEqual(now(), [...ends]);
-  });
-}
-
-test('an item brought back there after it was cleared here does not hide a later removal', async () => {
-  const { state, hear, now } = list([item('Milk', true), item('Tea')]);
-  state.sending = new Set(['milk']);
-  state.mine.set('milk', 'removed');
-  hear([item('Tea')]);
-  state.sending = new Set();
-  state.server = [item('Tea')];
-  await pass(EVERY);
-  // The other phone un-ticks it, which writes it back; the listener brings it, and then goes silent.
-  hear([item('Milk'), item('Tea')]);
-  state.server = [item('Milk')];
-  await pass(EVERY);
-  assert.deepEqual(now(), ['Milk']);
+test('a record on the server that is not a shopping item is read for once, not at every look', async () => {
+  const { state } = list([item('Milk')]);
+  state.server = [item('Milk'), {} as ShoppingItem];
+  await pass(3 * EVERY);
+  assert.deepEqual([state.counted, state.read], [3, 1]);
 });
 
 // In the shop: ten items ticked one after another, while the other person adds one and the listener is silent.

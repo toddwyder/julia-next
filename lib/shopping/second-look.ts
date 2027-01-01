@@ -81,7 +81,7 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   /** Nothing from the server since the list started or came back: what the next read finds may have been there before. */
   let first = true;
   let reading = false;
-  /** The counts that led to the last read, so that the same are not read for twice. */
+  /** The disagreement the last read left, as its own counts and this phone's after it: not read for twice. */
   let readFor = '';
   const told = new Set<'missed' | 'silent' | 'failed'>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -107,6 +107,8 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     return [...rows.values()];
   }
 
+  const totals = (items: Iterable<ShoppingItem>) => { const all = [...items]; return `${all.length} ${all.filter(item => item.done).length}`; };
+
   async function look(full: boolean) {
     if (reading || !navigator.onLine) return;
     reading = true;
@@ -116,14 +118,18 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     busy = new Set(sending());
     const sentThen = new Map([...mine()].filter(([id]) => !busy.has(id)));
     let given: ReturnType<typeof setTimeout> | undefined;
-    let key = '';
     const ask = async () => {
       if (!full && !whole) {
-        // A listener says nothing when a removal made here is sent, so the server's list is put right here.
-        for (const [id, what] of sentThen) if (what === 'removed' && sent.get(id) !== 'removed' && !listed.has(id)) server.delete(id);
-        const [there, ticked] = await counts();
-        key = `${there} ${ticked} ${heard}`;
-        if (there === server.size && ticked === [...server.values()].filter(item => item.done).length || key === readFor) return null;
+        // A listener says nothing when a removal is sent, or a tick on a row it never brought: both are put right here.
+        for (const [id, what] of sentThen) {
+          if (sent.get(id) === what || listed.has(id)) continue;
+          const row = server.get(id);
+          if (what === 'removed') server.delete(id);
+          else if (row) server.set(id, { ...row, done: what });
+        }
+        const there = (await counts()).join(' ');
+        const held = totals(server.values());
+        if (there === held || `${there} ${held}` === readFor) return null;
       }
       return read();
     };
@@ -132,10 +138,10 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
         given = setTimeout(() => reject(Object.assign(new Error('the second look had no answer'), { name: 'TimeoutError' })), PATIENCE);
       })]);
       if (!answer || asked !== round || heard !== version) return;
-      // Something of this phone's was sent meanwhile: the same counts are to be read for again.
       const still = sending();
-      readFor = [...busy].some(id => !still.has(id)) ? '' : key;
       take(answer.filter(isShoppingItem), sentThen);
+      // Something of this phone's was sent meanwhile: the same counts are to be read for again.
+      readFor = [...busy].some(id => !still.has(id)) ? '' : `${totals(answer as ShoppingItem[])} ${totals(server.values())}`;
     } catch (thrown) {
       if (asked === round && !told.has('failed')) {
         told.add('failed');
@@ -239,6 +245,7 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
           news ||= !still.has(id);
         }
         if ((said || was.has(id)) && !still.has(id)) {
+          over.delete(id);
           if (item) server.set(id, item);
           else server.delete(id);
         }
