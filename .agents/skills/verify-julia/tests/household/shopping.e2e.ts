@@ -856,3 +856,116 @@ test('reopening the list asks for it afresh, never resuming, and drops what the 
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await browser.setNetwork('online');
 });
+
+/** Lets the test hold back what the list's listener is sent, from a chosen moment, as a silent one does (JUL-513). */
+const silenceable = browser => browser.addInitScript(() => {
+  const real = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const answer = await real(input, init);
+    const address = String((input as Request).url ?? input);
+    if (!address.includes('/Listen/channel') || !answer.body) return answer;
+    return new Response(answer.body.pipeThrough(new TransformStream({
+      async transform(chunk, controller) {
+        while ((window as { silent?: boolean }).silent) await new Promise(done => setTimeout(done, 100));
+        controller.enqueue(chunk);
+      },
+    })), answer);
+  };
+});
+const silence = browser => browser.evaluate(() => { (window as { silent?: boolean }).silent = true; });
+const putAway = (browser, state: 'hidden' | 'visible') => browser.evaluate(state => {
+  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
+/** The other phone clears an item away. */
+async function otherPhoneRemoves(id: string) {
+  const response = await fetch(`${firestoreDocuments()}/shopping/${id}`, { method: 'DELETE', headers: OWNER });
+  if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
+}
+/** Every row on the screen, the done ones too, as "Milk" or "Milk (done)". */
+const onScreen = browser => () => browser.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('main li > label > input[type=checkbox]')]
+  .map(input => `${input.nextElementSibling?.textContent}${input.checked ? ' (done)' : ''}`).sort());
+const shows = (browser, rows: string[]) => expect.poll(onScreen(browser), { timeout: 5_000 }).toEqual([...rows].sort());
+
+test('with the listener silent, what the other phone adds, ticks, un-ticks and removes shows within 5 seconds', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await silenceable(browser);
+  await otherPhone('milk', 'Milk');
+  await otherPhone('eggs', 'Eggs', true);
+  await otherPhone('rice', 'Rice');
+  await open(app, browser, screen);
+  await shows(browser, ['Eggs (done)', 'Milk', 'Rice']);
+  await silence(browser);
+  /** Whether one row is on the screen as said (or, for null, gone) within 5 seconds of the other phone's change. */
+  const within = (name: string, row: string | null) => expect.poll(async () => (await onScreen(browser)()).filter(one => one.startsWith(name)), { timeout: 5_000 })
+    .toEqual(row === null ? [] : [row]).then(() => true, () => false);
+  await otherPhone('bagels', 'Bagels');
+  const add = await within('Bagels', 'Bagels');
+  await otherPhone('milk', 'Milk', true);
+  const tick = await within('Milk', 'Milk (done)');
+  await otherPhone('eggs', 'Eggs');
+  // Before the tick below is looked at, so that a list that never heard the other phone cannot pass by standing still.
+  const untick = await within('Eggs', 'Eggs');
+  await otherPhoneRemoves('rice');
+  const remove = await within('Rice', null);
+  expect({ add, tick, untick, remove }).toEqual({ add: true, tick: true, untick: true, remove: true });
+});
+
+test('coming back to a list whose listener stays silent shows a clear and an add that leave both counts as they were', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await silenceable(browser);
+  await otherPhone('milk', 'Milk');
+  await open(app, browser, screen);
+  await shows(browser, ['Milk']);
+  await silence(browser);
+  await putAway(browser, 'hidden');
+  await otherPhone('milk', 'Milk', true);
+  await otherPhoneRemoves('milk');
+  await otherPhone('oregano', 'Oregano');
+  await putAway(browser, 'visible');
+  await shows(browser, ['Oregano']);
+});
+
+test('what is ticked, added and cleared here with no signal is not undone by the looks on coming back', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await silenceable(browser);
+  await otherPhone('milk', 'Milk');
+  await otherPhone('eggs', 'Eggs', true);
+  await open(app, browser, screen);
+  await shows(browser, ['Eggs (done)', 'Milk']);
+  await browser.setNetwork('offline');
+  await browser.locator('main details > summary').click();
+  await screen.getByRole('button', { name: 'Clear completed' }).click();
+  await browser.locator('dialog[open] button:text-is("Clear")').tap();
+  await box(screen, 'Milk').click();
+  await add(screen, 'Bagels');
+  await shows(browser, ['Bagels', 'Milk (done)']);
+  await otherPhone('tea', 'Tea');
+  await silence(browser);
+  await browser.setNetwork('online');
+  await shows(browser, ['Bagels', 'Milk (done)', 'Tea']);
+  await expect.poll(async () => (await stored()).map(one => `${one.name}${one.done ? ' (done)' : ''}`), { timeout: 30_000 }).toEqual(['Bagels', 'Milk (done)', 'Tea']);
+  await shows(browser, ['Bagels', 'Milk (done)', 'Tea']);
+});
+
+test('a quiet opening and a quiet return ask for two counts at a time, and stop', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const asked: string[] = [];
+  await browser.route(/documents:run(Aggregation)?Query/, async route => {
+    // The list's own alone: the recipe library counts too.
+    if (/"collectionId":\s*"shopping"/.test(route.request.postData ?? '')) asked.push(route.request.url.includes('Aggregation') ? 'count' : 'list');
+    await route.fallback();
+  });
+  await otherPhone('milk', 'Milk');
+  await open(app, browser, screen);
+  await new Promise(done => setTimeout(done, 36_000));
+  const opening = asked.splice(0);
+  await putAway(browser, 'hidden');
+  await putAway(browser, 'visible');
+  await new Promise(done => setTimeout(done, 36_000));
+  console.log(`quiet opening: ${opening.filter(one => one === 'count').length} counts, ${opening.filter(one => one === 'list').length} lists; quiet return: ${asked.filter(one => one === 'count').length} counts, ${asked.filter(one => one === 'list').length} lists`);
+  expect([opening.filter(one => one === 'list').length, asked.filter(one => one === 'list').length]).toEqual([0, 1]);
+  expect(opening.length).toBeGreaterThan(30);
+  expect(opening.length).toBeLessThanOrEqual(42);
+  expect(asked.length).toBeLessThanOrEqual(43);
+  // And stopped: nothing more is asked.
+  const stopped = asked.length;
+  await new Promise(done => setTimeout(done, 5_000));
+  expect(asked.length).toBe(stopped);
+});

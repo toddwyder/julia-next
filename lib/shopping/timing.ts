@@ -163,10 +163,18 @@ export function shoppingTiming({ send, clock, fault, now = Date.now, painted = d
             }
           });
         },
-        /** The second look found these before the listener brought them. */
-        looked(items: readonly Row[]) {
+        /** The second look changed these on the screen before the listener brought them. */
+        looked(changes: readonly (readonly [Op, Row])[]) {
           safely(() => {
-            for (const item of items) queue({ kind: 'looked', op: 'add', made: Date.parse(item.createdAt), at: now(), link: LINK });
+            const at = now();
+            let mark: Half['mark'] = document.visibilityState === 'hidden' ? 'hidden' : undefined;
+            const stop = onInterrupted(() => { mark ??= navigator.onLine ? 'hidden' : 'offline'; });
+            painted(() => safely(() => {
+              stop();
+              for (const [change, item] of changes) {
+                queue({ kind: 'looked', op: change, made: Date.parse(item.createdAt), at: now(), screen: Math.round(now() - at), mark, link: LINK });
+              }
+            }));
           });
         },
         close() {
