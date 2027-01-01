@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { amountText, editedReading, fieldsToKeep, importProblem, missingNote, parseAmount, readingAnswer, readingText, shareWords } from './import-review.js';
+import { amountText, editedReading, fieldsToKeep, importProblem, missingNote, parseAmount, readingAnswer, readingText, shareWords } from './import-review.ts';
+import type { Reading } from './recipe-reading/shape.js';
 
 const FILLED = { title: ' Lantern Bean Stew ', yield: '4 servings', totalMinutes: '45', ingredients: '2 cups beans\r\n1 onion\r\n', steps: 'Simmer.' };
-const form = changes => {
+const form = (changes: Record<string, string> = {}) => {
   const data = new FormData();
   for (const [name, value] of Object.entries({ ...FILLED, ...changes })) data.set(name, value);
   return data;
@@ -15,30 +16,30 @@ test('the form becomes the fields to store, and a blank fact is left out', () =>
   assert.deepEqual(fieldsToKeep(form({ source: 'https://kitchen.example/stew' })), { fields: {
     title: 'Lantern Bean Stew', ingredients: '2 cups beans\n1 onion', steps: 'Simmer.', yield: '4 servings', totalMinutes: 45, source: 'https://kitchen.example/stew',
   } });
-  assert.deepEqual(Object.keys(fieldsToKeep(form({ yield: ' ', totalMinutes: '' })).fields), ['title', 'ingredients', 'steps']);
-  assert.equal(fieldsToKeep(form({ totalMinutes: '45 min' })).fields.totalMinutes, 45);
+  assert.deepEqual(Object.keys(fieldsToKeep(form({ yield: ' ', totalMinutes: '' })).fields!), ['title', 'ingredients', 'steps']);
+  assert.equal(fieldsToKeep(form({ totalMinutes: '45 min' })).fields!.totalMinutes, 45);
 });
 
 test('Keep needs a title, something to cook, and a time that is a number of minutes', () => {
-  assert.equal(fieldsToKeep(form({ title: '  ' })).problem.field, 'title');
-  assert.equal(fieldsToKeep(form({ ingredients: '', steps: ' \n' })).problem.field, 'ingredients');
-  for (const totalMinutes of ['an hour', '0', '1.5', '-5', '999999']) assert.equal(fieldsToKeep(form({ totalMinutes })).problem.field, 'totalMinutes', totalMinutes);
-  assert.equal(fieldsToKeep(form({ yield: 'x'.repeat(201) })).problem.field, 'yield');
+  assert.equal(fieldsToKeep(form({ title: '  ' })).problem!.field, 'title');
+  assert.equal(fieldsToKeep(form({ ingredients: '', steps: ' \n' })).problem!.field, 'ingredients');
+  for (const totalMinutes of ['an hour', '0', '1.5', '-5', '999999']) assert.equal(fieldsToKeep(form({ totalMinutes })).problem!.field, 'totalMinutes', totalMinutes);
+  assert.equal(fieldsToKeep(form({ yield: 'x'.repeat(201) })).problem!.field, 'yield');
 });
 
 test('an empty half is asked about and still keepable', () => {
   assert.equal(fieldsToKeep(form()).ask, undefined);
-  for (const field of ['ingredients', 'steps']) {
+  for (const field of ['ingredients', 'steps'] as const) {
     const checked = fieldsToKeep(form({ [field]: ' ' }));
-    assert.equal(checked.ask.field, field);
-    assert.equal(checked.fields[field], '');
+    assert.equal(checked.ask!.field, field);
+    assert.equal(checked.fields![field], '');
   }
 });
 
 test('the web link can be typed without https, corrected or left blank, and nothing else passes for one', () => {
-  assert.equal(fieldsToKeep(form({ source: 'kitchen.example/stew' })).fields.source, 'https://kitchen.example/stew');
-  assert.equal('source' in fieldsToKeep(form({ source: ' ' })).fields, false);
-  for (const source of ['grandma', 'the blue book', 'javascript:alert(1)', 'ftp://kitchen.example/stew']) assert.equal(fieldsToKeep(form({ source })).problem.field, 'source', source);
+  assert.equal(fieldsToKeep(form({ source: 'kitchen.example/stew' })).fields!.source, 'https://kitchen.example/stew');
+  assert.equal('source' in fieldsToKeep(form({ source: ' ' })).fields!, false);
+  for (const source of ['grandma', 'the blue book', 'javascript:alert(1)', 'ftp://kitchen.example/stew']) assert.equal(fieldsToKeep(form({ source })).problem!.field, 'source', source);
 });
 
 test('the note names only what is missing', () => {
@@ -57,11 +58,11 @@ test('only a page Julia opened and could not use leads to pasting; any other lin
 });
 
 const SENT = { ingredients: '1 onion', steps: 'Simmer.' };
-const READING = { version: 1, ingredients: [{ id: 'i1', line: 0, quantity: 2, unit: null, name: 'onion', notes: null }], steps: [{ line: 0, uses: [] }] };
+const READING: Reading = { version: 1, ingredients: [{ id: 'i1', line: 0, quantity: 2, unit: null, name: 'onion', notes: null }], steps: [{ line: 0, uses: [] }] };
 
 test('the AI is given the two boxes exactly as they would be kept', () => {
   assert.deepEqual(readingText(form()), { ingredients: '2 cups beans\n1 onion', steps: 'Simmer.' });
-  const { fields } = fieldsToKeep(form());
+  const fields = fieldsToKeep(form()).fields!;
   assert.deepEqual(readingText(form()), { ingredients: fields.ingredients, steps: fields.steps });
 });
 
@@ -80,14 +81,14 @@ test('every failed answer comes to a plain sentence that names the HTTP status',
     [404, { message: 4 }, 'The AI reading did not work. (HTTP 404)'],
     [200, null, 'The server\'s answer did not match the recipe, so none of it was used. (HTTP 200)'],
     [200, { reading: { ...READING, steps: [] } }, 'The server\'s answer did not match the recipe, so none of it was used. (HTTP 200)'],
-  ]) assert.deepEqual(readingAnswer(status, body, SENT), { problem: said });
+  ] as [number, unknown, string][]) assert.deepEqual(readingAnswer(status, body, SENT), { problem: said });
 });
 
 test('a share is said in words', () => {
   assert.deepEqual([1, 0.5, null, 0.25].map(shareWords), ['uses all', 'uses half', 'no amount given', 'uses ¼ of it']);
 });
 
-const AI_READING = { version: 1, ingredients: [
+const AI_READING: Reading = { version: 1, ingredients: [
   { id: 'i1', line: 0, quantity: 0.333, unit: 'cup', name: 'sour cream', notes: 'or yogurt', icon: null },
   { id: 'i2', line: 1, quantity: null, unit: null, name: 'For the top', notes: 'heading' },
 ], steps: [{ line: 0, uses: [{ ingredientId: 'i1', share: 1 }] }] };
@@ -97,7 +98,7 @@ test('an amount is shown as the recipe page shows it, and read back from what wa
   assert.equal(amountText(0.333), '⅓');
   assert.equal(amountText(1.5), '1½');
   assert.equal(amountText(1200), '1,200');
-  for (const [typed, quantity] of [['', null], ['  ', null], ['2', 2], ['.5', 0.5], ['2.5', 2.5], ['1/2', 0.5], ['1 1/2', 1.5], ['1-1/2', 1.5], ['1½', 1.5], ['¾', 0.75], ['1,200', 1200]]) {
+  for (const [typed, quantity] of [['', null], ['  ', null], ['2', 2], ['.5', 0.5], ['2.5', 2.5], ['1/2', 0.5], ['1 1/2', 1.5], ['1-1/2', 1.5], ['1½', 1.5], ['¾', 0.75], ['1,200', 1200]] as [string, number | null][]) {
     assert.equal(parseAmount(typed), quantity, typed);
   }
   for (const typed of ['two', '0', '-1', '1/0', '1,5', '2-3', '2 cups']) assert.equal(parseAmount(typed), undefined, typed);

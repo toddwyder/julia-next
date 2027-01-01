@@ -37,7 +37,7 @@ test('a page copied from a recipe site is reviewed, corrected, kept, found again
   await readingSettled(browser);
   await expect(screen.getByLabel('Ingredients, one on each line')).toHaveValue('2 cups moonbeans, soaked\n1 small onion, chopped\n1 teaspoon salt');
   await expect(screen.getByLabel('Preparation, one step on each line')).toHaveValue('Soften the onion in a wide pan.\nAdd the moonbeans and salt, and simmer until tender.');
-  await expect(screen.getByLabel('Total time in minutes')).toHaveValue('25');
+  await expect(screen.getByLabel('Total time')).toHaveValue('25');
   await expect(screen.getByText(/^Left out \(\d+ lines\)$/)).toBeVisible();
   await app.screenshot('import-review');
 
