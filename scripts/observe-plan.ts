@@ -114,9 +114,12 @@ export function oneLine(text: unknown, max = 200): string {
 /** Redacted before it is cut, so that a cut cannot leave half a secret unrecognized. */
 export const clean = (text: unknown, max?: number, secrets?: string[]) => oneLine(redact(String(text ?? ''), secrets), max);
 
-/** `browser` is the latest event's tag, which only Julia's own mark makes `headless`. */
+/** Julia's own `browser` tag says `headless`, but Sentry writes over it from the user agent when it has one. */
+const isHeadless = (browser?: string) => browser === 'headless' || !!browser?.startsWith('HeadlessChrome');
+
+/** `browser` is the latest event's tag. */
 export function formatIssue(issue: Issue, release?: string, browser?: string): string {
-  const mark = browser === 'headless' ? '  (latest event from a headless browser)' : '';
+  const mark = isHeadless(browser) ? '  (latest event from a headless browser)' : '';
   return [
     `${issue.id} ${issue.level} x${issue.count}  first ${issue.firstSeen}  last ${issue.lastSeen}  release ${release ?? '-'}${mark}`,
     `  ${clean(issue.title)}`,
@@ -137,8 +140,8 @@ const SHOWN_TAGS = ['route', 'release', 'environment', 'handled'];
 /** The message, exceptions, in-app frames, four tags and the headless mark. Nothing else of the event is read. */
 export function formatEvent(event: SentryEvent): string {
   const lines = [`latest event ${event.dateCreated ?? ''}`];
-  // Sentry's own `browser` tag names the browser's version, which is not Julia's mark.
-  const tags = (event.tags ?? []).filter(tag => SHOWN_TAGS.includes(tag.key) || (tag.key === 'browser' && tag.value === 'headless'));
+  // Any other `browser` tag is a person's browser and its version.
+  const tags = (event.tags ?? []).filter(tag => SHOWN_TAGS.includes(tag.key) || (tag.key === 'browser' && isHeadless(tag.value)));
   lines.push(`tags: ${tags.map(tag => `${tag.key}=${clean(tag.value)}`).join(' ') || '-'}`);
   for (const entry of event.entries ?? []) {
     if (entry.type === 'message') lines.push(`message: ${clean(entry.data?.formatted ?? entry.data?.message, 600)}`);
