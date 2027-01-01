@@ -1,20 +1,20 @@
 {
   "card": "JUL-513",
   "run": "branch",
-  "site": "https://julia-next-kyiwkv9hf-toddwyder-2186s-projects.vercel.app",
-  "commit": "068aeaf4e36dfc848c0962d932d0b093f8a0db32",
-  "at": "2027-01-01T15:00:49.744Z",
+  "site": "https://julia-next-hb50154i1-toddwyder-2186s-projects.vercel.app",
+  "commit": "965397e480b9b76027cd026d2fa0c0f2f4a24c8b",
+  "at": "2027-01-01T16:32:43.595Z",
   "steps": "7c533587b9b9b5403de46a10091bc70f7efdc64fda8766c907bd47578399e667",
   "outcome": "passed",
   "seen": [
     {
       "line": "On a preview, which has no shared list: a typed item is listed, and ticking it offers \"Ticked off\" with Undo, as before",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-513/branch-2027-01-01T15-00-47-610Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-513/branch-2027-01-01T16-32-41-893Z/01.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-kyiwkv9hf-toddwyder-2186s-projects.vercel.app/shopping"
+    "https://julia-next-hb50154i1-toddwyder-2186s-projects.vercel.app/shopping"
   ]
 }
