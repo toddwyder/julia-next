@@ -22,7 +22,7 @@ export const SILENT = 120_000;
 export const THEN = 60_000;
 /** How long the listener gets to bring what a look found, before it is told of as missed. */
 export const GRACE = 1_000;
-/** How long a look waits for an answer. */
+/** How long one request waits for its answer. */
 export const PATIENCE = 4_000;
 
 /** How this list started: a browser that never had it open, a later open or reload, or a return to view. */
@@ -107,6 +107,14 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   }
 
   const totals = (items: readonly ShoppingItem[]) => `${items.length} ${items.filter(item => item.done).length}`;
+  /** One request, out of time after `PATIENCE` by its own clock: on a weak signal a look makes two slow ones. */
+  function one<T>(request: Promise<T>): Promise<T> {
+    let given: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([request, new Promise<never>((_, reject) => {
+      given = setTimeout(() => reject(Object.assign(new Error('the second look had no answer'), { name: 'TimeoutError' })), PATIENCE);
+    })]).finally(() => clearTimeout(given));
+  }
+
   async function look(full: boolean) {
     if (reading || !navigator.onLine) return;
     reading = true;
@@ -115,24 +123,20 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     // What was being sent when this look was asked, and what had been done here and sent by then.
     busy = new Set(sending());
     const sentThen = new Map([...mine()].filter(([id]) => !busy.has(id)));
-    let given: ReturnType<typeof setTimeout> | undefined;
-    const ask = async () => {
+    try {
       // Counts mean nothing while this phone is sending: then the whole list is read.
       if (!full && !whole && !busy.size) {
-        const there = (await counts()).join(' ');
+        const there = (await one(counts())).join(' ');
+        // The looks have stopped meanwhile, as on a list put away: nothing more is asked.
+        if (asked !== round) return;
         if (!sending().size) {
           const shown = totals(merge());
           if (there === shown) readFor = '';
-          if (there === shown || `${there} ${shown}` === readFor) return null;
+          if (there === shown || `${there} ${shown}` === readFor) return;
         }
       }
-      return read();
-    };
-    try {
-      const answer = await Promise.race([ask(), new Promise<never>((_, reject) => {
-        given = setTimeout(() => reject(Object.assign(new Error('the second look had no answer'), { name: 'TimeoutError' })), PATIENCE);
-      })]);
-      if (!answer || asked !== round || heard !== version) return;
+      const answer = await one(read());
+      if (asked !== round || heard !== version) return;
       const still = sending();
       take(answer.filter(isShoppingItem), sentThen);
       // Something of this phone's was on its way meanwhile: what the screen counts will change, so read for it again.
@@ -143,7 +147,6 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
         failed(thrown);
       }
     } finally {
-      clearTimeout(given);
       reading = false;
     }
   }
