@@ -160,11 +160,11 @@ export function axiomRequest(apl: string, since: number) {
 
 /** Real events only, every event with `tests`, or only the test site's. */
 export type Which = 'real' | 'all' | 'test-site';
-const KEPT: Record<Which, string> = { real: REAL_ONLY, all: '', 'test-site': '| where column_ifexists("test", "") == "julia-test"' };
+export const KEPT: Record<Which, string> = { real: REAL_ONLY, all: '', 'test-site': '| where column_ifexists("test", "") == "julia-test"' };
 
 export const countsApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | summarize n=count(), last=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", "") | order by event asc, n desc`;
 /** Boot events are frequent and say nothing beyond their count. */
-export const latestApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | where event != "julia-next.boot" | order by _time desc | limit 200`;
+export const latestApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | where event != "julia-next.boot" | where column_ifexists("action", "") != "shopping-timing" | order by _time desc | limit 200`;
 
 export type Row = Record<string, unknown>;
 

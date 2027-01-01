@@ -79,7 +79,8 @@ export async function setMembers(...emails: string[]) {
 export async function recordRecipeEvents(browser) {
   const events = [];
   await browser.route(/\/api\/recipe-events$/, async route => {
-    events.push(JSON.parse(route.request.postData ?? '{}'));
+    // A GET asks the server its time (lib/shopping/timing.ts) and reports nothing.
+    if (route.request.method !== 'GET') events.push(JSON.parse(route.request.postData ?? '{}'));
     await route.fallback();
   });
   return events;
