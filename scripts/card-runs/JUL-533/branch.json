@@ -1,22 +1,22 @@
 {
   "card": "JUL-533",
   "run": "branch",
-  "site": "https://julia-next-m2otl1t71-toddwyder-2186s-projects.vercel.app",
-  "commit": "4f68628c46ebb31680823a8ea3497c59a55eb6ee",
-  "at": "2027-01-01T14:40:57.791Z",
+  "site": "https://julia-next-yl020t4p3-toddwyder-2186s-projects.vercel.app",
+  "commit": "c041a9d500ba166cd00276447530f983c1d724e9",
+  "at": "2027-01-01T16:08:49.736Z",
   "steps": "f9f40c80b8576412c53a8d0a6991d9cb2fe687940a7efa4872c63fc8af6ddacd",
   "outcome": "passed",
   "seen": [
     {
       "line": "The imported recipe opens with its title and an ingredient",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-533/branch-2027-01-01T14-40-38-591Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-533/branch-2027-01-01T16-08-29-608Z/01.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-m2otl1t71-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-m2otl1t71-toddwyder-2186s-projects.vercel.app/recipes/a6ecc0cd-dc2f-4424-a2fb-40a83f3e20da",
-    "https://julia-next-m2otl1t71-toddwyder-2186s-projects.vercel.app/recipes"
+    "https://julia-next-yl020t4p3-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-yl020t4p3-toddwyder-2186s-projects.vercel.app/recipes/ae596c20-f9e4-497c-9b00-319cdd81f440",
+    "https://julia-next-yl020t4p3-toddwyder-2186s-projects.vercel.app/recipes"
   ]
 }
