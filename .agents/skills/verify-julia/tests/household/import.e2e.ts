@@ -50,7 +50,7 @@ test('a link is read, kept and seen by the other member, and the same link opens
   await expect(screen.getByRole('heading', { name: 'Check the recipe' })).toBeVisible();
   await expect(screen.getByLabel('Title')).toHaveValue('Moonbean Stew');
   await expect(screen.getByLabel('Serves or makes')).toHaveValue('4 servings');
-  await expect(screen.getByLabel('Total time in minutes')).toHaveValue('25');
+  await expect(screen.getByLabel('Total time')).toHaveValue('25');
   expect(await storedRecipeCount()).toBe(0);
   await readingSettled(browser);
   await screen.getByRole('button', { name: 'Keep' }).click();

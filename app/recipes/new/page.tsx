@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { newRecipeId, saveRecipe } from '../../../lib/recipes';
 import { errorCode, reportRecipeEvent } from '../../../lib/report-recipe-event';
+import { enteredYield, SERVINGS_PROBLEM } from '../../../lib/servings';
+import { parseTotalTime, TOTAL_TIME_PROBLEM } from '../../../lib/total-time';
 import { useHousehold } from '../household-gate';
 import styles from '../recipes.module.css';
 
@@ -18,14 +20,28 @@ export default function NewRecipePage() {
 
   // The id is fixed when the page opens, so pressing Save again after a failed
   // or unanswered save finds the recipe already stored instead of adding one.
-  async function handleSubmit(event) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const written = new FormData(event.currentTarget);
-    const fields = { title: written.get('title'), ingredients: written.get('ingredients'), steps: written.get('steps') };
-    if (String(fields.title).trim() === '') {
+    const text = (name: string) => String(written.get(name));
+    if (text('title').trim() === '') {
       setError('A recipe needs a title.');
       return;
     }
+    const made = enteredYield(null, text('servings'));
+    if (made === undefined) {
+      setError(SERVINGS_PROBLEM);
+      return;
+    }
+    const totalMinutes = parseTotalTime(text('time'));
+    if (totalMinutes === undefined) {
+      setError(TOTAL_TIME_PROBLEM);
+      return;
+    }
+    const fields = {
+      title: text('title'), ingredients: text('ingredients'), steps: text('steps'),
+      ...(made === null ? {} : { yield: made }), ...(totalMinutes === null ? {} : { totalMinutes }),
+    };
     setSaving(true);
     setError('');
     try {
@@ -50,6 +66,14 @@ export default function NewRecipePage() {
           <div>
             <label className={styles.label} htmlFor="recipe-title">Recipe Title</label>
             <input id="recipe-title" name="title" type="text" className={styles.input} autoComplete="off" placeholder="e.g. Classic Margherita Pizza" />
+          </div>
+          <div>
+            <label className={styles.label} htmlFor="recipe-servings">Servings</label>
+            <input id="recipe-servings" name="servings" type="text" inputMode="decimal" className={styles.input} autoComplete="off" placeholder="e.g. 4" />
+          </div>
+          <div>
+            <label className={styles.label} htmlFor="recipe-time">Total time</label>
+            <input id="recipe-time" name="time" type="text" className={styles.input} autoComplete="off" placeholder="45 or 1 h 30" />
           </div>
         </section>
 

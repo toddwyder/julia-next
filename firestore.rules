@@ -65,7 +65,7 @@ service cloud.firestore {
 
     // What an edit may change. Every other field stays as the recipe was kept.
     function changesOnlyEditedFields() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'ingredients', 'steps', 'reading', 'yield']);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'ingredients', 'steps', 'reading', 'yield', 'totalMinutes']);
     }
 
     match /household/members {

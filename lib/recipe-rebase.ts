@@ -2,7 +2,7 @@
 // changed is carried over: a title, one box of one ingredient, one step's words,
 // a line added or removed.
 
-import { amountText } from './import-review.js';
+import { amountText } from './import-review.ts';
 import { enteredYield } from './servings.ts';
 import type { Draft, IngredientEdit, IngredientRow } from './recipe-edit.ts';
 
@@ -90,5 +90,7 @@ export function rebase(opened: Draft, mine: Draft, current: Draft): Draft {
   // An entered number goes into the words as they are now, so it loses their "about" too.
   const servings = mine.servings === opened.servings ? current.servings : mine.servings;
   const entered = mine.servings === opened.servings ? undefined : enteredYield(current.yield, mine.servings);
-  return { ...current, title, yield: entered === undefined ? current.yield : entered, servings, ingredients, steps, edits };
+  // The time this person left alone is the one stored now; one they typed or emptied replaces it.
+  const time = mine.time === opened.time ? current.time : mine.time;
+  return { ...current, title, yield: entered === undefined ? current.yield : entered, servings, time, ingredients, steps, edits };
 }
