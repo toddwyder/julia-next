@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { findPersonalPaths, scanPersonalPaths, scanForPersonalPaths } from './personal-paths.mjs';
-
-export { scanPersonalPaths, scanForPersonalPaths };
+import { scanPersonalPaths } from './personal-paths.ts';
 
 // A literal C:\Users\<name> default (e.g. a fallback for a CLI binary path)
 // works on exactly one machine and fails with a raw, unactionable error
@@ -15,7 +13,7 @@ export { scanPersonalPaths, scanForPersonalPaths };
 // publisher App has no `workflows` permission and can never push a change to
 // .github/workflows/*, deliberately -- the machine that publishes code
 // shouldn't be able to edit its own CI. A regular test in this suite runs
-// under the same `node --test scripts/*.test.mjs` CI already invokes,
+// under the same `node --test` CI already invokes,
 // without touching the workflow file at all.
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SCRIPTS_DIR = path.join(REPO_ROOT, 'scripts');
