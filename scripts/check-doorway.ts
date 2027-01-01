@@ -41,6 +41,8 @@ export const RULES: Rule[] = [
     what: "takes the owner's sign-in, which opens any project",
     pattern: /firebase-session/,
     allowed: [
+      // Only names the file, among what the server runs for the household (`reachesHousehold`).
+      'scripts/card-run-plan.ts',
       // backup, restore and keep-sync name their job to `connect`.
       'scripts/backup-firestore.ts',
       // The day's read count, which is not the database.
