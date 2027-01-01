@@ -197,7 +197,7 @@ export async function runCard({ card, run, root, base, commit, answered, file: o
   if (run === 'check') say(`\n${plan}`);
   const practice = practicePages(record.pages);
   if (practice.length) say(`REFUSED: it ran on a practice recipe (${practice.join(', ')}). Use real recipes.`);
-  if (run === 'before' && record.outcome === 'passed') say('The fault stayed hidden, so its cause is unknown, and the card cannot close on this run. Ask the supervisor before you fix anything.');
+  if (run === 'before' && record.outcome === 'passed') say('The fault stayed hidden, so its cause is unknown. Ask the supervisor before you fix anything; scripts/close-card.ts says when such a card can close.');
   return record;
 }
 
