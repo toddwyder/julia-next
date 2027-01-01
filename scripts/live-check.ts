@@ -21,6 +21,7 @@
 //
 // `--card JUL-n` takes a card's own steps instead of links; scripts/card-run.ts says how. With
 // `--before` or `--after` they run on the live site, which needs no preview and no secret.
+// `--check <steps file>` runs the checker's own cases there and prints the card's check plan.
 //
 // The preview and the live site use the household's database, so it neither starts nor goes on
 // once the agents' share of the day's free reads is used (scripts/doorway.ts).
@@ -384,7 +385,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
 }
 
 /** The card's steps on the live site, signed in as the test household. */
-async function liveRun(card: string, run: RunKind, answered?: string): Promise<boolean> {
+async function liveRun(card: string, run: RunKind, answered?: string, steps?: string): Promise<boolean> {
   const secret = await password(false);
   secrets.push(secret);
   const session = await signIn(secret);
@@ -397,7 +398,7 @@ async function liveRun(card: string, run: RunKind, answered?: string): Promise<b
   stop.signal.addEventListener('abort', close);
   try {
     const record = await runCard({
-      card, run, root, base: LIVE, commit: health.commit, answered, browser, say,
+      card, run, root, base: LIVE, commit: health.commit, answered, file: steps, browser, say,
       prepare: async (_, page) => { await signInPage(page, LIVE, session); },
       redact: text => redact(text, secrets),
     });
@@ -414,7 +415,7 @@ async function main(args: Command): Promise<boolean> {
   if (!args.cleanup) {
     endWatch = await enterHousehold('live-check', { say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
   }
-  if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered);
+  if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered, args.steps);
   const api = vercel(await onePassword('Vercel Personal Access Token'));
   if (args.cleanup) return report(await cleanUp(api));
 
