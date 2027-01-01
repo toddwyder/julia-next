@@ -1,3 +1,6 @@
+import type { Instrumentation } from 'next';
+
+import { browserMark } from './lib/automated-browser.ts';
 import { emitBootEvents } from './lib/boot-events.ts';
 import { captureApplicationError } from './lib/delivery-events.ts';
 import { refuseWrongSettings, startupSettings } from './lib/site.ts';
@@ -14,14 +17,16 @@ export async function register() {
   try {
     await emitBootEvents();
   } catch (err) {
-    console.warn('julia-next: instrumentation register failed:', err?.message ?? err);
+    console.warn('julia-next: instrumentation register failed:', err instanceof Error ? err.message : err);
   }
 }
 
 // Next supplies the caught application error; request headers/body are never
-// forwarded. A failed exporter cannot replace the original application error.
-export async function onRequestError(error, _request, context) {
+// forwarded, only whether the browser is headless. A failed exporter cannot replace
+// the original application error.
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
-  const result = await captureApplicationError(error, context);
-  console.info(JSON.stringify({ event: 'julia-next.application-error', ...result }));
-}
+  const mark = browserMark(request?.headers['user-agent']);
+  const result = await captureApplicationError(error, { ...context, ...mark });
+  console.info(JSON.stringify({ event: 'julia-next.application-error', ...mark, ...result }));
+};
