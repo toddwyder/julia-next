@@ -7,7 +7,7 @@ import { grows, mentions, type Context } from './second-amounts.ts';
 import { itemsFromRecipe } from './shopping/from-recipe.ts';
 
 const words = { number: String.raw`(?:\d+\s+\d+\/\d+|\d+\s*[½¼¾]|\d+\/\d+|\d*\.\d+|\d+|[½¼¾])`, unit: 'cups?|tbsp|tsp|oz|ounces?|lbs?|grams?|g|kg|ml|cans?|cloves?' };
-const line: Context = { packaged: false, pieces: false, beforeName: false, quantity: null };
+const line: Context = { packaged: false, pieces: false, beforeName: false, quantity: null, resized: true, repeats: () => false, holds: () => false };
 const growing = (text: string, context: Partial<Context> = {}) => {
   const all = mentions(text, words);
   const said = { ...line, ...context };
