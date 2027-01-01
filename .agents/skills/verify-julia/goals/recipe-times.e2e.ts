@@ -117,6 +117,8 @@ test('a household member sees, types, changes and finds total times', async ({ a
       for (const [path, json] of [['recipe-import', savedImport(LINK)], ['recipe-reading', savedReading]] as const) {
         await browser.route({ method: 'POST', url: `**/api/${path}` }, async route => {
           answered.push(path);
+          // The recorded step ends on "Julia is reading it…", so the reading takes a moment, as a real one does.
+          if (path === 'recipe-reading') await new Promise(done => setTimeout(done, 5_000));
           await route.fulfill({ json });
         });
       }
@@ -131,7 +133,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
     console.log(`imported: time ${imported.minutes} min; the site AI's reading kept with it: ${imported.read}`);
     expect(imported.minutes).toBeGreaterThan(0);
     // Both came from the saved answers, or the site was asked after all.
-    if (SAVED) expect([answered, imported.minutes, imported.read]).toEqual([['recipe-import', 'recipe-reading'], 25, true]);
+    if (SAVED) expect([answered, imported.minutes, imported.read]).toEqual([['recipe-import', 'recipe-reading'], 30, true]);
     await indexed(imported.id);
     await shows(imported.minutes);
 

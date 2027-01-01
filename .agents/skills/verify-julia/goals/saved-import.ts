@@ -1,9 +1,10 @@
 // What a replay answers the import with, in the browser, so that it needs neither the recipe's site nor
 // the site's AI. The recipe is invented: the repository is public, and holds no text of the real page.
+// Its name, servings and time are the ones the recording saw, so that its steps still replay.
 export const savedImport = (source: string) => ({
   status: 'ok',
   draft: {
-    title: 'Invented Saved Supper', yield: '4', totalMinutes: 25, source, leftOut: [],
+    title: 'Chicken Fajitas', yield: '4', totalMinutes: 30, source, leftOut: [],
     ingredients: '2 cups invented beans\n1 invented flatbread',
     steps: 'Warm the invented beans.\nFill the invented flatbread.',
   },
