@@ -37,6 +37,7 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 - A reviewer comments `## Proof review` with a `Reviewed commit: <full sha>` line, then `### Fixes within the approved sentence` and `### Suggestions for Todd`, each with items or `None`. Put that in every reviewer brief.
 - A card moves to UAT and gets its `## UAT steps` only with `pnpm ready-for-todd JUL-n --post <file>`, never by hand.
 - If a fix needs a second fix in the same area, stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
+- A branch need not hold the newest main. Reviewed, green pull requests that touch different files go out together: merge them all into a scratch copy of main, run the type check and the tests they touch there (with the comparison over the saved recipes where two change what the cook sees), then merge them one after the other. Main's own run after the last one is the net: if it is red, go back to the release before. A pull request that shares a file with one that went before takes main in and runs again.
 - Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. It refuses a change to `firestore.rules` and JUL-511 step 4 (say "JUL-511 step 4" in that title): merge those yourself after their own steps.
 - A red job that says auto-merge may not be on: `pnpm may-auto-merge <pull request> --revoke`, then rerun the failed job.
 - Run the after-merge steps whoever made the merge, and not while another cleaner runs. A merge your own command made may send no event, so do them in the same turn.
@@ -44,6 +45,7 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 ## Builders
 
 - A card Todd approved goes to Linear's "Ready" column, in build order; one that waits for another card gets a "blocked by" relation, and a parked one does not sit there.
+- The browser lock `/tmp/julia-browser.lock` is for runs on the live site and a card's own case, cards of the next release first. Full suites run on GitHub. Long background audits stop while such a card waits for the lock or for memory.
 - `scripts/free-slot-plan.ts` holds the limits on builders, suites and free memory.
 - At the end of your turn a check may hold you once and name the work for a free slot (`scripts/free-slot.ts`). Start it, or save why with `pnpm free-slot --reason`.
 

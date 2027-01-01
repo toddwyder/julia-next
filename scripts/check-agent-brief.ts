@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// The five writing-for-agents rules for a card brief, as one check, the two lines every brief needs,
-// asking for the card's real case before the work and on the change and for failures to be reported
-// (JUL-508), and for an app change the card's done list (`scripts/done-plan.ts`), which then stands
-// in place of acceptance criteria:
+// The five writing-for-agents rules for a card brief, as one check, the three lines every brief needs,
+// asking for the card's real case before the work and on the change, for failures to be reported
+// (JUL-508) and for the full suites to run on GitHub, and for an app change the card's done list
+// (`scripts/done-plan.ts`), which then stands in place of acceptance criteria:
 //   1. no text copied from repository docs
 //   2. acceptance criteria in outcome form
 //   3. no implementation words in acceptance criteria
@@ -115,6 +115,9 @@ export function parseCriteria(text: string) {
 const PROOF_SENTENCE = /Run the card[’']s real case with `?pnpm live-check --card`? on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request \(a change the household cannot notice shows its tool working instead\)\.?/i;
 const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
 const SENTENCE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
+// Full suites on this server kept the one browser lock for half an hour each, while GitHub ran the same ones.
+const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the full suites, and run here only the test files you touch and the card’s own case; mark it ready when its card run and Proof section are in.';
+const SUITES_SENTENCE = new RegExp(SUITES.replaceAll('.', '\\.').replace('’', '[’\']'), 'g');
 const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
 
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
@@ -177,7 +180,7 @@ const DONE_LIST = /^##[ \t]+Done list[ \t]*$[\s\S]*?(?=^#{1,2}[ \t]|(?![\s\S]))/
 
 export function findCopiedText({ text, docs }: { text: string; docs: Doc[] }) {
   // The done list is the card's own, word for word.
-  const brief = String(text ?? '').replace(DONE_LIST, '').replace(REQUIRED_OPENER, '').replace(EVERY_PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '').replace(EVERY_PLAN_SENTENCE, '');
+  const brief = String(text ?? '').replace(DONE_LIST, '').replace(REQUIRED_OPENER, '').replace(EVERY_PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '').replace(SUITES_SENTENCE, '').replace(EVERY_PLAN_SENTENCE, '');
   const briefWords = words(brief);
   const briefShingles = shingles(briefWords, SHINGLE);
   const findings: string[] = [];
@@ -245,6 +248,7 @@ export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { 
   if (!PROOF_SENTENCE.test(String(text ?? ''))) findings.push(`the brief does not require the card’s real case before, during and after the work; add: "${SENTENCE}"`);
   // `search` ignores the global flag, which `test` would carry from one brief to the next.
   if (String(text ?? '').search(REPORTS_SENTENCE) < 0) findings.push('the brief does not require failures to be reported; add: "It reports its failures, proven in `pnpm observe`."');
+  if (String(text ?? '').search(SUITES_SENTENCE) < 0) findings.push(`the brief does not say where the full suites run; add: "${SUITES}"`);
   findings.push(...trialFindings(String(text ?? '')));
   if (app) findings.push(...doneList([String(text ?? '')]).problems);
   findings.push(...findCopiedText({
