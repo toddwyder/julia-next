@@ -89,3 +89,33 @@ test('the notes a phone already holds are still read, and unreadable ones are dr
     assert.deepEqual(leftovers(kept, 'todd'), []);
   }
 });
+
+test('an add the browser will not note is reported at once, while its write is still to come, and is written all the same', async () => {
+  const full = { ...store(), setItem: () => { throw new DOMException('full', 'QuotaExceededError'); } };
+  const told: unknown[] = [];
+  let writes = 0;
+  // Never settles, as with no signal, or a cook who has left the page.
+  const write = () => { writes += 1; return new Promise<void>(() => {}); };
+  void tracked(full, 'todd', 'milk', 'add', write, thrown => told.push(thrown));
+  assert.deepEqual([...told], [{ code: 'not-kept' }]);
+  assert.equal(writes, 1);
+  // Only an add can be lost this way, and only a refused note says so.
+  // In a later turn, so that the one report a tap allows cannot hide a second one.
+  await Promise.resolve();
+  void tracked(full, 'todd', 'milk', 'tick', write, thrown => told.push(thrown));
+  void tracked(store(), 'todd', 'eggs', 'add', write, thrown => told.push(thrown));
+  assert.equal(told.length, 1);
+  assert.equal(writes, 3);
+});
+
+test('a whole recipe added in one tap makes one such report, and a later tap makes another', async () => {
+  const full = { ...store(), setItem: () => { throw new DOMException('full', 'QuotaExceededError'); } };
+  let told = 0;
+  const add = (id: string) => void tracked(full, 'todd', id, 'add', async () => {}, () => { told += 1; });
+  await Promise.resolve();
+  for (const id of ['milk', 'butter', 'eggs']) add(id);
+  assert.equal(told, 1);
+  await Promise.resolve();
+  add('oregano');
+  assert.equal(told, 2);
+});
