@@ -49,7 +49,7 @@ Confirmed to describe these files at commit `c812689`. Move that commit forward 
 | --- | --- |
 | `WriteIds`, `Submit` | `app/recipes/new/page.tsx`: the id is made once by `useState(() => newRecipeId())` and reused by every submit; `app/recipes/import/page.tsx` `openReview`: the id is made once per review and reused by every Keep; `lib/recipes.ts` `saveRecipe` |
 | `Create` | `lib/recipes.ts` `saveRecipe` transaction: read the document, return it if it exists, otherwise create it |
-| `Upload`, `WriteIds` under a move | `lib/recipes.ts` `moveBrowserRecipes`: `saveRecipe(db, recipe.id, recipe, recipe.createdAt)` keeps each recipe's own id and date |
+| `Upload`, `WriteIds` under a move | `lib/recipes.ts` `moveBrowserRecipes`: `saveRecipe(db, recipe.id, recipe, 'recipes', recipe.createdAt)` keeps each recipe's own id and date |
 | `Clear` | `lib/recipes.ts` `moveBrowserRecipes`: `storage.removeItem(LIBRARY_KEY)` runs only after the loop of uploads |
 | `BrowserRecipes`, `tabs {1, 2}` | one browser's stored recipes, moved by `app/recipes/household-gate.tsx` after sign-in, from one or two tabs |
 | `NoLoss`, `Stored` | `readBrowserRecipes` throws rather than returning data it cannot read, so a move never removes what it did not understand |

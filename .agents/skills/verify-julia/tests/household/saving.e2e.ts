@@ -38,6 +38,8 @@ test('the test account types in a recipe with servings and time, and it lands in
 
   const own = await (await fetch(`${firestoreDocuments()}/testRecipes`, { headers: owner })).json();
   expect(own.documents.map(({ fields }) => [fields.title.stringValue, fields.yield.stringValue, fields.totalMinutes.integerValue])).toEqual([[A.title, '4', '90']]);
+  const index = await (await fetch(`${firestoreDocuments()}/testRecipeIndex/all`, { headers: owner })).json();
+  expect(Object.keys(index.fields.v.mapValue.fields)).toEqual([own.documents[0].name.split('/').pop()]);
   expect(await storedRecipeCount()).toBe(0);
 });
 

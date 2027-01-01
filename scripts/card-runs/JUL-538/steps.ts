@@ -33,6 +33,18 @@ export default (async ({ page, base, keep, see, say }) => {
     await page.getByRole('button', { name: 'Delete recipe' }).click();
     await page.waitForURL(url => url.pathname === '/recipes', { timeout: 30_000 });
   };
+  // A title of this run's own, so that cleaning up never takes another run's recipe.
+  const typedTitle = `Card run JUL-538, typed ${Date.now()}`;
+  let typed = false;
+  const removeTyped = async () => {
+    await page.goto(`${base}/recipes`);
+    const link = page.locator('ul[aria-label="Recipes"] li').filter({ hasText: typedTitle }).getByRole('link').first();
+    if (!await shown(link, 30_000)) return say('  no typed recipe in the library to delete');
+    await link.click();
+    await page.getByTestId('recipe-title').filter({ hasText: typedTitle }).waitFor({ timeout: 30_000 });
+    await remove();
+    say('  cleaned up: the typed recipe is deleted');
+  };
   try {
     await page.goto(`${base}${kept}/edit`);
     await shown(page.getByRole('heading', { name: 'Edit the recipe' }), 30_000);
@@ -41,8 +53,9 @@ export default (async ({ page, base, keep, see, say }) => {
     if (!boxes) return;
     await save('1 h 30');
     await see(2, await shown(fact('90 min')), '1 h 30 typed on Edit', 'the recipe page says 90 min');
-    await save('20', '4');
+    await save('20', '7');
     await see(1, await shown(fact('20 min')), 'time 20 saved', 'the recipe page says 20 min');
+    await see(2, await shown(fact('Serves 7')), 'servings 7 typed on Edit', 'the recipe page says Serves 7');
     await see(3, await underThirty(), 'Under 30 minutes on', 'the recipe is listed');
     await save('');
     await shown(page.getByTestId('recipe-title'));
@@ -53,18 +66,22 @@ export default (async ({ page, base, keep, see, say }) => {
     if (await page.getByRole('heading', { name: 'Preview only' }).isVisible()) say('  /recipes/new is not offered on a preview');
     else {
       // Typing one in is the other half of sentence 2: saved, shown with its time, then deleted.
-      await page.getByLabel('Recipe Title').fill('Card run JUL-538, typed by hand');
-      await servings.fill('4');
+      await page.getByLabel('Recipe Title').fill(typedTitle);
+      await servings.fill('3');
       await time.fill('1 h 30');
+      typed = true;
       await page.getByRole('button', { name: 'Save Recipe' }).click();
-      const saved = await shown(fact('90 min'), 30_000);
-      await see(2, saved, 'typed a recipe in and pressed Save Recipe', 'the recipe page says 90 min');
-      if (saved) await remove();
+      const saved = await shown(fact('90 min'), 30_000) && await shown(fact('Serves 3'), 5_000);
+      await see(2, saved, 'typed a recipe in and pressed Save Recipe', 'the recipe page says 90 min and Serves 3');
     }
   } finally {
-    // The test household is shared, so what this run kept goes again.
-    await page.goto(`${base}${kept}`);
-    await remove();
-    say('  cleaned up: the kept recipe is deleted');
+    // The test household is shared, so what this run kept or typed goes again, each whatever becomes of the other.
+    try {
+      if (typed) await removeTyped();
+    } finally {
+      await page.goto(`${base}${kept}`);
+      await remove();
+      say('  cleaned up: the kept recipe is deleted');
+    }
   }
 }) satisfies Steps;
