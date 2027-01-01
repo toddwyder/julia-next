@@ -100,7 +100,7 @@ function readWeight(line: string, quantity: number, unit: string | null, times: 
 export function scaledReading(saved: Reading, factor: number, system: System = 'written', text?: string, estimate = true): { ingredients: Row[]; steps: Map<string, Row[]> } {
   const read = shownReading(saved, text);
   // One amount the note gives in two measures is said in the view's own, or not at all. The
-  // recipe's own metric figure for a row in cups or spoons stands in the amount's place.
+  // recipe's own metric figure for a row in cups or spoons can stand in the amount's place.
   const stated = new Map<string, string>();
   const reading = system === 'written' ? read : { ...read, ingredients: read.ingredients.map(one => {
     if (!one.notes) return one;
@@ -212,7 +212,9 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     if (pieces) return { ...row, name, amount: `${amount.text} ${pieces.words}`, notes: pieces.rest };
     const named = unit === null ? pluralizeName(name, amount.value) : row.name;
     const given = stated.get(row.ingredientId);
-    const weight = given ? scaleLine(given, factor * share, 'metric') : lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share, estimate);
+    const recipes = given ? scaleLine(given, factor * share, 'metric') : null;
+    // The recipe's own grams come first; its millilitres only before ones worked out from its cups.
+    const weight = recipes && /\dk?\s*g/i.test(recipes) ? recipes : (lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share, estimate)) || recipes;
     // A note that repeats the amount in another measure would stand unscaled beside the grams.
     return { ...row, name: named, amount: weight || (range?.amount ?? amount.text), notes: weight && after ? withoutAmounts(after) : after };
   };
