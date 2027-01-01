@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// The five writing-for-agents rules for a card brief, as one check, and the two lines every brief
-// needs, asking for the card's real case before, during and after the work and for failures to be
-// reported (JUL-508):
+// The five writing-for-agents rules for a card brief, as one check, the two lines every brief needs,
+// asking for the card's real case before the work and on the change and for failures to be reported
+// (JUL-508), and for an app change the card's done list (`scripts/done-plan.ts`), which then stands
+// in place of acceptance criteria:
 //   1. no text copied from repository docs
 //   2. acceptance criteria in outcome form
 //   3. no implementation words in acceptance criteria
@@ -14,6 +15,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { isProductPath } from './card-run-plan.ts';
+import { doneList } from './done-plan.ts';
 
 const BULLET = /^ {0,2}[-*+]\s+(?:\[( |x|X)\]\s+)?(.*)$/;
 const ACCEPTANCE_HEADING = /^\s*(#{1,6})?\s*\**\s*acceptance criteria\s*:?\s*\**\s*:?\s*$/i;
@@ -108,13 +112,58 @@ export function parseCriteria(text: string) {
 }
 
 // Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
-const PROOF_SENTENCE = /Run the card[’']s real case with `?pnpm live-check --card`? on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request \(a change the household cannot notice shows its tool working instead\)\.?/i;
+const PROOF_SENTENCE = /Run the card[’']s real case with `?pnpm live-check --card`? on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request \(a change the household cannot notice shows its tool working instead\)\.?/i;
 const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
-const SENTENCE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
+const SENTENCE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
 
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
 const REQUIRED_OPENER = /^[ \t]*Read \/home\/ubuntu\/home\/\.agents\/skills\/poteto-mode\/SKILL\.md and follow it\.?[ \t]*$/gim;
+
+// Todd's trial of 30 Dec 2026, five jobs: a brief asks for the plan first, or says why its job is tiny,
+// and says truly which app files it touches. To take it out, remove this block down to the end of
+// `trialFindings`, the call to it in `checkBrief`, `.replace(EVERY_PLAN_SENTENCE, '')` in
+// `findCopiedText`, the `isProductPath` import, and the trial's test block.
+const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd’s real case, and what is unclear. Then end your turn and wait for the answer.';
+const PLAN_PATTERN = /Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd[’']s real case, and what is unclear\. Then end your turn and wait for the answer\./;
+const PLAN_LINE = new RegExp(`^[ \\t]*${PLAN_PATTERN.source}`, 'm');
+const EVERY_PLAN_SENTENCE = new RegExp(PLAN_PATTERN.source, 'g');
+const PATHS = /^`[^`,\s]+`(?:\s*,\s*`[^`,\s]+`)*\.?$/;
+const quoted = (paths: string[]) => paths.map(path => `\`${path}\``).join(', ');
+
+/** What follows `label` on the first line that starts with it, or null for no such line. */
+const lineAfter = (text: string, label: string) => new RegExp(`^[ \\t]*${label}(.*)$`, 'm').exec(text)?.[1].trim() ?? null;
+const pathsIn = (value: string) => PATHS.test(value) ? [...value.matchAll(/`([^`]+)`/g)].map(match => match[1]) : null;
+
+export function trialFindings(text: string) {
+  const findings: string[] = [];
+  for (const label of ['This job is tiny:', 'Files it will touch:', 'Product files:']) {
+    if ((text.match(new RegExp(`^[ \\t]*${label}`, 'gm'))?.length ?? 0) > 1) findings.push(`more than one line starts with "${label}"; put everything on one line`);
+  }
+  const tiny = lineAfter(text, 'This job is tiny:');
+  if (tiny !== null && !/[\p{L}\p{N}]/u.test(tiny)) findings.push('the line "This job is tiny:" gives no reason; write the reason on that line, or take the line out and ask for the plan');
+  else if (tiny === null && !PLAN_LINE.test(text)) findings.push(`the brief does not ask for the plan first; add, on a line of its own: "${PLAN}" For a tiny job, add instead a line that starts with "This job is tiny: " and gives the reason.`);
+
+  const files = pathsIn(lineAfter(text, 'Files it will touch:') ?? '');
+  if (!files) findings.push('the brief does not name the files it touches; add a line: "Files it will touch: `path/one`, `path/two`" with the real paths, each in backticks');
+  const value = lineAfter(text, 'Product files:');
+  const claimed = value === 'none' || value === 'none.' ? [] : pathsIn(value ?? '');
+  if (!files) {
+    if (!claimed) findings.push('the brief does not say which of its files are part of the app; add a line: "Product files: none", or the app’s paths in backticks');
+    return findings;
+  }
+  const product = files.filter(isProductPath);
+  const right = `"Product files: ${product.length ? quoted(product) : 'none'}"`;
+  if (!claimed) {
+    findings.push(`the brief does not say which of its files are part of the app; add the line: ${right}`);
+    return findings;
+  }
+  const missing = product.filter(path => !claimed.includes(path));
+  const extra = claimed.filter(path => !product.includes(path));
+  const differences = [missing.length ? `leaves out ${quoted(missing)}` : '', extra.length ? `wrongly names ${quoted(extra)}` : ''].filter(Boolean);
+  if (differences.length) findings.push(`the "Product files:" line ${differences.join(' and ')}; write: ${right}`);
+  return findings;
+}
 
 function shingles(wordsList: string[], size: number) {
   const values = new Set<string>();
@@ -124,8 +173,11 @@ function shingles(wordsList: string[], size: number) {
   return values;
 }
 
+const DONE_LIST = /^##[ \t]+Done list[ \t]*$[\s\S]*?(?=^#{1,2}[ \t]|(?![\s\S]))/gim;
+
 export function findCopiedText({ text, docs }: { text: string; docs: Doc[] }) {
-  const brief = String(text ?? '').replace(REQUIRED_OPENER, '').replace(EVERY_PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '');
+  // The done list is the card's own, word for word.
+  const brief = String(text ?? '').replace(DONE_LIST, '').replace(REQUIRED_OPENER, '').replace(EVERY_PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '').replace(EVERY_PLAN_SENTENCE, '');
   const briefWords = words(brief);
   const briefShingles = shingles(briefWords, SHINGLE);
   const findings: string[] = [];
@@ -188,10 +240,13 @@ function markdownFiles(root: string, except: string) {
 export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { text: string; file?: string; root?: string }) {
   const criteria = parseCriteria(text);
   const findings = [];
-  if (!criteria.length) findings.push('no acceptance criteria found; a brief needs testable criteria');
+  const app = (pathsIn(lineAfter(String(text ?? ''), 'Files it will touch:') ?? '') ?? []).some(isProductPath);
+  if (!app && !criteria.length) findings.push('no acceptance criteria found; a brief needs testable criteria');
   if (!PROOF_SENTENCE.test(String(text ?? ''))) findings.push(`the brief does not require the card’s real case before, during and after the work; add: "${SENTENCE}"`);
   // `search` ignores the global flag, which `test` would carry from one brief to the next.
   if (String(text ?? '').search(REPORTS_SENTENCE) < 0) findings.push('the brief does not require failures to be reported; add: "It reports its failures, proven in `pnpm observe`."');
+  findings.push(...trialFindings(String(text ?? '')));
+  if (app) findings.push(...doneList([String(text ?? '')]).problems);
   findings.push(...findCopiedText({
     text,
     docs: markdownFiles(root, resolve(root, file)).map(path => ({ file: relative(root, path), text: readFileSync(path, 'utf8') })),

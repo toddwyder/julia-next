@@ -114,9 +114,14 @@ export function oneLine(text: unknown, max = 200): string {
 /** Redacted before it is cut, so that a cut cannot leave half a secret unrecognized. */
 export const clean = (text: unknown, max?: number, secrets?: string[]) => oneLine(redact(String(text ?? ''), secrets), max);
 
-export function formatIssue(issue: Issue, release?: string): string {
+/** Julia's own `browser` tag says `headless`, but Sentry writes over it from the user agent when it has one. */
+const isHeadless = (browser?: string) => browser === 'headless' || !!browser?.startsWith('HeadlessChrome');
+
+/** `browser` is the latest event's tag. */
+export function formatIssue(issue: Issue, release?: string, browser?: string): string {
+  const mark = isHeadless(browser) ? '  (latest event from a headless browser)' : '';
   return [
-    `${issue.id} ${issue.level} x${issue.count}  first ${issue.firstSeen}  last ${issue.lastSeen}  release ${release ?? '-'}`,
+    `${issue.id} ${issue.level} x${issue.count}  first ${issue.firstSeen}  last ${issue.lastSeen}  release ${release ?? '-'}${mark}`,
     `  ${clean(issue.title)}`,
     ...(issue.culprit ? [`  at ${clean(issue.culprit)}`] : []),
   ].join('\n');
@@ -132,10 +137,11 @@ export type SentryEvent = {
 
 const SHOWN_TAGS = ['route', 'release', 'environment', 'handled'];
 
-/** The message, exceptions, in-app frames and four tags. Nothing else of the event is read. */
+/** The message, exceptions, in-app frames, four tags and the headless mark. Nothing else of the event is read. */
 export function formatEvent(event: SentryEvent): string {
   const lines = [`latest event ${event.dateCreated ?? ''}`];
-  const tags = (event.tags ?? []).filter(tag => SHOWN_TAGS.includes(tag.key));
+  // Any other `browser` tag is a person's browser and its version.
+  const tags = (event.tags ?? []).filter(tag => SHOWN_TAGS.includes(tag.key) || (tag.key === 'browser' && isHeadless(tag.value)));
   lines.push(`tags: ${tags.map(tag => `${tag.key}=${clean(tag.value)}`).join(' ') || '-'}`);
   for (const entry of event.entries ?? []) {
     if (entry.type === 'message') lines.push(`message: ${clean(entry.data?.formatted ?? entry.data?.message, 600)}`);
@@ -160,11 +166,11 @@ export function axiomRequest(apl: string, since: number) {
 
 /** Real events only, every event with `tests`, or only the test site's. */
 export type Which = 'real' | 'all' | 'test-site';
-const KEPT: Record<Which, string> = { real: REAL_ONLY, all: '', 'test-site': '| where column_ifexists("test", "") == "julia-test"' };
+export const KEPT: Record<Which, string> = { real: REAL_ONLY, all: '', 'test-site': '| where column_ifexists("test", "") == "julia-test"' };
 
-export const countsApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | summarize n=count(), last=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", "") | order by event asc, n desc`;
+export const countsApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | summarize n=count(), last=max(_time) by event, outcome=column_ifexists("outcome", ""), action=column_ifexists("action", ""), browser=column_ifexists("browser", "") | order by event asc, n desc`;
 /** Boot events are frequent and say nothing beyond their count. */
-export const latestApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | where event != "julia-next.boot" | order by _time desc | limit 200`;
+export const latestApl = (which: Which = 'real') => `['${AXIOM_DATASET}'] ${KEPT[which]} | where event != "julia-next.boot" | where column_ifexists("action", "") != "shopping-timing" | order by _time desc | limit 200`;
 
 export type Row = Record<string, unknown>;
 
@@ -179,11 +185,11 @@ export function rows(answer: { status?: { isPartial?: boolean }; tables?: { fiel
 
 export function formatCounts(counts: Row[]): string {
   return counts.map(row =>
-    `${clean(row.event)}${row.action ? ` ${clean(row.action)}` : ''}${row.outcome ? ` outcome=${clean(row.outcome)}` : ''}  x${row.n}  last ${row.last}`,
+    `${clean(row.event)}${row.action ? ` ${clean(row.action)}` : ''}${row.outcome ? ` outcome=${clean(row.outcome)}` : ''}${row.browser ? ` browser=${clean(row.browser)}` : ''}  x${row.n}  last ${row.last}`,
   ).join('\n');
 }
 
-const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'via', 'tried', 'page', 'jsonld', 'found', 'ms', 'ingredients', 'steps', 'flags', 'stage', 'status', 'commit', 'test'];
+const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'via', 'tried', 'page', 'jsonld', 'found', 'ms', 'ingredients', 'steps', 'lostSpaces', 'flags', 'unitsPutBack', 'weightsPutBack', 'gone', 'stage', 'status', 'commit', 'test', 'browser'];
 
 /** The newest `each` events of every event name, with the named fields only. */
 export function formatLatest(events: Row[], each = 3): string {

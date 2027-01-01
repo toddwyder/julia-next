@@ -1,7 +1,7 @@
 // `pnpm live-check <recipe-link>...` drives import, Keep and cook mode with the real AI.
 //
 // A link after `--button` is opened on its own site and sent with the Send to Julia bookmark, as a
-// person does it. `CHROME_PATH` names a Chrome to use, and with a display it is shown there.
+// person does it. `CHROME_PATH` names a Chrome to use.
 // Where a site refuses this server, `LIVE_CHECK_SAVED_PAGE` names a saved copy of the `--button`
 // page: the browser is given that copy at the site's address, with none of the site's scripts, and
 // the run says so.
@@ -21,9 +21,10 @@
 //
 // `--card JUL-n` takes a card's own steps instead of links; scripts/card-run.ts says how. With
 // `--before` or `--after` they run on the live site, which needs no preview and no secret.
+// `--check <steps file>` runs the checker's own cases there and prints the card's check plan.
 //
-// The preview and the live site use the household's database, so it does not start when more than
-// 30,000 of the day's 50,000 free reads are used, and stops at 40,000 (scripts/repeat-guard.ts).
+// The preview and the live site use the household's database, so it neither starts nor goes on
+// once the agents' share of the day's free reads is used (scripts/doorway.ts).
 //
 // It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
 // could not be written.
@@ -36,15 +37,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
 import {
-  addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER,
+  addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER, JOB_KEY,
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
   writeReport, type Action, type Answer, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
 import { LIVE, type RunKind } from './card-run-plan.ts';
 import { awaitReview, keepReviewed, pasteAndRead, runCard, usable } from './card-run.ts';
+import { removeClosedRuns } from './card-runs-clean.ts';
 import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
-import { watchReads } from './repeat-guard.ts';
+import { enterHousehold } from './doorway.ts';
 import { password, signIn, signInPage } from './test-session.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -220,9 +222,16 @@ async function pressButton(context: BrowserContext, base: string, link: string, 
   return julia;
 }
 
-// The secret goes to the reading route and nowhere else, not to every host the page calls.
+// The secret goes to the reading route and nowhere else, not to every host the page calls. The preview
+// asks nobody to sign in, so the test household's token goes with it: the reading is counted in
+// today's AI reads by it, and an uncounted one is refused.
 async function letThrough(context: BrowserContext, base: string, gate: string): Promise<void> {
-  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), [HEADER]: gate } }));
+  const secret = await password(false);
+  secrets.push(secret);
+  const { idToken } = await signIn(secret);
+  secrets.push(idToken);
+  const added = { [HEADER]: gate, authorization: `Bearer ${idToken}` };
+  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), ...added } }));
 }
 
 /** What one journey saw, filled in as it goes so that a failed one still has it. */
@@ -322,7 +331,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
 
   const sha = await pushTempBranch();
   say(`Pushed ${TEMP_BRANCH} (${from} plus the header gate)`);
-  for (const [key, value] of [[AI_KEY, aiKey], [GATE_KEY, gate]] as const) {
+  for (const [key, value] of [[AI_KEY, aiKey], [GATE_KEY, gate], [JOB_KEY, 'live-check']] as const) {
     stopIfAsked();
     await api('POST', `/v10/projects/${PROJECT.id}/env`, envRequest(key, value));
   }
@@ -337,7 +346,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   useJuliaTmp();
   const browser = await chromium.launch({
     handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
-    executablePath: process.env.CHROME_PATH || undefined, headless: !process.env.DISPLAY,
+    executablePath: process.env.CHROME_PATH || undefined, headless: true,
   });
   say(`Browser: ${process.env.CHROME_PATH ? 'Google Chrome' : 'Chromium'} ${browser.version()}`);
   const close = () => void browser.close().catch(() => {});
@@ -350,6 +359,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
         prepare: context => letThrough(context, base, gate), redact: text => redact(text, secrets),
       });
       if (!usable(record)) failed.push(card);
+      await removeClosedRuns(root, card, say);
     }
     for (const [index, link] of links.entries()) {
       stopIfAsked();
@@ -375,7 +385,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
 }
 
 /** The card's steps on the live site, signed in as the test household. */
-async function liveRun(card: string, run: RunKind, answered?: string): Promise<boolean> {
+async function liveRun(card: string, run: RunKind, answered?: string, steps?: string): Promise<boolean> {
   const secret = await password(false);
   secrets.push(secret);
   const session = await signIn(secret);
@@ -388,7 +398,7 @@ async function liveRun(card: string, run: RunKind, answered?: string): Promise<b
   stop.signal.addEventListener('abort', close);
   try {
     const record = await runCard({
-      card, run, root, base: LIVE, commit: health.commit, answered, browser, say,
+      card, run, root, base: LIVE, commit: health.commit, answered, file: steps, browser, say,
       prepare: async (_, page) => { await signInPage(page, LIVE, session); },
       redact: text => redact(text, secrets),
     });
@@ -403,9 +413,9 @@ async function liveRun(card: string, run: RunKind, answered?: string): Promise<b
 async function main(args: Command): Promise<boolean> {
   // Before anything is made. Cleaning up reads nothing from the database, so it is never refused.
   if (!args.cleanup) {
-    endWatch = await watchReads({ say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
+    endWatch = await enterHousehold('live-check', { say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
   }
-  if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered);
+  if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered, args.steps);
   const api = vercel(await onePassword('Vercel Personal Access Token'));
   if (args.cleanup) return report(await cleanUp(api));
 

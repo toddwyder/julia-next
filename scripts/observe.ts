@@ -8,28 +8,34 @@
 //   pnpm observe --since 1h --fail-on-errors     ends 1 if production logged an error in the last hour
 //
 // The listing ends with the day's Firestore document reads against the free 50,000 and when they
-// start again (scripts/firestore-usage.ts); with --site test, the test site's project.
+// start again (scripts/firestore-usage.ts); with --site test, the test site's project. The full listing
+// also says how old the newest backup copy on GitHub is, STALE past 26 hours (scripts/backup-copy.ts),
+// and whether Julia's real address may still sign in (scripts/sign-in-address.ts).
 //
 // It reads its tokens from ~/.config/julia-agents/keys.json, or else 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
-import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
-import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { HOUSEHOLD, TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { githubToken, readHeld } from './backup-copy-github.ts';
+import { BRANCH, describeCopy, REPOSITORY } from './backup-copy-plan.ts';
 import { describeReads, readsToday } from './firestore-usage.ts';
+import { addressListed, describeAddress } from './sign-in-address.ts';
 import {
   AXIOM_DATASET, classify, countsApl, formatCounts, formatEvent, formatIssue, formatLatest,
-  latestApl, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue, type Which,
+  KEPT, latestApl, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue, type Which,
 } from './observe-plan.ts';
+import { formatTimings, timingApl } from './observe-timing.ts';
 import { axiomReader, issues, latestEvent, secrets, sentryToken } from './observe-read.ts';
 
 const DAY = 86400;
 const say = (line: string) => console.log(redact(line, secrets));
 
-/** A list does not carry the release, so it comes from each issue's latest event. */
+/** A list does not carry the release or the headless mark, so they come from each issue's latest event. */
 async function show(token: string, listed: Issue[]) {
   if (!listed.length) say('none');
   for (const [index, issue] of listed.entries()) {
-    const release = index < 20 ? (await latestEvent(token, issue.id)).release?.version?.slice(0, 8) : undefined;
-    say(formatIssue(issue, release));
+    const latest = index < 20 ? await latestEvent(token, issue.id) : undefined;
+    const browser = latest?.tags?.find(tag => tag.key === 'browser')?.value;
+    say(formatIssue(issue, latest?.release?.version?.slice(0, 8), browser));
   }
 }
 
@@ -68,6 +74,17 @@ async function axiomListing(since: number, which: Which) {
   say(`Axiom ${AXIOM_DATASET}: events in the last ${span(since)}${SHOWN[which]}`);
   say(counts.length ? marked(formatCounts(counts)) : 'none');
   if (latest.length) say(`\nlatest of each (boot left out)\n${marked(formatLatest(latest))}`);
+  // The halves of each shopping-list change, which the listing above leaves out.
+  const timed = await query(timingApl(KEPT[which]));
+  if (timed.length) say(`\nshopping-list changes, newest first\n${marked(formatTimings(timed))}`);
+}
+
+async function copyListing() {
+  say(describeCopy(await readHeld({ token: await githubToken() }, { repository: REPOSITORY, branch: BRANCH })));
+}
+
+async function addressListing() {
+  say(describeAddress(await addressListed()));
 }
 
 async function readsListing(project: string) {
@@ -94,7 +111,8 @@ async function main(command: Command): Promise<number> {
   const sources = [
     ...(command.axiomOnly ? [] : [() => sentryListing(command.since)]),
     () => axiomListing(command.since ?? DAY, command.testSite ? 'test-site' : command.tests ? 'all' : 'real'),
-    () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD_WEB_CONFIG.projectId),
+    () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD),
+    ...(command.axiomOnly ? [] : [copyListing, addressListing]),
   ];
   for (const [index, source] of sources.entries()) {
     if (index) say('');

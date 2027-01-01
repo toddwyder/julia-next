@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { scaledReading } from '../scaled-recipe.ts';
 import { isStaple, itemsFromRecipe, matchingStaples, stapleName, type Addable } from './from-recipe.ts';
 
 const read: Addable = {
@@ -20,7 +21,7 @@ const read: Addable = {
     },
   },
 };
-const said = (recipe: Addable, factor: number, system?: 'metric') =>
+const said = (recipe: Addable, factor: number, system?: 'metric' | 'imperial') =>
   itemsFromRecipe(recipe, factor, system).map(({ name, amount, quantity, unit }) => [name, amount, quantity, unit]);
 
 test('a read recipe gives its ingredients at the chosen size, without its headings', () => {
@@ -88,4 +89,51 @@ test('a number that is part of the name is not taken for its amount', () => {
   for (const line of ['2 salt', '1 1/2 tsp salt', '1-2 pinches of salt', '½tsp salt', '.5 tsp salt', '- 1 tsp salt', 'pinch of salt']) {
     assert.equal(stapleName({ name: line }), 'salt', line);
   }
+});
+
+test('a metric recipe read in imperial is added up in teaspoons and ounces', () => {
+  const metric: Addable = {
+    id: 'm', title: 'Cake',
+    content: {
+      kind: 'written', ingredients: '250 ml milk\n500 g flour',
+      reading: {
+        version: 1, steps: [],
+        ingredients: [
+          { id: 'a', line: 0, quantity: 250, unit: 'ml', name: 'milk', notes: null },
+          { id: 'b', line: 1, quantity: 500, unit: 'g', name: 'flour', notes: null },
+        ],
+      },
+    },
+  };
+  assert.deepEqual(said(metric, 1, 'imperial').map(([, , quantity, unit]) => [Math.round(quantity as number), unit]), [[51, 'tsp'], [18, 'oz']]);
+  assert.deepEqual(said(metric, 1).map(([, , quantity, unit]) => [quantity, unit]), [[250, 'ml'], [500, 'g']]);
+});
+
+test('a very long line still fits what the list will keep', () => {
+  const long = 'x'.repeat(300);
+  const [line] = itemsFromRecipe({ id: 'u', title: 'Old', content: { kind: 'written', ingredients: `  ${long}` } }, 1);
+  assert.equal(line.name, 'x'.repeat(200));
+  const linked: Addable = {
+    id: 'l', title: 'Long',
+    content: { kind: 'linked', baseServings: 1, steps: [], ingredients: [{ id: 'a', name: 'salt', amount: { text: long } }, { id: 'b', name: 'egg', amount: { us: { value: 1, unit: long } } }] },
+  };
+  const [salt, egg] = itemsFromRecipe(linked, 1);
+  assert.deepEqual([salt.amount?.length, egg.unit?.length], [200, 40]);
+});
+
+test('a capital unit is still an amount, and a number that is the name of a read item stays', () => {
+  assert.equal(stapleName({ name: '2 Tbsp Olive oil' }), 'Olive oil');
+  assert.equal(stapleName({ name: '5 spice', quantity: 1 }), '5 spice');
+});
+
+test('in imperial, counts and US measures go on as they are', () => {
+  assert.deepEqual(said(read, 1, 'imperial').map(([, , quantity, unit]) => [quantity, unit]), [[2, 'cups'], [1, 'can'], [0, ''], [2, '']]);
+});
+
+test('the list from a doubled recipe says what the recipe page says, note and all', () => {
+  const reading = { version: 1 as const, ingredients: [{ id: 'a', line: 0, quantity: 2, unit: 'can', name: 'chickpeas', notes: '15 oz each (17 oz total)' }], steps: [] };
+  const recipe: Addable = { id: 'r', title: 'Stew', content: { kind: 'written', ingredients: '2 (15 oz) cans chickpeas (17 oz total)', reading } };
+  const [item] = itemsFromRecipe(recipe, 2);
+  const [row] = scaledReading(reading, 2, 'written', recipe.content.kind === 'written' ? recipe.content.ingredients : '').ingredients;
+  assert.deepEqual([item.name, item.amount], [`${row.name} (${row.notes})`, row.amount]);
 });

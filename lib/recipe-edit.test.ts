@@ -144,3 +144,11 @@ test('a rewritten step lists what it uses in the order it did', () => {
   draft.steps[0].words = 'Beat the butter with half the sugar until very pale.';
   assert.deepEqual(uses(saved(draft))[0], [['i1', 1], ['i2', 0.5]]);
 });
+
+test('changing only the title keeps servings said in words, and entering another number keeps the words around it', () => {
+  const draft = draftOf('Toast', { ingredients: 'bread', steps: 'Toast it.', yield: 'Serves four' });
+  assert.equal(draft.servings, '4');
+  draft.title = 'Buttered toast';
+  assert.equal(saved(draft).yield, 'Serves four');
+  assert.equal(saved({ ...draft, servings: '6' }).yield, 'Serves 6');
+});

@@ -28,7 +28,7 @@ test('the stand-in\'s recipe is answered with a reading and counts only in the l
   assert.deepEqual(answered.flags, []);
   assert.equal(answered.reading.version, 1);
   assert.ok(event);
-  assert.deepEqual(Object.keys(event).sort(), ['flags', 'ingredients', 'ms', 'outcome', 'steps']);
+  assert.deepEqual(Object.keys(event).sort(), ['flags', 'ingredients', 'ms', 'outcome', 'steps', 'unitsPutBack', 'weightsPutBack']);
   assert.deepEqual([event.outcome, event.ingredients, event.steps], ['ok', 5, 5]);
 });
 
@@ -310,11 +310,25 @@ test('a console that throws does not change the fixed answer to a failure', asyn
 
 test('logging that cannot run or throws does not take the answer with it', async t => {
   t.mock.method(console, 'info', broken);
-  await logReading({ outcome: 'ok' });
+  await logReading({ outcome: 'ok' }, null);
   // Called outside a Next request, `after` itself throws.
   const before = { ...process.env };
   Object.assign(process.env, DEMO);
   t.after(() => { process.env = before; });
   const response = await POST(post(body));
   assert.equal(response.status, 200);
+});
+
+test('a weight the AI left out is answered in the note, and counted in the log', async () => {
+  const dropped = { ingredients: [{ id: 'i1', line: 0, quantity: 1, unit: 'cup', name: 'caster sugar', notes: null, icon: null }], steps: [{ line: 0, uses: [] }] };
+  const { response, event } = await run(JSON.stringify({ ingredients: '1 cup (200g) caster sugar', steps: 'Stir.' }), { standIn: async () => dropped });
+  assert.equal((await response.json()).reading.ingredients[0].notes, '200g');
+  assert.equal(event?.weightsPutBack, 1);
+});
+
+test('a unit the AI left out is answered on the amount, and counted in the log', async () => {
+  const dropped = { ingredients: [{ id: 'i1', line: 0, quantity: 1.2, unit: null, name: 'vegetable stock', notes: 'hot, 1.2 litres', icon: null }], steps: [{ line: 0, uses: [] }] };
+  const { response, event } = await run(JSON.stringify({ ingredients: '1.2 litres hot vegetable stock', steps: 'Stir.' }), { standIn: async () => dropped });
+  assert.equal((await response.json()).reading.ingredients[0].unit, 'l');
+  assert.equal(event?.unitsPutBack, 1);
 });

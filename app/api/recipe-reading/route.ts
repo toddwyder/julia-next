@@ -9,9 +9,10 @@ export const maxDuration = 60;
 export async function POST(request: Request) {
   const answer = await handleRecipeReading(request, { env: process.env });
   const { response, uncounted } = answer;
+  const userAgent = request.headers.get('user-agent');
   const later = (event: Parameters<typeof logReading>[0]) => {
     // unreported: this is the report itself failing. `after` can throw, and the answer is already made.
-    try { after(() => logReading(event)); } catch {}
+    try { after(() => logReading(event, userAgent)); } catch {}
   };
   const send = () => {
     const logged = loggedEvent(answer);

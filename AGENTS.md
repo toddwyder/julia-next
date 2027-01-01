@@ -19,16 +19,18 @@ This file holds what is specific to Julia, the household recipe app.
 - `pnpm uat-due` lists the cards in UAT that are not ready for Todd, lack his click steps or have waited a day for his pass; `scripts/uat-due.ts` says the rest.
 - Vercel's free plan stops deployments for a day after 100, so `vercel.json` deploys only `main`, `temp-live-check` and branches whose name starts with the word preview and a slash. For a preview of a builder's work, push `HEAD` to a new branch named that way and delete the branch afterwards. `scripts/vercel-config.test.ts` guards this.
 - `pnpm free-slot` says what the end of the coordinator's turn would be told about free builder slots, and `--reason` saves why a card is not being started; `scripts/free-slot.ts` says how.
-- `pnpm triage` lists the production errors that need a builder and `pnpm triage --weekly` prints the owner's weekly note; `scripts/triage-handled.ts` holds the failures that do not count. A pull request that fixes a listed error carries its `Triage: <key>` line in the description, or the error is handed out again.
+- `pnpm triage` lists the production errors that need a builder and `pnpm triage --weekly` prints the owner's weekly note; `scripts/triage-handled.ts` holds the failures that do not count. It also lists Julia's real address missing from the allowed sign-in addresses, which `pnpm sign-in-address` checks alone. A pull request that fixes a listed error carries its `Triage: <key>` line in the description, or the error is handed out again.
 - `pnpm vercel-cap` warns before Vercel's free daily deployment limit, which all the account's projects share: exit 0 is fine, 3 is getting close so cut disposable previews, 4 is nearly full so pause previews and builder branches, and 2 means Vercel could not be read. Releases and rollbacks of the real Julia are always allowed.
-- A card closes only with `pnpm close-card JUL-n`, after its merge; put that sentence in every builder brief, with "Run the card’s real case with `pnpm live-check --card` on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead)." and "It reports its failures, proven in `pnpm observe`." (`scripts/check-agent-brief.ts` refuses a brief without them). `scripts/close-card.ts` says the rest.
+- Done means each sentence of the card's done list, which only the Chief of Staff writes, was seen true on the live site by somebody who did not build it; `scripts/done-plan.ts` says the form, and an app change's brief carries the list.
+- A card closes only with `pnpm close-card JUL-n`, after its merge; put that sentence in every builder brief, with "Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead)." and "It reports its failures, proven in `pnpm observe`." (`scripts/check-agent-brief.ts` refuses a brief without them). `scripts/close-card.ts` says the rest.
 - `pnpm smoke` signs in to the live site as the test household, never the real one, empties its data but two seed recipes, and screenshots its shopping list and recipes; `pnpm smoke --setup` writes the seed again and `scripts/smoke.ts` says how.
 - The test site (JUL-511) is https://julia-next-test.vercel.app, the permanent branch `preview/test-site` of the real Julia's Vercel project, with a Firebase project of its own; never delete that branch. `node scripts/publish-test-site.ts <ref>` puts a commit on it, `node scripts/setup-test-branch.ts` writes that branch's settings, `node scripts/provision-test-site.ts` sets up its Firebase project, `pnpm -s restore <file> --test-site` copies a backup into it and `pnpm smoke --test-site --setup` makes the agents' account there; `lib/site.ts` refuses it any other project. There agents use saved recipes and make at most 5 AI reads a day between them, of the 20 it has, so the owner has room.
 - `pnpm repeat-e2e` runs browser tests again and again, one run at a time, and counts which fail only sometimes; `scripts/repeat-e2e.ts` says when and how.
 - A change to `firestore.rules` reaches the live site only through `pnpm publish:rules --publish`, never `pnpm provision:firebase`, which also rewrites the household's member list; `scripts/publish-rules.ts` says the rest.
-- The household project has 50,000 free document reads a day, and `pnpm observe` shows how many are used. A script that repeats work runs only on the emulator or the test site, and a live check stops before the allowance is gone; `scripts/repeat-guard.ts` says how, and `docs/audits/household-reads.md` what else reads it.
+- The household project has 50,000 free document reads a day, and `pnpm observe` shows how many are used. A build or script that names nothing is on the emulator or the test site; only the jobs listed in `lib/site.ts` reach the household project, and an agent's run stops before the allowance is gone; `scripts/doorway.ts` says how, and `docs/audits/household-reads.md` what else reads it.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
 - `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
+- `pnpm -s backup-copy`, run after it, sends the newest backup to a private GitHub repository, and `pnpm observe` says when that copy is over 26 hours old; `scripts/backup-copy.ts` says the rest.
 
 ## Enforced rules
 
@@ -37,17 +39,19 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Rule | Check |
 | --- | --- |
 | Skill names are unique. | `scripts/check-skill-names.mjs` |
-| Agent-read files point at paths that exist. | `scripts/check-agent-links.mjs` |
-| This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.mjs` |
+| Agent-read files point at paths that exist. | `scripts/check-agent-links.ts` |
+| This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.ts` |
 | `docs/adr` stays retired. | `scripts/check-no-adr-folder.mjs` |
 | Agent-facing docs and card briefs name no specific model. | `scripts/check-doc-models.mjs`, `scripts/check-agent-brief.ts` |
-| A script with a rounds, runs or reloads option refuses the household project. | `scripts/repeat-guard.test.ts` |
+| A script with a rounds, runs or reloads option refuses the household project. | `scripts/doorway.test.ts` |
+| Code reaches the database and the AI only through the doorway. | `scripts/check-doorway.ts` |
 | Test runs pick their own emulator ports. | `scripts/check-emulator-ports.test.ts` |
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |
-| Source under `app/`, `lib/` and `scripts/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
+| Source under `app/`, `lib/`, `scripts/` and `browser-tests/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
 | Every working branch has an open pull request. Preview and archive branches need none; a preview branch over a day old is warned about. | `scripts/check-branch-pr.ts` |
 | Every pull request has a Proof section. | `scripts/check-proof.ts` |
+| A card with an app change closes only with each sentence of its done list checked on the live site, and an app brief carries that list. | `scripts/close-card.ts`, `scripts/check-agent-brief.ts` |
 | A change the household can notice carries the card's runs on the live site and on the change. | `scripts/check-card-runs.ts` |
 | Every API route, page and catch reports its failures. | `scripts/check-failure-reporting.ts` |
 | Scripts and skills put scratch only where `pnpm clean-server` removes it. | `scripts/check-scratch-paths.test.ts` |

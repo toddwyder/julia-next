@@ -7,9 +7,11 @@ import test, { type TestContext } from 'node:test';
 
 import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.ts';
 
-const SURFACE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
+const SURFACE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
-const PROOF = `${SURFACE} ${REPORTS}`;
+const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then end your turn and wait for the answer.';
+const TRIAL = `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\nProduct files: none`;
+const PROOF = `${SURFACE} ${REPORTS}\n\n${TRIAL}`;
 
 function root(t: TestContext, doc = '') {
   const directory = mkdtempSync(join(tmpdir(), 'agent-brief-'));
@@ -127,18 +129,102 @@ test('the required poteto-mode opener is not reported as copied text', () => {
 
 test('refuses a brief that does not require the card’s real case before, during and after the work', t => {
   // AGENTS.md quotes the sentence, which must not count as copying it.
-  const directory = root(t, `# Rules\n\nPut "${PROOF}" in every builder brief.\n`);
+  const directory = root(t, `# Rules\n\nPut "${SURFACE} ${REPORTS}" in every builder brief.\n`);
   const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
-  const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${REPORTS}\n\n${without}`, file: 'brief.md', root: directory });
+  const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${REPORTS}\n\n${TRIAL}\n\n${without}`, file: 'brief.md', root: directory });
   assert.equal(findings.length, 1);
   assert.match(findings[0], /does not require the card’s real case before, during and after the work/);
   assert.deepEqual(checkBrief({ text: `${PROOF}\n\n${without}`, file: 'brief.md', root: directory }), []);
 });
 
 test('refuses a brief that does not require failures to be reported', t => {
-  const directory = root(t, `# Rules\n\nPut "${PROOF}" in every builder brief.\n`);
+  const directory = root(t, `# Rules\n\nPut "${SURFACE} ${REPORTS}" in every builder brief.\n`);
   const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
-  const findings = checkBrief({ text: `${SURFACE}\n\n${without}`, file: 'brief.md', root: directory });
+  const findings = checkBrief({ text: `${SURFACE}\n\n${TRIAL}\n\n${without}`, file: 'brief.md', root: directory });
   assert.equal(findings.length, 1);
   assert.match(findings[0], /does not require failures to be reported/);
+});
+
+// Todd's trial of 30 Dec 2026, five jobs: this block goes with `trialFindings`.
+const CRITERIA = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
+const TOUCHES = 'Files it will touch: `scripts/x.ts`\nProduct files: none';
+
+function trial(t: TestContext, lines: string, doc = '') {
+  return checkBrief({ text: `${SURFACE} ${REPORTS}\n\n${lines}\n\n${CRITERIA}`, file: 'brief.md', root: root(t, doc) });
+}
+
+test('accepts a brief that asks for the plan first, or says why its job is tiny', t => {
+  assert.deepEqual(trial(t, `${PLAN}\n${TOUCHES}`), []);
+  assert.deepEqual(trial(t, `  ${PLAN.replace("'", '’')} Then build.\n${TOUCHES}`), []);
+  assert.deepEqual(trial(t, `This job is tiny: one word in one message.\n${TOUCHES}`), []);
+});
+
+test('refuses a brief that lacks both, and one that only quotes the sentence inside a line', t => {
+  for (const lines of [TOUCHES, `Either the plan sentence: \`${PLAN}\`\n${TOUCHES}`]) {
+    const findings = trial(t, lines);
+    assert.equal(findings.length, 1);
+    assert.ok(findings[0].includes(`on a line of its own: "${PLAN.replace("'", '’')}"`), findings[0]);
+    assert.match(findings[0], /This job is tiny: /);
+  }
+});
+
+test('refuses a tiny line with an empty reason', t => {
+  for (const lines of [`This job is tiny:\n${TOUCHES}`, `This job is tiny:   \r\n${TOUCHES}`, `${PLAN}\nThis job is tiny: .\n${TOUCHES}`]) {
+    const findings = trial(t, lines);
+    assert.equal(findings.length, 1);
+    assert.match(findings[0], /gives no reason/);
+  }
+});
+
+test('refuses a brief without both path lines, or with a path outside backticks', t => {
+  assert.equal(trial(t, PLAN).length, 2);
+  assert.match(trial(t, `${PLAN}\nProduct files: none`)[0], /add a line: "Files it will touch: /);
+  assert.match(trial(t, `${PLAN}\nFiles it will touch: \`scripts/x.ts\`, app/page.tsx\nProduct files: none`)[0], /add a line: "Files it will touch: /);
+  assert.match(trial(t, `${PLAN}\nFiles it will touch: \`app/page.tsx\``)[0], /add the line: "Product files: `app\/page\.tsx`"/);
+  assert.match(trial(t, `${PLAN}\nFiles it will touch: \`app/page.tsx\`\nProduct files: app/page.tsx`)[0], /add the line: "Product files: `app\/page\.tsx`"/);
+});
+
+test('refuses a product files line that differs from the paths listed, in either direction', t => {
+  const touches = 'Files it will touch: `next.config.mjs`, `tsconfig.json`, `AGENTS.md`';
+  const [left] = trial(t, `${PLAN}\n${touches}\nProduct files: none`);
+  assert.match(left, /leaves out `next\.config\.mjs`, `tsconfig\.json`/);
+  assert.doesNotMatch(left, /AGENTS/);
+  const [extra] = trial(t, `${PLAN}\n${touches}\nProduct files: \`next.config.mjs\`, \`tsconfig.json\`, \`AGENTS.md\``);
+  assert.match(extra, /wrongly names `AGENTS\.md`/);
+  const list = '## Done list\nWritten by the Chief of Staff, 1 January.\n1. It starts.';
+  assert.deepEqual(trial(t, `${PLAN}\n${touches}\nProduct files: \`tsconfig.json\`, \`next.config.mjs\`\n\n${list}`), []);
+});
+
+test('the plan sentence quoted in a repository document is not copied text', t => {
+  assert.deepEqual(trial(t, `${PLAN}\n${TOUCHES}`, `# Rules\n\nPut "${PLAN}" in a brief.\n`), []);
+});
+
+test('refuses a second line with any of the three labels', t => {
+  for (const [label, lines] of [
+    ['Files it will touch:', `${PLAN}\n${TOUCHES}\n  Files it will touch: \`app/page.tsx\``],
+    ['Product files:', `${PLAN}\n${TOUCHES}\nProduct files: \`app/page.tsx\``],
+    ['This job is tiny:', `This job is tiny: one word.\nThis job is tiny:\n${TOUCHES}`],
+  ]) {
+    assert.deepEqual(trial(t, lines), [`brief.md:1: more than one line starts with "${label}"; put everything on one line`]);
+  }
+});
+
+test('refuses two paths in one pair of backticks', t => {
+  for (const paths of ['`scripts/x.ts, app/page.tsx`', '`scripts/x.ts app/page.tsx`']) {
+    assert.match(trial(t, `${PLAN}\nFiles it will touch: ${paths}\nProduct files: none`)[0], /does not name the files it touches/);
+  }
+});
+
+test('a brief for an app change is refused until it holds the Chief of Staff’s done list, which then stands for criteria', t => {
+  const touches = `${PLAN}\nFiles it will touch: \`app/page.tsx\`\nProduct files: \`app/page.tsx\``;
+  const list = '## Done list\nWritten by the Chief of Staff, 1 January.\n1. We never see the old code, whatever we do.';
+  const check = (rest: string, lines = touches, doc = '') => checkBrief({ text: `${SURFACE} ${REPORTS}\n\n${lines}\n\n${rest}`, file: 'brief.md', root: root(t, doc) });
+  assert.deepEqual(check(list), []);
+  // The list is the card's own, even where a document holds the same words.
+  assert.deepEqual(check(list, touches, '# Rules\n\nWe never see the old code, whatever we do, on any day.\n'), []);
+  assert.match(check(CRITERIA)[0], /no "## Done list" written by the Chief of Staff/);
+  assert.match(check(list.replace(/Written.*\n/, ''))[0], /no line "Written by the Chief of Staff/);
+  // Criteria still written are checked.
+  assert.match(check(`${list}\n\n## Acceptance criteria\n\n- The code changes.`)[0], /implementation word/);
+  assert.match(check(list, `${PLAN}\n${TOUCHES}`)[0], /no acceptance criteria/);
 });

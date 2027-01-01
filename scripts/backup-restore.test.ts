@@ -58,20 +58,70 @@ test('only recipes count as recipes, and the last line says how many for a progr
   const run = backup(day(1));
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Backed up 3 recipes/);
-  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, documents: 5, file: day(1) });
+  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, gone: null, documents: 5, file: day(1) });
 });
 
-test("the test household's collections are not the household's data: never saved, counted or restored", async () => {
+test('a recipe that vanished while another was added is counted, and an ordinary delete is written as before', async () => {
+  await library(10);
+  assert.equal(backup(day(1)).status, 0);
+  // One deleted and one added: as many as before, but one of them is gone.
+  await library(9);
+  await writeDocuments(database, [{ path: 'recipes/new', fields: {} }]);
+  const swapped = backup(day(2));
+  assert.equal(swapped.status, 0, swapped.stderr);
+  assert.match(swapped.stdout, /the last backup had 10, 1 of them gone now/);
+  assert.deepEqual(lastLine(swapped.stdout), { exit: 0, recipes: 10, previousRecipes: 10, gone: 1, documents: 11, file: day(2) });
+  // The newest backup is the one compared: one recipe deleted on purpose since it.
+  await library(9);
+  const deleted = backup(day(3));
+  assert.equal(deleted.status, 0, deleted.stderr);
+  assert.deepEqual(lastLine(deleted.stdout), { exit: 0, recipes: 9, previousRecipes: 10, gone: 1, documents: 10, file: day(3) });
+  assert.equal(existsSync(day(3)), true);
+});
+
+test("the test household's collections and Julia's own counts and sync records are never saved, counted or restored", async () => {
   await library(3);
-  const theirs = Object.values(libraryFor(TEST_EMAIL));
+  // The household project holds these beside the recipes; one saved would stop every backup.
+  const theirs = [...Object.values(libraryFor(TEST_EMAIL)), 'usage', 'keepSync', 'keepImported', 'keepSignIn', 'recipeIndex'];
   await writeDocuments(database, [...theirs.map(name => `${name}/x`), 'testRecipes/x/notes/first'].map(path => ({ path, fields: {} })));
   const run = backup(day(1));
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, documents: 4, file: day(1) });
+  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, gone: null, documents: 4, file: day(1) });
   await fetch(`http://${host}/emulator/v1/${documentsRoot(project)}`, { method: 'DELETE' });
   const back = command('restore.ts', [day(1), '--emulator', host, '--project', project]);
   assert.equal(back.status, 0, back.stderr);
   assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), ['household/members', 'recipes/r0', 'recipes/r1', 'recipes/r2']);
+});
+
+/** The ids the household's recipe index has an entry for, each with a server's time. */
+async function indexed() {
+  const answer = await fetch(`http://${host}/v1/${documentsRoot(project)}/recipeIndex/all`, { headers: { authorization: 'Bearer owner' } });
+  const { fields } = await answer.json() as { fields: { v: { mapValue: { fields: Record<string, { timestampValue?: string }> } } } };
+  const entries = Object.entries(fields.v.mapValue.fields);
+  assert.ok(entries.every(([, value]) => value.timestampValue));
+  return entries.map(([id]) => id).toSorted();
+}
+
+test('restoring gives every restored recipe its index entry, leaves the others, and counts only documents', async () => {
+  // Ids with a hyphen or a backquote have to be quoted in a field path.
+  const odd = ['samsung-1a', 'a`b\\c', '7f3e-uuid'].map(id => ({ path: `recipes/${id}`, fields: { id: { stringValue: id } } }));
+  await writeDocuments(database, [members, ...odd]);
+  assert.deepEqual(await indexed(), odd.map(document => document.path.slice(8)).toSorted());
+  assert.equal(await writeDocuments(database, recipes(501)), 501);
+  assert.equal((await indexed()).length, 504);
+});
+
+test('a write the database refuses says why and how far it got', async () => {
+  // Firestore keeps ids like __a__ for itself. Writing directly skips the check that refuses one first.
+  await assert.rejects(writeDocuments(database, [{ path: 'recipes/__a__', fields: {} }]), {
+    message: `Firestore answered 400 INVALID_ARGUMENT for ${project}. 0 of 1 documents were written; running it again is safe`,
+  });
+});
+
+test('a database with more collections than one answer lists is read whole', async () => {
+  const paths = Array.from({ length: 301 }, (_, index) => `c${index}/x`);
+  await writeDocuments(database, paths.map(path => ({ path, fields: {} })));
+  assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), paths.toSorted());
 });
 
 test('any other collection Julia does not know still stops the backup, one that only looks like a test one too', async () => {
@@ -222,7 +272,7 @@ test('a much smaller library than the last backup is refused unless allowed', as
     const run = backup(day(2));
     assert.equal(run.status, 4, run.stdout);
     assert.match(run.stderr, new RegExp(`${count} recipes.*10`));
-    assert.deepEqual(lastLine(run.stdout), { exit: 4, recipes: count, previousRecipes: 10, documents: count + 1, file: day(2) });
+    assert.deepEqual(lastLine(run.stdout), { exit: 4, recipes: count, previousRecipes: 10, gone: 10 - count, documents: count + 1, file: day(2) });
     assert.equal(existsSync(day(2)), false);
   }
   await library(8);
@@ -355,4 +405,21 @@ test('--test-site never writes into the household project, whatever else is aske
     assert.equal(run.status, 1, `${more}: ${run.stdout}`);
     assert.match(run.stderr, /--test-site writes only into julia-test-261230: a write to julia-home-261225 or any other project is refused/);
   }
+});
+
+test('the household library can be put back, told to and one file at a time', async () => {
+  const file = join(folder, 'household.json');
+  writeFileSync(file, backupText(buildBackup('julia-home-261225', AT, [members, ...recipes(2)])));
+  // The emulator stands in for the household project. An empty HOME holds no sign-in, so that a
+  // restore that lost its way to the emulator could not reach the real one.
+  const restore = (...more: string[]) => command('restore.ts', [file, ...more, '--project', 'julia-home-261225', '--really-household', '--emulator', host], { HOME: folder });
+  const two = restore(file);
+  assert.equal(two.status, 1, two.stdout);
+  const run = restore();
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Restored 3 of 3 documents into julia-home-261225/);
+  assert.equal((await readDatabase(await connect('julia-home-261225', host))).length, 3);
+  const testSite = command('restore.ts', [file, '--test-site', '--emulator', host], { HOME: folder });
+  assert.equal(testSite.status, 0, testSite.stderr);
+  assert.match(testSite.stdout, /Restored 3 of 3 documents into julia-test-261230/);
 });

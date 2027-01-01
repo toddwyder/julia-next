@@ -1,8 +1,7 @@
 // The most recipes the AI reads in one day: a spending guard against a loop or
 // abuse. The count is one Firestore document per day, written with the reader's
 // own sign-in, and firestore.rules lets it only go up by one.
-import { FIREBASE_WEB_CONFIG } from '../firebase-project.ts';
-import { FIRESTORE_HOST } from '../household-member.ts';
+import { FIREBASE_WEB_CONFIG, FIRESTORE_ORIGIN } from '../firebase-project.ts';
 
 // Raised with AI_READS_PER_DAY on the server, see .env.example.
 const DEFAULT_PER_DAY = 200;
@@ -47,7 +46,7 @@ export async function countRead(request: Request, limit: number, at: number): Pr
     const headers = { Authorization: authorization, 'Content-Type': 'application/json' };
     const signal = AbortSignal.timeout(COUNT_MS);
     const look = async () => {
-      const response = await fetch(`${FIRESTORE_HOST}/v1/${name}`, { headers, signal, cache: 'no-store' });
+      const response = await fetch(`${FIRESTORE_ORIGIN}/v1/${name}`, { headers, signal, cache: 'no-store' });
       if (response.status === 404) return { count: 0, updateTime: undefined };
       if (!response.ok) return null;
       const document = await response.json();
@@ -61,7 +60,7 @@ export async function countRead(request: Request, limit: number, at: number): Pr
       if (request.signal.aborted) return 'gone';
       // Written only if nobody has written since it was looked at, so two
       // readings cannot take the same place and a refused one adds nothing.
-      const added = await fetch(`${FIRESTORE_HOST}/v1/${documents}:commit`, {
+      const added = await fetch(`${FIRESTORE_ORIGIN}/v1/${documents}:commit`, {
         method: 'POST', headers, signal, cache: 'no-store',
         body: JSON.stringify({ writes: [{
           update: { name, fields: { count: { integerValue: String(count + 1) } } },

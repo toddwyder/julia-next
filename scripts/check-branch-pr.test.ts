@@ -47,3 +47,8 @@ test('a preview branch is warned about once its last commit is over 24 hours old
   assert.match(warnings[0], /^preview\/old has had no commit for 25 hours/);
   assert.match(warnings[1], /^preview\/unreadable: its age could not be read \(404\)/);
 });
+
+test('the branch a live check pushes for its run needs no pull request, by that exact name only', () => {
+  const branches = [{ name: 'temp-live-check' }, { name: 'temp-live-check-2' }, { name: 'temp-live-check/x' }];
+  assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['temp-live-check-2', 'temp-live-check/x']);
+});

@@ -3,7 +3,7 @@
 // the device until the server has it, so one that happens with no signal, or just before the
 // page reloads, is still told.
 type Reporter = { getIdToken: () => Promise<string> };
-type Report = { action: string; outcome: string; code?: string; count?: number };
+type Report = { action: string; outcome: string; code?: string; count?: number; timing?: object[] };
 
 const HELD_KEY = 'julia.unsent-reports.v1';
 const HELD_MOST = 20;
@@ -73,6 +73,35 @@ export function reportRecipeEvent(user: Reporter, event: Report) {
   } catch {
     // There is nowhere to report that reporting failed.
   }
+}
+
+// A person closing Google's window, or pressing Sign in twice, is no failure.
+const GAVE_UP = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-request']);
+
+/** Nobody is signed in to send it, so the device holds it for the next sign-in. */
+export function reportSignInFailure(thrown: unknown) {
+  const code = errorCode(thrown);
+  if (!GAVE_UP.has(code)) keep([...held(), { id: reportId(), event: { action: 'sign-in', outcome: 'failed', code } }]);
+}
+
+const uncaught = new Set<string>();
+
+/** Reports what nothing caught, by its kind alone and each kind once a page load. Returns what stops listening. */
+export function reportUncaught(user: Reporter) {
+  const tell = (thrown: unknown) => {
+    const code = errorCode(thrown);
+    if (uncaught.has(code)) return;
+    uncaught.add(code);
+    reportRecipeEvent(user, { action: 'screen', outcome: 'failed', code });
+  };
+  const errored = (event: ErrorEvent) => tell(event.error);
+  const rejected = (event: PromiseRejectionEvent) => tell(event.reason);
+  window.addEventListener('error', errored);
+  window.addEventListener('unhandledrejection', rejected);
+  return () => {
+    window.removeEventListener('error', errored);
+    window.removeEventListener('unhandledrejection', rejected);
+  };
 }
 
 /** Tries again with the failures the server does not have yet. */

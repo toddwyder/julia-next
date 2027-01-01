@@ -13,7 +13,7 @@ export const recordFile = (card: string, run: 'before' | 'branch') => `${RUNS}/$
 const PRACTICE = /\/recipes\/(smoke-seed-|demo-|practice-)/;
 export const practicePages = (addresses: string[]) => [...new Set(addresses.filter(address => PRACTICE.test(address)))];
 
-export type RunKind = 'before' | 'branch' | 'after';
+export type RunKind = 'before' | 'branch' | 'after' | 'check';
 /** `broke` is a run that could not be made, which shows nothing either way. */
 export type Outcome = 'passed' | 'failed' | 'broke';
 export type RunRecord = {
@@ -135,14 +135,4 @@ export async function runProblems({ card, files, read, changedSince }: Change): 
     }
   }
   return problems;
-}
-
-/** Why a card whose pull request saved a run before the work may not close yet. */
-export function afterProblems(card: string, record: RunRecord | null, steps: string, deployed: boolean): string[] {
-  const again = `Run it on the live site: pnpm live-check --card ${card} --after`;
-  if (!record || record.card !== card || record.run !== 'after' || record.site !== LIVE) return [`No record of the card’s run on the live site after the merge. ${again}`];
-  if (record.outcome !== 'passed') return [`The run on the live site after the merge did not pass. ${again}`];
-  if (record.steps !== stepsHash(steps)) return [`The run after the merge used other steps than the ones merged. ${again}`];
-  if (practicePages(record.pages ?? []).length) return [`The run after the merge used a practice recipe, not a real one. ${again}`];
-  return deployed ? [] : [`The run after the merge saw ${record.commit.slice(0, 8)}, which is not main with this merge in it. ${again}`];
 }

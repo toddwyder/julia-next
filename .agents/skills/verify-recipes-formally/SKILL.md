@@ -1,6 +1,6 @@
 ---
 name: verify-recipes-formally
-description: "Check the household recipe library's save-once and move-once promises against every ordering of saves, retries, interrupted moves and two tabs at once, using a TLA+ model and the TLC checker. Use when changing lib/recipes.ts, app/recipes/new/page.jsx, app/recipes/import/, app/recipes/household-gate.tsx, firestore.rules, or anything about when a recipe id is made, reused or when the browser's copy is removed."
+description: "Check the household recipe library's save-once and move-once promises against every ordering of saves, retries, interrupted moves and two tabs at once, using a TLA+ model and the TLC checker. Use when changing lib/recipes.ts, app/recipes/new/page.tsx, app/recipes/import/, app/recipes/household-gate.tsx, firestore.rules, or anything about when a recipe id is made, reused or when the browser's copy is removed."
 ---
 
 # Verify the recipe library formally
@@ -36,7 +36,7 @@ Checked over every reachable state, with two forms, two browser recipes, four do
 
 Assumed, and therefore outside the model:
 
-- Firestore runs one transaction's read and its write as a single atomic, serialized step. `saveRecipe`'s check-then-write depends on that guarantee, and `lib/firestore-rules.test.mjs` tests the rules that back it.
+- Firestore runs one transaction's read and its write as a single atomic, serialized step. `saveRecipe`'s check-then-write depends on that guarantee, and `lib/firestore-rules.test.ts` tests the rules that back it.
 - A stored recipe can never be updated or deleted; `firestore.rules` says so and its tests check it.
 - Ids are unique: a new recipe gets a fresh UUID, a moved recipe keeps its own id. The model can pick any id, so it would rather over-report than miss a duplicate.
 - The model is written by hand from the code. Nothing generates it, so "true to the code" is maintained by hand too, using the coverage record below.
@@ -47,7 +47,7 @@ Confirmed to describe these files at commit `c812689`. Move that commit forward 
 
 | Model part (`formal/recipes/Recipes.tla`) | Code it stands for |
 | --- | --- |
-| `WriteIds`, `Submit` | `app/recipes/new/page.jsx`: the id is made once by `useState(() => newRecipeId())` and reused by every submit; `app/recipes/import/page.tsx` `openReview`: the id is made once per review and reused by every Keep; `lib/recipes.ts` `saveRecipe` |
+| `WriteIds`, `Submit` | `app/recipes/new/page.tsx`: the id is made once by `useState(() => newRecipeId())` and reused by every submit; `app/recipes/import/page.tsx` `openReview`: the id is made once per review and reused by every Keep; `lib/recipes.ts` `saveRecipe` |
 | `Create` | `lib/recipes.ts` `saveRecipe` transaction: read the document, return it if it exists, otherwise create it |
 | `Upload`, `WriteIds` under a move | `lib/recipes.ts` `moveBrowserRecipes`: `saveRecipe(db, recipe.id, recipe, recipe.createdAt)` keeps each recipe's own id and date |
 | `Clear` | `lib/recipes.ts` `moveBrowserRecipes`: `storage.removeItem(LIBRARY_KEY)` runs only after the loop of uploads |
@@ -55,7 +55,7 @@ Confirmed to describe these files at commit `c812689`. Move that commit forward 
 | `NoLoss`, `Stored` | `readBrowserRecipes` throws rather than returning data it cannot read, so a move never removes what it did not understand |
 | `SaveOnce` | `firestore.rules`: `allow create` only, no `update` or `delete`, so the second writer cannot rewrite the first |
 
-`lib/recipes.test.mjs` and `.agents/skills/verify-julia/tests/household/saving.e2e.ts` pin the code to this model behaviourally. Two scratch breaks were used to confirm that: regenerating the id on every submit (`saveRecipe(db, newRecipeId(), fields)`) fails the browser test "two Save submissions in one task store one recipe" with 2 documents where 1 is wanted; moving `storage.removeItem(LIBRARY_KEY)` above the upload loop fails the store test "a browser recipe the library refuses keeps every browser recipe on the device". Both were reverted.
+`lib/recipes.test.ts` and `.agents/skills/verify-julia/tests/household/saving.e2e.ts` pin the code to this model behaviourally. Two scratch breaks were used to confirm that: regenerating the id on every submit (`saveRecipe(db, newRecipeId(), fields)`) fails the browser test "two Save submissions in one task store one recipe" with 2 documents where 1 is wanted; moving `storage.removeItem(LIBRARY_KEY)` above the upload loop fails the store test "a browser recipe the library refuses keeps every browser recipe on the device". Both were reverted.
 
 ## When the check fails
 
@@ -66,4 +66,4 @@ Confirmed to describe these files at commit `c812689`. Move that commit forward 
 
 ## What this does not cover
 
-Firestore's internals, the security rules' own behaviour (that is `lib/firestore-rules.test.mjs` on the emulator), sign-in and household membership, the screens, the text stored for a recipe, and the events sent to Sentry and Axiom. It says nothing about the app after a recipe is stored, only about how many copies of it the library ends up with.
+Firestore's internals, the security rules' own behaviour (that is `lib/firestore-rules.test.ts` on the emulator), sign-in and household membership, the screens, the text stored for a recipe, and the events sent to Sentry and Axiom. It says nothing about the app after a recipe is stored, only about how many copies of it the library ends up with.

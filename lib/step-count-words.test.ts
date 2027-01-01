@@ -24,7 +24,9 @@ test('a counted ingredient agrees with its amount at half, original and double',
     ['lime', 'lime', 'limes'], ['bay leaf', 'bay leaf', 'bay leaves'], ['egg yolk', 'egg yolk', 'egg yolks'],
   ];
   const amounts: Record<number, string[]> = { 1: ['½', '1', '2'], 2: ['1', '2', '4'], 3: ['1½', '3', '6'] };
-  for (const [name, one, many] of counted) for (const [quantity, shown] of Object.entries(amounts)) {
+  // Scaled eggs and yolks are whole.
+  const whole: Record<number, string[]> = { 1: ['1', '1', '2'], 2: ['1', '2', '4'], 3: ['2', '3', '6'] };
+  for (const [name, one, many] of counted) for (const [quantity, shown] of Object.entries(name.startsWith('egg') ? whole : amounts)) {
     [0.5, 1, 2].forEach((factor, i) => {
       const word = ['½', '1'].includes(shown[i]) ? one : many;
       // A recipe for one may say it either way. For more than one, a step is only
@@ -40,7 +42,7 @@ test('a counted ingredient agrees with its amount at half, original and double',
 
 test('only the counted word changes', () => {
   assert.equal(said(1, 'egg', 'Whisk the beaten egg, then pour.', 2), 'Whisk 2 beaten eggs, then pour.');
-  assert.equal(said(3, 'egg', 'Crack the eggs into a bowl.', 0.5), 'Crack 1½ eggs into a bowl.');
+  assert.equal(said(3, 'egg', 'Crack the eggs into a bowl.', 0.5), 'Crack 2 eggs into a bowl.');
   // An adverb after the word is not another name.
   assert.equal(said(1, 'egg', 'Beat the egg very well.', 2), 'Beat 2 eggs very well.');
   assert.equal(said(2, 'egg', 'Beat the eggs very well.', 0.5), 'Beat 1 egg very well.');
@@ -60,8 +62,8 @@ test('words that only look like plurals or other names', () => {
   assert.equal(said(1, 'biscuit', 'Crumble the biscuit.', 2), 'Crumble 2 biscuits.');
   assert.equal(said(2, 'brownie', 'Top the brownies.', 0.5), 'Top 1 brownie.');
   assert.equal(said(1, 'egg', 'Beat the Egg.', 2), 'Beat 2 Eggs.');
-  assert.equal(said(1, 'egg', 'Brush with the egg-wash', 2), 'Brush with 2 egg-wash');
-  assert.equal(said(1, 'egg', 'Brush with the egg-wash.', 2), 'Brush with 2 egg-wash.');
+  assert.equal(said(1, 'egg', 'Brush with the egg-wash', 2), 'Brush with the egg-wash');
+  assert.equal(said(1, 'egg', 'Brush with the egg-wash.', 2), 'Brush with the egg-wash.');
 });
 
 test('a read recipe at another size agrees its rows and keeps what has no number', () => {

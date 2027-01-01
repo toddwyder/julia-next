@@ -15,13 +15,15 @@ export const TEMP_BRANCH = 'temp-live-check';
 export const HEADER = 'x-live-test';
 export const AI_KEY = 'GEMINI_API_KEY';
 export const GATE_KEY = 'JULIA_AI_LIVE_TEST';
-const OUR_KEYS: readonly string[] = [AI_KEY, GATE_KEY];
+/** Names the preview's build as live-check's, so that it gets the household's project (lib/site.ts). */
+export const JOB_KEY = 'JULIA_JOB';
+const OUR_KEYS: readonly string[] = [AI_KEY, GATE_KEY, JOB_KEY];
 
 export type EnvVar = { id: string; key: string; target?: string | string[]; gitBranch?: string | null };
 export type Deployment = { uid: string; target?: string | null; meta?: { githubCommitRef?: string } };
 
 /** A preview-only value, and only for the temporary branch, so no other preview is built with it. */
-export function envRequest(key: typeof AI_KEY | typeof GATE_KEY, value: string) {
+export function envRequest(key: typeof AI_KEY | typeof GATE_KEY | typeof JOB_KEY, value: string) {
   return { key, value, type: 'encrypted', target: ['preview'], gitBranch: TEMP_BRANCH } as const;
 }
 
@@ -152,11 +154,11 @@ export async function writeReport(path: string, report: RunReport): Promise<stri
 export type Command = { cleanup: true } | {
   cleanup: false; links: string[]; button: string[]; from: string; report?: string;
   /** Take this card's steps instead of links; `live` names a run on the live site. */
-  card?: string; live?: 'before' | 'after'; answered?: string;
+  card?: string; live?: 'before' | 'after' | 'check'; steps?: string; answered?: string;
 };
 
 export function parseArgs(args: string[]): Command {
-  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] [--button] <recipe-link>...  |  pnpm live-check --card JUL-n (--before [--answered <words>] | --from <ref> | --after)  |  pnpm live-check --cleanup';
+  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] [--button] <recipe-link>...  |  pnpm live-check --card JUL-n (--before [--answered <words>] | --from <ref> | --after | --check <steps file>)  |  pnpm live-check --cleanup';
   const rest = args.filter(arg => arg !== '--');
   if (rest.length === 1 && rest[0] === '--cleanup') return { cleanup: true };
   let from = 'origin/main';
@@ -165,7 +167,8 @@ export function parseArgs(args: string[]): Command {
   const button: string[] = [];
   let pressed = false;
   let card: string | undefined;
-  let live: 'before' | 'after' | undefined;
+  let live: 'before' | 'after' | 'check' | undefined;
+  let steps: string | undefined;
   let answered: string | undefined;
   let based = false;
   for (let index = 0; index < rest.length; index += 1) {
@@ -181,6 +184,10 @@ export function parseArgs(args: string[]): Command {
     } else if (arg === '--before' || arg === '--after') {
       if (live) throw new Error(usage);
       live = arg === '--before' ? 'before' : 'after';
+    } else if (arg === '--check') {
+      steps = rest[index += 1];
+      if (live || !steps || steps.startsWith('-')) throw new Error(usage);
+      live = 'check';
     } else if (arg === '--answered') {
       answered = rest[index += 1]?.trim();
       if (!answered) throw new Error(usage);
@@ -198,7 +205,7 @@ export function parseArgs(args: string[]): Command {
   // A card run takes its recipes from its steps. On the change it needs `--from`, so that nobody
   // takes a run of `main` for a run of their work.
   if (card ? links.length || report || (live ? based : !based) || (answered && live !== 'before') : !links.length || live || answered) throw new Error(usage);
-  return { cleanup: false, links, button, from, ...(report ? { report } : {}), ...(card ? { card } : {}), ...(live ? { live } : {}), ...(answered ? { answered } : {}) };
+  return { cleanup: false, links, button, from, ...(report ? { report } : {}), ...(card ? { card } : {}), ...(live ? { live } : {}), ...(steps ? { steps } : {}), ...(answered ? { answered } : {}) };
 }
 
 export function redact(text: string, secrets: string[]): string {

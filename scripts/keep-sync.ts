@@ -1,6 +1,7 @@
 // Puts what was said to Google ("Hey Google, add oregano to my shopping list") on Julia's list.
-// Google saves it in the Google Keep list "Shopping list"; this reads that list about every 90
-// seconds, puts each unticked line on the household's list, and only then deletes it from Keep.
+// Google saves it in Google Keep. This reads the open list titled "shopping" or "Shopping list",
+// whatever its capitals (scripts/keep/helper.py), about every 90 seconds, puts each unticked line
+// on the household's list, and only then deletes it from Keep.
 //
 // It runs on this server as the systemd user service julia-keep-sync, which `pnpm
 // install-keep-sync` sets up from the checkout it is run in. After this file changes, pull that
@@ -13,9 +14,11 @@
 //
 // How it shows: the screen reads keepSync/status (lib/shopping/keep.ts) for its two warnings, and
 // `pnpm observe` shows `keep-import` (what was added) and `keep-sync` failures, with `why` being
-// `not-signed-in` (nobody has signed in yet), `rejected` (Google refused the sign-in),
-// `list-not-found`, `failed` or `stale`. A failure also goes to Sentry, at once and then
-// hourly while it lasts. With JULIA_KEEP_TEST=1 the events are marked as tests.
+// `never-signed-in` (no sign-in was ever kept), `not-signed-in` (the one kept is gone),
+// `rejected` (Google refused the sign-in), `list-not-found`, `failed` or `stale`. Before the first
+// sign-in only `never-signed-in` is sent, and no `stale`; `pnpm triage` hands that one to nobody.
+// A failure goes to Axiom, where `pnpm triage` reads it, at once and then hourly while it lasts.
+// With JULIA_KEEP_TEST=1 the events are marked as tests.
 //
 // Against emulators (JULIA_KEEP_EMULATOR=host:port, JULIA_KEEP_PROJECT), events are marked as
 // tests, and JULIA_KEEP_TOKEN stands in for the file's token.
@@ -24,12 +27,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { CODE_LASTS } from '../lib/keep-sign-in.ts';
 import { keepWarning, type KeepItem, type KeepStatus } from '../lib/shopping/keep.ts';
-import { recordRecipeEvent, type RecipeEvent } from '../lib/recipe-events.ts';
+import { sendAxiomEvent } from '../lib/delivery-events.ts';
+import type { RecipeEvent } from '../lib/recipe-events.ts';
+import { testTag } from '../lib/test-events.ts';
 import { connect, HOUSEHOLD_PROJECT, projectId, type Database } from './backup-firestore.ts';
 import { lookEvery, readAccount, writeAccount, type Account } from './keep-account.ts';
 import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
 import { askKeep, deviceFor, KeepError } from './keep-helper.ts';
-import { dueReport, failureOf, type Reported } from './keep-report.ts';
+import { dueReport, failureOf, signInWasKept, type Reported } from './keep-report.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
 
@@ -59,7 +64,6 @@ async function eventEnv() {
   return {
     AXIOM_TOKEN: await optional('Julia Axiom', 'AXIOM_TOKEN'),
     AXIOM_DATASET,
-    NEXT_PUBLIC_SENTRY_DSN: await optional('Julia Sentry', 'NEXT_PUBLIC_SENTRY_DSN'),
     VERCEL_GIT_COMMIT_SHA: commit,
     VERCEL_ENV: test ? 'development' : 'production',
   };
@@ -72,14 +76,15 @@ async function tell(event: RecipeEvent) {
   const due = dueReport(reported, event, Date.now());
   reported = due.reported;
   if (!due.send) return;
-  const result = await recordRecipeEvent(event, { env });
-  console.log(JSON.stringify({ ...event, axiom: result.axiom.status, sentry: result.sentry?.status }));
+  // `job` tells `pnpm triage` this row from a browser's.
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'commit', 'test', 'job'], { ...event, commit: env.VERCEL_GIT_COMMIT_SHA, job: 'server', ...testTag(env) }, { env });
+  console.log(JSON.stringify({ ...event, axiom: axiom.status }));
 }
 
 let database: { held: Database; at: number } | undefined;
 async function household(): Promise<Database> {
   // A sign-in token lasts an hour.
-  if (!database || Date.now() - database.at > 0.75 * HOUR) database = { held: await connect(project, emulator), at: Date.now() };
+  if (!database || Date.now() - database.at > 0.75 * HOUR) database = { held: await connect(project, emulator, 'keep-sync'), at: Date.now() };
   return database.held;
 }
 
@@ -115,7 +120,7 @@ async function round() {
     status ??= await readStatus(db) ?? { startedAt: new Date().toISOString(), needsPerson: false };
     await signInFromPage(db, status);
     const held = account();
-    if (!held) throw new KeepError('not-signed-in');
+    if (!held) throw new KeepError(signInWasKept(status) ? 'not-signed-in' : 'never-signed-in');
     const { email, token } = held;
     const request = { email, token, device: deviceFor(email) };
     const { items } = await askKeep<{ items: KeepItem[] }>({ op: 'list', ...request });
@@ -132,12 +137,14 @@ async function round() {
   try {
     if (status) await writeStatus(await household(), status);
   } catch (thrown) {
-    problem ??= 'failed';
+    // `never-signed-in` is handed to nobody, so it does not stand in for a status that was not saved.
+    if (!problem || problem === 'never-signed-in') problem = 'failed';
     console.error(`keep sync: ${(thrown as Error).message}`);
   }
   if (added) await tell({ action: 'keep-import', outcome: 'ok', count: added });
   await tell(problem ? { action: 'keep-sync', outcome: 'failed', code: problem } : { action: 'keep-sync', outcome: 'ok' });
-  if (status && keepWarning({ ...status, needsPerson: false }, Date.now()) === 'stale') await tell({ action: 'keep-sync', outcome: 'failed', code: 'stale' });
+  // A sync that has never had a sign-in has nothing to be behind on.
+  if (problem !== 'never-signed-in' && status && keepWarning({ ...status, needsPerson: false }, Date.now()) === 'stale') await tell({ action: 'keep-sync', outcome: 'failed', code: 'stale' });
 }
 
 /** Waits for the next round, which a new sign-in brings on at once. */

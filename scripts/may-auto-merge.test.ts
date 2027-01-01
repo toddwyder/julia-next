@@ -4,7 +4,7 @@ import test from 'node:test';
 import { guard, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
 
 const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
-const BODY = '## Proof\n### Real action\nRan it.\n### Evidence\n- /tmp/a.png\n### Why this proves it is done\nIt shows it.\n### Not proven\nNothing else.';
+const BODY = '## Proof\n### Failures reported\nNone can fail.\n### Not proven\nNothing else.';
 
 const review = (fixes = 'None', sha = HEAD.slice(0, 8), createdAt = '2026-12-30T01:00:00Z', association = 'COLLABORATOR') => ({
   body: `## Proof review\nReviewed commit: \`${sha}\`\n### Fixes within the approved sentence\n${fixes}\n### Suggestions for Todd\nNone`,

@@ -50,8 +50,8 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
       recipe => {
         if (!current) return;
         if (recipe?.origin !== 'household') return setOpened({ status: 'missing' });
-        const { ingredients, steps, reading } = recipe.content as Omit<Fields, 'title'>;
-        const kept = draftOf(recipe.title, { ingredients, steps, reading });
+        const { ingredients, steps, yield: made, reading } = recipe.content as Omit<Fields, 'title'>;
+        const kept = draftOf(recipe.title, { ingredients, steps, yield: made, totalMinutes: recipe.totalMinutes, reading });
         setOpened({ status: 'ready', draft: kept, kept });
       },
       () => { if (current) setOpened({ status: 'error' }); },
@@ -139,6 +139,16 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
       <div className={styles.importField}>
         <label htmlFor="edit-title">Title</label>
         <input id="edit-title" type="text" autoComplete="off" value={draft.title} disabled={saving} onChange={event => change({ title: event.target.value })} />
+      </div>
+
+      <div className={styles.importField}>
+        <label htmlFor="edit-servings">Servings</label>
+        <input id="edit-servings" type="text" inputMode="decimal" autoComplete="off" aria-describedby={draft.yield ? 'edit-servings-kept' : undefined} value={draft.servings} disabled={saving} onChange={event => change({ servings: event.target.value })} />
+        {draft.yield ? <p id="edit-servings-kept" className={styles.importHint}>Now: {draft.yield}</p> : null}
+      </div>
+      <div className={styles.importField}>
+        <label htmlFor="edit-time">Total time</label>
+        <input id="edit-time" type="text" autoComplete="off" placeholder="45 or 1 h 30" value={draft.time} disabled={saving} onChange={event => change({ time: event.target.value })} />
       </div>
 
       <h2 className={styles.editHeading}>Ingredients</h2>

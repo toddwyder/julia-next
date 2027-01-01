@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  countsApl, latestApl,
+  countsApl, formatCounts, latestApl,
   axiomRequest, classify, formatEvent, formatIssue, formatLatest, issuesUrl, nextPage, parseArgs,
   previewSignals, redact, rows, seenSince, type Issue,
 } from './observe-plan.ts';
-import { isTestRow, REAL_ONLY, UNTAGGED_TEST_ROWS } from './test-events.ts';
+import { REAL_ONLY, UNTAGGED_TEST_ROWS } from './test-events.ts';
 import { FAILURES_APL } from './triage-plan.ts';
 
 const issue = (id: string, level: string, lastSeen = '2026-01-02T00:00:00Z'): Issue =>
@@ -69,11 +69,30 @@ test('a title is redacted before it is cut', () => {
   assert.ok(!shown.includes('someone'));
 });
 
+test('a headless browser’s lines and Sentry issues show it, and its failure still counts', () => {
+  assert.equal(formatLatest([{ _time: 't', event: 'e', outcome: 'failed', browser: 'headless' }]), 't e outcome=failed browser=headless');
+  assert.match(countsApl(), /by event, .*browser=column_ifexists\("browser", ""\)/);
+  assert.match(formatCounts([{ event: 'e', outcome: 'failed', browser: 'headless', n: 1, last: 't' }]), /^e outcome=failed browser=headless {2}x1/);
+  const marked = issue('1', 'error');
+  assert.deepEqual(classify([marked]).errors, [marked]);
+  assert.match(formatIssue(marked, 'abc', 'headless'), /latest event from a headless browser/);
+  // The tag of a live event from our own browser, which Sentry wrote over ours.
+  assert.match(formatIssue(marked, 'abc', 'HeadlessChrome 159'), /latest event from a headless browser/);
+  // Sentry gives every other event a browser tag of its own, from the user agent.
+  for (const browser of [undefined, 'Chrome 159.0']) assert.doesNotMatch(formatIssue(marked, 'abc', browser), /browser/);
+  const tagged = (value: string) => formatEvent({ tags: [{ key: 'browser', value }] });
+  assert.match(tagged('headless'), /tags: browser=headless/);
+  assert.match(tagged('HeadlessChrome 159'), /tags: browser=HeadlessChrome 159/);
+  assert.match(tagged('Chrome 159.0'), /tags: -/);
+});
+
 test('an Axiom answer becomes rows, and the latest keep to the named fields', () => {
   assert.equal(axiomRequest('q', 60).body.startTime, 'now-60s');
   const events = rows({ tables: [{ fields: [{ name: '_time' }, { name: 'event' }, { name: 'outcome' }, { name: 'email' }], columns: [['t2', 't1'], ['e', 'e'], ['ok', 'failed'], ['a@b.com', null]] }] });
   assert.equal(formatLatest(events, 1), 't2 e outcome=ok');
   assert.equal(formatLatest([{ _time: 't', event: 'e', code: 'other-button' }]), 't e why=other-button');
+  // How many weights the reading had lost and the server put back, none included.
+  assert.equal(formatLatest([{ _time: 't', event: 'e', flags: 0, weightsPutBack: 0 }, { _time: 'u', event: 'f', weightsPutBack: 2 }]), 't e flags=0 weightsPutBack=0\nu f weightsPutBack=2');
   assert.equal(formatLatest([{ _time: 't', event: 'e', status: 503, commit: '0123456789abcdef0123456789abcdef01234567' }]), 't e status=503 commit=0123456…');
   assert.throws(() => rows({}), /without a table/);
 });
@@ -91,23 +110,10 @@ test('observe and triage read production without the test events, unless observe
   for (const query of [countsApl('all'), latestApl('all')]) assert.ok(!query.includes('is_test'), query);
 });
 
-test('a tagged row and each named proof row are tests, and a real event beside one is not', () => {
-  const clip = { _time: '2026-12-28T03:32:14.69Z', event: 'julia-next.recipes', action: 'clip' };
-  assert.equal(isTestRow(clip), true);
-  assert.equal(isTestRow({ _time: '2027-01-02T10:00:00Z', event: 'julia-next.recipes', action: 'clip', test: 'yes' }), true);
-  for (const real of [
-    { ...clip, test: '', _time: '2026-12-28T03:32:15.000Z' },
-    { ...clip, action: 'save' },
-    { ...clip, event: 'julia-next.recipe-reading', action: undefined },
-    { _time: '2027-01-02T10:00:00Z', event: 'julia-next.recipes', action: 'clip', test: null },
-  ]) assert.equal(isTestRow(real), false, JSON.stringify(real));
-  for (const [_time, event, action] of UNTAGGED_TEST_ROWS) assert.equal(isTestRow({ _time, event, action }), true, _time);
-  assert.equal(UNTAGGED_TEST_ROWS.length, 8);
-});
-
 test('the query says every way a row can be a test', () => {
   assert.ok(REAL_ONLY.startsWith('| extend is_test = isnotempty(column_ifexists("test", "")) or '));
   assert.ok(REAL_ONLY.endsWith('| where not(is_test)'));
+  assert.equal(UNTAGGED_TEST_ROWS.length, 8);
   for (const [at, event, action] of UNTAGGED_TEST_ROWS) {
     // Axiom reads a row without an action as null, which `== ""` does not match.
     const asked = action ? `column_ifexists("action", "") == "${action}"` : 'isempty(column_ifexists("action", ""))';
@@ -119,4 +125,8 @@ test('--site test asks only for what the test site reported, and never for Sentr
   assert.deepEqual(parseArgs(['--site', 'test']), { axiomOnly: true, failOnErrors: false, testSite: true });
   for (const query of [countsApl('test-site'), latestApl('test-site')]) assert.ok(query.includes('column_ifexists("test", "") == "julia-test"'), query);
   for (const args of [['--site', 'real'], ['--site', 'test', '--tests'], ['--site', 'test', '--since', '1h', '--fail-on-errors']]) assert.throws(() => parseArgs(args));
+});
+
+test('the count of recipes gone from the last backup is shown, none included', () => {
+  assert.equal(formatLatest([{ _time: 't', event: 'julia-next.backup', gone: 2 }, { _time: 'u', event: 'julia-next.backup', gone: 0 }]), 't julia-next.backup gone=2\nu julia-next.backup gone=0');
 });

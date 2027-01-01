@@ -1,10 +1,15 @@
+import { browserMark } from '../automated-browser.ts';
 import { sendAxiomEvent } from '../delivery-events.ts';
 import { householdMemberStatus } from '../household-member.ts';
 import { demoMode } from '../demo-mode.ts';
+import { isTestSite, vercelJob } from '../site.ts';
 import { testTag } from '../test-events.ts';
 import { countRead, readsPerDay } from './daily-cap.ts';
 import { geminiModel, shownDetail } from './gemini.js';
+import { keptUnits } from './kept-units.ts';
+import { keptWeights } from './kept-amounts.ts';
 import { ModelError, readRecipe } from './read-recipe.js';
+import { readingFlags, wholeAmounts } from './whole-amounts.ts';
 import { linesOf, MAX_LINES } from './shape.js';
 import { standInModel } from './stand-in.js';
 
@@ -15,6 +20,8 @@ const MAX_BODY_BYTES = 120_000;
 const RETRY_WAITS = [2000, 5000];
 // The route may run for 60 seconds; this leaves time to answer.
 const BUDGET_MS = 50_000;
+// Agents' reads stop at this share of the day's cap, so that the rest stays for the household.
+const AGENT_SHARE = 0.8;
 const TRY_MS = 40_000;
 const BUSY_READING = 'Julia is already reading a recipe. Try again in a moment.';
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -26,7 +33,7 @@ export type Model = (prompt: string, jsonSchema: object, options?: { timeoutMs?:
 type Options = Timing & { env: Env; standIn?: Model; fetchImpl?: typeof fetch };
 /** What a ModelError from the JavaScript reader may carry. */
 type Facts = { status?: number; blocked?: boolean; noReply?: boolean; timedOut?: boolean; broken?: boolean; cancelled?: boolean };
-type Event = { outcome: string; action?: string; ms?: number; ingredients?: number; steps?: number; flags?: number; status?: number };
+type Event = { outcome: string; action?: string; ms?: number; ingredients?: number; steps?: number; flags?: number; weightsPutBack?: number; unitsPutBack?: number; status?: number };
 /** `uncounted`: the day's count could not be kept, so the recipe was read without it. */
 type Answer = { response: Response; event: Event | null; uncounted?: boolean };
 
@@ -45,6 +52,12 @@ export function standInAllowed(env: Env) {
     && env.VERCEL_ENV !== 'production' && env.VERCEL_TARGET_ENV !== 'production'
     && (local || demoMode(env));
 }
+
+/**
+ * Whether this server may use a real AI key: the real Julia, the test site with its own key, or an
+ * emulator run. A local or preview server cannot tell whose key it holds, so it may not.
+ */
+const mayAskAi = (env: Env) => env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1' || isTestSite(env) || vercelJob(env) !== null;
 
 const answer = (status: number, message: string): Answer => ({ response: Response.json({ message }, { status }), event: null });
 
@@ -122,6 +135,13 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
   if (!demo && !env.GEMINI_API_KEY) return answer(503, 'The AI key is not set up on the server (GEMINI_API_KEY is missing).');
   // A preview asks nobody to sign in, so it must never spend the household's key.
   if (preview && !demo) return answer(403, 'The real AI runs only on the live site, signed in as the household.');
+  // A caller that brings its own `fetchImpl` reaches no AI.
+  if (!demo && !fetchImpl && !mayAskAi(env)) {
+    return {
+      response: Response.json({ message: 'Refused: this server is not the real Julia, the test site or an emulator run, so it may not use an AI key.' }, { status: 403 }),
+      event: { action: 'refused', outcome: 'not-allowed', status: 403 },
+    };
+  }
   const sent = await cappedBody(request);
   if (sent === null) return answer(413, 'That is too much text for Julia to read at once.');
   const text = requestedText(sent);
@@ -133,20 +153,28 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
   running = true;
   let uncounted = false;
   try {
-    const limit = readsPerDay(env);
+    // An agent's reading: the test account's, or one on live-check's preview.
+    const agent = member?.test === true || vercelJob(env) === 'live-check';
+    const all = readsPerDay(env);
+    const limit = agent ? Math.ceil(all * AGENT_SHARE) : all;
+    // Stopped short of the day's cap, not at it.
+    const keptBack = limit < all;
     // The stand-in asks no AI, so it is not counted. A limit of 0 stops it too, which
     // is how the message can be looked at on a preview.
     const taken = limit === 0 ? 'reached' : demo ? null : await countRead(request, limit, timing.now?.() ?? started);
     if (taken === 'gone') throw gone();
     if (taken === 'contended') return answer(429, BUSY_READING);
     if (taken === 'reached') {
+      const message = keptBack
+        ? 'Today’s reading limit for agents is reached. The rest is kept for the household.'
+        : 'Today’s reading limit is reached. Try again tomorrow.';
       return {
-        response: Response.json({ message: 'Today’s reading limit is reached. Try again tomorrow.' }, { status: 429 }),
-        event: { outcome: 'daily-limit', ...counted() },
+        response: Response.json({ message }, { status: 429 }),
+        event: { outcome: keptBack ? 'agent-limit' : 'daily-limit', ...counted() },
       };
     }
-    // The household reads on when the day's count cannot be kept. The test account never does.
-    if (taken === 'uncounted' && member?.test) {
+    // The household reads on when the day's count cannot be kept. An agent never does.
+    if (taken === 'uncounted' && agent) {
       return {
         response: Response.json({ message: 'Julia could not count today’s readings, so she did not read this one. Try again in a moment.' }, { status: 503 }),
         event: { outcome: 'uncounted', ...counted() },
@@ -154,10 +182,14 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
     }
     uncounted = taken === 'uncounted';
     const model: Model = demo ? standIn : geminiModel({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined, fetchImpl });
-    const { reading, flags } = await ask(text, model, { ...timing, signal: request.signal });
+    const read = await ask(text, model, { ...timing, signal: request.signal });
+    const kept = keptWeights(wholeAmounts(read.reading, text.ingredients), text.ingredients);
+    const { weightsPutBack } = kept;
+    const { reading, unitsPutBack } = keptUnits(kept.reading, text.ingredients);
+    const flags = readingFlags(reading, text);
     return {
       response: Response.json({ reading, flags, standIn: demo }),
-      event: { outcome: 'ok', flags: flags.length, ...counted() },
+      event: { outcome: 'ok', flags: flags.length, weightsPutBack, unitsPutBack, ...counted() },
       uncounted,
     };
   } catch (error) {
@@ -186,10 +218,11 @@ function quietly(log: () => void) {
 }
 
 /** Records one reading's outcome, counts and time. It never throws. */
-export async function logReading(event: Event) {
+export async function logReading(event: Event, userAgent: unknown, options?: Parameters<typeof sendAxiomEvent>[3]) {
   try {
-    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'commit', 'test'], { ...event, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag() });
-    console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...event, axiom: axiom.status }));
+    const marked = { ...event, ...browserMark(userAgent) };
+    const axiom = await sendAxiomEvent('julia-next.recipe-reading', ['outcome', 'action', 'status', 'ms', 'ingredients', 'steps', 'flags', 'weightsPutBack', 'unitsPutBack', 'commit', 'test', 'browser'], { ...marked, commit: process.env.VERCEL_GIT_COMMIT_SHA, ...testTag() }, options);
+    console.info(JSON.stringify({ event: 'julia-next.recipe-reading', ...marked, axiom: axiom.status }));
   } catch {}
 }
 
@@ -203,7 +236,10 @@ export async function handleRecipeReading(request: Request, options: Options): P
   try {
     return await handle(request, options);
   } catch {
-    quietly(() => console.error('recipe-reading failed'));
+    quietly(() => {
+      const { browser } = browserMark(request.headers.get('user-agent'));
+      console.error(browser ? `recipe-reading failed browser=${browser}` : 'recipe-reading failed');
+    });
     return { response: Response.json({ message: 'The reading failed on the server.' }, { status: 500 }), event: { outcome: 'failed' } };
   }
 }

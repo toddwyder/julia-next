@@ -8,6 +8,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { sendAxiomEvent } from '../lib/delivery-events.ts';
+
 export const SCHEMA_VERSION = 1;
 export const PROJECT_ID = /^[a-z][a-z0-9-]{4,29}$/;
 
@@ -264,9 +266,24 @@ export function checkDocuments(documents: StoredDocument[], project: string): vo
 }
 
 /** Recipes themselves, not the documents kept under one. */
-export const recipeCount = (documents: StoredDocument[]) => documents.filter(({ path }) => /^recipes\/[^/]+$/.test(path)).length;
+const recipePaths = (documents: StoredDocument[]) => documents.map(({ path }) => path).filter(path => /^recipes\/[^/]+$/.test(path));
+export const recipeCount = (documents: StoredDocument[]) => recipePaths(documents).length;
 
 export const documentsRoot = (project: string) => `projects/${project}/databases/(default)/documents`;
+
+/**
+ * The write that gives recipes their entry in the household's index (lib/recipe-index.ts), at the
+ * server's time, or takes it away. It goes in the commit that writes or deletes them.
+ */
+export function entryWrite(project: string, index: string, ids: string[], { gone = false } = {}) {
+  const fields = ids.map(id => `v.\`${id.replace(/[\\`]/g, '\\$&')}\``);
+  return {
+    update: { name: `${documentsRoot(project)}/${index}/all`, fields: {} },
+    // The mask keeps the other entries: with none, the document would be replaced.
+    updateMask: { fieldPaths: gone ? fields : [] },
+    ...(gone ? {} : { updateTransforms: fields.map(fieldPath => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) }),
+  };
+}
 
 /** A reference into the backed-up project points at the same document in the restored one. */
 export function retarget(fields: Fields, from: string, to: string): Fields {
@@ -384,19 +401,30 @@ function newestBackup(directory: string, project: string): Backup | undefined {
 }
 
 /**
- * Whether a library of `recipes` recipes has shrunk too far to be saved. Unless `allowShrink`,
- * one with no recipes is refused, and so is one with over a fifth fewer than the newest backup
- * in the folder.
+ * How a library's recipes compare with those of the newest backup in the folder: `gone` counts the
+ * recipes in that backup that are not here now, however many others there are. Both are null with
+ * no backup to compare.
+ *
+ * Unless `allowShrink`, a library with no recipes is refused, and so is one with over a fifth fewer
+ * recipes than that backup.
  */
-export function shrinkCheck(directory: string, project: string, recipes: number, allowShrink: boolean): { previous: number | null; refusal?: string } {
+export function shrinkCheck(directory: string, project: string, documents: StoredDocument[], allowShrink: boolean): { previous: number | null; gone: number | null; refusal?: string } {
   const last = newestBackup(directory, project);
-  const previous = last ? recipeCount(last.documents) : null;
+  const recipes = recipeCount(documents);
+  const here = new Set(recipePaths(documents));
+  const before = last ? recipePaths(last.documents) : null;
+  const previous = before ? before.length : null;
+  const gone = before ? before.filter(path => !here.has(path)).length : null;
   const shrunk = recipes === 0 || (previous !== null && (previous - recipes) * 5 > previous);
   if (!allowShrink && shrunk) {
-    return { previous, refusal: `The library has ${recipes} recipes and the last backup has ${previous ?? 'none to compare'}. If they were deleted on purpose, add --allow-shrink` };
+    return { previous, gone, refusal: `The library has ${recipes} recipes and the last backup has ${previous ?? 'none to compare'}. If they were deleted on purpose, add --allow-shrink` };
   }
-  return { previous };
+  return { previous, gone };
 }
+
+/** The event that says how a household backup ended: counts only, never an id or a title. */
+export const backupEvent = (exit: number, gone: number | null | undefined, options: Parameters<typeof sendAxiomEvent>[3]) =>
+  sendAxiomEvent('julia-next.backup', ['action', 'outcome', 'code', 'gone'], { action: 'backup', outcome: exit ? 'failed' : 'ok', code: `exit-${exit}`, gone }, options);
 
 /**
  * A folder held open. `at` reaches that very folder even if its path is later given to another,
