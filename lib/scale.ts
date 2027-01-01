@@ -727,7 +727,7 @@ function side(number: string, unit: string, more?: string, of?: string): Said | 
   return { low: String(numberOf(number) + numberOf(more) * second.size / first.size), gap: ' ', unit };
 }
 
-// "divided into ½ cup, …": from there on the note says the shares, not the amount a second way.
+// "divided into ½ cup, …": from there on a measure of the shares' kind is a share, not the amount a second way.
 const DIVIDED_AMOUNTS = new RegExp(String.raw`\bdivided\s+into\s+(?:about\s+)?(?:${NUMBER})\s*(${UNIT_WORDS})(?![\p{L}])`, 'iu');
 
 /**
@@ -737,19 +737,20 @@ const DIVIDED_AMOUNTS = new RegExp(String.raw`\bdivided\s+into\s+(?:about\s+)?(?
  */
 export function restated(notes: string | null | undefined, quantity: number, unit: string | null, system: System): { quantity: number; unit: string | null; notes: string | null } {
   const own = { quantity, unit, notes: notes ?? null };
-  // The shares of a division are no second way of saying the amount.
   if (system === 'written' || !notes || !unitOf(unit)) return own;
   const parts = notes.split(/(;\s*|,\s+)/);
   const others: Said[] = [];
   const rest: string[] = [];
   // "4 sticks" is no weight or volume, and shares nothing out.
   const shares = parts.findIndex(part => unitOf(DIVIDED_AMOUNTS.exec(plain(part))?.[1]));
+  const kind = unitOf(DIVIDED_AMOUNTS.exec(plain(parts[shares] ?? ''))?.[1])?.kind;
+  const isShare = (index: number, said: Said[]) => shares >= 0 && index > shares && said.some(one => unitOf(one.unit)!.kind === kind);
   const without = (part: string, index: number): string => {
-    if (index % 2 || shares >= 0 && index >= shares) return part;
+    if (index % 2 || index === shares) return part;
     const twice = TWICE.exec(plain(part));
     if (twice) {
       const both = [side(twice[1], twice[2], twice[3], twice[4]), side(twice[5], twice[6], twice[7], twice[8])];
-      if (!both.every(one => one !== null)) return part;
+      if (!both.every(one => one !== null) || isShare(index, both)) return part;
       // "500 g flour, 100g/3.5oz for dusting": a pair of the amount's own kind is about it only where one side is near it.
       const lead = unitOf(unit)!;
       const alike = both.filter(one => unitOf(one.unit)!.kind === lead.kind);
@@ -761,7 +762,9 @@ export function restated(notes: string | null | undefined, quantity: number, uni
     }
     const found = RESTATED.exec(plain(part));
     if (!found || found[4] || !unitOf(found[6])) return part;
-    others.push({ low: found[2], gap: ' ', unit: found[6] });
+    const said = { low: found[2], gap: ' ', unit: found[6] };
+    if (isShare(index, [said])) return part;
+    others.push(said);
     return '';
   };
   for (const [index, part] of parts.entries()) rest.push(without(part, index));
