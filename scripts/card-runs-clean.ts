@@ -8,12 +8,15 @@ import { cardIn, RUNS } from './card-run-plan.ts';
 import { linearClient } from './close-card.ts';
 
 type Pull = { title: string; headRefName: string; files: { path: string }[] };
-const real = {
-  state: async (card: string) => (await (await linearClient()).card(card)).state,
-  pulls: async (): Promise<Pull[]> => JSON.parse(execFileSync('gh', ['pr', 'list', '--state', 'open', '--limit', '200', '--json', 'title,headRefName,files'], { encoding: 'utf8' })),
-};
+function real(root: string) {
+  let linear: ReturnType<typeof linearClient> | undefined;
+  return {
+    state: async (card: string) => (await (await (linear ??= linearClient())).card(card)).state,
+    pulls: async (): Promise<Pull[]> => JSON.parse(execFileSync('gh', ['pr', 'list', '--state', 'open', '--limit', '200', '--json', 'title,headRefName,files'], { cwd: root, encoding: 'utf8', timeout: 30_000 })),
+  };
+}
 
-export async function removeClosedRuns(root: string, current: string, say: (line: string) => void, { state, pulls } = real) {
+export async function removeClosedRuns(root: string, current: string, say: (line: string) => void, { state, pulls } = real(root)) {
   const closed: string[] = [];
   try {
     const open = (await pulls()).flatMap(pull => [cardIn(pull.title, pull.headRefName), ...pull.files.map(file => file.path.startsWith(`${RUNS}/`) ? file.path.split('/')[2] : null)]);
