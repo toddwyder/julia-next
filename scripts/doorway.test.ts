@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { describeReads, pacificDay, readsToday } from './firestore-usage.ts';
-import { enterHousehold, repeatTarget, testSiteBudget, watchReads } from './doorway.ts';
+import { AGENT_DAILY_READS, enterHousehold, repeatTarget, testSiteBudget, watchReads } from './doorway.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const HOUSEHOLD = 'julia-home-261225';
@@ -15,6 +15,7 @@ const TEST = 'julia-test-261230';
 const built = (project: string | null) => async () => project;
 const never = async () => { throw new Error('the build was opened'); };
 const quiet = async () => {};
+const LIMIT = AGENT_DAILY_READS.toLocaleString('en-US');
 
 test('repeat work is refused on the household project, however it is named', async () => {
   for (const [target, probe] of [
@@ -51,11 +52,11 @@ const reading = (values: (number | Error)[]) => async () => {
 };
 
 /** Watches with the given readings and returns why the run was stopped, if it was. */
-async function watched(values: (number | Error)[]) {
+async function watched(values: (number | Error)[], project = HOUSEHOLD) {
   const now = () => new Date('2026-12-30T10:00:00Z');
   const stops: string[] = [];
   const reports: string[] = [];
-  const end = await watchReads({ now, read: reading(values), report: async code => { reports.push(code); }, say: () => {}, every: 1, onStop: why => stops.push(why) });
+  const end = await watchReads({ project, now, read: reading(values), report: async code => { reports.push(code); }, say: () => {}, every: 1, onStop: why => stops.push(why) });
   await sleep(60);
   end();
   return { stops, reports };
@@ -63,21 +64,21 @@ async function watched(values: (number | Error)[]) {
 
 const RESET = 'They start again at midnight Pacific, 2026-12-31T08:00Z.';
 
-test('a live check does not start once 20,000 reads are used, or when they cannot be read', async () => {
-  for (const used of [20_000, 20_001]) {
+test('a live check does not start once the limit is used, or when the reads cannot be read', async () => {
+  for (const used of [AGENT_DAILY_READS, AGENT_DAILY_READS + 1]) {
     await assert.rejects(watched([used]), {
-      message: `Refused: ${used.toLocaleString('en-US')} of 50,000 reads of julia-home-261225 are used today, and a run does not start once 20,000 are used. ${RESET}`,
+      message: `Refused: ${used.toLocaleString('en-US')} of 50,000 reads of julia-home-261225 are used today, and a run does not start once ${LIMIT} are used. ${RESET}`,
     });
   }
   await assert.rejects(watched([new Error('answered 403')]), /could not be read \(answered 403\), and repeat work does not run on a guess/);
-  assert.deepEqual(await watched([19_999]), { stops: [], reports: [] });
+  assert.deepEqual(await watched([AGENT_DAILY_READS - 1]), { stops: [], reports: [] });
 });
 
-test('a live check in progress stops once, at 30,000 reads', async () => {
-  assert.deepEqual(await watched([100, 29_999]), { stops: [], reports: [] });
-  for (const used of [30_000, 30_001]) {
-    assert.deepEqual(await watched([100, 29_999, used]), {
-      stops: [`Stopped: ${used.toLocaleString('en-US')} reads of julia-home-261225 are used today, and a run stops at 30,000. ${RESET}`],
+test('a live check in progress stops once, at the limit', async () => {
+  assert.deepEqual(await watched([100, AGENT_DAILY_READS - 1]), { stops: [], reports: [] });
+  for (const used of [AGENT_DAILY_READS, AGENT_DAILY_READS + 1]) {
+    assert.deepEqual(await watched([100, AGENT_DAILY_READS - 1, used]), {
+      stops: [`Stopped: ${used.toLocaleString('en-US')} reads of julia-home-261225 are used today, and a run stops at ${LIMIT}. ${RESET}`],
       reports: ['over-limit'],
     });
   }
@@ -85,7 +86,7 @@ test('a live check in progress stops once, at 30,000 reads', async () => {
 
 // backup and smoke stop by ending the process, so whatever is still to be sent then is lost.
 test('a stop sends its report before it ends the run', async () => {
-  for (const [values, code] of [[[100, 40_000], 'over-limit'], [[100, new Error('answered 403')], 'unread']] as const) {
+  for (const [values, code] of [[[100, AGENT_DAILY_READS], 'over-limit'], [[100, new Error('answered 403')], 'unread']] as const) {
     const order: string[] = [];
     const report = async (sent: string) => { await sleep(5); order.push(sent); };
     const end = await watchReads({ read: reading([...values]), report, say: () => {}, every: 1, onStop: () => order.push('exit') });
@@ -101,23 +102,38 @@ test('a live check in progress stops when the reads stay unreadable, not on one 
   assert.match((await watched([100, lost])).stops.join(), /can no longer be read \(timed out\)/);
 });
 
-test('on the test site a repeating script stops itself at 20,000 reads a day, over all its runs', async () => {
+test('on the test site a repeating script stops itself at the limit, over all its runs', async () => {
   const folder = await mkdtemp(join(scratchDir, 'read-budget-'));
   try {
     const reports: string[] = [];
     const deps = { folder, read: async () => 500, report: async (code: string) => { reports.push(code); } };
     const first = await testSiteBudget(TEST, deps);
-    await first.spend(19_000);
+    await first.spend(AGENT_DAILY_READS - 1000);
     // Google's number lags, so the kept count wins.
     const second = await testSiteBudget(TEST, deps);
-    assert.equal(second.spent(), 19_500);
+    assert.equal(second.spent(), AGENT_DAILY_READS - 500);
     await second.spend(500);
-    await assert.rejects(second.spend(1), /Stopped: 20,000 reads of julia-test-261230/);
+    await assert.rejects(second.spend(1), new RegExp(`Stopped: ${LIMIT} reads of julia-test-261230`));
     assert.deepEqual(reports, ['over-limit']);
-    await assert.rejects(testSiteBudget(TEST, { ...deps, read: async () => 20_001 }), /Stopped/);
+    await assert.rejects(testSiteBudget(TEST, { ...deps, read: async () => AGENT_DAILY_READS + 1 }), /Stopped/);
     await assert.rejects(testSiteBudget(TEST, { ...deps, read: reading([new Error('answered 500')]), report: quiet }), /could not be read/);
     await assert.rejects(testSiteBudget(HOUSEHOLD, deps), /no read budget/);
     await (await testSiteBudget('demo-julia', { ...deps, read: never })).spend(1_000_000);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('the household project and the test site have the same daily limit', async () => {
+  for (const project of [HOUSEHOLD, TEST]) {
+    assert.deepEqual(await watched([AGENT_DAILY_READS - 1], project), { stops: [], reports: [] }, project);
+    await assert.rejects(watched([AGENT_DAILY_READS], project), /does not start/, project);
+  }
+  const folder = await mkdtemp(join(scratchDir, 'read-budget-'));
+  try {
+    const budget = await testSiteBudget(TEST, { folder, read: async () => AGENT_DAILY_READS - 1, report: quiet });
+    await budget.spend(1);
+    await assert.rejects(budget.spend(1), /Stopped/);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
@@ -128,21 +144,21 @@ test('a job on the list is let in, and one that reads the database keeps to the 
   const report = async (code: string) => { refusals.push(code); };
   const inside = { report, say: () => {}, emulated: false };
   await assert.rejects(enterHousehold('timing' as never, inside), /Refused: timing is not on the list of jobs/);
-  await assert.rejects(enterHousehold('live-check', { ...inside, read: async () => 20_000 }), /does not start once 20,000 are used/);
+  await assert.rejects(enterHousehold('live-check', { ...inside, read: async () => AGENT_DAILY_READS }), new RegExp(`does not start once ${LIMIT} are used`));
   assert.deepEqual(refusals, ['not-allowed', 'over-limit']);
   (await enterHousehold('keep-sync', { ...inside, read: never }))();
   (await enterHousehold('live-check', { ...inside, emulated: true, read: never }))();
 });
 
 test('the household’s own jobs are never held back by the agents’ limit', async () => {
-  for (const job of ['live-site', 'backup', 'keep-sync', 'restore'] as const) {
+  for (const job of ['live-site', 'backup', 'keep-sync', 'restore', 'recipe-import'] as const) {
     (await enterHousehold(job, { report: quiet, say: () => {}, emulated: false, read: never }))();
   }
 });
 
 // `pnpm smoke --test-site` enters as this job too, to ask the household's project one refusal.
 test('smoke, the test site’s run too, starts when the household’s reads are over the limit', async () => {
-  (await enterHousehold('smoke', { report: quiet, say: () => {}, emulated: false, read: async () => 45_000 }))();
+  (await enterHousehold('smoke', { report: quiet, say: () => {}, emulated: false, read: async () => AGENT_DAILY_READS }))();
 });
 
 test('a repeating script aimed at the household is reported', async () => {

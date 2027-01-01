@@ -77,5 +77,6 @@ test('a Vercel build that cannot say which it is fails, so that the last one sta
 
 test('a job that is not on the list is refused in plain words', () => {
   assert.equal(admit('keep-sync'), 'keep-sync');
+  assert.equal(admit('recipe-import'), 'recipe-import');
   for (const job of ['timing', 'toString', '']) assert.throws(() => admit(job), /Refused: .* is not on the list of jobs that may reach the household's project julia-home-261225/);
 });
