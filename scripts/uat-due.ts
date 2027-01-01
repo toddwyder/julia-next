@@ -51,12 +51,7 @@ export async function run(deps: Deps): Promise<number> {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = await run({
     linear: realDeps.linear,
-    problems: async card => {
-      const { old, problems } = await readiness(card, realDeps, true);
-      // Judged by the rule it started under, which this list does not run.
-      if (old) console.log(`OLD RULE  ${old}`);
-      return problems;
-    },
+    problems: async card => (await readiness(card, realDeps, true)).problems,
     now: Date.now,
     say: line => console.log(redact(line, secrets)),
   });

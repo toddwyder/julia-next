@@ -1,4 +1,4 @@
-<!-- A card closes on its done list and check plan (`pnpm close-card`). CI fails a pull request without
+<!-- An app change's card closes on the Chief of Staff's release yes (`pnpm close-card`). CI fails a pull request without
      "Failures reported" and "Not proven". -->
 
 ## Why
@@ -12,8 +12,7 @@
 ### Not proven
 <!-- What this does not show. -->
 
-<!-- A change to the app: commit the run before the work and the run on your change
-     (`pnpm live-check --card JUL-n`, scripts/card-runs/JUL-n).
+<!-- Every change is proven by ONE e2e test as a household member on the test site, and the household’s change goes live only on the Chief of Staff’s release yes.
      A tools change the household cannot notice: add "### Evidence" above, one per line:
      - /full/path/shot.png https://julia-next-hazel.vercel.app/page <commit the live site was serving>
      - /full/path/observe.txt   (saved `pnpm observe` output) -->

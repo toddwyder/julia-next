@@ -14,8 +14,8 @@ import { assess, realDeps, type Deps } from './close-card.ts';
 import { PRODUCT, uatProblems, uatState } from './uat-plan.ts';
 
 /** Why a card may not be in Todd's hands. Before the steps are posted, their absence is not a reason. */
-export async function readiness(card: string, deps: Deps, posting = false, command = `ready-for-todd.ts ${card}`) {
-  const assessed = await assess(card, deps, command);
+export async function readiness(card: string, deps: Deps, posting = false) {
+  const assessed = await assess(card, deps);
   const { found, problems } = assessed;
   if (!posting && found.labels.includes(PRODUCT) && !uatState(found.comments).stepsAt) problems.push(...uatProblems(found));
   return assessed;
@@ -34,11 +34,11 @@ export async function run(args: string[], deps: Deps): Promise<number> {
       deps.say(`${file} does not begin "## UAT steps".`);
       return 2;
     }
-    const { old, problems, linear, found, pull } = await readiness(card, deps, steps !== null, `ready-for-todd.ts ${card}${file ? ` --post ${resolve(file)}` : ''}`);
+    const { problems, linear, found, pull } = await readiness(card, deps, steps !== null);
     const which = pull ? `  pull request #${pull.number}` : '';
-    if (old || problems.length) {
+    if (problems.length) {
       deps.say(`NOT READY FOR TODD  ${card}${which}`);
-      for (const problem of old ? [old] : problems) deps.say(`  ${problem}`);
+      for (const problem of problems) deps.say(`  ${problem}`);
       return 1;
     }
     if (steps !== null) {

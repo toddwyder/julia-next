@@ -35,7 +35,7 @@ test('the rules say what each event means', () => {
     /Chief of Staff or Todd: handle it first/,
     /builder finished, or checks are green.*independent review.*at once.*Reviewed commit: <full sha>/,
     /clean review, green checks and GitHub says CLEAN.*may-auto-merge <pull request> --enable/,
-    /A merge:.*clean-server --apply --after-merge.*observe.*live proof/,
+    /A merge:.*clean-server --apply --after-merge.*observe/,
     /failed check or a conflict.*fixed, or update the branch/,
   ]) assert.match(events, line);
 });

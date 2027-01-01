@@ -19,11 +19,7 @@
 // which. After the journeys it runs `pnpm observe --fail-on-errors` over the run's
 // window, which reads PRODUCTION: an error logged there during the run fails it.
 //
-// `--card JUL-n` takes a card's own steps instead of links; scripts/card-run.ts says how. With
-// `--before` or `--after` they run on the live site, which needs no preview and no secret.
-// `--check <steps file>` runs the checker's own cases there and prints the card's check plan.
-//
-// The preview and the live site use the household's database, so it neither starts nor goes on
+// The preview uses the household's database, so it neither starts nor goes on
 // once the agents' share of the day's free reads is used (scripts/doorway.ts).
 //
 // It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
@@ -41,13 +37,10 @@ import {
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
   writeReport, type Action, type Answer, type Command, type Deployment, type EnvVar, type Observed, type RunReport,
 } from './live-check-plan.ts';
-import { LIVE, type RunKind } from './card-run-plan.ts';
-import { awaitReview, keepReviewed, pasteAndRead, runCard, usable } from './card-run.ts';
-import { removeClosedRuns } from './card-runs-clean.ts';
 import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
 import { enterHousehold } from './doorway.ts';
-import { password, signIn, signInPage } from './test-session.ts';
+import { password, signIn } from './test-session.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -196,6 +189,39 @@ async function deploy(api: Vercel, sha: string): Promise<string> {
   throw new Error('The preview was not ready in 10 minutes');
 }
 
+const alerts = async (page: Page) => (await page.getByRole('alert').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
+
+// The household's live connection never lets the network go idle.
+const settle = (page: Page) => page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+async function pasteAndRead(page: Page, base: string, link: string): Promise<void> {
+  await page.goto(`${base}/recipes/import`);
+  // The box is emptied once the page has loaded, so a link typed before that is lost.
+  await settle(page);
+  await page.getByLabel('Paste a link, or the recipe’s text').fill(link);
+  await page.getByRole('button', { name: 'Read recipe' }).click();
+}
+
+/** Waits for the review screen; throws what Julia said instead. */
+async function awaitReview(page: Page): Promise<void> {
+  const reading = page.getByRole('heading', { name: 'How Julia read it' });
+  // A recipe kept by an earlier run is read again, so that every run exercises the reading as it is now.
+  const again = page.getByRole('button', { name: 'Read the link again anyway' });
+  await reading.or(again).or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
+  if (await again.isVisible()) await again.click();
+  await reading.or(page.getByTestId('reading-problem')).or(page.locator('#import-problem')).first().waitFor({ timeout: 120_000 });
+  if (!await reading.isVisible()) throw new Error(`Julia did not read it: ${await alerts(page)}`);
+}
+
+async function keepReviewed(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await page.waitForURL(/\/recipes\/(?!import)[^/]+$/, { timeout: 30_000 })
+    .catch(async () => { throw new Error(`Keep did not open the recipe: ${await alerts(page)}`); });
+  await page.reload();
+  await page.getByTestId('recipe-title').waitFor();
+  await settle(page);
+}
+
 /** Opens the recipe on its own site and presses the bookmark there. Returns Julia's tab. */
 async function pressButton(context: BrowserContext, base: string, link: string, shoot: (on: Page, name: string) => Promise<void>): Promise<Page> {
   const settings = await context.newPage();
@@ -323,7 +349,7 @@ async function productionIsQuiet(started: number): Promise<boolean> {
 }
 
 /** Returns the links whose journey failed. */
-async function check(api: Vercel, links: string[], button: string[], from: string, card?: string): Promise<string[]> {
+async function check(api: Vercel, links: string[], button: string[], from: string): Promise<string[]> {
   const aiKey = await onePassword('gemini-api');
   const gate = randomBytes(24).toString('hex');
   secrets.push(gate);
@@ -353,14 +379,6 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   stop.signal.addEventListener('abort', close);
   const failed: string[] = [];
   try {
-    if (card) {
-      const record = await runCard({
-        card, run: 'branch', root, base, commit: await git('rev-parse', `${from}^{commit}`), browser, say,
-        prepare: context => letThrough(context, base, gate), redact: text => redact(text, secrets),
-      });
-      if (!usable(record)) failed.push(card);
-      await removeClosedRuns(root, card, say);
-    }
     for (const [index, link] of links.entries()) {
       stopIfAsked();
       say(`\n${link}`);
@@ -384,38 +402,11 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   return failed;
 }
 
-/** The card's steps on the live site, signed in as the test household. */
-async function liveRun(card: string, run: RunKind, answered?: string, steps?: string): Promise<boolean> {
-  const secret = await password(false);
-  secrets.push(secret);
-  const session = await signIn(secret);
-  secrets.push(session.idToken, session.refreshToken);
-  const health: any = await (await fetch(`${LIVE}/api/health`, { signal: AbortSignal.timeout(30_000) })).json();
-  useJuliaTmp();
-  // The browser loads whatever the live site serves, so it is handed nothing from this shell.
-  const browser = await chromium.launch({ env: { PATH: process.env.PATH!, HOME: process.env.HOME! } });
-  const close = () => void browser.close().catch(() => {});
-  stop.signal.addEventListener('abort', close);
-  try {
-    const record = await runCard({
-      card, run, root, base: LIVE, commit: health.commit, answered, file: steps, browser, say,
-      prepare: async (_, page) => { await signInPage(page, LIVE, session); },
-      redact: text => redact(text, secrets),
-    });
-    return usable(record);
-  } finally {
-    stop.signal.removeEventListener('abort', close);
-    await browser.close().catch(() => {});
-    endWatch();
-  }
-}
-
 async function main(args: Command): Promise<boolean> {
   // Before anything is made. Cleaning up reads nothing from the database, so it is never refused.
   if (!args.cleanup) {
     endWatch = await enterHousehold('live-check', { say, onStop: why => { say(`\n${why}`); stop.abort(new Error(why)); } });
   }
-  if (!args.cleanup && args.live) return liveRun(args.card!, args.live, args.answered, args.steps);
   const api = vercel(await onePassword('Vercel Personal Access Token'));
   if (args.cleanup) return report(await cleanUp(api));
 
@@ -439,7 +430,7 @@ async function main(args: Command): Promise<boolean> {
 
   let passed = false;
   try {
-    const failed = await check(api, args.links, args.button, args.from, args.card);
+    const failed = await check(api, args.links, args.button, args.from);
     passed = !failed.length;
     say(passed ? '\nEvery journey finished.' : `\nFailed: ${failed.join(', ')}`);
   } catch (error) {
