@@ -216,6 +216,8 @@ export default function ShoppingPage() {
     // unreported: `send` has each of these
     void Promise.all(ticks).then(() => { arrived = true; }, () => {});
     const key = held[0].id;
+    // Removed again within its seconds, after the other person un-ticked it: they start afresh.
+    clearTimeout(timers.current.get(`removed ${key}`));
     setRemoved(current => new Map(current).set(key, { ...line, key, items: held }));
     timers.current.set(`removed ${key}`, setTimeout(() => {
       // With the tick not yet through, or no signal, each stays an ordinary ticked item under Done.

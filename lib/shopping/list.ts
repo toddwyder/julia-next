@@ -147,8 +147,8 @@ export function lineChange(line: Line, items: ShoppingItem[], typedName: string,
   const amount = typedAmount.trim().slice(0, MAX_AMOUNT);
   if (name === line.name && amount === line.amount) return null;
   return {
-    // Also where the line said a plural of the name its items keep.
-    ...(name !== line.items[0].name ? { name } : {}),
+    // Also where the line said a plural of the name its items keep, and still do.
+    ...(name !== line.name || name !== items[0].name && items[0].name === line.items[0].name ? { name } : {}),
     ...(amount !== line.amount || items.some(item => item.typed === undefined) ? { typed: amount } : {}),
     ...(items.length > 1 ? { group: items[0].group ?? items[0].id } : {}),
   };

@@ -138,6 +138,8 @@ test('a line said in the plural keeps that name, and one saved as it was or with
   assert.equal(saved(lemons, 'lemons', '3').after[0].name, 'lemons');
   assert.equal(lineChange(line, line.items, 'lemons', line.amount), null);
   assert.equal(lineChange(line, line.items, '  ', line.amount), null);
+  // Renamed by the other person while this form was open: a new amount alone keeps their name.
+  assert.equal(lineChange(line, lemons.map(one => ({ ...one, name: 'limes' })), 'lemons', '3')?.name, undefined);
 });
 
 test('a typed amount shows as typed, an empty one as nothing, and a hand-typed line keeps to itself', () => {
