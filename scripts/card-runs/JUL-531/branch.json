@@ -1,0 +1,79 @@
+{
+  "card": "JUL-531",
+  "run": "branch",
+  "site": "https://julia-next-393vxde5h-toddwyder-2186s-projects.vercel.app",
+  "commit": "5c148994ee23a2c4cb942a1c73d4a25bd91cd191",
+  "at": "2027-01-01T10:15:36.028Z",
+  "steps": "1297509e28a06bf7f32f57a6e0be8e2359835a4c7011e6c630386eb92b2e2e92",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "The soup says \"Serves six to eight\", as its page does",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/01.png"
+    },
+    {
+      "line": "Beside plus and minus it says \"Servings: 6\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/02.png"
+    },
+    {
+      "line": "At its own size the soup has 4 cups of beef broth",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/03.png"
+    },
+    {
+      "line": "After plus it says \"Servings: 7\" and 4⅔ cups of beef broth",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/04.png"
+    },
+    {
+      "line": "After plus the soup still says \"Serves six to eight\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/05.png"
+    },
+    {
+      "line": "The shopping checklist has 4⅔ cups of beef broth",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/06.png"
+    },
+    {
+      "line": "After minus twice it says \"Servings: 5\" and 3⅓ cups of beef broth",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/07.png"
+    },
+    {
+      "line": "The pasted recipe says \"Serves four\" and \"Servings: 4\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/08.png"
+    },
+    {
+      "line": "After plus it says \"Servings: 5\" and 5 cups of broth",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/09.png"
+    },
+    {
+      "line": "Cook mode says \"servings 5\" and 5 cups of broth",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/10.png"
+    },
+    {
+      "line": "The edit screen has 4 in Servings",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/11.png"
+    },
+    {
+      "line": "After only the title is changed it still says \"Serves four\" and \"Servings: 4\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-531/branch-2027-01-01T10-15-08-700Z/12.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-393vxde5h-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-393vxde5h-toddwyder-2186s-projects.vercel.app/recipes/3699ffdc-9824-4c1d-b625-fb24a13a827b",
+    "https://julia-next-393vxde5h-toddwyder-2186s-projects.vercel.app/recipes/6c8ba838-0f74-48e4-9d63-49c398b2610c",
+    "https://julia-next-393vxde5h-toddwyder-2186s-projects.vercel.app/recipes/6c8ba838-0f74-48e4-9d63-49c398b2610c/edit",
+    "https://julia-next-393vxde5h-toddwyder-2186s-projects.vercel.app/recipes"
+  ]
+}
