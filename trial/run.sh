@@ -38,7 +38,7 @@ sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
 image='system-images;android-35;google_apis;x86_64'
 (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null
 "$sdk/sdkmanager" platform-tools emulator "$image" >/dev/null
-echo no | "$sdk/avdmanager" create avd -n trial -k "$image" -d pixel_7 >/dev/null
+echo no | "$sdk/avdmanager" create avd -n trial -k "$image" >/dev/null
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 took "install emulator and image"
 
