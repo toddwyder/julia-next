@@ -8,7 +8,7 @@ import { scratchProblems } from './check-scratch-paths.ts';
 
 const root = join(import.meta.dirname, '..');
 /** What an agent runs or reads to act. Tests make their own folders, and the check names bad ones. */
-const agentFiles = () => execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'scripts', 'lib', 'app', '.agents', 'AGENTS.md'], { cwd: root, encoding: 'utf8' })
+const agentFiles = () => execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'scripts', 'browser-tests', 'lib', 'app', '.agents', 'AGENTS.md'], { cwd: root, encoding: 'utf8' })
   .split('\0')
   .filter(file => /\.(ts|tsx|mjs|js|sh|py|md)$/.test(file) && !/\.(test|e2e)\.|\/tests\/|check-scratch-paths/.test(file));
 

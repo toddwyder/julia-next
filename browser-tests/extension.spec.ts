@@ -1,7 +1,7 @@
 // The Send to Julia extension in a real Chromium, from the page it is pressed on to Julia's review
 // screen, against the demonstration library. The e2e engine cannot load an extension.
 //
-//   pnpm exec playwright test scripts/extension.spec.ts
+//   pnpm exec playwright test browser-tests/extension.spec.ts
 //
 // `EXTENSION_PAGE` names a saved copy of a recipe page to press it on instead of the made-up one,
 // and `EXTENSION_ADDRESS` the address to show it at. `EXTENSION_SHOTS` also shoots the Settings page.
@@ -11,7 +11,7 @@ import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Worker } from '@playwright/test';
 
-import { extensionFiles } from './pack-extension.ts';
+import { extensionFiles } from '../scripts/pack-extension.ts';
 
 declare const chrome: any;
 

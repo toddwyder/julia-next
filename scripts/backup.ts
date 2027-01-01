@@ -18,7 +18,9 @@
 //   3  the file is written, but old files were not deleted
 //   4  refused because the backup shrank. Nothing is written or deleted
 // The last line of output is always JSON: exit and recipes (null when unknown), and when the
-// library was read, previousRecipes, documents and file.
+// library was read, previousRecipes, gone, documents and file. `gone` counts the recipes of the last
+// backup that the library no longer has, whatever was added since; null with no backup to compare.
+// It is information and changes no exit code. The `julia-next.backup` event carries it too.
 //
 // The read goes page by page and is not one moment in time: a recipe changed during it may be
 // saved as it was before or after.
@@ -39,10 +41,9 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { BACKUP_FOLDER, backupText, buildBackup, checkDocuments, freeNames, insideCheckout, openFolder, prune, publish, record, recipeCount, removeDrafts, shrinkCheck, type Folder } from './backup-format.ts';
+import { BACKUP_FOLDER, backupEvent, backupText, buildBackup, checkDocuments, freeNames, insideCheckout, openFolder, prune, publish, record, recipeCount, removeDrafts, shrinkCheck, type Folder } from './backup-format.ts';
 import { connect, HOUSEHOLD_PROJECT, localEmulator, projectId, readDatabase } from './backup-firestore.ts';
 import { AlreadyRunning, lock } from './backup-lock.ts';
-import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { keptKey } from './observe-read.ts';
 import { enterHousehold } from './doorway.ts';
@@ -78,14 +79,14 @@ function unfit(directory: string, out: string | undefined): string | undefined {
   return undefined;
 }
 
-type Report = { recipes: number | null; previousRecipes?: number | null; documents?: number; file?: string };
+type Report = { recipes: number | null; previousRecipes?: number | null; gone?: number | null; documents?: number; file?: string };
 
 /** Tells `pnpm triage` how a household backup ended. Never throws, and prints nothing. */
-async function tell(exit: number) {
+async function tell(exit: number, gone: Report['gone']) {
   if (process.env.JULIA_BACKUP_TEST === '1') return;
   try {
     const env = { AXIOM_TOKEN: await keptKey('Julia Axiom', 'AXIOM_TOKEN'), AXIOM_DATASET };
-    await sendAxiomEvent('julia-next.backup', ['action', 'outcome', 'code'], { action: 'backup', outcome: exit ? 'failed' : 'ok', code: `exit-${exit}` }, { env });
+    await backupEvent(exit, gone, { env });
   } catch {
     // unreported: there is no key to report with, and the morning check still reads the exit code
   }
@@ -107,7 +108,7 @@ async function main(args: string[]): Promise<number> {
     exit = 2;
   }
   // A practice run or a copy put elsewhere is not the household's daily backup.
-  if (asked && !asked.emulator && !asked.out && asked.project === HOUSEHOLD_PROJECT) await tell(exit);
+  if (asked && !asked.emulator && !asked.out && asked.project === HOUSEHOLD_PROJECT) await tell(exit, report.gone);
   console.log(JSON.stringify({ exit, ...report }));
   return exit;
 }
@@ -162,8 +163,8 @@ async function backUp(asked: ReturnType<typeof options>, folder: Folder, out: st
   if (!documents.some(document => document.path === 'household/members')) throw new Error('household/members was not there, so this is not the whole library');
   checkDocuments(documents, asked.project);
   const names = () => (out ? [basename(out)] : freeNames(folder.at, capturedAt.slice(0, 10)));
-  const { previous, refusal } = shrinkCheck(folder.at, asked.project, recipes, asked['allow-shrink'] ?? false);
-  Object.assign(report, { previousRecipes: previous, documents: documents.length, file: out ?? join(folder.path, [...names()][0]) });
+  const { previous, gone, refusal } = shrinkCheck(folder.at, asked.project, documents, asked['allow-shrink'] ?? false);
+  Object.assign(report, { previousRecipes: previous, gone, documents: documents.length, file: out ?? join(folder.path, [...names()][0]) });
   if (refusal) {
     console.error(`BACKUP REFUSED, nothing was written or deleted: ${refusal}`);
     return { exit: 4 };
@@ -177,7 +178,7 @@ async function backUp(asked: ReturnType<typeof options>, folder: Folder, out: st
   if (!held) return { exit: refused(`${out ?? folder.path} is there already, and nothing is ever replaced`) };
   const path = join(folder.path, basename(held));
   report.file = path;
-  console.log(`Backed up ${recipes} recipes (${documents.length} documents); the last backup had ${previous ?? 'none to compare'}`);
+  console.log(`Backed up ${recipes} recipes (${documents.length} documents); the last backup had ${previous === null ? 'none to compare' : `${previous}, ${gone} of them gone now`}`);
   console.log(`File: ${path}`);
   console.log(`Size: ${statSync(held).size} bytes`);
   // Only what is in the default folder is ever pruned, so only that is recorded.

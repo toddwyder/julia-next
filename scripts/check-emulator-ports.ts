@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const TEST_PATH = ['app', 'lib', 'scripts', '.agents/skills/verify-julia', 'package.json'];
+const TEST_PATH = ['app', 'lib', 'scripts', 'browser-tests', '.agents/skills/verify-julia', 'package.json'];
 // firebase-tools' own defaults for the hub, the log and Firestore's websocket.
 const DEFAULTS = [4400, 4500, 9150];
 const SOURCE = /\.(?:[cm]?[jt]sx?|json)$/;
