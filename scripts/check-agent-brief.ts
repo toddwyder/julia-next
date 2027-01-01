@@ -116,7 +116,7 @@ const PROOF_SENTENCE = /Run the card[’']s real case with `?pnpm live-check --c
 const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
 const SENTENCE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 // Full suites on this server kept the one browser lock for half an hour each, while GitHub ran the same ones.
-const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the full suites, and run here only the test files you touch and the card’s own case; mark it ready when its card run and Proof section are in.';
+const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the suites the change needs, and run here only the test files you touch and the card’s own case; mark it ready when its card run and Proof section are in.';
 const SUITES_SENTENCE = new RegExp(SUITES.replaceAll('.', '\\.').replace('’', '[’\']'), 'g');
 const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
 

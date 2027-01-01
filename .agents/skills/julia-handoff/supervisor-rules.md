@@ -21,7 +21,7 @@ You are woken by events: a builder or reviewer finishes or fails, a watched pull
 - After any wake, read the whole state, not only the news: the "AT A GLANCE" and "SETTLED" blocks of `/home/ubuntu/julia-supervisor-state.md`, then open pull requests against builder threads and Linear card states. Search the state file and the card before proposing anything; never offer a declined route again. Rewrite "AT A GLANCE" when you are done.
 - A message from the Chief of Staff or Todd: handle it first.
 - A builder finished, or checks are green on a pull request: start the independent review that is due, at once. Its brief asks for a `Reviewed commit: <full sha>` line.
-- A clean review, green checks and GitHub says CLEAN: run `pnpm may-auto-merge <pull request> --enable`, or merge it yourself where that refuses by design.
+- A clean review, green checks and GitHub says CLEAN: first try it in the scratch copy described under "Cards, reviews and merging", unless it goes out alone and holds the newest main; then run `pnpm may-auto-merge <pull request> --enable`, or merge it yourself where that refuses by design.
 - A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm observe --since 1h --fail-on-errors`, then the live proof: the check below.
 - A failed check or a conflict: have it fixed, or update the branch. Either makes a new commit, which needs a review that names it.
 
@@ -45,7 +45,7 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 ## Builders
 
 - A card Todd approved goes to Linear's "Ready" column, in build order; one that waits for another card gets a "blocked by" relation, and a parked one does not sit there.
-- The browser lock `/tmp/julia-browser.lock` is for runs on the live site and a card's own case, cards of the next release first. Full suites run on GitHub. Long background audits stop while such a card waits for the lock or for memory.
+- The browser lock `/tmp/julia-browser.lock` is for runs on the live site and a card's own case, cards of the next release first. The suites a change needs run on GitHub (`.github/workflows/ci.yml` picks them by the files it touches). Long background audits stop while such a card waits for the lock or for memory.
 - `scripts/free-slot-plan.ts` holds the limits on builders, suites and free memory.
 - At the end of your turn a check may hold you once and name the work for a free slot (`scripts/free-slot.ts`). Start it, or save why with `pnpm free-slot --reason`.
 
