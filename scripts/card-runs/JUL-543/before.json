@@ -1,0 +1,28 @@
+{
+  "card": "JUL-543",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "e97418727728c83e6e18dcce63b182addcfb6c5e",
+  "at": "2027-01-01T21:35:38.489Z",
+  "steps": "43c73cef6c6b8e0d747c8b7c8e9916cb15526855c6bcd2c3e70f516dc032b192",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "1",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-543/before-2027-01-01T21-35-02-861Z/01.png"
+    },
+    {
+      "line": "2",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-543/before-2027-01-01T21-35-02-861Z/02.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/recipes/import",
+    "https://julia-next-hazel.vercel.app/recipes/bf480ae3-1e53-4244-9310-9e840647422c",
+    "https://julia-next-hazel.vercel.app/recipes"
+  ]
+}
