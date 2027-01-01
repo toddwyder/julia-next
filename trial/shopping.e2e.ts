@@ -16,7 +16,7 @@ test('a tap ticks one shopping line and a swipe moves another', async ({ app, de
     await expect(screen.getByText('Nothing on the list yet.')).toBeVisible({ timeout: 90_000 });
     await look('empty-list');
     for (const item of ['Milk', 'Bananas']) {
-      await screen.getByLabel('Add an item').fill(item);
+      await screen.getByPlaceholder('Add an item').fill(item);
       await screen.getByRole('button', 'Add').tap();
       await expect(screen.getByText(item)).toBeVisible();
     }
