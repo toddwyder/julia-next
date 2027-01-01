@@ -686,7 +686,7 @@ test('sizes, temperatures, per-piece amounts and pieces cut from one keep their 
     [1, 'cup', 'sugar', '1 tablespoon each for two toppings'],
   ];
   for (const [quantity, unit, name, note] of kept) assert.equal(both(noted(quantity, unit, name, note), 2)[0].split(' | ')[1], note, note);
-  assert.equal(scaleLine('1 oz feta, cut into 5 (about 1- x 1/4- x 1/4-inch) sticks', 2), '2 oz feta, cut into 5 (about 1- x 1/4- x 1/4-inch) sticks');
+  assert.equal(scaleLine('1 oz feta, cut into 5 (about 1- x 1/4- x 1/4-inch) sticks', 2), '2 oz feta, cut into 10 (about 1- x 1/4- x 1/4-inch) sticks');
   assert.match(both(noted(800, 'g', 'beans', 'two standard cans'), 0.5)[0], /\| one standard can$/);
   // A tin's share is said at the recipe's own size as it was.
   assert.equal(scaledReading(noted(150, 'g', 'beans', 'one tin, drained', 0.5), 1, 'metric').steps.get('written-0')![0].notes, '½ tin, drained');
@@ -762,4 +762,43 @@ test('a division by measure is said whole in a step, and as written at the recip
 test('a line with a colon gets no s on a number', () => {
   assert.equal(scaleLine('10 garlic cloves: 4 peeled and left whole', 2), '20 garlic cloves: 8 peeled and left whole');
   assert.equal(scaleLine('6 limes: 2 finely grated', 2), '12 limes: 4 finely grated');
+});
+
+test('counts that sum to the line count, labels, per-unit rates, divisions and real cookbook shapes', () => {
+  // Sum-tells + unified spoken numbers (no verb list needed).
+  assert.equal(both(noted(3, null, 'onion', '1 chopped, 2 whole'), 2)[0], '6 | 2 chopped, 4 whole');
+  assert.equal(both(noted(2, null, 'jalapeño', '1 seeded and minced, 1 sliced into rings'), 2)[0], '4 | 2 seeded and minced, 2 sliced into rings');
+  assert.equal(both(noted(2, null, 'lemon', 'one juiced and one sliced'), 2)[0], '4 | two juiced and two sliced');
+  // Divisions with mixed units, three comma-separated parts, and parenthesised shares.
+  assert.equal(both(noted(1.125, 'cup', 'butter', 'divided into 1 cup and 2 tablespoons', 0.5), 2)[1], '1 cup + 2 tablespoons | divided into 2 cups and ¼ cup');
+  assert.equal(both(noted(1, 'cup', 'sugar', 'divided into 1/2 cup, 1/4 cup, and 1/4 cup', 0.5), 2)[1], '1 cup | divided into 1 cup, ½ cup, and ½ cup');
+  assert.equal(both(noted(2, 'cup', 'broth', 'divided (1 cup for sauce, 1 cup for rice)', 0.5), 2)[1], '2 cups | divided (2 cups for sauce, 2 cups for rice)');
+  // Singular counted things, plural agreement, and plus zest on both paths.
+  assert.equal(both(noted(4, 'oz', 'bacon', '1 slice cut into 1/4-inch pieces'), 2)[0], '8 oz | 2 slices cut into 1/4-inch pieces');
+  assert.equal(both(noted(8, 'oz', 'bacon', '2 thick slices diced'), 0.5)[0], '4 oz | 1 thick slice diced');
+  assert.equal(both(noted(1, 'l', 'vegetable stock', 'using 2 stock cubes'), 0.5)[0], '½ l | using 1 stock cube');
+  assert.equal(both(noted(2, 'oz', 'baby spinach', '1 big handful'), 2)[0], '4 oz | 2 big handfuls');
+  assert.equal(both(noted(2, null, 'shallot', 'or 1 small onion'), 2)[0], '4 | or 2 small onions');
+  assert.equal(scaleLine('1 tbsp lime juice, plus zest of one lime', 2), '2 Tbsp lime juice, plus zest of two limes');
+  assert.equal(scaleLine('1 tbsp grapefruit juice, plus zest of 1 grapefruit', 2), '2 Tbsp grapefruit juice, plus zest of 2 grapefruits');
+  // Labels, per-unit rates, and x1 half-steps stay.
+  assert.equal(both(noted(1, 'cup', 'milk', '(see note 1 or 2)'), 2)[0], '2 cups | (see note 1 or 2)');
+  assert.equal(both(noted(1, 'lb', 'beef', 'cut in 4 slices'), 2)[0], '2 lb | cut in 4 slices');
+  assert.equal(both(noted(200, 'g', 'flour', '200 g per loaf'), 2)[0], '400 g | 200 g per loaf');
+  assert.equal(both(noted(1, 'cup', 'broth', '1 cup per serving'), 2)[0], '2 cups | 1 cup per serving');
+  assert.equal(scaledReading(noted(13, 'oz', 'plums', '(either 2 large or 6 small)', 0.5), 1, 'imperial').steps.get('written-0')![0].notes, '(either 2 large or 3 small)');
+  assert.equal(scaledReading(noted(4, null, 'crusty roll', 'or enough bread to serve 4', 0.5), 1, 'metric').steps.get('written-0')![0].notes, 'or enough bread to serve 4');
+  // Real cookbook shapes: parenthesised count, weighed vs counted cuts, size-word brackets, bracketed package, stray s.
+  assert.equal(both(noted(6, 'oz', 'fennel', '(5 stalks)'), 2)[0], '12 oz | (10 stalks)');
+  assert.equal(both(noted(150, 'g', 'fennel', '(1 bulb)'), 2)[0], '300 g | (2 bulbs)');
+  assert.equal(both(noted(2, 'pound', 'squash', 'cut into 8 rounds'), 2)[0], '4 pounds | cut into 16 rounds');
+  assert.equal(both(noted(1, null, 'squash', 'cut into 8 wedges'), 2)[0], '2 | cut into 8 wedges');
+  assert.equal(scaledReading(noted(2, null, 'onion', 'small (3 ounces)'), 2, 'written', '2 small (3 ounces) onions').ingredients[0].notes, 'small (3 ounces)');
+  assert.equal(scaledReading(noted(1, null, 'onion', 'medium (8 ounces; 225 g)'), 2, 'written', '1 medium (8-ounce; 225g) yellow onion').ingredients[0].notes, 'medium (8 ounces; 225 g)');
+  // A weight after the name is what they all weigh.
+  assert.equal(scaledReading(noted(2, null, 'eggplant', 'large (2 lb)'), 2, 'written', '2 large eggplants (2 lb)').ingredients[0].notes, 'large (4 lb)');
+  for (const said of ['enough for one to go on each cookie', 'each cut into 6 wedges']) assert.equal(both(noted(700, 'g', 'apricots', said), 2)[0].split(' | ')[1], said);
+  assert.equal(scaleLine('2 small (3 ounces) onions', 2), '4 small (3 ounces) onions');
+  assert.equal(scaleLine('1 tbsp tomato paste (from 1 [15-ounce] can)', 2), '2 Tbsp tomato paste (from 2 [15-ounce] cans)');
+  assert.equal(scaleLine('3 (5") or 9 (3") rounds', 2), '6 (5") or 18 (3") rounds');
 });
