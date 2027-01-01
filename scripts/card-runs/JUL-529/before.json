@@ -1,0 +1,63 @@
+{
+  "card": "JUL-529",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "270bfd5bd4246c0662d604643f0d4914ebe00150",
+  "at": "2027-01-01T09:36:40.275Z",
+  "steps": "48e5803a88c9b402b665d7d973309e9810d1f2ebb8c7d71b2467eac16b7b2838",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "As written: no amount stands on the sauce, \"Make the tahini sauce\"",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/01.png"
+    },
+    {
+      "line": "As written: the amount stands where the tahini is combined",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/02.png"
+    },
+    {
+      "line": "As written: the tahini and its amount are listed under the step",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/03.png"
+    },
+    {
+      "line": "Doubled: no amount stands on the sauce, \"Make the tahini sauce\"",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/04.png"
+    },
+    {
+      "line": "Doubled: the amount stands where the tahini is combined",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/05.png"
+    },
+    {
+      "line": "Doubled: the tahini and its amount are listed under the step",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/06.png"
+    },
+    {
+      "line": "Doubled, Metric: no amount stands on the sauce, \"Make the tahini sauce\"",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/07.png"
+    },
+    {
+      "line": "Doubled, Metric: the amount stands where the tahini is combined",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/08.png"
+    },
+    {
+      "line": "Doubled, Metric: the tahini and its amount are listed under the step",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/before-2027-01-01T09-35-54-951Z/09.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/recipes/import",
+    "https://julia-next-hazel.vercel.app/recipes/cb4bb730-3543-4e7c-9080-c06f65e5113a",
+    "https://julia-next-hazel.vercel.app/recipes"
+  ]
+}
