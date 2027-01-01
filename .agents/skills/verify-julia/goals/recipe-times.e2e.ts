@@ -1,109 +1,185 @@
-// A recipe's total time and servings, typed in, changed, found and left out (JUL-538, #925). Each
-// sentence is a goal in plain words; what is checked after it, on the screen and in the document the
-// server holds, no AI judges. The recipes are invented and go into the agents' account.
+// A recipe's total time and servings (JUL-538), seen by a household member on the test site,
+// whose library there is a copy of the household's. Each sentence is a goal in plain words; what is
+// checked after it, on the screen after a reload and in the documents the server holds, no AI judges.
+//
+// No recipe of the household is named here: one is picked by what its document holds. The run changes
+// and deletes only the recipes it made itself, and fails if any other is not as it was.
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
 import { TEST_SITE_FIREBASE_CONFIG } from '../../../../lib/site.ts';
+import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
+import { entryWrite } from '../../../../scripts/backup-format.ts';
 import { testSession } from '../../../../scripts/test-session.ts';
-import { engine, URL_OF_SITE } from './site.ts';
+import { engine, MEMBER, URL_OF_SITE } from './site.ts';
 
-const { call, password, signIn, signInPage } = testSession(TEST_SITE_FIREBASE_CONFIG);
-const DOCUMENTS = `https://firestore.googleapis.com/v1/projects/${TEST_SITE_FIREBASE_CONFIG.projectId}/databases/(default)/documents`;
+const { call, password, signIn, signInPage } = testSession(TEST_SITE_FIREBASE_CONFIG, MEMBER);
+const PROJECT = TEST_SITE_FIREBASE_CONFIG.projectId;
+const DOCUMENTS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+const RECIPES = libraryFor(MEMBER).recipes;
 
+// What this run makes: three invented recipes, and one public page that is not in the household's library.
 const QUICK = 'Invented Quick Toast';
 const SLOW = 'Invented Slow Beans';
 const UNTIMED = 'Invented Plain Salad';
-const SEEDS = ['Smoke Test Tomato Soup', 'Smoke Test Carrot Bake'];
+const LINK = 'https://www.recipetineats.com/chicken-fajitas/';
+
 // The facts under a recipe's title, one line each, and the recipes the library lists.
 const FACTS = '[data-testid="recipe-title"] ~ div > p';
 const LISTED = 'ul[aria-label="Recipes"] li';
 
-test('a recipe says its total time and servings', async ({ app, agent, screen, browser }) => {
+type Held = { id: string; title: string; minutes?: number; source?: string; servings?: string; read: boolean; changed: string };
+
+test('a household member sees, types, changes and finds total times', async ({ app, agent, screen, browser }) => {
   const session = await signIn(await password(false));
   const token = session.idToken;
-  /** The document as the server holds it, which an unsaved write on this screen is not. */
+
+  const held = (document: any): Held => ({
+    id: document.name.split('/').at(-1),
+    title: document.fields.title.stringValue,
+    minutes: document.fields.totalMinutes && Number(document.fields.totalMinutes.integerValue),
+    source: document.fields.source?.stringValue,
+    servings: document.fields.yield?.stringValue,
+    read: Boolean(document.fields.reading),
+    changed: document.updateTime,
+  });
+  /** Every recipe document as the server holds it now. */
+  const library = async () => {
+    const all: Held[] = [];
+    let page = '';
+    do {
+      const { status, answer } = await call(`${DOCUMENTS}/${RECIPES}?pageSize=300${page ? `&pageToken=${page}` : ''}`, { token });
+      expect(status).toBe(200);
+      all.push(...(answer.documents ?? []).map(held));
+      page = answer.nextPageToken ?? '';
+    } while (page);
+    return all;
+  };
+  /** One document, which an unsaved write on this screen is not. */
   const stored = async (id: string) => {
-    const { status, answer } = await call(`${DOCUMENTS}/testRecipes/${id}`, { token });
+    const { status, answer } = await call(`${DOCUMENTS}/${RECIPES}/${id}`, { token });
     expect(status).toBe(200);
-    return { servings: answer.fields.yield?.stringValue, minutes: answer.fields.totalMinutes?.integerValue };
+    return held(answer);
   };
   const indexed = async (id: string) => {
-    const { answer } = await call(`${DOCUMENTS}/testRecipeIndex/all`, { token });
-    expect(Object.keys(answer.fields.v.mapValue.fields)).toContain(id);
+    const { answer } = await call(`${DOCUMENTS}/${indexFor(RECIPES)}/all`, { token });
+    expect(Object.hasOwn(answer.fields.v.mapValue.fields, id)).toBe(true);
   };
+
   const title = screen.getByTestId('recipe-title');
   const facts = browser.locator(FACTS);
   const fact = (words: RegExp) => facts.filter({ hasText: words });
-  const listed = browser.locator(LISTED);
-
-  await app.open('/');
-  const { commit } = JSON.parse(await signInPage(surfaceOf(engine).page(), URL_OF_SITE, session));
-  if (process.env.JULIA_GOALS_COMMIT) expect(commit).toBe(process.env.JULIA_GOALS_COMMIT);
-  await app.open('/recipes');
-  // The two seeds and nothing left over from another run (`pnpm smoke --test-site --setup`).
-  await expect(listed).toHaveCount(SEEDS.length);
-
-  /** The page of the recipe a goal has just saved: its id, once the screen shows it. */
-  const saved = async (name: string) => {
-    await expect(screen.getByText(/Julia could not save/), 'the typed Save was refused').toHaveCount(0);
-    await expect(title).toHaveText(name);
+  /** The page of the recipe a goal has just opened or saved: its id, once the screen shows it. */
+  const shownId = async (name?: string) => {
+    await expect(screen.getByText(/Julia could not (save|keep)/), 'the Save was refused').toHaveCount(0);
+    await expect(browser).toHaveURL(/\/recipes\/(?!new$|import$)[^/]+$/, { timeout: 60_000 });
+    if (name !== undefined) await expect(title).toHaveText(name);
+    else await expect(title).toBeVisible();
     return new URL(await browser.url()).pathname.split('/').at(-1)!;
   };
-  /** What the page says after a reload, and what the server holds. */
-  const says = async (id: string, name: string, servings?: string, minutes?: number) => {
-    expect(await stored(id)).toEqual({ servings, minutes: minutes === undefined ? undefined : String(minutes) });
-    await indexed(id);
+  /** The time and servings the screen shows after a reload. */
+  const shows = async (minutes?: number, servings?: string) => {
     await browser.reload();
-    await expect(title).toHaveText(name);
+    await expect(title).toBeVisible();
     if (servings) await expect(fact(new RegExp(`^Serves ${servings}$`))).toBeVisible();
     if (minutes) await expect(fact(new RegExp(`^${minutes} min$`))).toBeVisible();
     else await expect(fact(/\d+ min/)).toHaveCount(0);
   };
 
-  // Sentence 2, typing one in; sentences 1 and 4 on what was typed.
-  const typed = async (name: string, servings: string, time: string, minutes: number) => {
+  await app.open('/');
+  const health = JSON.parse(await signInPage(surfaceOf(engine).page(), URL_OF_SITE, session));
+  console.log(`/api/health commit: ${health.commit}`);
+  if (process.env.JULIA_GOALS_COMMIT) expect(health.commit).toBe(process.env.JULIA_GOALS_COMMIT);
+
+  const before = await library();
+  const mine = (recipe: Held) => [QUICK, SLOW, UNTIMED].includes(recipe.title) || recipe.source === LINK;
+  // Nothing an earlier run left, or the household's own, may be taken for this run's.
+  expect(before.filter(mine).length).toBe(0);
+  const once = before.filter(one => /^[\w ,'()-]+$/.test(one.title) && before.filter(other => other.title === one.title).length === 1)
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  try {
+    // Sentences 1 and 4, on recipes the library already holds.
+    for (const saved of [once.find(one => one.minutes !== undefined), once.find(one => one.minutes === undefined)]) {
+      await app.open('/recipes');
+      await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved!.title } });
+      expect(await shownId(saved!.title)).toBe(saved!.id);
+      await shows(saved!.minutes);
+      expect((await stored(saved!.id)).changed).toBe(saved!.changed);
+    }
+
+    // Sentence 1, a recipe whose time comes with its link. The site's AI reads it once.
+    await app.open('/recipes/import');
+    await agent.act('Paste the link {link} and press Read recipe once.', { params: { link: LINK } });
+    // The reading is waited for here: an agent may not wait by a tool of its own.
+    await expect(screen.getByRole('heading', 'Check the recipe')).toBeVisible({ timeout: 60_000 });
+    await expect(screen.getByText(/Julia is reading it/)).toHaveCount(0, { timeout: 180_000 });
+    await agent.act('Press Keep once.');
+    const imported = await stored(await shownId());
+    console.log(`imported: time ${imported.minutes} min; the site AI's reading kept with it: ${imported.read}`);
+    expect(imported.minutes).toBeGreaterThan(0);
+    await indexed(imported.id);
+    await shows(imported.minutes);
+
+    // Sentence 2, typing one in; sentence 1 on what was typed.
+    const typed = async (name: string, servings: string, time: string, minutes: number) => {
+      await app.open('/recipes/new');
+      await agent.act('Type in a new recipe with the title {title}, {servings} servings, a total time of {time}, the single ingredient {ingredient} and the single step {step}, then press Save Recipe.', {
+        params: { title: name, servings, time, ingredient: '2 slices invented bread', step: 'Toast the invented bread.' },
+      });
+      const id = await shownId(name);
+      const document = await stored(id);
+      expect([document.minutes, document.servings]).toEqual([minutes, servings]);
+      await indexed(id);
+      await shows(minutes, servings);
+      return id;
+    };
+    await typed(QUICK, '2', '20', 20);
+    const slow = await typed(SLOW, '6', '1 h 30', 90);
+
+    // Sentence 4, on a recipe typed in with neither.
     await app.open('/recipes/new');
-    await agent.act('Type in a new recipe with the title {title}, {servings} servings, a total time of {time}, the single ingredient {ingredient} and the single step {step}, then press Save Recipe.', {
-      params: { title: name, servings, time, ingredient: '2 slices invented bread', step: 'Toast the invented bread.' },
+    await agent.act('Type in a new recipe with the title {title}, the single ingredient {ingredient} and the single step {step}, leaving servings and total time empty, then press Save Recipe.', {
+      params: { title: UNTIMED, ingredient: '1 invented lettuce', step: 'Wash the invented lettuce.' },
     });
-    const id = await saved(name);
-    await says(id, name, servings, minutes);
-    return id;
-  };
-  await typed(QUICK, '2', '20', 20);
-  const slow = await typed(SLOW, '6', '1 h 30', 90);
+    const untimed = await shownId(UNTIMED);
+    const plain = await stored(untimed);
+    expect([plain.minutes, plain.servings]).toEqual([undefined, undefined]);
+    await indexed(untimed);
+    await shows();
 
-  await app.open('/recipes/new');
-  await agent.act('Type in a new recipe with the title {title}, the single ingredient {ingredient} and the single step {step}, leaving servings and total time empty, then press Save Recipe.', {
-    params: { title: UNTIMED, ingredient: '1 invented lettuce', step: 'Wash the invented lettuce.' },
-  });
-  await says(await saved(UNTIMED), UNTIMED);
+    // Sentence 2, changing both on Edit.
+    await app.open(`/recipes/${slow}`);
+    await agent.act('Open Edit on this recipe, change its servings to {servings} and its total time to {time}, and press Save.', {
+      params: { servings: '8', time: '2 h' },
+    });
+    await expect(screen.getByRole('heading', 'Edit the recipe')).toHaveCount(0);
+    const edited = await stored(slow);
+    expect([edited.minutes, edited.servings]).toEqual([120, '8']);
+    await shows(120, '8');
 
-  // Sentence 4, on recipes that were never given a time.
-  for (const seed of SEEDS) {
+    // Sentence 3: exactly the recipes whose stored documents say under 30 minutes.
+    const quickOnes = (await library()).filter(one => one.minutes !== undefined && one.minutes < 30).map(one => one.id).sort();
     await app.open('/recipes');
-    await agent.act('Open the recipe titled {title} from the library.', { params: { title: seed } });
-    const id = await saved(seed);
-    expect((await stored(id)).minutes).toBeUndefined();
-    await browser.reload();
-    await expect(title).toHaveText(seed);
-    await expect(fact(/\d+ min/)).toHaveCount(0);
+    await agent.act('Show only the recipes that take under 30 minutes.');
+    await expect(browser.locator(LISTED)).toHaveCount(quickOnes.length);
+    const listed = await browser.evaluate(() => [...document.querySelectorAll('ul[aria-label="Recipes"] li')]
+      .map(item => item.querySelector('a[href^="/recipes/"]')!.getAttribute('href')!.split('/').at(-1)!));
+    console.log(`under 30 minutes: ${quickOnes.length} stored, ${listed.length} listed`);
+    expect([...new Set(listed)].sort()).toEqual(quickOnes);
+  } finally {
+    const known = new Set(before.map(one => one.id));
+    const made = (await library()).filter(one => !known.has(one.id) && mine(one));
+    for (const { id } of made) {
+      const { status } = await call(`${DOCUMENTS}:commit`, { method: 'POST', token, body: { writes: [
+        { delete: `projects/${PROJECT}/databases/(default)/documents/${RECIPES}/${id}` },
+        entryWrite(PROJECT, indexFor(RECIPES), [id], { gone: true }),
+      ] } });
+      expect(status).toBe(200);
+    }
+    const after = new Map((await library()).map(one => [one.id, one.changed]));
+    const changed = before.filter(one => after.get(one.id) !== one.changed).length;
+    console.log(`removed ${made.length} of this run's; of ${before.length} others, ${changed} changed or gone; ${after.size} now`);
+    expect([changed, after.size]).toEqual([0, before.length]);
   }
-
-  // Sentence 3.
-  await app.open('/recipes');
-  await expect(listed).toHaveCount(SEEDS.length + 3);
-  await agent.act('Show only the recipes that take under 30 minutes.');
-  await expect(listed).toHaveCount(1);
-  await expect(listed).toContainText(QUICK);
-
-  // Sentence 2, changing both on Edit.
-  await app.open(`/recipes/${slow}`);
-  await agent.act('Open Edit on this recipe, change its servings to {servings} and its total time to {time}, and press Save.', {
-    params: { servings: '8', time: '2 h' },
-  });
-  await expect(screen.getByRole('heading', 'Edit the recipe')).toHaveCount(0);
-  await expect(fact(/^120 min$/)).toBeVisible();
-  await says(slow, SLOW, '8', 120);
 });

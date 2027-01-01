@@ -15,8 +15,17 @@ import { Refusal, signedIn } from './safe-error.ts';
 
 export type Session = { idToken: string; refreshToken: string; localId: string };
 
-/** The calls, the kept password and the sign-in of the test account on that project. */
-export function testSession(config: { apiKey: string; projectId: string }) {
+/**
+ * A made-up member of the household on the test site's project (JUL-547), made there by
+ * `node scripts/test-site-member.ts`. It is nobody on any other project.
+ */
+export const testSiteMember = (name: 'one' | 'two') => `julia-member-${name}@julia-test.invalid`;
+
+/** The calls, the kept password and the sign-in of the test account, or of `email`, on that project. */
+export function testSession(config: { apiKey: string; projectId: string }, email = TEST_EMAIL) {
+  if (email !== TEST_EMAIL && config.projectId !== TEST_SITE_FIREBASE_CONFIG.projectId) {
+    throw new Refusal(`refused: only the test account signs in to ${config.projectId}`);
+  }
   async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}) {
     const response = await fetch(url, {
       // Nothing sent here, a password or a token, follows a redirect.
@@ -31,7 +40,8 @@ export function testSession(config: { apiKey: string; projectId: string }) {
   async function password(make: boolean): Promise<string> {
     const folder = join(homedir(), '.local/state/julia-secrets');
     // An emulator run never reads or replaces the live one.
-    const file = join(folder, EMULATED ? 'test-household-emulator' : config.projectId === TEST_SITE_FIREBASE_CONFIG.projectId ? `test-household-${config.projectId}` : 'test-household');
+    const own = EMULATED ? 'test-household-emulator' : config.projectId === TEST_SITE_FIREBASE_CONFIG.projectId ? `test-household-${config.projectId}` : 'test-household';
+    const file = join(folder, email === TEST_EMAIL ? own : `test-site-${email.split('@')[0]}`);
     const kept = await readFile(file, 'utf8').then(text => text.trim(), error => {
       if (error.code === 'ENOENT') return '';
       throw error;
@@ -47,7 +57,7 @@ export function testSession(config: { apiKey: string; projectId: string }) {
   }
 
   async function signIn(secret: string): Promise<Session> {
-    const { status, answer } = await call(`${AUTH_ORIGIN}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true } });
+    const { status, answer } = await call(`${AUTH_ORIGIN}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email, password: secret, returnSecureToken: true } });
     return signedIn<Session>(status, answer);
   }
 
@@ -64,8 +74,8 @@ export function testSession(config: { apiKey: string; projectId: string }) {
     const entry = {
       fbase_key: `firebase:authUser:${config.apiKey}:[DEFAULT]`,
       value: {
-        uid: session.localId, email: TEST_EMAIL, emailVerified: true, isAnonymous: false, apiKey: config.apiKey, appName: '[DEFAULT]',
-        providerData: [{ providerId: 'password', uid: TEST_EMAIL, email: TEST_EMAIL }],
+        uid: session.localId, email, emailVerified: true, isAnonymous: false, apiKey: config.apiKey, appName: '[DEFAULT]',
+        providerData: [{ providerId: 'password', uid: email, email }],
         stsTokenManager: { refreshToken: session.refreshToken, accessToken: session.idToken, expirationTime: Date.now() + 3_500_000 },
       },
     };
