@@ -76,7 +76,7 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   /** The listener has spoken while a read differed from it: look once more, however late. */
   let confirm = false;
   let answered = false;
-  /** No read has been taken since the list started or came back: what the next one finds may have been there before. */
+  /** Nothing from the server since the list started or came back: what the next read finds may have been there before. */
   let first = true;
   let reading = false;
   /** The counts that led to the last read, so that the same are not read for twice. */
@@ -237,6 +237,8 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       listed = now;
       was = still;
       if (stale) return;
+      // It has brought the server's list since the start, so what a read finds now changed while this one looked.
+      first = false;
       // Opening, the listener's own answer from the server stands for the first read.
       if (way !== 'return') whole = false;
       // It is current again: one fresh read says what is still different.

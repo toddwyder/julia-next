@@ -304,6 +304,16 @@ test('coming back, the first read times only an add made since, and a missed one
   assert.deepEqual([now(), state.changes, state.told], [['Milk (done)', 'Rice', 'Tea'], ['add Rice'], ['return 1']]);
 });
 
+test('once the listener has brought the server’s list, a tick the first read finds is timed, also when the late copy comes', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  state.server = [item('Milk', true)];
+  await pass(EVERY);
+  assert.deepEqual([now(), state.changes], [['Milk (done)'], ['tick Milk']]);
+  hear([item('Milk', true)]);
+  await pass(GRACE + 250);
+  assert.deepEqual([now(), state.changes, state.told], [['Milk (done)'], ['tick Milk'], []]);
+});
+
 test('a look that fails or is not answered is told of once, leaves the list, and the next still runs', async () => {
   const failing = list(null);
   failing.hear([item('Milk')], true);
