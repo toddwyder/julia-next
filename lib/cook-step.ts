@@ -145,6 +145,15 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
     if ((extra && spans.some(([start, end, opened]) => !opened && mention.from >= start && mention.from < end))
       || found.some(other => other.id === mention.id && !inSpan(other) && !inState(other))) things.push(mention);
   }
+  // The "garlic" of "wild garlic" is that other ingredient's, where this one is named by itself later
+  // in the same sentence.
+  const sentences = [...instruction.matchAll(/[.!?](?=\s|$)/g)].map(match => match.index);
+  const sentence = (at: number) => sentences.filter(end => end < at).length;
+  const another = ({ id, key, from }: Span & Named) => {
+    const word = /([\p{L}'’-]+)[^\S\n]+$/u.exec(instruction.slice(0, from))?.[1];
+    return !!word && !!content.reading?.ingredients.some(one => one.id !== id && ` ${one.name} `.toLowerCase().includes(` ${word} ${key} `.toLowerCase()));
+  };
+  things.push(...found.filter(mention => another(mention) && found.some(other => other.id === mention.id && other.from > mention.from && sentence(other.from) === sentence(mention.from) && !another(other))));
   // An amount moved off a thing does not land where nothing is added or inside a word; it is listed
   // under the step.
   const moved = new Set(found.filter((mention, i) => things.includes(mention) && found.findIndex(other => other.id === mention.id) === i).map(mention => mention.id));

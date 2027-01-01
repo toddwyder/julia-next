@@ -111,6 +111,16 @@ test('what a made thing is for is no place its amount stands, where the step nam
   assert.equal(words('Make a well for the butter and drop it in.', [BUTTER]), 'Make a well for [½ cup]butter and drop it in.');
 });
 
+test('an amount stands where its ingredient is named by itself, not inside another one\u2019s longer name', () => {
+  const fennel: Line = ['2 cups fennel', 2, 'cup', 'fennel'];
+  const other: Line = ['1 cup wild fennel fronds', 1, 'cup', 'wild fennel fronds'];
+  const beside = (step: string) => cooked(step, [fennel], 1, 'written', [], [other]).words;
+  assert.equal(beside('Blitz the wild fennel, fennel and dill.'), 'Blitz the wild fennel, [2 cups]fennel and dill.');
+  // Named by itself only in a later sentence, or never, it stays.
+  assert.equal(beside('Blitz the wild fennel and dill. Serve the fennel.'), 'Blitz the wild fennel{2 cups} and dill. Serve the fennel.');
+  assert.equal(beside('Blitz the wild fennel finely.'), 'Blitz the wild fennel{2 cups} finely.');
+});
+
 test('sauce, butter and their like make another thing only where the recipe shows the thing', () => {
   const cheese: Line = ['½ lb cheese', 0.5, 'pound', 'cheese'];
   const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];
