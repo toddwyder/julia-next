@@ -46,8 +46,7 @@ export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
   const { timing, ...said } = event;
   const fields = { ...said, commit: env.VERCEL_GIT_COMMIT_SHA, ...(headless ? { test: 'headless' } : {}) };
   // One line in Axiom for each half of a change.
-  const sent = await Promise.all((timing ?? [{}]).map(half => sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'page', 'jsonld', 'found', 'commit', 'test', ...TIMING_FIELDS], { ...half, ...fields, ...testTag(env) }, options)));
-  const axiom = sent.find(one => one.status === 'failed') ?? sent[0];
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'page', 'jsonld', 'found', 'commit', 'test', ...TIMING_FIELDS], (timing ?? [{}]).map(half => ({ ...half, ...fields, ...testTag(env) })), options);
   if (event.outcome !== 'failed' || headless) return { axiom };
   const error = new Error(`julia-next: recipe ${event.action} failed (${event.code ?? 'unknown'})`);
   const sentry = await captureApplicationError(error, {

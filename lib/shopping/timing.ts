@@ -129,7 +129,13 @@ export function shoppingTiming({ send, clock, fault, now = Date.now, painted = d
       const heardHalf = (change: Op, made: number, at: number) => {
         const half: Half = { kind: 'heard', op: change, made, at, since, age: Math.round(at - since), way, link: LINK };
         if (document.visibilityState === 'hidden') return queue({ ...half, mark: 'hidden' });
-        painted(() => safely(() => queue({ ...half, screen: Math.round(now() - at) })));
+        // A page hidden pauses painting, so the time until it says nothing of the sync.
+        let mark: Half['mark'];
+        const stop = onInterrupted(() => { mark ??= navigator.onLine ? 'hidden' : 'offline'; });
+        painted(() => safely(() => {
+          stop();
+          queue({ ...half, screen: Math.round(now() - at), mark });
+        }));
       };
       return {
         /** `stale` is a kept copy, which says nothing; `pending` are the items this device has yet to send. */

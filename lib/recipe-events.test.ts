@@ -94,3 +94,17 @@ test('a headless browser’s refused wake lock is a test’s; an ordinary Chrome
   assert.deepEqual(sentry.map(context => context.fingerprint[1]), ['wake-lock', 'save']);
   assert.deepEqual(axiom.map(event => event.test), ['headless', undefined, undefined]);
 });
+
+test('the halves of one report go to Axiom in one request', async () => {
+  const bodies: { kind: string }[][] = [];
+  const result = await recordRecipeEvent({ action: 'shopping-timing', outcome: 'ok', timing: [{ kind: 'sent', op: 'add', made: 1 }, { kind: 'heard', op: 'add', made: 1 }] }, {
+    env: { AXIOM_TOKEN: 'token', AXIOM_DATASET: 'data' },
+    fetchImpl: async (_url: string, init: { body: string }) => {
+      const events = JSON.parse(init.body);
+      bodies.push(events);
+      return { ok: true, json: async () => ({ ingested: events.length, failed: 0 }) };
+    },
+  });
+  assert.deepEqual(bodies.map(events => events.map(event => event.kind)), [['sent', 'heard']]);
+  assert.deepEqual(result, { axiom: { status: 'sent' } });
+});

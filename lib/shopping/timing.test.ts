@@ -48,6 +48,44 @@ test('a change made here is reported with its tap and how long the server took, 
   assert.deepEqual(state.sent, [{ kind: 'sent', op: 'add', made: NOW, tap: NOW + 1000, took: 120, mark: undefined, link: 'auto', at: undefined, since: undefined, rtt: 80 }]);
 });
 
+test('a change made offline or hidden, or interrupted before the server answers, is marked', async () => {
+  const { state, made } = await timing();
+  const wrote = async (id: string, during: () => void = () => {}) => {
+    let answer = () => {};
+    made.wrote('add', id, new Promise(done => { answer = done; }), new Date(NOW).toISOString());
+    during();
+    answer();
+    await settle();
+    net.onLine = true;
+    page.visibilityState = 'visible';
+  };
+  net.onLine = false;
+  await wrote('a');
+  page.visibilityState = 'hidden';
+  await wrote('b');
+  await wrote('c', () => { page.visibilityState = 'hidden'; page.dispatchEvent(new Event('visibilitychange')); });
+  await wrote('d', () => { net.onLine = false; window.dispatchEvent(new Event('offline')); });
+  await send();
+  assert.deepEqual(state.sent.map(half => half.mark), ['offline', 'hidden', 'hidden', 'offline']);
+});
+
+test('a page hidden or offline after hearing a change and before painting it is marked', async () => {
+  const { state, list } = await timing();
+  list.heard([], false);
+  list.heard([row('a', NOW + 1)], false);
+  page.visibilityState = 'hidden';
+  page.dispatchEvent(new Event('visibilitychange'));
+  mock.timers.tick(300_000);
+  page.visibilityState = 'visible';
+  list.heard([row('a', NOW + 1), row('b', NOW + 2)], false);
+  net.onLine = false;
+  window.dispatchEvent(new Event('offline'));
+  mock.timers.tick(16);
+  net.onLine = true;
+  await send();
+  assert.deepEqual(state.sent.map(half => half.mark), ['hidden', 'offline']);
+});
+
 test('what the other phone adds, ticks, un-ticks and removes is reported as it arrives and is painted', async () => {
   const { state, list } = await timing();
   list.heard([row('old', NOW - 60_000)], false);
