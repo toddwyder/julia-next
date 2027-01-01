@@ -15,7 +15,7 @@ export type Context = {
   beforeName: boolean;
   /** The line's own number, which a range further along may say again. */
   quantity: number | null;
-  /** The servings were changed. At the recipe's own size a count stays as it did before these rules. */
+  /** The servings were changed. At the recipe's own size the rules added for a changed size are left out. */
   resized: boolean;
   /** Whether an amount is the line's own, said again: "1 tablespoon each anise and coriander". */
   repeats: (one: Mention) => boolean;
@@ -69,6 +69,8 @@ const TOTAL = (words: Words) => new RegExp(String.raw`^\.?\s*(?:;\s*(?:${words.n
 // "about 6 oz rotisserie chicken will work" offers another way to have all of it.
 const INSTEAD = /^[^,;()]*(?<![\p{L}])will work(?![\p{L}])/iu;
 const CUT = /\binto\s*$/i;
+// "whisked into 1 cup water" cuts nothing.
+const POURED = /\b(?:whisked|stirred|mixed|dissolved)\s+into\s*$/i;
 // "3 cm of turmeric yields 1 teaspoon" is a ratio, and both sides of it stay.
 const LENGTH_RATIO = /(?:inch(?:es)?|cm)(?![\p{L}])[^,;()]*\byields?\b[^,;()]*$/iu;
 
@@ -100,16 +102,16 @@ function isSize(text: string, all: Mention[], index: number, words: Words, conte
   const chain = all.slice(first, last + 1);
   // "2 10-ounce packages (567 g) or …": a weight of all of them, read before it is joined to what follows.
   const size = all[index - 1];
-  if (size?.gap.includes('-') && A_PACKAGE_THEN.test(text.slice(size.end, all[index].start)) && context.holds(all[index], size)) return false;
+  if (context.resized && size?.gap.includes('-') && A_PACKAGE_THEN.test(text.slice(size.end, all[index].start)) && context.holds(all[index], size)) return false;
   if (chain.some(one => one.gap.includes('-'))) return true;
   if (OF_A_PACKAGE.test(text.slice(0, chain[0].start))) return true;
   if (context.beforeName && /^\s*\(\s*$/.test(text.slice(0, chain[0].start))) return true;
   const each = chain.some(one => PER_ONE.test(text.slice(one.end)));
-  if (each && chain.some(context.repeats)) return false;
+  if (context.resized && each && chain.some(context.repeats)) return false;
   if (each || chain.some(one => A_PACKAGE.test(text.slice(one.end)))) return true;
   if (EACH_ONE.test(text.slice(0, chain[0].start))) return true;
   const after = text.slice(chain.at(-1)!.end);
-  if (TOTAL(words).test(after) || INSTEAD.test(after)) return false;
+  if (context.resized && (TOTAL(words).test(after) || INSTEAD.test(after))) return false;
   if (context.pieces && !/^[^,;()]*\)?\s*(?:in )?total\b/i.test(text.slice(chain.at(-1)!.end))) return true;
   // "(about 4 1/2 cups)" beside the cans is what is in all of them.
   const total = /^cups?$/i.test(chain[0].unit ?? '') && (ABOUT.test(text.slice(0, chain[0].start)) || new RegExp(FILLED, 'i').test(chain[0].gap));
@@ -121,7 +123,7 @@ export function grows(text: string, all: Mention[], index: number, words: Words,
   const found = all[index];
   const before = text.slice(0, found.start);
   const after = text.slice(found.end);
-  if (CUT.test(before) || LENGTH_RATIO.test(before)) return false;
+  if (CUT.test(before) && !(context.resized && POURED.test(before)) || LENGTH_RATIO.test(before)) return false;
   // "1/2 and 1/2 cups milk" may be two amounts or a name: it stays.
   if (context.beforeName && /^\s*and\s*$/i.test(before)) return false;
   // A bare "c" is as often Celsius as cups.

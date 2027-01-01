@@ -655,6 +655,7 @@ test('a count in a note is grown where the note says what is done with it or wha
     [1, 'tablespoon', 'lime juice', 'plus zest of one lime', 'plus zest of two limes'],
     [4, null, 'crusty roll', 'or enough bread to serve 4', 'or enough bread to serve 8'],
     [1, 'can', 'tomatoes', 'or use 1 cup fresh', 'or use 2 cups fresh'],
+    [2, 'tablespoon', 'miso', 'whisked into 1 cup water', 'whisked into 2 cups water'],
   ];
   for (const [quantity, unit, name, note, said] of doubled) assert.equal(both(noted(quantity, unit, name, note), 2)[0].split(' | ')[1], said, note);
 });
@@ -693,4 +694,9 @@ test('sizes, temperatures, per-piece amounts and pieces cut from one keep their 
   assert.equal(both(noted(3, null, 'egg', '2 for the top'), 0.5)[0], '2 | 1 for the top');
   const split = noted(3, null, 'lime', '2 grated to get 1 tbsp zest; 1 cut into wedges', 1 / 3);
   for (const system of ['written', 'metric', 'imperial'] as const) assert.match(scaledReading(split, 1, system).steps.get('written-0')![0].notes!, /^2 grated to get .*; 1 cut into wedges$/);
+});
+
+test('in another unit at the recipe’s own size, a package weight is as it was before', () => {
+  const reading = noted(2, null, 'spinach', '10-ounce packages (567 g) or 16-ounce bags (907 g)', 0.5);
+  assert.match(scaledReading(reading, 1, 'metric').steps.get('written-0')![0].notes!, /packages \(567 g\)/);
 });
