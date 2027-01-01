@@ -7,7 +7,7 @@ import { recipeRecord } from './recipe-record.js';
 
 // What a source stated about a recipe and the saved fields lack, so that an import cannot
 // quietly lose a fact again (JUL-538).
-type Facts = { yield?: unknown; totalMinutes?: unknown; source?: unknown };
+type Facts = Record<string, unknown>;
 const FACTS = [['totalMinutes', 'time'], ['yield', 'servings'], ['source', 'link']] as const;
 const droppedFacts = (stated: Facts, saved: Facts): string[] =>
   FACTS.filter(([field]) => stated[field] && !saved[field]).map(([, name]) => name);
