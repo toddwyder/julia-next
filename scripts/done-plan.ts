@@ -9,6 +9,8 @@
 //   ## Check plan
 //   Checked by <name>, who did not build it.
 //   1 | held or broke | what was tried | what was seen | picture or saved pnpm observe | live commit
+// A done list of a change nobody in the household can see also says, unnumbered:
+//   The household cannot notice this change.
 // The case lines may be a Markdown table. Every "|" line of a check plan comment is read as one.
 // A card that only put recipes into the household also says there "Recipes only; Julia unchanged."
 //
@@ -25,9 +27,9 @@ const plain = (line: string) => line.replace(/\\([^A-Za-z0-9\s])/g, '$1').trim()
 const linesOf = (body: string) => body.split(/\r?\n/).map(plain).filter(Boolean);
 
 /** The newest "## Done list" of these texts, which the caller gives oldest first. */
-export function doneList(bodies: string[]): { sentences: Sentence[]; problems: string[] } {
+export function doneList(bodies: string[]): { sentences: Sentence[]; unnoticed: boolean; problems: string[] } {
   const section = bodies.map(body => headed(linesOf(body), 2).get('done list')).filter(Boolean).at(-1);
-  if (!section) return { sentences: [], problems: ['There is no "## Done list" written by the Chief of Staff.'] };
+  if (!section) return { sentences: [], unnoticed: false, problems: ['There is no "## Done list" written by the Chief of Staff.'] };
   const sentences = section.flatMap(line => {
     const found = /^(\d+)[.)]\s+(.+)$/.exec(line);
     return found ? [{ number: Number(found[1]), text: found[2] }] : [];
@@ -36,7 +38,7 @@ export function doneList(bodies: string[]): { sentences: Sentence[]; problems: s
   if (!section.some(line => /^Written by\b.*\bChief of Staff\b/i.test(line))) problems.push('The done list has no line "Written by the Chief of Staff, <when>".');
   if (!sentences.length) problems.push('The done list has no numbered sentence.');
   if (new Set(sentences.map(one => one.number)).size < sentences.length) problems.push('Two sentences of the done list have the same number, so a check cannot say which it saw.');
-  return { sentences, problems };
+  return { sentences, unnoticed: section.some(line => /^The household cannot notice this change\.?$/i.test(line)), problems };
 }
 
 /** Every case of every "## Check plan" comment, oldest first. */
