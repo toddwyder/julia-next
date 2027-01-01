@@ -22,7 +22,7 @@ You are woken by events: a builder or reviewer finishes or fails, a watched pull
 - A message from the Chief of Staff or Todd: handle it first.
 - A builder finished, or checks are green on a pull request: start the independent review that is due, at once. Its brief asks for a `Reviewed commit: <full sha>` line.
 - A clean review, green checks and GitHub says CLEAN: first try it in the scratch copy described under "Cards, reviews and merging", unless it goes out alone and holds the newest main; then run `pnpm may-auto-merge <pull request> --enable`, or merge it yourself where that refuses by design.
-- A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm observe --since 1h --fail-on-errors`.
+- A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm smoke`, `pnpm observe --since 1h --fail-on-errors`.
 - A failed check or a conflict: have it fixed, or update the branch. Either makes a new commit, which needs a review that names it.
 
 Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not poll or sleep. A builder that hangs sends no event: T3 reports none, and the Chief of Staff's own check is what catches it.
