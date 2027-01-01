@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { guard, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
+import { reachesHousehold } from './card-run-plan.ts';
+import { doneList } from './done-plan.ts';
+import { guard, isExactRevert, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
 
 const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const BODY = '## Proof\n### Failures reported\nNone can fail.\n### Not proven\nNothing else.';
@@ -13,7 +17,7 @@ const review = (fixes = 'None', sha = HEAD.slice(0, 8), createdAt = '2026-12-30T
 
 const pull = (over: Partial<Pull> = {}): Pull => ({
   state: 'OPEN', isDraft: false, baseRefName: 'main', headRefOid: HEAD, headRefName: 't3/jul-1', title: 'fix: a thing (JUL-1)',
-  body: BODY, autoMerge: false, bot: false, files: ['app/page.tsx'], comments: [review()], checks: [{ name: 'checks', passed: true }], ...over,
+  body: BODY, autoMerge: false, bot: false, files: ['scripts/observe.ts'], comments: [review()], checks: [{ name: 'checks', passed: true }], ...over,
 });
 
 const refuses = (over: Partial<Pull>, reason: RegExp) => assert.match(mergeProblems(pull(over)).join('\n'), reason);
@@ -55,6 +59,7 @@ function deps(found: Pull | Error, over: Partial<Deps> = {}) {
   const calls: string[] = [];
   return {
     calls,
+    doneList: async (card: string) => { calls.push(`card ${card}`); return DONE; },
     pull: async () => { if (found instanceof Error) throw found; return found; },
     enable: async (number: number, head: string) => { calls.push(`enable ${number} ${head}`); },
     disable: async (number: number) => { calls.push(`disable ${number}`); },
@@ -110,4 +115,64 @@ test('the guard judges the commit its run was started by, when GitHub still answ
   // The pushed commit is unreviewed; the answer is the head before it, which its review clears.
   const stale = pull({ autoMerge: true });
   assert.equal(await guard(event('f'.repeat(40)), deps(stale)), 1);
+});
+
+const DONE = doneList(['## Done list\nWritten by the Chief of Staff, 1 January.\n1. The page says the sentence.\n2. No other note gets out.']);
+const yes = (lines = ['1. the preview, /settings/voice', '2. the run on a made-up account'], sha = HEAD, by = 'Written by the Chief of Staff, 1 January.', association = 'COLLABORATOR') =>
+  ({ body: ['## Release yes', by, `Commit: \`${sha}\``, ...lines].join('\n'), createdAt: '2026-12-30T03:00:00Z', association });
+const household = (over: Partial<Pull> = {}) => pull({ files: ['app/page.tsx'], comments: [review(), yes()], ...over });
+const saysNo = (comments: Pull['comments'], reason: RegExp) => assert.match(mergeProblems(household({ comments: [review(), ...comments] }), DONE).join('\n'), reason);
+
+test('a change that reaches the household needs the Chief of Staff’s yes to its head, sentence by sentence', () => {
+  assert.deepEqual(mergeProblems(household(), DONE), []);
+  saysNo([], /no "## Release yes"/);
+  saysNo([yes(undefined, undefined, undefined, 'NONE')], /no "## Release yes"/);
+  saysNo([yes(undefined, 'f'.repeat(40))], /names ffffffff; the head is now a1b2c3d4/);
+  saysNo([yes(undefined, HEAD.slice(0, 8))], /no line "Commit/);
+  saysNo([yes(undefined, HEAD, 'Agreed.')], /Written by the Chief of Staff/);
+  saysNo([yes(['1. the preview'])], /no line "2\. .*No other note gets out/);
+  assert.match(mergeProblems(household()).join('\n'), /names no card/);
+  assert.match(mergeProblems(household(), doneList([])).join('\n'), /no "## Done list"/);
+  for (const files of [['firestore.rules'], ['scripts/keep/helper.py'], ['scripts/keep-sync.ts']]) {
+    assert.match(mergeProblems(household({ files, comments: [review()] }), DONE).join('\n'), /Release yes/, files[0]);
+  }
+  // A change to the tools alone needs none.
+  assert.deepEqual(mergeProblems(pull({ files: ['scripts/observe.ts', 'AGENTS.md', 'scripts/keep-sync.test.ts'] })), []);
+});
+
+test('--enable counts the card’s sentences, and --revoke takes auto-merge off a head the yes does not name', async () => {
+  const may = deps(household());
+  assert.equal(await run(['7', '--enable'], may), 0);
+  assert.deepEqual(may.calls, ['card JUL-1', `enable 7 ${HEAD}`]);
+  const stale = deps(household({ autoMerge: true, comments: [review(), yes(undefined, 'f'.repeat(40))] }));
+  assert.equal(await run(['7', '--revoke'], stale), 0);
+  assert.deepEqual(stale.calls, ['disable 7']);
+  const named = deps(household({ autoMerge: true }));
+  assert.equal(await run(['7', '--revoke'], named), 0);
+  assert.deepEqual(named.calls, []);
+});
+
+test('an exact revert waits for no yes, and nothing else passes for one', () => {
+  const tree = (files: Record<string, string>) => new Map(Object.entries(files));
+  const trees = { before: tree({ 'app/a.ts': '1', 'app/gone.ts': '3' }), after: tree({ 'app/a.ts': '2', 'app/new.ts': '4' }), head: tree({ 'app/a.ts': '1', 'app/gone.ts': '3' }), main: tree({ 'app/a.ts': '2', 'app/new.ts': '4' }) };
+  const files = ['app/a.ts', 'app/gone.ts', 'app/new.ts'];
+  assert.equal(isExactRevert(files, trees), true);
+  assert.equal(isExactRevert([...files, 'app/extra.ts'], trees), false);
+  assert.equal(isExactRevert(files.slice(1), trees), false);
+  assert.equal(isExactRevert(files, { ...trees, head: tree({ 'app/a.ts': '9', 'app/gone.ts': '3' }) }), false);
+  // Main has moved on in one of the files, so this would also take that back.
+  assert.equal(isExactRevert(files, { ...trees, main: tree({ 'app/a.ts': '5', 'app/new.ts': '4' }) }), false);
+  assert.deepEqual(mergeProblems(household({ revert: true, comments: [review()] })), []);
+});
+
+test('everything the voice sync imports counts as reaching the household', () => {
+  const seen = new Set<string>();
+  const walk = (file: string) => {
+    if (seen.has(file) || !existsSync(file)) return;
+    seen.add(file);
+    for (const [, from] of readFileSync(file, 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)'(\.[^']+)'/g)) walk(join(dirname(file), from));
+  };
+  for (const entry of ['keep-sync', 'keep-helper', 'keep-firestore']) walk(`scripts/${entry}.ts`);
+  assert.ok(seen.has('scripts/backup-format.ts'));
+  assert.deepEqual([...seen].filter(file => !reachesHousehold(file)), []);
 });

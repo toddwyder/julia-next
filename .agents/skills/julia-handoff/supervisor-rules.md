@@ -29,7 +29,8 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 
 ## Cards, reviews and merging
 
-- Done means each sentence of the card's done list was seen to be true on the live site by somebody who did not build it and who tried to prove it wrong. A "Julia product" card also needs Todd's own "UAT passed".
+- Nothing that reaches the household (the app, `firestore.rules`, what this server runs for it) merges before every sentence of the card's done list was seen true on the change's own build, with the real database and the real AI, as the test household. What a temporary address cannot show is first run by hand from the branch against the real service, or a made-up account of the same kind. Somebody who did not build it opens the evidence, and the Chief of Staff's `## Release yes` on the pull request names that commit (`scripts/may-auto-merge.ts` says the form). Unit tests are never proof.
+- A card is done when each sentence is then seen again on the live site, a repeat, by somebody who did not build it and who tried to prove it wrong. A "Julia product" card also needs Todd's own "UAT passed".
 - The done list is a card comment headed `## Done list`, with "Written by the Chief of Staff, <when>" and a few numbered sentences. Only the Chief of Staff writes or changes it: a feature's together with Todd, before building; a fix's from Todd's report. Others may object. Put it in the brief of an app change.
 - After the merge, have somebody who did not build it try their own cases with `pnpm live-check --card JUL-n --check <steps file>` and post the `## Check plan` it prints. A broken case is fixed, then checked again under the same words. `scripts/done-plan.ts` says the form.
 - Agents may suggest use cases, never add them. Anything outside the approved sentence is a "Suggestion for Todd": not built, never blocking.
@@ -38,7 +39,7 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 - A card moves to UAT and gets its `## UAT steps` only with `pnpm ready-for-todd JUL-n --post <file>`, never by hand.
 - If a fix needs a second fix in the same area, stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
 - A branch need not hold the newest main. Reviewed, green pull requests that touch different files go out together: merge them all into a scratch copy of main, run the type check and the tests they touch there (with the comparison over the saved recipes where two change what the cook sees), then merge them one after the other. Main's own run after the last one is the net: if it is red, go back to the release before. A pull request that shares a file with one that went before takes main in and runs again.
-- Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. It refuses a change to `firestore.rules` and JUL-511 step 4 (say "JUL-511 step 4" in that title): merge those yourself after their own steps.
+- Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. It refuses a household change with no release yes, a change to `firestore.rules` and JUL-511 step 4 (say "JUL-511 step 4" in that title): merge those yourself after their own steps.
 - A red job that says auto-merge may not be on: `pnpm may-auto-merge <pull request> --revoke`, then rerun the failed job.
 - Run the after-merge steps whoever made the merge, and not while another cleaner runs. A merge your own command made may send no event, so do them in the same turn.
 

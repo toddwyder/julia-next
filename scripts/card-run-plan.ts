@@ -52,6 +52,18 @@ export function isProductPath(path: string): boolean {
     || /^(\.dependency-cruiser\.mjs|\.env\.example|\.gitattributes|\.gitignore|\.graphifyignore|\.mcp\.json|\.oxlintrc\.json|package\.json|renovate\.json)$/.test(path));
 }
 
+/** What this server runs for the household besides the app: the voice sync and what it imports from here. */
+const SERVER_RUNS = new Set(['keep-sync.ts', 'keep-helper.ts', 'keep-firestore.ts', 'keep-account.ts', 'keep-report.ts',
+  'backup-firestore.ts', 'backup-format.ts', 'firebase-session.mjs', 'observe-plan.ts', 'observe-read.ts', 'smoke-seed.ts', 'test-events.ts',
+].map(file => `scripts/${file}`));
+
+/**
+ * Whether merging a change to this path reaches the household: the app and firestore.rules
+ * (`isProductPath`), and what the server runs for it. `pnpm may-auto-merge` asks this.
+ */
+export const reachesHousehold = (path: string) => isProductPath(path) || SERVER_RUNS.has(path)
+  || (path.startsWith('scripts/keep/') && !path.endsWith('.md'));
+
 export const cardIn = (...names: string[]) => names.map(name => /\bJUL-\d+(?!\d)/i.exec(name)?.[0].toUpperCase()).find(Boolean) ?? null;
 
 /** A file as GitHub's compare lists it: its path, what was done to it, its new contents' hash and its lines. */
