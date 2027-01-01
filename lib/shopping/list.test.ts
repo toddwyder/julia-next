@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { combine, groupList, isShoppingItem, newItem, sourcesOf, type ShoppingItem } from './list.ts';
+import { lineChange, combine, groupList, isShoppingItem, newItem, sourcesOf, type ShoppingItem } from './list.ts';
 
 const item = (id: string, name: string, extra: Partial<ShoppingItem> = {}): ShoppingItem => ({
   id, name, aisle: 'misc', done: false, createdAt: `2026-12-28T00:00:0${id}.000Z`, ...extra,
@@ -113,15 +113,31 @@ test('a row of one item says that item\'s own amount', () => {
 const pasta = (id: string, name: string, amount: string, quantity: number, extra: Partial<ShoppingItem> = {}) =>
   item(id, name, { recipeId: `r${id}`, recipe: `Recipe ${id}`, amount, quantity, unit: 'g', ...extra });
 
-test('a line renamed to a name already on the list joins it, and one with a typed amount never does', () => {
-  const spaghetti = pasta('1', 'spaghetti', '200 g', 200);
-  assert.deepEqual(combine([spaghetti, pasta('2', 'spagetti', '100 g', 100)]).map(line => line.amount), ['200 g', '100 g']);
-  assert.deepEqual(combine([spaghetti, pasta('2', 'spaghetti', '100 g', 100, { edits: 1 })]).map(line => line.amount), ['300 g']);
-  const typed = { typed: 'one packet', group: '2', edits: 1 };
-  const lines = combine([spaghetti, pasta('2', 'spaghetti', '100 g', 100, typed), pasta('3', 'spaghetti', '50 g', 50, typed), pasta('4', 'spaghetti', '5 g', 5)]);
-  assert.deepEqual(lines.map(line => [line.name, line.amount, line.items.length]), [['spaghetti', '205 g', 2], ['spaghetti', 'one packet', 2]]);
-  // Each recipe still says its own amount.
-  assert.deepEqual(sourcesOf(lines[1].items).map(source => source.amount), ['100 g', '50 g']);
+/** The one line of `items` once its menu has saved `name` and `amount`. */
+function saved(items: ShoppingItem[], name: string, amount: string) {
+  const [line] = combine(items);
+  const fields = lineChange(line, line.items, name, amount)!;
+  return { fields, after: combine(items.map(one => ({ ...one, ...fields }))) };
+}
+
+test('after a menu change the line says exactly what was typed, and its recipes stay', () => {
+  const both = [pasta('1', 'spaghetti', '200 g', 200), pasta('2', 'spaghetti', '100 g', 100)];
+  const { fields, after } = saved(both, ' spagetti ', 'one packet');
+  assert.deepEqual(fields, { name: 'spagetti', typed: 'one packet', group: '1' });
+  assert.deepEqual(after.map(line => [line.name, line.amount, sourcesOf(line.items).map(source => source.amount)]), [['spagetti', 'one packet', ['200 g', '100 g']]]);
+  // A rename alone keeps the amount the line showed, and does not add it to another of that name.
+  const renamed = saved([pasta('1', 'spagetti', '200 g', 200)], 'spaghetti', '200 g');
+  assert.deepEqual(renamed.fields, { name: 'spaghetti', typed: '200 g' });
+  assert.deepEqual(combine([...renamed.after[0].items, pasta('3', 'spaghetti', '5 g', 5)]).map(line => line.amount), ['200 g', '5 g']);
+});
+
+test('a line said in the plural keeps that name, and one saved as it was or with a blank name is not renamed', () => {
+  const lemons = ['1', '2'].map(id => item(id, 'lemon', { recipeId: id, recipe: id, quantity: 1, unit: '', amount: '1' }));
+  const [line] = combine(lemons);
+  assert.equal(line.name, 'lemons');
+  assert.equal(saved(lemons, 'lemons', '3').after[0].name, 'lemons');
+  assert.equal(lineChange(line, line.items, 'lemons', line.amount), null);
+  assert.equal(lineChange(line, line.items, '  ', line.amount), null);
 });
 
 test('a typed amount shows as typed, an empty one as nothing, and a hand-typed line keeps to itself', () => {

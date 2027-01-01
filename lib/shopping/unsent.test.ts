@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { ShoppingItem } from './list.ts';
-import { discardUnsent, forgetChanges, latestChanges, leftovers, noteChange, refusedChanges, resendLost, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
+import { discardUnsent, forgetChanges, latestChanges, leftovers, noteChange, refusedChanges, resendEdits, tickRefused, tracked, writeLost, type Edit, type Op } from './unsent.ts';
 
 function store() {
   const held = new Map<string, string>();
@@ -121,40 +120,30 @@ test('a whole recipe added in one tap makes one such report, and a later tap mak
   assert.equal(told, 2);
 });
 
-test('a removal or a change the item does not show is sent again, and reported where somebody has changed it since', async () => {
-  const note = (op: Op, fields: Partial<ShoppingItem>, edits: number) => ({ id: 'milk', op, by: { fields, edits } });
-  const run = async (changes: ReturnType<typeof note>[], held: Partial<ShoppingItem> | undefined, refuse = false) => {
-    const sent: Partial<ShoppingItem>[] = [];
-    const lost = await resendLost(changes, () => held, async (_, fields) => {
-      sent.push(fields);
+test('a menu change the item does not show is sent again only where nobody has changed the item since, the newest for each', async () => {
+  const note = (name: string, edits: number) => ({ id: 'milk', edit: { fields: { name }, edits } satisfies Edit });
+  const run = async (changes: { id: string; edit?: Edit }[], held: { name: string; edits?: number } | undefined, refuse = false) => {
+    const sent: string[] = [];
+    const lost = await resendEdits(changes, () => held, async (_, fields) => {
+      sent.push(fields.name!);
       if (refuse) throw new Error('refused');
     });
     return [lost, sent];
   };
-  const rename = note('edit', { name: 'Oat milk' }, 1);
-  assert.deepEqual(await run([rename], { name: 'Milk' }), [[], [{ name: 'Oat milk' }]]);
-  assert.deepEqual(await run([rename], { name: 'Milk' }, true), [['edit'], [{ name: 'Oat milk' }]]);
-  assert.deepEqual(await run([rename], { name: 'Oat milk', edits: 1 }), [[], []]);
-  // The other person's change has reached the same count.
-  assert.deepEqual(await run([rename], { name: 'Soy milk', edits: 1 }), [['edit'], []]);
-  assert.deepEqual(await run([rename], undefined), [[], []]);
-  const removal = note('remove', { removed: true, done: true }, 1);
-  assert.deepEqual(await run([removal], { done: false }), [[], [{ removed: true, done: true }]]);
-  // Removed, and then un-ticked by a phone that had not heard: it is still removed.
-  assert.deepEqual(await run([removal], { removed: true, done: false, edits: 1 }), [[], []]);
-  // Removed and put back on one page: only the Undo counts.
-  assert.deepEqual(await run([removal, note('restore', { removed: false, done: false }, 2)], { done: false }), [[], [{ removed: false, done: false }]]);
+  assert.deepEqual(await run([note('Oat milk', 0)], { name: 'Milk' }), [0, ['Oat milk']]);
+  assert.deepEqual(await run([note('Oat milk', 0)], { name: 'Milk' }, true), [1, ['Oat milk']]);
+  assert.deepEqual(await run([note('Oat milk', 0)], { name: 'Oat milk', edits: 1 }), [0, []]);
+  assert.deepEqual(await run([note('Oat milk', 0)], { name: 'Soy milk', edits: 1 }), [1, []]);
+  assert.deepEqual(await run([note('Oat milk', 0)], undefined), [0, []]);
+  assert.deepEqual(await run([note('Oat milk', 0), note('Rye milk', 1)], { name: 'Oat milk', edits: 1 }), [0, ['Rye milk']]);
+  // A removal's tick and delete are judged as ticks and clears, beside it and not mixed into it.
+  assert.deepEqual(await run([{ id: 'milk' }, note('Oat milk', 0)], { name: 'Milk' }), [0, ['Oat milk']]);
+  assert.deepEqual(refusedChanges([{ id: 'milk', op: 'edit' }, { id: 'milk', op: 'tick' }], () => ({ done: true })), []);
 });
 
-test('a change by hand, a removal or its Undo the browser will not note is reported before it is written', async () => {
+test('a menu change the browser will not note is reported before it is written', async () => {
   const refused: unknown[] = [];
   const full = { getItem: () => null, setItem: () => { throw new Error('full'); }, removeItem: () => {} };
-  await tracked(full, 'todd', 'milk', 'remove', async () => {}, thrown => refused.push(thrown), undefined, { fields: { removed: true }, edits: 1 });
+  await tracked(full, 'todd', 'milk', 'edit', async () => {}, thrown => refused.push(thrown), undefined, { fields: { name: 'Oat milk' }, edits: 0 });
   assert.deepEqual(refused, [{ code: 'not-kept' }]);
-});
-
-test('a tick is judged as before beside a change by hand', () => {
-  const held = () => ({ done: true });
-  assert.deepEqual(refusedChanges([{ id: 'milk', op: 'edit', by: { fields: {}, edits: 1 } }, { id: 'milk', op: 'tick' }], held), []);
-  assert.deepEqual(refusedChanges([{ id: 'milk', op: 'undo' }], held), ['undo']);
 });

@@ -28,7 +28,7 @@ export const isStapleRecord = (value: unknown): value is Staple => {
 export const oldestStapleFirst = (staples: Staple[]) => [...staples].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
 /** What of the list can fail, as /api/recipe-events names it. */
-export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-edit' | 'shopping-remove' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle' | 'shopping-aisle-order' | 'shopping-guard' | 'keep-sync' | 'screen';
+export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-edit' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle' | 'shopping-aisle-order' | 'shopping-guard' | 'keep-sync' | 'screen';
 
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows
@@ -45,14 +45,8 @@ export type ShoppingSource = {
   add: (item: ShoppingItem) => Promise<void>;
   setDone: (item: ShoppingItem, done: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
-  /** Deletes what was removed from a line's menu, for Clear completed. */
-  clearRemoved: () => Promise<void>;
-  /** A person's change to one item. One already gone stays gone. */
-  change: (item: ShoppingItem, fields: ItemChange) => Promise<void>;
-  /** Removes one item whether ticked or not. */
-  removeItem: (item: ShoppingItem) => Promise<void>;
-  /** Puts a removed item back, as it was removed. */
-  restoreItem: (item: ShoppingItem) => Promise<void>;
+  /** A change from a line's menu to the items behind it, all of them or none. One already gone stays gone. */
+  change: (items: ShoppingItem[], fields: ItemChange) => Promise<void>;
   subscribeStaples: (listener: StaplesListener) => () => void;
   addStaple: (staple: Staple) => Promise<void>;
   removeStaple: (id: string) => Promise<void>;

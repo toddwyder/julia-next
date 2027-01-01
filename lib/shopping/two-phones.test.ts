@@ -1,5 +1,5 @@
 // Two phones with the real second look, on a made-up server and mocked time (JUL-513). Both change
-// one list in random ordinary ways, renaming, moving and removing single items too (JUL-536), while their listeners are silent or late. The seed is fixed, so a
+// one list in random ordinary ways, renaming and removing single items too (JUL-536), while their listeners are silent or late. The seed is fixed, so a
 // failing sequence fails again: its number is in the message. One in four goes on past 32 s, ticking and
 // adding while a read still differs from the listener; the looks end by design, so from there only what
 // leaves a screen is checked.
@@ -20,8 +20,7 @@ const SEQUENCES = Number(process.env.JULIA_SEQUENCES) || 600;
 
 type Rows = Map<string, ShoppingItem>;
 const copy = (rows: Rows): Rows => new Map([...rows].map(([id, row]) => [id, { ...row }]));
-// A removed row is gone from every screen.
-const said = (row: ShoppingItem | undefined) => (row && !row.removed ? `${row.done ? 'done' : 'open'} ${row.name} in ${row.aisle}` : 'gone');
+const said = (row: ShoppingItem | undefined) => (row ? `${row.done ? 'done' : 'open'} ${row.name}` : 'gone');
 const editsIn = (rows: ShoppingItem[]) => rows.reduce((sum, row) => sum + (row.edits ?? 0), 0);
 const totals = (rows: Iterable<ShoppingItem>) => { const all = [...rows]; return `${all.length} ${all.filter(row => row.done).length} ${editsIn(all)}`; };
 
@@ -52,6 +51,8 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
   /** Each name the server has held, by the order it arrived there. */
   const arrived = new Map<string, number>();
   let renames = 0;
+  /** Written back whole by an un-tick after a Clear, from a screen that may never have had its last name. */
+  const writtenBack = new Set<string>();
   /** What somebody has removed: only these may leave a screen. */
   const removed = new Set<string>();
 
@@ -61,8 +62,9 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     const wakes = random() < 0.3 ? Date.now() + between(2_000, 20_000) : Infinity;
     let brought = brings;
     let cached: Rows = brings ? copy(server) : new Map();
-    const leftovers = new Map<string, { what: Partial<ShoppingItem> | 'removed' | 'add'; count: number }>();
-    const here = new Map<string, Partial<ShoppingItem> | 'removed'>();
+    // A note is an add or a menu change: on its way, but nothing `mine` says.
+    const leftovers = new Map<string, { what: boolean | 'removed' | 'note'; count: number }>();
+    const here = new Map<string, boolean | 'removed'>();
     const touched = new Set<string>();
     /**
      * Items this phone may show stale, or not at all, until the next read: a write of its own refused, or
@@ -77,20 +79,19 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
       edits: () => answer(() => editsIn([...server.values()])),
       read: () => answer(() => [...copy(server).values()]),
       sending: () => new Set(leftovers.keys()),
-      mine: (): Mine => new Map([...[...leftovers].flatMap(([id, { what }]) => (what === 'add' ? [] : [[id, what] as const])), ...here]),
+      mine: (): Mine => new Map([...[...leftovers].flatMap(([id, { what }]) => (what === 'note' ? [] : [[id, what] as const])), ...here]),
       changed: () => {}, missed: () => {}, silent: () => {}, failed: thrown => { throw thrown; },
     });
     const hear = () => look.heard([...copy(cached).values()], !brought);
     if (brings) hear();
 
     /** Shows the change here at once, takes it to the server, and later hears that it is there. */
-    const write = (id: string, what: Partial<ShoppingItem> | 'removed' | 'add', local: () => boolean, remote: () => boolean) => {
+    const write = (id: string, what: boolean | 'removed' | 'note', local: () => boolean, remote: () => boolean) => {
       touched.add(id);
       const before = cached.get(id);
       let refused = false;
       leftovers.set(id, { what, count: (leftovers.get(id)?.count ?? 0) + 1 });
-      const prior = here.get(id);
-      if (what !== 'add') here.set(id, what === 'removed' || prior === 'removed' || what.edits !== undefined ? what : { ...prior, ...what });
+      if (what !== 'note') here.set(id, what);
       const shown = local();
       if (shown) hear();
       const send = between(1, 30) * STEP;
@@ -109,6 +110,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
         if (!saidFirst) done();
         // A refused write is taken back from what the phone shows.
         if (refused && shown && !leftovers.has(id)) {
+          if (what === 'removed') here.delete(id);
           if (before) cached.set(id, before);
           else cached.delete(id);
         }
@@ -121,29 +123,33 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     const drop = (id: string) => {
       // The rules let only a ticked item be removed.
       const row = server.get(id);
-      if (row && !row.done && !row.removed) return false;
+      if (row && !row.done) return false;
       if (server.delete(id)) changes.push({ at: Date.now(), by: number, id });
       return true;
     };
-    /** A person's change of name or aisle, which counts up `edits` where it arrives. One already gone stays gone. */
-    const change = (row: ShoppingItem, fields: Partial<ShoppingItem>) => {
-      const over = (held: ShoppingItem) => ({ ...held, ...fields, edits: (held.edits ?? 0) + 1 });
-      const { done: _, ...seen } = row;
-      write(row.id, { ...seen, ...fields, edits: (row.edits ?? 0) + 1 }, () => { const held = cached.get(row.id); if (held) cached.set(row.id, over(held)); return !!held; },
+    /** A change from a line's menu, which counts up `edits` where it arrives. One already gone stays gone. */
+    const rename = (row: ShoppingItem, name: string) => {
+      const over = (held: ShoppingItem) => ({ ...held, name, edits: (held.edits ?? 0) + 1 });
+      write(row.id, 'note', () => { const held = cached.get(row.id); if (held) cached.set(row.id, over(held)); return !!held; },
         () => {
           const there = server.get(row.id);
-          if (there && fields.name) arrived.set(fields.name, arrived.size + 1);
+          if (there) arrived.set(name, arrived.size + 1);
           return !!there && store(over(there));
         });
     };
-    /** One item from its line's menu: marked removed, and kept until something is cleared. */
-    const removeItem = (row: ShoppingItem) => {
-      removed.add(row.id);
-      change(row, { removed: true, done: true });
+    const tickOff = (row: ShoppingItem) => {
+      // A tick is written over what is there; the phone shows it at once only for an item its listener has.
+      write(row.id, true, () => { const held = cached.get(row.id); if (held) cached.set(row.id, { ...held, done: true }); return !!held; },
+        () => { const there = server.get(row.id); return !!there && store({ ...there, done: true }); });
     };
     const remove = (row: ShoppingItem) => {
       removed.add(row.id);
       write(row.id, 'removed', () => cached.delete(row.id), () => drop(row.id));
+    };
+    /** One item from its line's menu: ticked now, and deleted once its Undo is past. */
+    const removeItem = (row: ShoppingItem) => {
+      tickOff(row);
+      after(5_000, () => { if (!leftovers.has(row.id)) remove(row); });
     };
 
     return {
@@ -164,42 +170,35 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
         return news;
       },
       /** One thing a person does with what is on their screen. */
-      act(kinds = 13) {
-        const all = look.merge();
-        const rows = all.filter(row => !row.removed);
+      act(kinds = 12) {
+        const rows = look.merge();
         const ticked = rows.filter(row => row.done);
         const open = rows.filter(row => !row.done);
         const pick = (from: ShoppingItem[]) => from[between(0, from.length - 1)];
         const kind = between(0, kinds);
         if (kind < 3 || !rows.length) {
           const row = item(false);
-          write(row.id, 'add', () => { cached.set(row.id, row); return true; }, () => store({ ...row }));
+          write(row.id, 'note', () => { cached.set(row.id, row); return true; }, () => store({ ...row }));
         } else if (kind < 6 && open.length) {
-          const row = pick(open);
-          // A tick is written over what is there; the phone shows it at once only for an item its listener has.
-          write(row.id, { done: true }, () => { const held = cached.get(row.id); if (held) cached.set(row.id, { ...held, done: true }); return !!held; },
-            () => { const there = server.get(row.id); return !!there && store({ ...there, done: true }); });
+          tickOff(pick(open));
         } else if (kind < 8 && ticked.length) {
           const row = { ...pick(ticked), done: false };
           // An un-tick writes the tick alone; a row since cleared is written whole again.
-          write(row.id, { done: false }, () => { cached.set(row.id, { ...(cached.get(row.id) ?? row), done: false }); return true; },
+          write(row.id, false, () => { cached.set(row.id, { ...(cached.get(row.id) ?? row), done: false }); return true; },
             () => {
               const there = server.get(row.id);
               // Cleared by the other person within the same second: written back whole, and until the next
               // look this screen may show its listener's own older row.
-              if (!there) turnedAway.add(row.id);
+              if (!there) { turnedAway.add(row.id); writtenBack.add(row.id); }
               return store(there ? { ...there, done: false } : { ...row });
             });
         } else if (kind < 10 && ticked.length) {
           if (kind === 8) remove(pick(ticked));
-          // Clear completed takes what was removed from a menu with it.
-          else [...ticked, ...all.filter(row => row.removed)].forEach(remove);
+          else ticked.forEach(remove);
         } else if (kind === 10 || kind === 11) {
           const row = pick(rows);
-          change(row, { name: `${row.id} named ${renames += 1}` });
+          rename(row, `${row.id} named ${renames += 1}`);
         } else if (kind === 12) {
-          change(pick(rows), { aisle: random() < 0.5 ? 'dairy' : 'frozen' });
-        } else if (kind === 13) {
           removeItem(pick(rows));
         }
       },
@@ -210,6 +209,8 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
   let nextAction = Date.now() + between(500, 3_000);
   const firstShown = [new Map<(typeof changes)[number], boolean>(), new Map<(typeof changes)[number], boolean>()];
   let quietSince: number | undefined;
+  /** Changes during whose 5 s a look could have found the counts and the sum as the screen has them. */
+  const equal = new Set<(typeof changes)[number]>();
   let wrong: string | undefined;
   let hidden = false;
   /** Whether this phone shows the item as the server has it; true too when only equal counts could hide it. */
@@ -227,7 +228,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
       }
     }
   };
-  const onScreen = (phone: (typeof phones)[number]) => phone.look.merge().filter(row => !row.removed);
+  const onScreen = (phone: (typeof phones)[number]) => phone.look.merge();
   const shown = phones.map(phone => new Set(onScreen(phone).map(row => row.id)));
   /** The newest of the server's names each phone has shown, by item. */
   const newest = [new Map<string, number>(), new Map<string, number>()];
@@ -242,7 +243,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     if (actions && Date.now() >= nextAction) {
       actions -= 1;
       // Late on, only adds and ticks.
-      phones[between(0, 1)].act(late ? 5 : 13);
+      phones[between(0, 1)].act(late ? 5 : 12);
       nextAction = Date.now() + between(300, 3_000);
     }
     phones.forEach((phone, number) => {
@@ -255,7 +256,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
         const order = arrived.get(row.name) ?? (row.name === row.id ? 0 : undefined);
         const before = newest[number].get(row.id) ?? 0;
         // A change made to an item the other has removed shows the listener's row until it is refused.
-        if (order === undefined || !server.has(row.id) || phone.turnedAway.has(row.id)) continue;
+        if (order === undefined || !server.has(row.id) || phone.turnedAway.has(row.id) || writtenBack.has(row.id)) continue;
         if (order < before) wrong ??= `phone ${number} shows an older name of ${row.id} at ${(Date.now() - NOW) / 1000} s`;
         else newest[number].set(row.id, order);
       }
@@ -266,10 +267,12 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
       if (phones[number].touched.has(change.id) || firstShown[number].has(change)) continue;
       const later = changes.some(one => one !== change && one.id === change.id && one.at >= change.at);
       const rows = phones[number].look.merge();
+      if (Date.now() - change.at >= EVERY && totals(rows) === totals(server.values())) equal.add(change);
       if (later || said(rows.find(row => row.id === change.id)) === said(server.get(change.id))) firstShown[number].set(change, true);
       else if (Date.now() - change.at >= 5_000) {
         firstShown[number].set(change, false);
-        if (!check(number, change.id)) wrong ??= `phone ${number} did not show the other's change to ${change.id} within 5 s`;
+        if (equal.has(change)) hidden = true;
+        else if (!check(number, change.id)) wrong ??= `phone ${number} did not show the other's change to ${change.id} within 5 s`;
       }
     }
     if (actions || sendingLeft || news) quietSince = undefined;

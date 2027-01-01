@@ -36,7 +36,7 @@ const after = <T>(milliseconds: number, value: () => T) =>
 /** A list whose server holds `server`, and whose listener has brought `heard` from it; none when null. */
 function list(heard: ShoppingItem[] | null = [], way: Way = 'open') {
   const state = {
-    server: heard ?? [] as ShoppingItem[], sending: new Set<string>(), mine: new Map<string, Partial<ShoppingItem> | 'removed'>(),
+    server: heard ?? [] as ShoppingItem[], sending: new Set<string>(), mine: new Map<string, boolean | 'removed'>(),
     counted: 0, read: 0, told: [] as string[], failed: [] as string[], changes: [] as string[],
     answer: undefined as undefined | (() => Promise<unknown[]>),
     /** How long each request takes, counts and list alike; a list read its own time where set. */
@@ -177,7 +177,7 @@ test('what this phone has not yet sent is never undone by a read', async () => {
   const { state, hear, now } = list([item('Milk'), item('Eggs', true)]);
   // Ticked, removed and added here: the listener shows them, the server does not have them.
   state.sending = new Set(['milk', 'eggs', 'bagels']);
-  state.mine.set('milk', { done: true }).set('eggs', 'removed');
+  state.mine.set('milk', true).set('eggs', 'removed');
   hear([item('Milk', true), item('Bagels')]);
   state.server = [item('Milk'), item('Eggs', true), item('Tea')];
   await pass(EVERY);
@@ -189,7 +189,7 @@ test('a tick made here on a row only a read has brought is shown, and an item re
   state.server = [item('Eggs')];
   await pass(EVERY);
   state.sending = new Set(['eggs']);
-  state.mine.set('eggs', { done: true });
+  state.mine.set('eggs', true);
   assert.deepEqual(now(), ['Eggs (done)']);
   state.mine.set('eggs', 'removed');
   assert.deepEqual(now(), []);
@@ -220,8 +220,8 @@ test('a hidden, offline or closed page reads nothing', async () => {
 
 // A change of this phone's own that is sent while a read is under way: the read's answer was asked before it.
 for (const [change, before, mine, optimistic, after] of [
-  ['tick', [item('Milk')], { done: true }, [item('Milk', true)], ['Milk (done)']],
-  ['un-tick', [item('Milk', true)], { done: false }, [item('Milk')], ['Milk']],
+  ['tick', [item('Milk')], true, [item('Milk', true)], ['Milk (done)']],
+  ['un-tick', [item('Milk', true)], false, [item('Milk')], ['Milk']],
   ['add', [], undefined, [item('Milk')], ['Milk']],
   ['removal', [item('Milk')], 'removed', [], []],
 ] as const) {
@@ -272,7 +272,7 @@ test('a tick made while a read is under way, of a row only a read had brought, s
   state.answer = () => new Promise(done => { answer = done; });
   state.server = [item('Eggs'), item('Tea')];
   await pass(EVERY);
-  state.mine.set('eggs', { done: true });
+  state.mine.set('eggs', true);
   answer([item('Eggs'), item('Tea')]);
   await pass(250);
   assert.deepEqual(now(), ['Eggs (done)', 'Tea']);
@@ -290,7 +290,7 @@ test('a tick on a row only a read brought stays on the screen when a later tick 
   state.server = [item('Milk'), item('Eggs')];
   await pass(EVERY);
   state.sending = new Set(['eggs', 'milk']);
-  state.mine.set('eggs', { done: true }).set('milk', { done: true });
+  state.mine.set('eggs', true).set('milk', true);
   hear([item('Milk', true)]);
   // Both are sent; the listener never had Eggs, so it speaks only of Milk.
   state.sending = new Set();
@@ -301,7 +301,7 @@ test('a tick on a row only a read brought stays on the screen when a later tick 
 test('a read taken after a send is not undone by the listener speaking of something else', async () => {
   const { state, hear, now } = list([item('Milk')]);
   state.sending = new Set(['milk']);
-  state.mine.set('milk', { done: true });
+  state.mine.set('milk', true);
   hear([item('Milk', true)]);
   // Sent, and the listener said so before the phone's own note of it was cleared. Then the other person un-ticks.
   state.sending = new Set();
@@ -316,7 +316,7 @@ test('an item ticked again here stays ticked once sent, over an older read that 
   const { state, hear, now } = list([item('Milk')]);
   const tick = async () => {
     state.sending = new Set(['milk']);
-    state.mine.set('milk', { done: true });
+    state.mine.set('milk', true);
     hear([item('Milk', true)]);
     state.sending = new Set();
     hear([item('Milk', true)]);
@@ -332,7 +332,7 @@ test('an item ticked again here stays ticked once sent, over an older read that 
 test('a tick being sent from here does not hide the other person’s tick of another item', async () => {
   const { state, hear, now } = list([item('Milk'), item('Eggs')]);
   state.sending = new Set(['eggs']);
-  state.mine.set('eggs', { done: true });
+  state.mine.set('eggs', true);
   hear([item('Milk'), item('Eggs', true)]);
   // One tick each: the server's counts and the screen's are the same.
   state.server = [item('Milk', true), item('Eggs')];
@@ -352,7 +352,7 @@ async function readUnderWay() {
   /** Ticks Eggs here, which the listener says nothing about, and answers the read as it was before. */
   const tickAndAnswer = async (sent: boolean) => {
     made.state.sending = new Set(sent ? [] : ['eggs']);
-    made.state.mine.set('eggs', { done: true });
+    made.state.mine.set('eggs', true);
     answer([item('Eggs'), item('Tea')]);
     made.state.answer = undefined;
     await pass(250);
@@ -445,7 +445,7 @@ for (const send of [300, 1000, 3000]) {
       const here = names.map(name => item(name));
       const there = [...names.map(name => item(name)), item('Oregano')];
       const sending = new Set<string>();
-      const mine = new Map<string, Partial<ShoppingItem>>();
+      const mine = new Map<string, boolean>();
       const later = <T>(value: T) => new Promise<T>(done => setTimeout(() => done(value), send / 2));
       let seen: number | undefined;
       const began = Date.now();
@@ -461,7 +461,7 @@ for (const send of [300, 1000, 3000]) {
       names.forEach((name, index) => setTimeout(() => {
         const id = name.toLowerCase();
         sending.add(id);
-        mine.set(id, { done: true });
+        mine.set(id, true);
         here[index] = item(name, true);
         look.heard([...here], false);
         setTimeout(() => {
@@ -488,7 +488,7 @@ test('a row only a read has brought stays on the screen while its tick is being 
   state.server = [item('Eggs')];
   await pass(EVERY);
   state.sending = new Set(['eggs']);
-  state.mine.set('eggs', { done: true });
+  state.mine.set('eggs', true);
   state.server = [item('Eggs'), item('Tea')];
   await pass(EVERY);
   assert.deepEqual(now(), ['Eggs (done)', 'Tea']);
@@ -579,10 +579,10 @@ test('one look that fails is not told of, the second is, once, and coming back s
   assert.deepEqual(state.failed, ['UnknownError', 'UnknownError']);
 });
 
-/** An item as it is once somebody has changed it by hand. */
+/** An item as it is once somebody has changed it from its line's menu. */
 const edited = (one: ShoppingItem, fields: Partial<ShoppingItem>) => ({ ...one, ...fields, edits: (one.edits ?? 0) + 1 });
 
-for (const [change, fields] of [['rename', { name: 'Oat milk' }], ['typed amount', { typed: '2 litres' }], ['move', { aisle: 'frozen' as const }], ['removal', { removed: true, done: true }], ['removal\'s Undo', { removed: false, done: false }]] as const) {
+for (const [change, fields] of [['rename', { name: 'Oat milk' }], ['typed amount', { typed: '2 litres' }]] as const) {
   test(`a ${change} by the other person is seen within 5 s by a silent listener, though both counts are as they were`, async () => {
     const { state, look } = list([item('Milk'), item('Rice')]);
     await pass(10_000);
@@ -596,21 +596,22 @@ for (const [change, fields] of [['rename', { name: 'Oat milk' }], ['typed amount
   });
 }
 
-test('a change of this phone\'s that is not yet sent is not undone by an older read, over a listener row or a read one', async () => {
+test('a tick here on an item the listener never brought up to date keeps the new name, once sent too', async () => {
   const { state, hear, now } = list([item('Milk')]);
-  // Bagles is known here by a read alone: the listener never brought it.
-  state.server = [item('Milk'), item('Bagles')];
-  await pass(EVERY);
-  state.sending = new Set(['milk', 'bagles']);
-  state.mine.set('milk', { name: 'Oat milk', edits: 1 }).set('bagles', { name: 'Bagels', edits: 1 });
-  hear([edited(item('Milk'), { name: 'Oat milk' })]);
-  // The server has neither yet, and another add makes the looks read.
-  state.server = [item('Milk'), item('Bagles'), item('Tea')];
+  state.server = [edited(item('Milk'), { name: 'Oat milk' })];
   await pass(3 * EVERY);
-  assert.deepEqual(now(), ['Bagels', 'Oat milk', 'Tea']);
+  state.sending = new Set(['milk']);
+  state.mine.set('milk', true);
+  hear([item('Milk', true)]);
+  assert.deepEqual(now(), ['Oat milk (done)']);
+  state.sending = new Set();
+  state.server = [{ ...state.server[0], done: true }];
+  hear([item('Milk', true)]);
+  await pass(3 * EVERY);
+  assert.deepEqual(now(), ['Oat milk (done)']);
 });
 
-test('the sum of changes failing alone leaves the counts doing their work, and is told of once', async () => {
+test('the sum failing alone leaves the counts doing their work, and is told of once', async () => {
   const { state, now } = list([item('Milk')]);
   state.noSum = true;
   await pass(3 * EVERY);
@@ -620,12 +621,12 @@ test('the sum of changes failing alone leaves the counts doing their work, and i
   assert.deepEqual([now(), state.read], [['Cumin', 'Milk'], 1]);
 });
 
-test('counts that differ are read for at once, without waiting for a sum that is not answered', async () => {
+test('a sum that is not answered delays no count and no read of the list', async () => {
   const { state, now } = list([item('Milk')]);
-  state.takes = 100;
-  await pass(10_000);
   state.hungSum = true;
+  await pass(10 * EVERY);
+  assert.equal(state.counted, 10);
   state.server = [item('Milk'), item('Cumin')];
-  await pass(EVERY + 500);
+  await pass(EVERY + 250);
   assert.deepEqual(now(), ['Cumin', 'Milk']);
 });

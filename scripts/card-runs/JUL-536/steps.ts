@@ -44,7 +44,7 @@ export default (async ({ page, base, see, say }) => {
         const menu = on.getByRole('button', { name: `Menu for ${name}` }).first();
         if (await menu.count()) {
           await menu.click();
-          await on.locator('dialog[open]').getByRole('button', { name: 'Remove', exact: true }).click();
+          await on.locator('dialog[open]').getByRole('button', { name: `Remove ${name}` }).click();
         } else {
           await left.first().click();
         }
@@ -85,7 +85,8 @@ export default (async ({ page, base, see, say }) => {
       await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     };
     const menu = (on: Page, name: string) => on.getByRole('button', { name: `Menu for ${name}` }).first();
-    const choose = (on: Page, choice: string) => on.locator('dialog[open]').getByRole('button', { name: choice, exact: true });
+    /** A button of the open dialog. The menu's own say their line after these words. */
+    const choose = (on: Page, choice: string) => on.locator('dialog[open]').getByRole('button', { name: new RegExp(`^${choice}\\b`) });
 
     // 1
     await line(b, 'dish soap').first().waitFor({ timeout: 60_000 });
@@ -127,13 +128,15 @@ export default (async ({ page, base, see, say }) => {
       await menu(page, 'dish soap').click();
       await choose(page, 'Remove').click();
       const removedAt = Date.now();
-      const gone = await goes(line(b, 'dish soap'));
+      // The other screen has it ticked under Done until the Undo is past, so it is the aisles it leaves.
+      const aisled = (on: Page, name: string) => line(on, name).and(on.locator('main section li'));
+      const gone = await goes(aisled(b, 'dish soap'));
       const offered = await page.getByText('Removed dish soap').isVisible();
       await see(2, gone && await line(page, 'milk').count() === 1, 'Removed "dish soap" from the menu', 'only that line left the list');
       // 3 s after the click, inside the 5 the Undo is offered for.
       await page.waitForTimeout(Math.max(0, removedAt + 3000 - Date.now()));
       await page.getByRole('button', { name: 'Undo removing dish soap' }).click();
-      const back = await appears(line(b, 'dish soap'));
+      const back = await appears(aisled(b, 'dish soap'));
       await see(3, gone && offered && back, 'Removed "dish soap", pressed Undo 3 s later, and watched the other screen', `gone ${gone}, "Removed dish soap" offered ${offered}, back ${back}`);
     }
 

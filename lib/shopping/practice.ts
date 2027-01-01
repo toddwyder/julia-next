@@ -39,7 +39,6 @@ export function practiceShopping(storage: Kept) {
     storage.setItem(PRACTICE_SHOPPING_KEY, JSON.stringify({ version: VERSION, items: change(read()) }));
     changed();
   }
-  const remove = (id: string) => write(items => items.filter(item => item.id !== id));
   const stapleListeners = new Set<StaplesListener>();
   function readStaples(): Staple[] {
     const stored = storage.getItem(PRACTICE_STAPLES_KEY);
@@ -116,12 +115,8 @@ export function practiceShopping(storage: Kept) {
       if (items.some(held => held.id === item.id)) return items.map(held => (held.id === item.id ? { ...held, done } : held));
       return done ? items : [...items, { ...item, done }];
     }),
-    remove,
-    // Nobody else changes a practice list, so a removal from the menu just takes the item off.
-    clearRemoved: async () => {},
-    change: (item: ShoppingItem, fields: ItemChange) => write(items => items.map(held => (held.id === item.id ? { ...held, ...fields, edits: (held.edits ?? 0) + 1 } : held))),
-    removeItem: (item: ShoppingItem) => remove(item.id),
-    restoreItem: (item: ShoppingItem) => write(items => (items.some(held => held.id === item.id) ? items : [...items, item])),
+    remove: (id: string) => write(items => items.filter(item => item.id !== id)),
+    change: (changed: ShoppingItem[], fields: ItemChange) => write(items => items.map(held => (changed.some(item => item.id === held.id) ? { ...held, ...fields, edits: (held.edits ?? 0) + 1 } : held))),
     subscribeStaples(listener: StaplesListener) {
       stapleListeners.add(listener);
       tellStaples(listener);

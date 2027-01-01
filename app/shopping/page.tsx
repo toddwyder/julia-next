@@ -6,8 +6,8 @@ import { newRecipeId as newId } from '../../lib/recipe-record.js';
 import { STANDARD_ORDER, type AisleOrder } from '../../lib/shopping/aisle-order';
 import { AISLES, type AisleId } from '../../lib/shopping/aisles';
 import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
-import { combine, groupList, MAX_AMOUNT, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
-import { lineChange, placeOf, type AisleMemory } from '../../lib/shopping/memory';
+import { combine, groupList, lineChange, MAX_AMOUNT, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
+import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
 import AisleOrderEditor from './aisle-order';
 import Sources from './sources';
 import { useSwipe } from './swipe';
@@ -87,9 +87,11 @@ export default function ShoppingPage() {
   const [lingering, setLingering] = useState<ReadonlyMap<string, ShoppingItem>>(new Map());
   // The line whose menu is open, the aisle it stands in, and whether its name and amount are being changed.
   const [chosen, setChosen] = useState<{ line: Line; from: AisleId; changing?: boolean } | null>(null);
-  // Just removed here, each with its own Undo.
+  // Just removed here, each with its own Undo. Ticked at once, and off this screen while it can be undone.
   const [removed, setRemoved] = useState<ReadonlyMap<string, Line>>(new Map());
   const menu = useRef<HTMLDialogElement>(null);
+  /** The list as last heard, for what runs after a wait. */
+  const latest = useRef<ShoppingItem[]>([]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const field = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -99,6 +101,7 @@ export default function ShoppingPage() {
 
   useEffect(() => source?.subscribe({
     items: (next, unconfirmed) => {
+      latest.current = next;
       setItems(next);
       setStale(unconfirmed);
     },
@@ -158,7 +161,9 @@ export default function ShoppingPage() {
     }
   }
 
-  const list = items ?? [];
+  const hidden = new Set([...removed.values()].flatMap(line => line.items.map(item => item.id)));
+  // One the other person un-ticks meanwhile shows again.
+  const list = (items ?? []).filter(item => !(item.done && hidden.has(item.id)));
   const clearedElsewhere = [...lingering.values()].filter(item => !list.some(held => held.id === item.id));
   const shown = [...list, ...clearedElsewhere];
   const { aisles, done } = groupList(shown, new Set(lingering.keys()), item => placeOf(item, memory), order);
@@ -173,29 +178,25 @@ export default function ShoppingPage() {
       // Each on its own: one refused delete does not stop the rest.
       if (source) send(source.remove(item.id));
     }
-    // What was removed from a line's menu goes with it.
-    if (source) send(source.clearRemoved());
     field.current?.focus();
   }
 
-  /** The items the cook saw on the line, as they are now: one removed meanwhile is left out. */
-  const itemsOf = (line: Line) => line.items.flatMap(item => shown.find(held => held.id === item.id) ?? []);
+  /** The items the cook saw on the line that are still open, as they are now. */
+  const itemsOf = (line: Line) => line.items.flatMap(item => list.find(held => held.id === item.id && !held.done) ?? []);
 
   function move(to: AisleId) {
-    const items = moving ? itemsOf(moving.line) : [];
-    if (source && items.length) {
-      // By the name it has now, for the next one added; and each item, which a rename meanwhile keeps.
-      send(source.setAisle(items[0].name, to));
-      for (const item of items) send(source.change(item, { aisle: to }));
-    }
+    const held = moving ? itemsOf(moving.line) : [];
+    // As a swipe always has: the aisle is remembered for the name.
+    if (source && held.length) send(source.setAisle(held[0].name, to));
     setMoving(null);
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const typed = new FormData(event.currentTarget);
-    const fields = chosen && lineChange(chosen.line, String(typed.get('name')), String(typed.get('amount')), memory);
-    if (source && fields) for (const item of itemsOf(chosen.line)) send(source.change(item, fields));
+    const held = chosen ? itemsOf(chosen.line) : [];
+    const fields = chosen && held.length ? lineChange(chosen.line, held, String(typed.get('name')), String(typed.get('amount'))) : null;
+    if (source && fields) send(source.change(held, fields));
     setChosen(null);
   }
 
@@ -204,18 +205,31 @@ export default function ShoppingPage() {
     setRemoved(current => new Map([...current].filter(([other]) => other !== key)));
   }, []);
 
+  /** Ticks the line's items, and deletes them once its Undo is past. */
   function remove(line: Line) {
     setChosen(null);
-    if (!source) return;
-    const items = itemsOf(line);
-    for (const item of items) send(source.removeItem(item));
-    setRemoved(current => new Map(current).set(line.key, { ...line, items }));
-    timers.current.set(`removed ${line.key}`, setTimeout(() => forget(line.key), REMOVED_MILLISECONDS));
+    const held = itemsOf(line);
+    if (!source || !held.length) return;
+    const ticks = held.map(item => source.setDone(item, true));
+    ticks.forEach(send);
+    let arrived = false;
+    // unreported: `send` has each of these
+    void Promise.all(ticks).then(() => { arrived = true; }, () => {});
+    const key = held[0].id;
+    setRemoved(current => new Map(current).set(key, { ...line, key, items: held }));
+    timers.current.set(`removed ${key}`, setTimeout(() => {
+      // With the tick not yet through, or no signal, each stays an ordinary ticked item under Done.
+      // One the other person has un-ticked stays: the household's rules refuse it, and the test household's would not.
+      const ticked = held.filter(item => latest.current.some(now => now.id === item.id && now.done));
+      if (arrived && navigator.onLine) for (const item of ticked) send(source.remove(item.id));
+      forget(key);
+    }, REMOVED_MILLISECONDS));
     field.current?.focus();
   }
 
   function restore(line: Line) {
-    if (source) for (const item of line.items) send(source.restoreItem(item));
+    // As it is now where the list still has it: the whole item is written only if it is gone.
+    if (source) for (const item of line.items) send(source.setDone({ ...(items?.find(held => held.id === item.id) ?? item), done: true }, false));
     forget(line.key);
   }
 
@@ -314,9 +328,9 @@ export default function ShoppingPage() {
         ) : chosen ? (
           <>
             <div className={styles.menuChoices}>
-              <button type="button" onClick={() => setChosen({ ...chosen, changing: true })} autoFocus>Change name or amount</button>
-              <button type="button" onClick={() => { setChosen(null); setMoving(chosen); }}>Move to another aisle</button>
-              <button type="button" onClick={() => remove(chosen.line)}>Remove</button>
+              <button type="button" aria-label={`Change name or amount of ${chosen.line.name}`} onClick={() => setChosen({ ...chosen, changing: true })} autoFocus>Change name or amount</button>
+              <button type="button" aria-label={`Move to another aisle: ${chosen.line.name}`} onClick={() => { setChosen(null); setMoving(chosen); }}>Move to another aisle</button>
+              <button type="button" aria-label={`Remove ${chosen.line.name}`} onClick={() => remove(chosen.line)}>Remove</button>
             </div>
             <div className={styles.choices}>
               <button type="button" onClick={() => setChosen(null)}>Cancel</button>

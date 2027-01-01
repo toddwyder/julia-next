@@ -138,7 +138,7 @@ service cloud.firestore {
     // One item of a shopping list.
     function isItem(id) {
       let item = request.resource.data;
-      return item.keys().hasOnly(['id', 'name', 'aisle', 'done', 'createdAt', 'recipeId', 'recipe', 'amount', 'quantity', 'unit', 'edits', 'typed', 'group', 'removed'])
+      return item.keys().hasOnly(['id', 'name', 'aisle', 'done', 'createdAt', 'recipeId', 'recipe', 'amount', 'quantity', 'unit', 'edits', 'typed', 'group'])
         && item.keys().hasAll(['id', 'name', 'aisle', 'done', 'createdAt'])
         && hasValidOrigin(item)
         && item.id == id
@@ -148,21 +148,15 @@ service cloud.firestore {
         && isText(item.createdAt, 40)
         && (!('edits' in item) || item.edits is int && item.edits >= 0)
         && (!('typed' in item) || isText(item.typed, 200))
-        && (!('group' in item) || isText(item.group, 200))
-        && (!('removed' in item) || item.removed is bool);
+        && (!('group' in item) || isText(item.group, 200));
     }
 
-    // A tick or un-tick; a person's change of name, amount or aisle; or a removal from a line's menu
-    // or its Undo, which ticks and un-ticks with it. The last two count up `edits`.
+    // A tick or un-tick, or a change from a line's menu, which counts up `edits` by one.
     function isItemUpdate(id) {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return changed.hasOnly(['done']) && request.resource.data.done is bool
-        || changed.hasOnly(['name', 'aisle', 'typed', 'group', 'edits'])
-          && request.resource.data.get('edits', 0) > resource.data.get('edits', 0)
-          && isItem(id)
-        || changed.hasOnly(['removed', 'done', 'edits']) && changed.hasAny(['removed'])
-          && request.resource.data.done == request.resource.data.removed
-          && request.resource.data.get('edits', 0) > resource.data.get('edits', 0)
+        || changed.hasOnly(['name', 'typed', 'group', 'edits'])
+          && request.resource.data.edits == resource.data.get('edits', 0) + 1
           && isItem(id);
     }
 
@@ -171,8 +165,8 @@ service cloud.firestore {
       allow read: if isHousehold();
       allow create: if isHousehold() && isItem(id);
       allow update: if isHousehold() && isItemUpdate(id);
-      // Only what is ticked or removed. Deleting an item already gone passes, so two phones can clear at once.
-      allow delete: if isHousehold() && (resource == null || resource.data.done == true || resource.data.get('removed', false) == true);
+      // Only what is ticked. Deleting an item already gone passes, so two phones can clear at once.
+      allow delete: if isHousehold() && (resource == null || resource.data.done == true);
     }
 
     // The household's pantry staples: added and removed, never rewritten.

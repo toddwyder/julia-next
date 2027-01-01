@@ -13,7 +13,7 @@ type Options = any;
 // out of the library, the AI's reading, a screen that crashed and a failed disk clean on the server. Nothing else is accepted, so no
 // recipe text, item name or email address can reach Sentry or Axiom.
 const ACTIONS = new Set(['sign-in', 'sign-out', 'save', 'delete', 'import', 'move', 'clip', 'share',
-  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-edit', 'shopping-remove', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'shopping-slow', 'shopping-guard', 'shopping-timing', 'keep-sync', 'keep-import', 'wake-lock', 'voice', 'load', 'reading', 'screen', 'clean-server']);
+  'shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-edit', 'shopping-sync', 'shopping-offline', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order', 'shopping-slow', 'shopping-guard', 'shopping-timing', 'keep-sync', 'keep-import', 'wake-lock', 'voice', 'load', 'reading', 'screen', 'clean-server']);
 const OUTCOMES = new Set(['ok', 'turned-away', 'failed']);
 
 export function parseRecipeEvent(body: unknown): RecipeEvent | null {

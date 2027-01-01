@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { combine, groupList, newItem, type ShoppingItem } from './list.ts';
-import { aisleMemory, correction, isCorrection, lineChange, placeOf } from './memory.ts';
+import { groupList, newItem } from './list.ts';
+import { aisleMemory, correction, isCorrection, placeOf } from './memory.ts';
 import { practiceShopping } from './practice.ts';
 
 const item = (name: string) => newItem(name, name, '2026-12-28T00:00:00.000Z')!;
@@ -53,28 +53,9 @@ test('the record a name is kept under, and which records are believed', () => {
   assert.equal(placeOf({ name: 'Milk', aisle: 'bakery' }, new Map()), 'bakery');
 });
 
-const rows = (items: ShoppingItem[]) => combine(items)[0];
-
-test('a changed amount writes no aisle, so the line stays put and a move made meanwhile stays', () => {
-  const memory = aisleMemory([correction('milk', 'beverages')]);
-  const milk = item('Milk');
-  const fields = lineChange(rows([milk]), 'Milk', '2 litres', memory)!;
-  assert.deepEqual(fields, { typed: '2 litres', group: 'Milk' });
-  assert.equal(placeOf({ ...milk, ...fields }, memory), 'beverages');
-});
-
-test('a swipe on the release before, which only remembers the aisle, moves an item changed by hand', () => {
-  assert.equal(placeOf({ ...item('Milk'), aisle: 'frozen' }, aisleMemory([correction('milk', 'bakery')])), 'bakery');
-});
-
-test('a rename takes the remembered aisle of the new name before the looked-up one', () => {
-  const line = rows([item('mlik')]);
-  assert.deepEqual(lineChange(line, ' milk ', '', aisleMemory([correction('milk', 'beverages')])), { aisle: 'beverages', name: 'milk' });
-  assert.deepEqual(lineChange(line, 'milk', '', new Map()), { aisle: 'dairy', name: 'milk' });
-});
-
-test('saving a line as it was changes nothing, and a blank name does not rename', () => {
-  const line = rows([item('Milk')]);
-  assert.equal(lineChange(line, 'Milk', '', new Map()), null);
-  assert.equal(lineChange(line, '  ', '', new Map()), null);
+// The menu's Move does what a swipe does, so lines of one name in different units move together.
+test('a remembered aisle places every line of the name', () => {
+  const memory = aisleMemory([correction('milk', 'frozen')]);
+  const lines = [item('Milk'), { ...item('milk'), id: 'cups', amount: '2 cups' }];
+  assert.deepEqual(groupList(lines, new Set(), one => placeOf(one, memory)).aisles.map(aisle => [aisle.id, aisle.lines.length]), [['frozen', 2]]);
 });

@@ -1,7 +1,7 @@
 // The household's shopping list: one Firestore document per item at shopping/{id} (the test
 // household's at testShopping/{id}). Plain writes,
 // never transactions, which fail offline; Firestore queues these and sends them later.
-import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, increment, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, increment, onSnapshot, setDoc, updateDoc, waitForPendingWrites, writeBatch, type Firestore } from 'firebase/firestore';
 
 import { isStandard, readOrder } from './aisle-order.ts';
 import { freshList } from './fresh-list.ts';
@@ -9,13 +9,13 @@ import { isKeepStatus, type KeepStatus } from './keep.ts';
 import { isShoppingItem, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingFailure, type ShoppingSource } from './source.ts';
-import { secondLook, type Mine, type Way } from './second-look.ts';
+import { secondLook, type Way } from './second-look.ts';
 import { arrivals, onReturned, timeWrite, type Half } from './slow.ts';
 import type { ShoppingTiming } from './timing.ts';
-import { forgetChanges, latestChanges, leftovers, refusedChanges, resendLost, tickRefused, tracked, writeLost, type ByHand, type Op } from './unsent.ts';
+import { forgetChanges, latestChanges, leftovers, refusedChanges, resendEdits, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
 
-const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear', edit: 'shopping-edit', remove: 'shopping-remove', restore: 'shopping-remove' };
-const TIMED = { add: 'add', tick: 'tick', undo: 'untick', clear: 'remove', remove: 'remove' } as const;
+const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear', edit: 'shopping-edit' };
+const TIMED = { add: 'add', tick: 'tick', undo: 'untick', clear: 'remove' } as const;
 let checking = false;
 const OPENED = 'julia.shopping-opened';
 
@@ -59,18 +59,19 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
     const held = new Map(await Promise.all([...new Set(changes.map(change => change.id))].map(async id => [id, await stored(id)] as const)));
     // An Undo puts back what a Clear completed has meanwhile deleted, also after a reload.
     for (const { id, op, item } of changes) {
-      if ((op !== 'undo' && op !== 'restore') || !item || held.get(id)) continue;
+      if (op !== 'undo' || !item || held.get(id)) continue;
       // unreported: a refused one is missing below, and reported there
       await setDoc(doc(db, from, id), item).catch(() => {});
       held.set(id, await stored(id));
     }
-    const lost = await resendLost(changes, id => held.get(id), (id, fields) => updateDoc(doc(db, from, id), { ...fields, edits: increment(1) }));
+    const lost = await resendEdits(changes, id => held.get(id), (id, fields) => updateDoc(doc(db, from, id), { ...fields, edits: increment(1) }));
     forgetChanges(store, changes);
+    if (lost) report('shopping-edit', { code: 'not-applied' });
     const ticks = refusedChanges(changes, id => {
       const row = held.get(id);
       return row ? { done: Boolean(row.done) } : null;
     });
-    for (const op of new Set([...lost, ...ticks])) report(REPORTED[op], { code: 'not-applied' });
+    for (const op of new Set(ticks)) report(REPORTED[op], { code: 'not-applied' });
   } catch (thrown) {
     // With no signal the notes stay for the next try. A refused read will not get better.
     if ((thrown as { code?: string }).code !== 'permission-denied') return;
@@ -88,44 +89,27 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
   /** The household's one aisle order. No document means the standard order. */
   const walked = doc(db, orderFrom, 'household');
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
-  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem, createdAt = item?.createdAt, by?: ByHand) => {
-    const written = tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item, by);
+  const told = (op: Exclude<Op, 'edit'>, id: string, write: () => Promise<void>, item?: ShoppingItem, createdAt = item?.createdAt) => {
+    const written = tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item);
     timeWrite(written, seconds => slow('sending', seconds));
-    // A change by hand, the Undo of a removal and the deleting of what was removed are not timed.
-    if (op !== 'edit' && op !== 'restore' && !(op === 'clear' && removed.has(id))) timing?.wrote(TIMED[op], id, written, createdAt);
+    timing?.wrote(TIMED[op], id, written, createdAt);
     return written;
   };
   const changing = latestChanges();
-  const there = async (id: string) => (await getDocFromServer(at(id))).exists();
-  /** The items seen removed from a line's menu, which nothing shows and Clear completed deletes. */
-  const removed = new Map<string, ShoppingItem>();
-  const listed = (items: ShoppingItem[]) => items.filter(item => {
-    if (!item.removed) {
-      removed.delete(item.id);
-      return true;
-    }
-    removed.set(item.id, item);
-    return false;
-  });
-  /** What was ticked, changed or removed on this page, and each open list to show again when that changes. */
-  const here = new Map<string, Partial<ShoppingItem> | 'removed'>();
+  /** What was ticked or removed on this page, and each open list to show again when that changes. */
+  const here = new Map<string, boolean | 'removed'>();
   const shown = new Set<() => void>();
   const showAgain = () => shown.forEach(show => show());
   /** That, and what earlier pages and other tabs have noted and not yet seen settle. */
-  const mine = (): Mine => {
-    const done = new Map<string, Partial<ShoppingItem> | 'removed'>();
-    for (const { id, op, by } of leftovers(window.localStorage, uid, '')) {
-      if (op === 'clear') done.set(id, 'removed');
-      else if (op === 'tick' || op === 'undo') done.set(id, { done: op === 'tick' });
-      else if (op === 'remove' || op === 'restore') done.set(id, { ...by?.fields });
+  const mine = () => {
+    const done = new Map<string, boolean | 'removed'>();
+    for (const change of leftovers(window.localStorage, uid, '')) {
+      if (change.op !== 'add' && change.op !== 'edit') done.set(change.id, change.op === 'clear' ? 'removed' : change.op === 'tick');
     }
     return new Map([...done, ...here]);
   };
-  const doing = (id: string, what: Partial<ShoppingItem> | 'removed', written: Promise<void>) => {
-    const before = here.get(id);
-    // A new object each time, which tells the second look that it is news. A change by hand says the
-    // whole item as the person saw it, so nothing an earlier one here said lies over it.
-    here.set(id, what === 'removed' || before === 'removed' || what.edits !== undefined ? what : { ...before, ...what });
+  const doing = (id: string, what: boolean | 'removed', written: Promise<void>) => {
+    here.set(id, what);
     showAgain();
     // unreported: `told` has reported it
     written.catch(() => {
@@ -134,6 +118,7 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
     });
     return written;
   };
+  const there = async (id: string) => (await getDocFromServer(at(id))).exists();
   /** Reports a refused staple, aisle or aisle order change. A database that has stopped working throws at once. */
   const reported = async (action: ShoppingFailure, write: () => Promise<void>) => {
     try {
@@ -143,22 +128,6 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       throw thrown;
     }
   };
-  /** Writes only `fields`, and counts them as a change by hand. */
-  const byHand = (op: 'edit' | 'remove' | 'restore', item: ShoppingItem, fields: Partial<ShoppingItem>, missing: () => Promise<void> = async () => {}, whole?: ShoppingItem) => {
-    const by = { fields, edits: (item.edits ?? 0) + 1 };
-    // The item as the person saw it, but for the tick and the removal, which are written only where
-    // `fields` says so: otherwise a change made here would lie over the other person's.
-    const { done: _, removed: __, ...seen } = item;
-    return doing(item.id, { ...seen, ...fields, edits: by.edits }, told(op, item.id, () => updateDoc(at(item.id), { ...fields, edits: increment(1) }).catch(async thrown => {
-      // Gone on the other phone meanwhile, and nothing was lost.
-      if (await there(item.id)) throw thrown;
-      await missing();
-    }), whole, item.createdAt, by));
-  };
-  const remove = (id: string) => doing(id, 'removed', told('clear', id, () => deleteDoc(at(id)).catch(async thrown => {
-    // Un-ticked on the other phone meanwhile: keeping it is what the rules are for.
-    if ((await getDocFromServer(at(id))).data()?.done !== false) throw thrown;
-  })));
   return {
     shared: true,
     report,
@@ -171,7 +140,7 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       /** The items the listener's last answer showed as not yet sent. */
       let pending = new Set<string>();
       const show = () => {
-        if (look ? look.shows() : last) listener.items(listed(look ? look.merge() : last!.items), last?.stale ?? false);
+        if (look ? look.shows() : last) listener.items(look ? look.merge() : last!.items, last?.stale ?? false);
       };
       const look = guard && secondLook({
         way,
@@ -197,7 +166,7 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
           pending = new Set(snapshot.docs.filter(stored => stored.metadata.hasPendingWrites).map(stored => stored.id));
           look?.heard(items, last.stale);
           show();
-          timed?.heard(items.filter(item => !item.removed), last.stale, pending);
+          timed?.heard(items, last.stale, pending);
         },
         thrown => {
           look?.stop();
@@ -220,25 +189,35 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       // Un-ticking writes the tick alone, so a newer name stays. One the other phone has cleared
       // meanwhile is written whole again, by `checkUnsent` if this page is gone before then.
       if (!done) {
-        return doing(item.id, { done }, told('undo', item.id, () => updateDoc(at(item.id), { done }).catch(async thrown => {
+        return doing(item.id, done, told('undo', item.id, () => updateDoc(at(item.id), { done }).catch(async thrown => {
           if (superseded()) return;
           if (await there(item.id)) throw thrown;
-          if (!removed.has(item.id)) await setDoc(at(item.id), { ...item, done });
+          await setDoc(at(item.id), { ...item, done });
         }), { ...item, done }, item.createdAt));
       }
-      return doing(item.id, { done }, told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(thrown =>
+      return doing(item.id, done, told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(thrown =>
         tickRefused(thrown, superseded, () => there(item.id))), undefined, item.createdAt));
     },
-    remove,
-    clearRemoved: () => Promise.all([...removed.keys()].map(remove)).then(() => {}),
-    change: (item, fields) => byHand('edit', item, fields),
-    // Ticked too, so that a phone on the release before shows it under Done.
-    removeItem: item => byHand('remove', item, { removed: true, done: true }),
-    // On top of the removal, which has counted one change more than the item the person saw.
-    restoreItem: item => {
-      const back = { ...item, removed: false, done: false };
-      return byHand('restore', removed.get(item.id) ?? { ...item, edits: (item.edits ?? 0) + 1 }, { removed: false, done: false }, () => setDoc(at(item.id), back), back);
+    change: (items, fields) => {
+      let sent: Promise<void> | undefined;
+      const send = () => sent ??= (() => {
+        const batch = writeBatch(db);
+        for (const item of items) batch.update(at(item.id), { ...fields, edits: increment(1) });
+        return batch.commit().catch(async thrown => {
+          // All gone on the other phone meanwhile, and nothing was lost.
+          if ((await Promise.all(items.map(item => there(item.id)))).some(Boolean)) throw thrown;
+        });
+      })();
+      // A note for each item, one write for them all and one report.
+      return Promise.all(items.map((item, place) => tracked(window.localStorage, uid, item.id, 'edit', send,
+        thrown => { if (!place) report('shopping-edit', thrown); }, undefined, { fields, edits: item.edits ?? 0 }))).then(() => {});
     },
+    remove: id => doing(id, 'removed', told('clear', id, () => deleteDoc(at(id)).catch(async thrown => {
+      // Un-ticked on the other phone meanwhile: keeping it is what the rules are for.
+      if ((await getDocFromServer(at(id))).data()?.done !== false) throw thrown;
+      here.delete(id);
+      showAgain();
+    }))),
     subscribeStaples: listener => onSnapshot(
       collection(db, staplesFrom),
       { includeMetadataChanges: true },

@@ -13,19 +13,17 @@ import { AISLES, aisleFor, type AisleId } from './aisles.ts';
  * number (0 where the recipe gives none; unit '' for things counted), and only such items are
  * ever combined. Each recipe adds items of its own, so adding never rewrites what is on the list.
  *
- * What a person changes by hand counts up `edits`. An amount they typed is `typed`, and `group`
- * holds the items of that line together. An item removed from a line's menu is `removed` and ticked,
- * and stays stored until the next Clear completed, so that its Undo finds the newest one. Sources
- * show it to nobody.
+ * A change from a line's menu counts up `edits`. The amount it saved is `typed`, which is shown
+ * as it is, and `group` holds the items of that line together.
  */
 export type ShoppingItem = {
   id: string; name: string; aisle: AisleId; done: boolean; createdAt: string;
   recipeId?: string; recipe?: string; amount?: string; quantity?: number; unit?: string;
-  edits?: number; typed?: string; group?: string; removed?: boolean;
+  edits?: number; typed?: string; group?: string;
 };
 
-/** What a person's change writes to each item of a line. */
-export type ItemChange = Partial<Pick<ShoppingItem, 'name' | 'aisle' | 'typed' | 'group'>>;
+/** What a change from a line's menu writes to each item of the line. */
+export type ItemChange = Partial<Pick<ShoppingItem, 'name' | 'typed' | 'group'>>;
 
 /** One row of a list: one item, or several that are said as one. */
 export type Line = { key: string; name: string; aisle: AisleId; done: boolean; amount: string; items: ShoppingItem[] };
@@ -51,7 +49,6 @@ export function isShoppingItem(value: unknown): value is ShoppingItem {
     && typeof item.done === 'boolean'
     && typeof item.createdAt === 'string'
     && (item.edits === undefined || Number.isInteger(item.edits))
-    && (item.removed === undefined || typeof item.removed === 'boolean')
     && [item.recipeId, item.recipe, item.amount, item.unit, item.typed, item.group].every(value => value === undefined || typeof value === 'string')
     && (item.quantity === undefined || typeof item.quantity === 'number' && item.quantity >= 0);
 }
@@ -73,8 +70,9 @@ export function sameName(name: string): string {
 /** What an item can be added up with, or null when it stays on its own. */
 function combinesAs(item: ShoppingItem): string | null {
   const { recipeId, quantity, unit } = item;
-  // An amount a person typed is never added to.
+  // An amount a person saved is never added to.
   if (item.group !== undefined) return `group ${item.group}`;
+  if (item.typed !== undefined) return null;
   if (recipeId === undefined || quantity === undefined || unit === undefined) return null;
   const measure = unitOf(unit);
   const fits = quantity === 0 ? 'no amount' : measure ? measure.kind : `count ${singular(unit.toLowerCase())}`;
@@ -115,7 +113,7 @@ function lineOf(key: string, items: ShoppingItem[]): Line {
   const [first] = items;
   const { aisle, done } = first;
   const typed = items.find(item => item.typed !== undefined)?.typed;
-  if (typed !== undefined) return { key, name: noEighthCups(first.name), aisle, done, amount: typed, items };
+  if (typed !== undefined) return { key, name: first.name, aisle, done, amount: typed, items };
   // What was put on the list before may still say an eighth of a cup, in its amount or its name.
   if (items.length === 1) return { key, name: noEighthCups(first.name), aisle, done, amount: noEighthCups(first.amount ?? ''), items };
   // What was added as "pieces" counts the pieces, so the thing itself keeps its name.
@@ -137,6 +135,23 @@ export function combine(items: ShoppingItem[]): Line[] {
     rows.set(key, [...rows.get(key) ?? [], item]);
   }
   return [...rows].map(([key, held]) => lineOf(key, held));
+}
+
+/**
+ * What saving a line's menu writes to `items`, the items behind it, or null when nothing was changed.
+ * The amount is written too where only the name was, so that the line goes on showing it. A name
+ * left as it was is not written over one the other person has just given.
+ */
+export function lineChange(line: Line, items: ShoppingItem[], typedName: string, typedAmount: string): ItemChange | null {
+  const name = typedName.trim().slice(0, MAX_NAME).trim() || line.name;
+  const amount = typedAmount.trim().slice(0, MAX_AMOUNT);
+  if (name === line.name && amount === line.amount) return null;
+  return {
+    // Also where the line said a plural of the name its items keep.
+    ...(name !== line.items[0].name ? { name } : {}),
+    ...(amount !== line.amount || items.some(item => item.typed === undefined) ? { typed: amount } : {}),
+    ...(items.length > 1 ? { group: items[0].group ?? items[0].id } : {}),
+  };
 }
 
 /** The recipes a row came from, each with its own amount. */

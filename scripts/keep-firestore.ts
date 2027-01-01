@@ -27,7 +27,7 @@ const value = (field: Record<string, unknown> | undefined) => field && Object.va
 const plain = (fields: Fields = {}) => Object.fromEntries(Object.entries(fields).map(([key, held]) => [key, value(held as Record<string, unknown>)]));
 
 async function shoppingList(database: Database) {
-  const items: { name: string; done: boolean; recipeId?: string; removed?: boolean }[] = [];
+  const items: { name: string; done: boolean; recipeId?: string }[] = [];
   let pageToken = '';
   do {
     const query = new URLSearchParams({ pageSize: '300', ...(pageToken && { pageToken }) });
@@ -36,8 +36,7 @@ async function shoppingList(database: Database) {
     for (const document of answer.documents ?? []) items.push(plain(document.fields) as typeof items[number]);
     pageToken = answer.nextPageToken ?? '';
   } while (pageToken);
-  // What was removed from a line's menu is not on the list.
-  return items.filter(item => !item.removed);
+  return items;
 }
 
 /**

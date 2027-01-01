@@ -2,8 +2,8 @@
 // half a minute though the server has the change, while a plain request gets through. So for a while
 // after the list starts or comes back into view it asks by plain requests, past the listener: the
 // whole list first, unless the listener has just brought the server's, and then how many items there
-// are, how many are ticked and how many changes by hand they have had. Where one of these differs
-// from what is shown, the whole list is read.
+// are, how many are ticked and how many changes from a line's menu they have had. Where one of these
+// differs from what is shown, the whole list is read. The last is never waited for.
 //
 // What a read has that the listener does not is shown over the listener's rows, item by item, until
 // the listener says something new about that item or a later read agrees with it. While any remain,
@@ -30,8 +30,8 @@ export const READING = 8_000;
 /** How this list started: a browser that never had it open, a later open or reload, or a return to view. */
 export type Way = 'first' | 'open' | 'return';
 
-/** What was done here to an item: the fields a tick, an un-tick or a change gave it, or that it was removed. */
-export type Mine = ReadonlyMap<string, Partial<ShoppingItem> | 'removed'>;
+/** What was done here to an item: ticked, un-ticked or removed. */
+export type Mine = ReadonlyMap<string, boolean | 'removed'>;
 
 export type Change = ['add' | 'tick' | 'untick' | 'remove', ShoppingItem];
 type Found = Change | ['edit', ShoppingItem];
@@ -40,7 +40,7 @@ export type SecondLookOptions = {
   way: Way;
   /** How many items the server has, and how many are ticked. */
   counts: () => Promise<[number, number]>;
-  /** The server's sum of changes by hand. Failing, the counts still do their work. */
+  /** The server's sum of `edits`. Slow or failing, the counts still do their work. */
   edits: () => Promise<number>;
   /** The server's whole list. */
   read: () => Promise<unknown[]>;
@@ -58,10 +58,9 @@ export type SecondLookOptions = {
   found?: (changes: Change[]) => void;
 };
 
-/** What a look tells apart. `edits` alone is not enough: a change made here on a row the listener never caught up with counts up from there. */
-const state = (item: ShoppingItem | null | undefined) => (item ? JSON.stringify([item.done, item.edits ?? 0, item.name, item.aisle, item.typed, item.removed]) : 'gone');
-/** Whether this is an earlier state of the item than `other`: `edits` only ever goes up. */
-const behind = (item: Partial<ShoppingItem> | undefined, other: ShoppingItem | null | undefined) => !!item && !!other && (item.edits ?? 0) < (other.edits ?? 0);
+const state = (item: ShoppingItem | null | undefined) => (item ? JSON.stringify([item.done, item.edits ?? 0, item.name, item.typed]) : 'gone');
+/** Whether the listener's row has had fewer changes than the one read, as one that never caught up has. */
+const behind = (item: ShoppingItem | undefined, read: ShoppingItem | null | undefined) => !!item && !!read && (item.edits ?? 0) < (read.edits ?? 0);
 const byId = (items: readonly ShoppingItem[]) => new Map(items.map(item => [item.id, item]));
 
 export function secondLook({ way, counts, edits, read, sending, mine, changed, missed, silent, failed, found: tellFound }: SecondLookOptions) {
@@ -88,11 +87,16 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
   /** Nothing from the server since the list started or came back: what the next read finds may have been there before. */
   let first = true;
   let reading = false;
+  let summing = false;
+  /** A sum differed from the screen: the next look reads the list. */
+  let owed = false;
+  /** As `readFor`, for the sum. */
+  let summedFor = '';
   /** The disagreement the last read left, as its own counts and the screen's after it: not read for twice. */
   let readFor = '';
   const told = new Set<'missed' | 'silent' | 'failed'>();
-  /** Looks that have failed since the list started or came back. */
-  let failures = 0;
+  /** Looks, and sums, that have failed since the list started or came back. */
+  let failures = { look: 0, sum: 0 };
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   const stopLooking = () => {
@@ -102,35 +106,48 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
     timers.clear();
   };
 
-  /**
-   * Whether the listener's row never caught up with what was last read, or with what a change made
-   * here was made on. Such a row counts up from where the listener stood, so it does not pass for news.
-   */
-  function lags(id: string, item: ShoppingItem | undefined, done: Mine, row = over.get(id)): boolean {
-    const here = done.get(id);
-    return behind(item, row) || !!row && here !== 'removed' && behind(item, here as ShoppingItem | undefined);
-  }
-
   /** What the list shows. */
   function merge(): ShoppingItem[] {
     const done = mine();
     const still = sending();
     const rows = new Map(listed);
     for (const [id, row] of over) {
-      if (still.has(id) && listed.has(id) && !lags(id, listed.get(id), done)) continue;
+      if (still.has(id) && listed.has(id) && !behind(listed.get(id), row)) continue;
       const here = still.has(id) || done.get(id) !== sent.get(id) ? done.get(id) : undefined;
       if (!row || here === 'removed') rows.delete(id);
-      // A name given here before the row last read was made gives way to it; a tick or un-tick does not.
-      else rows.set(id, behind(here, row) ? { ...row, done: here?.done ?? row.done } : { ...row, ...here });
+      else rows.set(id, here === undefined ? row : { ...row, done: here });
     }
     return [...rows.values()];
   }
 
   const editsIn = (items: readonly ShoppingItem[]) => items.reduce((sum, item) => sum + (item.edits ?? 0), 0);
-  const totals = (items: readonly ShoppingItem[]) => `${items.length} ${items.filter(item => item.done).length} ${editsIn(items)}`;
+  const totals = (items: readonly ShoppingItem[]) => `${items.length} ${items.filter(item => item.done).length}`;
+  /**
+   * The sum of `edits`, asked beside the counts. Where it differs, the next look reads the list.
+   * Nothing waits for it, so one that hangs delays nothing.
+   */
+  function sum() {
+    if (summing) return;
+    summing = true;
+    const asked = round;
+    void one(edits()).then(there => {
+      if (asked !== round || sending().size) return;
+      const shown = editsIn(merge());
+      if (there === shown) summedFor = '';
+      if (there === shown || `${there} ${shown}` === summedFor) return;
+      owed = true;
+      // The looks may have ended while it was on its way.
+      if (Date.now() - began >= FOR) {
+        clearTimeout(next);
+        next = setTimeout(tick, 0);
+      }
+    }, thrown => {
+      if (asked === round) count('sum', { thrown });
+    }).finally(() => { summing = false; });
+  }
   /** One failed look means nothing, as a reload cuts one off: the second is told. */
-  function count(lost: { thrown: unknown } | undefined) {
-    if (!lost || ++failures < 2 || told.has('failed')) return;
+  function count(of: keyof typeof failures, lost: { thrown: unknown } | undefined) {
+    if (!lost || ++failures[of] < 2 || told.has('failed')) return;
     told.add('failed');
     failed(lost.thrown);
   }
@@ -150,26 +167,17 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
     // What was being sent when this look was asked, and what had been done here and sent by then.
     busy = new Set(sending());
     const sentThen = new Map([...mine()].filter(([id]) => !busy.has(id)));
-    /** The first request of this look that failed. */
+    /** The request of this look that failed. */
     let lost: { thrown: unknown } | undefined;
     try {
       // Counts mean nothing while this phone is sending: then the whole list is read.
       if (!full && !whole && !busy.size) {
-        const summed = one(edits()).catch(thrown => {
-          lost ??= { thrown };
-          return null;
-        });
-        const counted = (await one(counts())).join(' ');
-        // Counts that newly differ say enough: the list is read without waiting for the sum.
-        const plain = !sending().size && !totals(merge()).startsWith(`${counted} `) && !readFor.startsWith(`${counted} `);
-        const edited = plain ? null : await summed;
+        sum();
+        const there = (await one(counts())).join(' ');
         // The looks have stopped meanwhile, as on a list put away: nothing more is asked.
         if (asked !== round) return;
         if (!sending().size) {
-          const rows = merge();
-          const shown = totals(rows);
-          // Without the sum, as the counts alone would have it.
-          const there = `${counted} ${edited ?? editsIn(rows)}`;
+          const shown = totals(merge());
           if (there === shown) readFor = '';
           if (there === shown || `${there} ${shown}` === readFor) return;
         }
@@ -180,13 +188,14 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
       take(answer.filter(isShoppingItem), sentThen);
       // Something of this phone's was on its way meanwhile: what the screen counts will change, so read for it again.
       readFor = busy.size || still.size ? '' : `${totals(answer as ShoppingItem[])} ${totals(merge())}`;
+      summedFor = busy.size || still.size ? '' : `${editsIn(answer.filter(isShoppingItem))} ${editsIn(merge())}`;
     } catch (thrown) {
       // Counts may go on failing where a read gets through: the next look reads the list.
       if (asked === round) whole = true;
-      lost ??= { thrown };
+      lost = { thrown };
     } finally {
       reading = false;
-      if (asked === round) count(lost);
+      if (asked === round) count('look', lost);
     }
   }
 
@@ -205,24 +214,24 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
     over.clear();
     for (const id of new Set([...server.keys(), ...listed.keys()])) {
       // What this phone has been changing stays as it has it: the answer may be from before. Not where
-      // the read is further on than the listener's row: then `merge` lays this phone's change over it.
+      // the read has more changes than the listener's row: then `merge` lays this phone's tick over it.
       const row = listed.get(id);
-      if ((still.has(id) || busy.has(id)) && (row || done.get(id) === 'removed') && !lags(id, row, done, server.get(id))) continue;
+      if ((still.has(id) || busy.has(id)) && (row || done.get(id) === 'removed') && !behind(row, server.get(id))) continue;
       if (state(server.get(id)) !== state(row)) over.set(id, server.get(id) ?? null);
     }
     whole = false;
+    owed = false;
     answered = true;
     changed();
     const after = byId(merge());
     const changes = [...over.keys()].flatMap((id): Found[] => {
       const [old, now] = [before.get(id), after.get(id)];
       if (state(old) === state(now)) return [];
-      // A removal from a line's menu keeps the item; its Undo, like any change by hand, is not timed.
-      const kind = !old ? 'add' : !now || now.removed && !old.removed ? 'remove' : old.removed || old.done === now.done ? 'edit' : now.done ? 'tick' : 'untick';
+      const kind = !old ? 'add' : !now ? 'remove' : old.done === now.done ? 'edit' : now.done ? 'tick' : 'untick';
       return [[kind, (now ?? old)!]];
     });
     if (!changes.length) return;
-    // A change by hand is not timed (lib/shopping/timing.ts).
+    // A change from a line's menu is not timed (lib/shopping/timing.ts).
     const timed = changes.filter((found): found is Change => found[0] !== 'edit' && (!asItWas || found[0] === 'add' && Date.parse(found[1].createdAt) >= began));
     if (timed.length) tellFound?.(timed);
     const timer = setTimeout(() => {
@@ -239,23 +248,25 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
   function tick() {
     if (document.visibilityState === 'hidden' || !navigator.onLine) return;
     const gone = Date.now() - began;
-    if (gone >= FOR && !over.size && !confirm && !reading) return;
+    if (gone >= FOR && !over.size && !confirm && !owed && !reading) return;
     confirm = false;
     next = setTimeout(tick, gone < FOR ? EVERY : gone < SILENT ? AFTER : THEN);
     if (gone >= SILENT && over.size && !told.has('silent')) {
       told.add('silent');
       silent();
     }
-    void look(gone >= FOR);
+    void look(gone >= FOR || owed);
   }
 
   function start(after: number) {
     stopLooking();
     told.clear();
-    failures = 0;
+    failures = { look: 0, sum: 0 };
     whole = true;
     first = true;
     confirm = false;
+    owed = false;
+    summedFor = '';
     began = Date.now();
     if (document.visibilityState !== 'hidden') next = setTimeout(tick, after);
   }
@@ -274,7 +285,6 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
       const now = byId(items);
       const still = sending();
       const differed = over.size > 0;
-      const done = mine();
       let news = false;
       for (const id of new Set([...listed.keys(), ...now.keys(), ...was])) {
         const item = now.get(id);
@@ -282,12 +292,12 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
         if (still.has(id)) busy.add(id);
         if (said) {
           if (!still.has(id)) version += 1;
-          // A change made here, laid over a row this listener never caught up with, brings that row back.
-          if (!lags(id, item, done)) over.delete(id);
+          // A tick made here on a row this listener never caught up with says nothing of the newer name.
+          if (!behind(item, over.get(id))) over.delete(id);
           news ||= !still.has(id);
         }
         // What this phone has now sent, it speaks for: no older read lies over that. Only for a row it has or had.
-        if (was.has(id) && !still.has(id) && (listed.has(id) || item) && !lags(id, item, done)) over.delete(id);
+        if (was.has(id) && !still.has(id) && (listed.has(id) || item) && !behind(item, over.get(id))) over.delete(id);
       }
       listed = now;
       was = still;
