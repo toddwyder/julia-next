@@ -234,7 +234,7 @@ async function letThrough(context: BrowserContext, base: string, gate: string): 
   // With a display the window is visible, so Julia alone is told that it is automated (JUL-533).
   const sent = (route: Route) => {
     const headers = route.request().headers();
-    return process.env.DISPLAY ? { ...headers, 'user-agent': asAutomated(headers['user-agent']) } : headers;
+    return process.env.DISPLAY ? { ...headers, 'user-agent': asAutomated(headers['user-agent'] ?? '') } : headers;
   };
   if (process.env.DISPLAY) await context.route(`${base}/**`, route => route.continue({ headers: sent(route) }));
   await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...sent(route), ...added } }));
