@@ -407,7 +407,7 @@ test('a count that is out of time starts no read when it arrives late: the next 
 
 test('where every count is out of time, the list is read and shows what was added', async () => {
   const { state, now } = list([item('Milk')]);
-  state.takes = 4500;
+  state.takes = 4_500;
   state.readTakes = 2250;
   await pass(4000);
   state.server = [item('Milk'), item('Bagels')];
@@ -417,7 +417,7 @@ test('where every count is out of time, the list is read and shows what was adde
 
 test('a read of the whole list gets longer than a count to be answered, and the looks still stop', async () => {
   const { state, hear, now } = list([item('Milk')]);
-  state.takes = 4500;
+  state.takes = 4_500;
   state.server = [item('Milk'), item('Bagels')];
   await pass(10_500);
   assert.deepEqual([now(), state.failed], [['Bagels', 'Milk'], ['TimeoutError']]);
