@@ -1,0 +1,32 @@
+{
+  "card": "JUL-530",
+  "run": "branch",
+  "site": "https://julia-next-6lgytd783-toddwyder-2186s-projects.vercel.app",
+  "commit": "90a0243cb9756bc1391e330121f9cac0a7b84368",
+  "at": "2027-01-01T16:21:32.331Z",
+  "steps": "398e7d66bd0a9af1fc2395e11a993544cb8a77bf42802b42bd45fdeecd1c1912",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "At the recipe’s own servings the line says 1 juiced and 1 cut into wedges",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-530/branch-2027-01-01T16-21-11-838Z/01.png"
+    },
+    {
+      "line": "Doubled, the recipe page says 2 juiced and 2 cut into wedges",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-530/branch-2027-01-01T16-21-11-838Z/02.png"
+    },
+    {
+      "line": "Doubled, the cook mode step that uses the lemons says 2 juiced and 2 cut into wedges",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-530/branch-2027-01-01T16-21-11-838Z/03.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-6lgytd783-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-6lgytd783-toddwyder-2186s-projects.vercel.app/recipes/e841cd16-e8b6-4602-91bd-1b5b7cfa1a35",
+    "https://julia-next-6lgytd783-toddwyder-2186s-projects.vercel.app/recipes"
+  ]
+}
