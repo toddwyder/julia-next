@@ -13,7 +13,7 @@
 
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
-import { grows, mentions, type Context, type Mention, CUT_OFF, FILLED, USED } from './second-amounts.ts';
+import { grows, mentions, type Context, type Mention, CUT_OFF, FILLED, SHARED_OUT, SIZED_ONES, TOLD, USED } from './second-amounts.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
@@ -349,7 +349,7 @@ export function agreeWord(word: string, quantity: number): string {
 
 // The ingredient's own name in the rest of a counted line: what comes before any
 // note or closing bracket, without a package size such as "(14 oz)".
-const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-\p{L}+\s+)*)([^,(;)\]]*)([\s\S]*)$/u;
+const NAMED = /^((?:\s*\([^)]*\))?\s*(?:\d+(?:\.\d+)?-\p{L}+\s+)*)([^,(;:)\]]*)([\s\S]*)$/u;
 
 // How it is prepared follows what is counted: "eggs lightly beaten", "eggs at
 // room temperature". The noun is the last word before any of that.
@@ -625,6 +625,12 @@ function growAmounts(text: string, factor: number, system: System, context: Line
     if (system === 'imperial' && unitOf(one.unit)?.of === 'metric' && unitOf(one.unit)!.kind === 'weight') done += /^\s*\/\s*ml(?![\p{L}])/iu.exec(words.slice(done))?.[0].length ?? 0;
     // "one 15-ounce can" doubled is "two 15-ounce cans".
     if (one.unit) return;
+    const sized = context.resized && SIZED_ONES.exec(words.slice(done));
+    if (sized) {
+      out += `${sized[1]}${agreeWord(sized[2], grown.value)}`;
+      done += sized[0].length;
+      return;
+    }
     const packaged = PACKAGE_WORD.exec(words.slice(done));
     if (packaged) {
       const [matched, size, word] = packaged;
@@ -665,17 +671,23 @@ export function noteAmounts(notes: string, factor: number, system: System, line:
 }
 
 /**
- * Whether a note shares the count out, "2 grated … 1 cut into wedges". Such a note is about all of
- * the ingredient, so a step that takes part of it says it whole.
+ * Where a note starts to share the count out, "2 grated … 1 cut into wedges"; null where it does not.
+ * From there on it is about all of the ingredient, so a step that takes part of it says it whole. What
+ * stands before, "(1 lb):", says the row's own amount again and follows the step.
  */
-export function divides(notes: string, quantity: number): boolean {
-  const words = plain(notes);
-  return mentions(words, { number: NUMBER, unit: UNIT_WORDS }).some(one => {
-    const before = words.slice(0, one.start);
+export function dividedFrom(notes: string, quantity: number): number | null {
+  const shares = mentions(notes, { number: NUMBER, unit: UNIT_WORDS }).find(one => {
+    const before = notes.slice(0, one.start);
+    // "divided into 1 cup and 1/4 cup" shares it out by measure.
+    if (SHARED_OUT.test(before)) return /^\s*and\s/i.test(notes.slice(one.end));
     // "or 2 chopped tomatoes" is another way to have it, and shares nothing out.
-    return !one.unit && !/\bor\s+$/i.test(before) && (CUT_OFF.test(before) || USED.test(words.slice(one.end)))
+    return !one.unit && !/\bor\s+$/i.test(before)
+      && (CUT_OFF.test(before) || TOLD.test(before) || USED.test(notes.slice(one.end)))
       && (SPOKEN.indexOf(one.low.toLowerCase()) + 1 || numberOf(one.low)) < quantity;
   });
+  if (!shares) return null;
+  const breaks = [...notes.slice(0, shares.start).matchAll(/[:;,]\s+|\)\s*/g)].at(-1);
+  return breaks ? breaks.index + breaks[0].length : 0;
 }
 
 // A note's parts, and "+" or "plus" before one the recipe adds: "large + 1 egg yolk".
@@ -685,7 +697,7 @@ const NOTE_PARTS = /(;\s*|,\s+|\s*\+\s+|\bplus\s+)/i;
  * A note at another size. An added part is scaled as a line of its own; the parts between are grown
  * together by `grow`, which reads them as one. Nothing goes through both, so nothing is multiplied twice.
  */
-export function growNote(notes: string, factor: number, system: System, grow: (own: string) => string): string {
+export function growNote(notes: string, factor: number, system: System, grow: (own: string) => string, resized = factor !== 1): string {
   return sizesKept(notes, masked => {
     const parts = masked.split(NOTE_PARTS);
     let out = '';
@@ -695,7 +707,7 @@ export function growNote(notes: string, factor: number, system: System, grow: (o
       if (/\+|plus/i.test(before)) {
         const added = scaleLine(parts[index], factor, system);
         // "plus zest of one lime" opens with no number, and is read as the note's own words are.
-        out += `${own && grow(own)}${before}${factor !== 1 && added === parts[index] ? grow(added) : sizesIn(added, system)}`;
+        out += `${own && grow(own)}${before}${resized && added === parts[index] ? grow(added) : sizesIn(added, system)}`;
         own = '';
       } else if (own) own += before + parts[index];
       else {

@@ -8,7 +8,7 @@ import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { isCounting, pluralInLine, shownReading, tidyNotes, withUnits, wordOf } from './shown-reading.ts';
-import { agreeWord, CONTAINER, converts, COUNTING, divides, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts } from './scale.ts';
+import { agreeWord, CONTAINER, converts, COUNTING, dividedFrom, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -158,9 +158,8 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     if (row.heading) return row;
     const { quantity, unit, name, line } = byId.get(row.ingredientId)!;
     if (share === null || quantity !== null && tooBig(quantity * share * factor)) return { ...row, notes: row.notes && sized(row.notes, unit) };
-    if (quantity === null) return { ...row, notes: row.notes && growNote(row.notes, factor * share, system, own => sized(own, unit)!) };
-    // A note that shares the count out grows with all of it, whatever part the step takes.
-    const times = quantity && factor * (factor !== 1 && row.notes && divides(row.notes, quantity) ? 1 : share);
+    if (quantity === null) return { ...row, notes: row.notes && growNote(row.notes, factor * share, system, own => sized(own, unit)!, factor !== 1) };
+    const times = quantity && factor * share;
     // Which of two figures the note and the amount give is said in this system.
     const said = restated(row.notes, quantity, unit, system);
     const own = said.quantity === quantity && said.unit === unit;
@@ -178,8 +177,14 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const noted = saved.ingredients.find(one => one.id === row.ingredientId)?.notes;
     const before = figures((SIZED_WORD.exec(writtenLines?.[line] ?? '') ?? SIZED_WORD.exec(noted ?? ''))?.[1] ?? '');
     const ofOne = (size: string) => every || figures(size).some(figure => before.includes(figure));
-    const grow = (rest: string) => growNote(rest, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name, resized: factor !== 1 })
-      : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, times, system), unit)!);
+    const growBy = (rest: string, by: number) => growNote(rest, by, system, part => sized(by !== 1 ? noteAmounts(part, by, system, { quantity, unit, name, resized: factor !== 1 })
+      : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, by, system), unit)!, factor !== 1);
+    // Where the note shares the count out, that part of it grows with all of the ingredient.
+    const grow = (rest: string) => {
+      const from = factor !== 1 && share < 1 ? dividedFrom(rest, quantity) : null;
+      if (from === null) return growBy(rest, times);
+      return `${from ? growBy(rest.slice(0, from), times) : ''}${growBy(rest.slice(from), factor)}`;
+    };
     const grownNote = left && (holds ? keepingSizes(left, ofOne, system, grow) : grow(left));
     // "2 chickens, 3 pound": with no container word, the size of one is still said in the view's units.
     const after = grownNote && unit === null && !holds ? weightsIn(grownNote, system, left!) : grownNote;

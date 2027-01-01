@@ -700,3 +700,50 @@ test('in another unit at the recipe’s own size, a package weight is as it was 
   const reading = noted(2, null, 'spinach', '10-ounce packages (567 g) or 16-ounce bags (907 g)', 0.5);
   assert.match(scaledReading(reading, 1, 'metric').steps.get('written-0')![0].notes!, /packages \(567 g\)/);
 });
+
+test('in a step, what repeats the row’s own amount follows the share and only the division is whole', () => {
+  const note = '(1 lb/450g): 2 roughly chopped, 4 sliced into 1/2-inch rounds';
+  const [page, step] = both(noted(6, null, 'onion', note, 1 / 3), 2);
+  assert.equal(page, '12 | (2 lb/900g): 4 roughly chopped, 8 sliced into 1/2-inch rounds');
+  assert.equal(step, '4 | (10½ oz/300g): 4 roughly chopped, 8 sliced into 1/2-inch rounds');
+});
+
+test('at the recipe’s own size a step says an added amount as written, in every unit', () => {
+  const reading = noted(3, 'tablespoon', 'tahini', 'plus about 1/4 cup/60g', 1 / 3);
+  for (const system of ['written', 'metric', 'imperial'] as const) assert.match(scaledReading(reading, 1, system).steps.get('written-0')![0].notes!, /^plus about 1\/4 cup/, system);
+});
+
+test('a count after what to do with it follows the servings, and what comes of it is said whole', () => {
+  const cases: [number, string, string, string][] = [
+    [3, 'lime', 'squeeze 2 to get 4 tbsp/60ml juice and cut 1 into wedges', 'squeeze 4 to get ½ cup/120ml juice and cut 2 into wedges'],
+    [2, 'lime', 'juice 1 to get 1½ tbsp, cut 1 into 6 wedges', 'juice 2 to get 3 Tbsp, cut 2 into 6 wedges'],
+    [2, 'lime', 'zest one, juice one', 'zest two, juice two'],
+    [8, 'clove garlic', '2 crushed, 6 very thinly sliced lengthwise', '4 crushed, 12 very thinly sliced lengthwise'],
+    [2, 'head garlic', '1 cut in half, 8 cloves from the second head roughly chopped', '2 cut in half, 16 cloves from the second head roughly chopped'],
+  ];
+  for (const [quantity, name, note, said] of cases) {
+    for (const share of [1, 1 / 2]) assert.equal(both(noted(quantity, null, name, note, share), 2)[1].split(' | ')[1], said, `${note} at ${share}`);
+    assert.ok(scaleLine(`${quantity} ${name}s, ${note}`, 2).endsWith(said), scaleLine(`${quantity} ${name}s, ${note}`, 2));
+  }
+});
+
+test('a counted piece or log grows and keeps its size, and two shares of a measure both grow', () => {
+  const cases: [number, string | null, string, string, string][] = [
+    [1, null, 'ginger', 'one 3-inch piece, peeled', 'two 3-inch pieces, peeled'],
+    [4, 'teaspoon', 'ginger', 'minced (about one 3-inch piece)', 'minced (about two 3-inch pieces)'],
+    [1, null, 'goat cheese', 'one 10 1/2-ounce log', 'two 10 1/2-ounce logs'],
+    [1.25, 'cup', 'hazelnut', 'divided into 1 cup and 1/4 cup', 'divided into 2 cups and ½ cup'],
+  ];
+  for (const [quantity, unit, name, note, said] of cases) assert.equal(both(noted(quantity, unit, name, note), 2)[0].split(' | ')[1], said, note);
+});
+
+test('a division by measure is said whole in a step, and as written at the recipe’s own size', () => {
+  const reading = noted(1.25, 'cup', 'hazelnut', 'divided into 1 cup and 1/4 cup', 2 / 5);
+  assert.equal(both(reading, 2)[1].split(' | ')[1], 'divided into 2 cups and ½ cup');
+  for (const system of ['written', 'metric', 'imperial'] as const) assert.equal(scaledReading(reading, 1, system).steps.get('written-0')![0].notes, 'divided into 1 cup and 1/4 cup', system);
+});
+
+test('a line with a colon gets no s on a number', () => {
+  assert.equal(scaleLine('10 garlic cloves: 4 peeled and left whole', 2), '20 garlic cloves: 8 peeled and left whole');
+  assert.equal(scaleLine('6 limes: 2 finely grated', 2), '12 limes: 4 finely grated');
+});
