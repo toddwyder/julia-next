@@ -727,6 +727,22 @@ test('a count after what to do with it follows the servings, and what comes of i
   }
 });
 
+test('a count left, kept or used follows the servings, and a time or a length does not', () => {
+  const cases: [string, string][] = [
+    ['leave 1 whole, and juice 1 to get 2 tbsp', 'leave 2 whole, and juice 2 to get ¼ cup'],
+    ['keep 1 for serving', 'keep 2 for serving'],
+    ['reserve one, and use 1 for the sauce', 'reserve two, and use 2 for the sauce'],
+    ['set aside 1 to garnish', 'set aside 2 to garnish'],
+    ['keep 2 weeks in the fridge', 'keep 2 weeks in the fridge'],
+    ['leave 1 inch of stem', 'leave 1 inch of stem'],
+    ['use within 3 days', 'use within 3 days'],
+  ];
+  for (const [note, said] of cases) {
+    for (const share of [1, 1 / 2]) assert.equal(both(noted(2, null, 'lime', note, share), 2)[1].split(' | ')[1], said, `${note} at ${share}`);
+    assert.ok(scaleLine(`2 limes, ${note}`, 2).endsWith(said), scaleLine(`2 limes, ${note}`, 2));
+  }
+});
+
 test('a counted piece or log grows and keeps its size, and two shares of a measure both grow', () => {
   const cases: [number, string | null, string, string, string][] = [
     [1, null, 'ginger', 'one 3-inch piece, peeled', 'two 3-inch pieces, peeled'],

@@ -58,7 +58,14 @@ const FOR = String.raw`for\s+(?:the\s+)?(?:juice|zest|wedges|serving|garnish|bot
 export const USED = new RegExp(String.raw`^\s+(?:(?:(?:very|\p{L}+ly)\s+)*(?:grated|zested|juiced|cut|sliced|diced|minced|chopped|crushed|smashed|quartered|left|halved|peeled|reserved)|\p{L}+\s+reserved|${FOR})(?![\p{L}])`, 'iu');
 // "squeeze 2", "cut 1 into wedges": the same said the other way round.
 const DOING = '(?:squeeze|juice|zest|grate|cut|slice|chop|halve|quarter|peel|mince|crush|dice)';
-export const TOLD = new RegExp(String.raw`(?<![\p{L}-])${DOING}\s+$`, 'iu');
+const TOLD = new RegExp(String.raw`(?<![\p{L}-])${DOING}\s+$`, 'iu');
+// "keep 1 for serving": these verbs take a time or a length too, "keep 2 weeks", so what follows the
+// number has to show that it counts the ingredient.
+const SAVING = String.raw`(?:leave|keep|reserve|set\s+aside|use)`;
+const SAVED = new RegExp(String.raw`(?<![\p{L}-])${SAVING}\s+$`, 'iu');
+const OF_THEM = String.raw`(?=\s*(?:$|[,.;:)]|(?:whole|intact|aside|back|for|and|of)(?![\p{L}])|to\s+(?:serve|garnish|decorate)))`;
+const OF_THEM_NEXT = new RegExp(`^${OF_THEM}`, 'iu');
+export const told = (before: string, after: string) => TOLD.test(before) || SAVED.test(before) && OF_THEM_NEXT.test(after);
 // "one 3-inch piece", "one 10 1/2-ounce log": the count grows, the size of each stays.
 export const SIZED_ONES = /^(\s+(?:\d+\s+)?[\d./½¼¾]+-(?:inch|cm|ounce|oz|pound|lb|g)\s+)(log|piece)s?(?![\p{L}])/iu;
 // "3 slices", "2 big handfuls", "two standard cans", "1 stock cube".
@@ -88,7 +95,8 @@ export function mentions(text: string, words: Words): Mention[] {
   // It also counts before what is done with it, "one for juice", and in "zest of one lime".
   const one = `${words.number}|(?<![\\p{L}])(?:${spoken})(?=[\\s-]+(?:\\d|(?:${PACKAGE})(?![\\p{L}])|${FOR}|cut\\s|standard\\s+(?:tins|cans)|(?:batch|recipe|strip|scoop)(?:es|s)?(?![\\p{L}])))`
     + `|(?<=(?:zest|juice) of )(?:${spoken})(?=\\s+(?:lime|lemon|orange))`
-    + `|(?<=(?<![\\p{L}-])${DOING} )(?:${spoken})(?![\\p{L}-])`;
+    + `|(?<=(?<![\\p{L}-])${DOING} )(?:${spoken})(?![\\p{L}-])`
+    + `|(?<=(?<![\\p{L}-])${SAVING} )(?:${spoken})${OF_THEM}`;
   const unit = `(?:${words.unit})(?![\\p{L}])\\.?`;
   // "divided into 1 cup and 1/4 cup" is two amounts and no mixed one: \5 is the first's unit.
   const more = `(?:\\s+(?:(?:plus|and)\\s+)?(?:${words.number})\\s*(?!(?<=\\bdivided\\s+into\\s[^,;:()]*)\\5s?(?![\\p{L}]))${unit})`;
@@ -144,7 +152,7 @@ export function grows(text: string, all: Mention[], index: number, words: Words,
   if (found.unit) return !isWeightOrVolume(found.unit) || !isSize(text, all, index, words, context);
   if (NOT_A_COUNT.test(after)) return false;
   if (COUNTS_NEXT.test(before)) return true;
-  if (context.resized && (CUT_OFF.test(before) || OF_ONE_FRUIT.test(before) && /^\s+(?:lime|lemon|orange)/i.test(after) || TOLD.test(before) || SIZED_ONES.test(after)
+  if (context.resized && (CUT_OFF.test(before) || OF_ONE_FRUIT.test(before) && /^\s+(?:lime|lemon|orange)/i.test(after) || told(before, after) || SIZED_ONES.test(after)
     || !LABEL.test(before) && (USED.test(after) || COUNTED_THING.test(after))
     || /\(\s*$/.test(before) && OF_A_SIZE.test(after))) return true;
   // "2 x 400g tins", "two 8-ounce bottles", "1 bottle".

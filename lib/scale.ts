@@ -13,7 +13,7 @@
 
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
-import { grows, mentions, type Context, type Mention, CUT_OFF, FILLED, SHARED_OUT, SIZED_ONES, TOLD, USED } from './second-amounts.ts';
+import { grows, mentions, type Context, type Mention, CUT_OFF, FILLED, SHARED_OUT, SIZED_ONES, told, USED } from './second-amounts.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
@@ -682,7 +682,7 @@ export function dividedFrom(notes: string, quantity: number): number | null {
     if (SHARED_OUT.test(before)) return /^\s*and\s/i.test(notes.slice(one.end));
     // "or 2 chopped tomatoes" is another way to have it, and shares nothing out.
     return !one.unit && !/\bor\s+$/i.test(before)
-      && (CUT_OFF.test(before) || TOLD.test(before) || USED.test(notes.slice(one.end)))
+      && (CUT_OFF.test(before) || told(before, notes.slice(one.end)) || USED.test(notes.slice(one.end)))
       && (SPOKEN.indexOf(one.low.toLowerCase()) + 1 || numberOf(one.low)) < quantity;
   });
   if (!shares) return null;
