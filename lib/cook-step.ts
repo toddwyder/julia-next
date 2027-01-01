@@ -20,7 +20,11 @@ const GONE = /\b((?:(?:no|remaining)\s+|without\s+(?:(?:the|a|an)\s+)?))(?:(?!(?
 
 // The name of a thing: up to four words, ending at punctuation or where what follows is no part of it:
 // "in a small bowl", "and set aside".
-const NAME = String.raw`((?:(?!(?:the|a|an|together|by|while|in|on|with|from|of|to|into|for)\b)[\p{L}'’-]+[^\S\n]*){1,4}?)(?=[,:.;!?]|$|[^\S\n]+(?:(?:by|while|in|on|with|from|using|for|then|until)|and\s+(?:set|let|keep|leave|put|chill|refrigerate|reserve))\b)`;
+// Words are whole, with space between them, so that a long one cannot be split over and over.
+const WORD = String.raw`(?!(?:the|a|an|together|by|while|in|on|with|from|of|to|into|for)\b)[\p{L}'’-]+`;
+// Where the name of a thing stops.
+const END = String.raw`[^\S\n]*(?:[,:.;!?]|$)|[^\S\n]+(?:(?:by|while|in|on|with|from|using|for|then|until)|and\s+(?:set|let|keep|leave|put|chill|refrigerate|reserve))\b`;
+const NAME = String.raw`(${WORD}(?:[^\S\n]+${WORD}){0,3}?)(?=${END})`;
 // Where a sentence opens, after its number if it has one.
 const OPENS = String.raw`(?:^\W*(?:\d+[.)]\s*)?|[.!?;:]\s+)`;
 const AN = String.raw`(?:(?:the|a|an|your)\s+)?`;
@@ -36,7 +40,7 @@ const OPENED = new RegExp(String.raw`${OPENS}${LEAD}for(?:\s+making)?\s+${AN}${N
 const MEANT = new RegExp(String.raw`\b(?:make|prepare)\s+(?:the|a|an|your)\s+[\p{L}'’-]+\s+for\s+${AN}${NAME}`, 'dgiu');
 // The step takes all that the thing is made of, so its name is no ingredient the cook handles:
 // "tip all the ingredients into a jug". "All the other ingredients", or those of something else, are not that.
-const ALL = /(?<!\bof\s)\b(?:all(?:\s+of)?(?:\s+the)?|the)\s+ingredients\b(?!\s+(?:for|of|except|but)\b)/iu;
+const ALL = /(?<!\bof\s)\b(?:all(?:\s+of)?(?:\s+the)?|the)\s+ingredients\b(?!\s+(?:for|of|except|but|from|listed)\b)/iu;
 const ALL_FOR = /\bingredients\s+for\s+(?:(?:the|a|an|your)\s+)?([^,.!?;:]+)/giu;
 const MAKES = [
   String.raw`${OPENS}(?:to\s+(?:make|prepare|assemble)|for(?:\s+making)?)\s+${AN}${NAME}`,
@@ -56,8 +60,11 @@ const STATE = /(?<!\b(?:at|such|well)\s)\b(?:until|when|once|as(?!\s+well\b))\b(
 // Words that leave a thing itself: "unsalted butter" is butter, "olive oil" and "soy sauce" are other things.
 const STILL = /^(?:unsalted|salted|softened|melted|cold|warm|hot|boiling|lukewarm|iced|plain|fresh|vegan|plant-based|dairy-free)\s+/i;
 
-// An amount put before "beaten egg" would split "fork-beaten", and one before "paste" "tomato-basil paste".
-const COMPOUND = /\p{L}[-‐‑–]\p{L}+\s+$/u;
+// An amount put before "beaten egg" would split "fork-beaten".
+const COMPOUND = /\p{L}-(?:\p{L}+(?:ed|en)|ground)\s+$/iu;
+// The hyphenated word before a name. Most only describe it, "semi-sweet chocolate"; one that holds an
+// ingredient is part of the name, and an amount before "paste" would split "tomato-basil paste".
+const HYPHENED = /\S*\p{L}[-‐‑–]\p{L}+(?=\s+$)/u;
 
 type Named = { key: string; id: string | number; words: Set<string> };
 type Span = { from: number; to: number };
@@ -96,7 +103,7 @@ function madeOfAll(instruction: string, from: number, to: number): boolean {
   const ends = [...instruction.matchAll(/\bthen\b|[.!?;](?=\s|$)/gi)].map(match => match.index);
   const clause = instruction.slice(ends.filter(end => end < from).at(-1) ?? 0, ends.find(end => end >= to));
   const name = instruction.slice(from, to).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return ALL.test(clause) || [...clause.matchAll(ALL_FOR)].some(match => new RegExp(`\\b${name}\\b`, 'i').test(match[1]!));
+  return ALL.test(clause) || [...clause.matchAll(ALL_FOR)].some(match => new RegExp(`\\b${name}(?=${END}|[^\\S\\n]+(?:into|together)\\b)`, 'i').test(match[1]!.trim()));
 }
 
 /** The mentions that are part of another thing's name, which gets no amount. */
@@ -125,10 +132,9 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
   found.sort((a, b) => a.from - b.from);
   const things: Span[] = [];
   for (const mention of found) {
-    // "X-water" names another thing, unless the ingredient's own name is written with that hyphen.
-    const joined = /^[-‐‑–](?=\p{L})/u.test(instruction.slice(mention.to))
-      && !content.reading?.ingredients.find(one => one.id === mention.id)?.name.toLowerCase().replace(/[‐‑–]/g, '-').includes(`${mention.key}-`);
-    if (joined) {
+    // "X-water" names another thing. The names are matched longest first, so an ingredient's own hyphen
+    // is inside its mention.
+    if (/^[-‐‑–](?=\p{L})/u.test(instruction.slice(mention.to))) {
       things.push(mention);
       continue;
     }
@@ -158,14 +164,19 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
   const sentence = (at: number) => sentences.filter(end => end < at).length;
   const another = ({ id, key, from }: Span & Named) => {
     const word = /([\p{L}'’-]+)[^\S\n]+$/u.exec(instruction.slice(0, from))?.[1];
-    return !!word && !!content.reading?.ingredients.some(one => one.id !== id && ` ${one.name} `.toLowerCase().includes(` ${word} ${key} `.toLowerCase()));
+    // A word that leaves the thing itself makes no other thing: "melted butter".
+    return !!word && !STILL.test(`${word} `) && !PLAIN.test(word) && !!content.reading?.ingredients.some(one => one.id !== id && ` ${one.name} `.toLowerCase().includes(` ${word} ${key} `.toLowerCase()));
   };
-  things.push(...found.filter(mention => another(mention) && found.some(other => other.id === mention.id && other.from > mention.from && sentence(other.from) === sentence(mention.from) && !another(other))));
+  things.push(...found.filter(mention => another(mention) && found.some(other => other.id === mention.id && other.from > mention.from && sentence(other.from) === sentence(mention.from)
+    && !inState(other) && !another(other))));
   // An amount moved off a thing does not land where nothing is added or inside a word; it is listed
   // under the step.
   const moved = new Set(found.filter((mention, i) => things.includes(mention) && found.findIndex(other => other.id === mention.id) === i).map(mention => mention.id));
-  things.push(...found.filter(mention => moved.has(mention.id) && !things.includes(mention)
-    && (inState(mention) || COMPOUND.test(instruction.slice(0, mention.from)))));
+  const splits = ({ from }: Span) => {
+    const word = HYPHENED.exec(instruction.slice(0, from));
+    return COMPOUND.test(instruction.slice(0, from)) || (!!word && found.some(other => other.from >= word.index && other.to <= from));
+  };
+  things.push(...found.filter(mention => moved.has(mention.id) && !things.includes(mention) && (inState(mention) || splits(mention))));
   return things.sort((a, b) => a.from - b.from).filter((one, i, all) => !i || one.from >= all[i - 1].to);
 }
 
