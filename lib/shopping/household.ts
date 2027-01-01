@@ -21,9 +21,10 @@ const OPENED = 'julia.shopping-opened';
 
 /** What the list's second look is made of (lib/shopping/second-look.ts). */
 export type Guard = {
-  /** The items of `from` added after `since`, read past the listener. */
-  newer: (from: string, since: string) => Promise<unknown[]>;
-  /** A look added what the listener had not brought. */
+  /** The items of `from` on the server, counted and read past the listener. */
+  counts: (from: string) => Promise<[number, number]>;
+  read: (from: string) => Promise<unknown[]>;
+  /** A look showed what the listener had not brought. */
   missed: (way: Way, seconds: number) => void;
 };
 
@@ -123,14 +124,21 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       let last: { items: ShoppingItem[]; stale: boolean } | null = null;
       const way = guard || timing ? opening(window.localStorage) : 'open';
       const timed = timing?.list(way);
-      const show = () => { if (last) listener.items(look ? look.merge(last.items) : last.items, last.stale); };
+      /** The items the listener's last answer showed as not yet sent. */
+      let pending = new Set<string>();
+      const show = () => {
+        if (look ? look.shows() : last) listener.items(look ? look.merge() : last!.items, last?.stale ?? false);
+      };
       const look = guard && secondLook({
         way,
         found: timed?.looked,
-        read: since => guard.newer(from, since),
+        counts: () => guard.counts(from),
+        read: () => guard.read(from),
+        sending: () => new Set([...pending, ...leftovers(window.localStorage, uid, '').map(change => change.id)]),
         mine,
         changed: show,
         missed: guard.missed,
+        silent: () => report('shopping-guard', { code: 'silent' }),
         failed: thrown => report('shopping-guard', thrown),
       });
       shown.add(show);
@@ -141,8 +149,10 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
           const items = snapshot.docs.map(stored => stored.data()).filter(isShoppingItem);
           for (const seconds of watch.hear(items)) if (document.visibilityState === 'visible') slow('hearing', seconds);
           last = { items, stale: snapshot.metadata.fromCache };
+          pending = new Set(snapshot.docs.filter(stored => stored.metadata.hasPendingWrites).map(stored => stored.id));
+          look?.heard(items, last.stale);
           show();
-          timed?.heard(items, snapshot.metadata.fromCache, new Set(snapshot.docs.filter(stored => stored.metadata.hasPendingWrites).map(stored => stored.id)));
+          timed?.heard(items, last.stale, pending);
         },
         thrown => {
           look?.stop();

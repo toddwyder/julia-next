@@ -106,6 +106,20 @@ test('two listeners pair independently and second look pairs only with its own t
   assert.match(sentLine, /second look had it 5\.0 s ±80 ms after the server/);
 });
 
+test('a change the second look showed in view counts, though the listener’s late copy came after the phone was put away', () => {
+  // The add of 11:52:30 on 1 January: stored 2.4 s after the tap, shown by the look 5.6 s later, brought by the listener 19.7 s after the server.
+  const made = Date.parse('2027-01-01T11:52:30.397Z');
+  const tap = made;
+  const from = { ...sent, made, tap, took: 2400, rtt: 114 };
+  const late = { ...heard, made, at: tap + 2400 + 19_700, since: made - 3300, age: 25_400, screen: undefined, mark: 'hidden', rtt: 114 };
+  const looked = { _time: 't2', kind: 'looked', op: 'add', made, at: tap + 2400 + 5600, rtt: 114 };
+  const line = formatTimings([late, looked, from]);
+  assert.match(line, /second look had it 5\.6 s ±114 ms after the server/);
+  assert.doesNotMatch(line, /NOT COUNTED/);
+  assert.match(formatTimings([late, { ...looked, mark: 'hidden' }, from]), /NOT COUNTED: other phone hidden, second look’s phone hidden/);
+  assert.match(formatTimings([late, from]), /NOT COUNTED: other phone hidden/);
+});
+
 test('a change made or heard in a headless browser says so on its line', () => {
   for (const halves of [[{ ...heard, browser: 'headless' }, sent], [heard, { ...sent, browser: 'headless' }]]) {
     assert.match(formatTimings(halves), / \| browser=headless/);
