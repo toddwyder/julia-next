@@ -1,12 +1,13 @@
 """Talks to Google Keep for scripts/keep-sync.ts, and does nothing else.
 
 One JSON request on stdin, one JSON answer on stdout. Secrets come in on stdin, never as arguments,
-and no error is printed with its message, which could quote one.
+and no error is printed with its message, which could quote one. The Keep shopping list is an open
+list titled "shopping" or "Shopping list", whatever its capitals and the spaces at its ends.
 
 Google sends every note, so nothing of one may get out of this process but the shopping list's
 lines: whatever the libraries print or log goes nowhere, and no core dump is made.
 
-  {"op": "list",  "email", "token", "device"}           the unticked lines of the Keep list "Shopping list"
+  {"op": "list",  "email", "token", "device"}           the unticked lines of the Keep shopping list
   {"op": "clear", "email", "token", "device", "items"}  deletes those lines, if they still say the same
   {"op": "sign-in", "email", "code", "device"}          turns a one-time sign-in code into the master token
 """
@@ -19,7 +20,7 @@ import sys
 import gkeepapi
 import gpsoauth
 
-LIST_TITLE = "shopping list"
+LIST_TITLES = ("shopping", "shopping list")
 
 
 def lists(keep):
@@ -29,7 +30,7 @@ def lists(keep):
         if isinstance(note, gkeepapi.node.List)
         and not note.trashed
         and not note.archived
-        and note.title.strip().lower() == LIST_TITLE
+        and note.title.strip().lower() in LIST_TITLES
     ]
 
 
