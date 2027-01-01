@@ -22,8 +22,8 @@
 // `--card JUL-n` takes a card's own steps instead of links; scripts/card-run.ts says how. With
 // `--before` or `--after` they run on the live site, which needs no preview and no secret.
 //
-// The preview and the live site use the household's database, so it does not start once 20,000
-// of the day's 50,000 free reads are used, and stops at 30,000 (scripts/repeat-guard.ts).
+// The preview and the live site use the household's database, so it neither starts nor goes on
+// once the agents' share of the day's free reads is used (scripts/repeat-guard.ts).
 //
 // It ends 0 when every journey passed, 1 when it did not, and 2 when the file `--report` names
 // could not be written.
