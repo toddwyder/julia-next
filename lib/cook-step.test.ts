@@ -121,6 +121,15 @@ test('an amount stands where its ingredient is named by itself, not inside anoth
   assert.equal(beside('Blitz the wild fennel finely.'), 'Blitz the wild fennel{2 cups} finely.');
 });
 
+test('a name joined by a hyphen to another word is another thing, and takes no amount there', () => {
+  const malt: Line = ['2 tbsp malt', 2, 'tablespoon', 'malt'];
+  for (const dash of ['-', '‑', '–']) {
+    assert.deepEqual(cooked(`Pour in the malt${dash}milk.`, [malt]), { words: `Pour in the malt${dash}milk.`, listed: ['2 tablespoons'] });
+  }
+  assert.equal(words('Pour in the malt-milk, then spoon over more malt.', [malt]), 'Pour in the malt-milk, then spoon over more malt{2 tablespoons}.');
+  assert.equal(words('Pour in the malt-extract.', [['2 tbsp malt-extract', 2, 'tablespoon', 'malt-extract']]), 'Pour in [2 tablespoons]malt-extract.');
+});
+
 test('sauce, butter and their like make another thing only where the recipe shows the thing', () => {
   const cheese: Line = ['½ lb cheese', 0.5, 'pound', 'cheese'];
   const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];

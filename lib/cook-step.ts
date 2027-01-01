@@ -125,6 +125,13 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
   found.sort((a, b) => a.from - b.from);
   const things: Span[] = [];
   for (const mention of found) {
+    // "X-water" names another thing, unless the ingredient's own name is written with that hyphen.
+    const joined = /^[-‐‑–](?=\p{L})/u.test(instruction.slice(mention.to))
+      && !content.reading?.ingredients.find(one => one.id === mention.id)?.name.toLowerCase().replace(/[‐‑–]/g, '-').includes(`${mention.key}-`);
+    if (joined) {
+      things.push(mention);
+      continue;
+    }
     const after = HEAD.exec(instruction.slice(mention.to));
     const head = after?.[1].toLowerCase();
     if (head && !mention.words.has(head) && (new RegExp(`^(?:${MADE})$`).test(head) || shown(content, head, mention.id))) {
