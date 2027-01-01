@@ -1,13 +1,10 @@
 // Every place a request ends in a log line says when a headless browser caused it (JUL-533).
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { onRequestError } from '../instrumentation.ts';
-import { asAutomated, browserMark } from './automated-browser.ts';
 import { captureApplicationError } from './delivery-events.ts';
 import { recordImport } from './record-import.ts';
 import { handleRecipeReading, logReading } from './recipe-reading/handle-request.ts';
@@ -106,14 +103,10 @@ test('a caught error is tagged with the mark it is given', async () => {
   assert.deepEqual(handed, [{ route: '/x', routeType: 'route', browser: 'headless' }]);
 });
 
-test('a visible window’s user agent, once said to be automated, is marked', () => {
-  assert.deepEqual(browserMark(CHROME), {});
-  assert.deepEqual(browserMark(asAutomated(CHROME)), { browser: 'headless' });
-});
-
-// A browser opens headless unless a script says otherwise, and one that does not must be marked.
-test('a script that can open a visible window says it is automated', () => {
+// A visible window does not call itself headless, so its lines would pass for the household's.
+// `e2e run --headed`, which a person types, is the one way left to open one.
+test('none of our scripts opens a visible window', () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
-  const opening = execFileSync('git', ['grep', '-lE', 'headless: *[^t ]|headed: *true|--headed', '--', 'scripts', 'browser-tests', '.agents/skills/verify-julia'], { cwd: root, encoding: 'utf8' }).trim().split('\n');
-  assert.deepEqual(opening.filter(path => !readFileSync(resolve(root, path), 'utf8').includes('asAutomated(')), []);
+  const found = spawnSync('git', ['grep', '-nE', 'headless: *[^t ]|headed: *true|--headed', '--', 'scripts', 'browser-tests', '.agents/skills/verify-julia'], { cwd: root, encoding: 'utf8' });
+  assert.deepEqual([found.status, found.stdout], [1, '']);
 });

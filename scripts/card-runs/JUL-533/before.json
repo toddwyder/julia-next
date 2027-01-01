@@ -20,5 +20,5 @@
     "https://julia-next-hazel.vercel.app/recipes/15fd7774-611d-415d-81a2-01ac92d04eb2",
     "https://julia-next-hazel.vercel.app/recipes"
   ],
-  "answered": "Passing before the work is expected: nobody in the household notices this change. The run shows that importing and opening a recipe still works. What the change adds, the mark on log lines, is shown by pnpm observe in the Proof. The fault before the work: ~/.local/state/julia-proof/JUL-533/observe-before.txt, line 37: julia-next.recipe-import outcome=recipe at 2027-01-01T14:35:11.783Z, from our own automated browser, has no browser mark."
+  "answered": "Passing before the work is expected: nobody in the household notices this change. The run shows that importing and opening a recipe still works. What the change adds, the mark on log lines, will be shown by pnpm observe after the merge. The fault before the work: ~/.local/state/julia-proof/JUL-533/observe-before.txt, line 37: julia-next.recipe-import outcome=recipe at 2027-01-01T14:35:11.783Z, from our own automated browser, has no browser mark."
 }
