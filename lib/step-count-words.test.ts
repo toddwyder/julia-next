@@ -62,8 +62,8 @@ test('words that only look like plurals or other names', () => {
   assert.equal(said(1, 'biscuit', 'Crumble the biscuit.', 2), 'Crumble 2 biscuits.');
   assert.equal(said(2, 'brownie', 'Top the brownies.', 0.5), 'Top 1 brownie.');
   assert.equal(said(1, 'egg', 'Beat the Egg.', 2), 'Beat 2 Eggs.');
-  assert.equal(said(1, 'egg', 'Brush with the egg-wash', 2), 'Brush with 2 egg-wash');
-  assert.equal(said(1, 'egg', 'Brush with the egg-wash.', 2), 'Brush with 2 egg-wash.');
+  assert.equal(said(1, 'egg', 'Brush with the egg-wash', 2), 'Brush with the egg-wash');
+  assert.equal(said(1, 'egg', 'Brush with the egg-wash.', 2), 'Brush with the egg-wash.');
 });
 
 test('a read recipe at another size agrees its rows and keeps what has no number', () => {
