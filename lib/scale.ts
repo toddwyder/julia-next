@@ -955,13 +955,15 @@ function isTotal(first: string, second: string, metric: string): boolean {
 export function oneMeasure(text: string, system: System): string {
   if (system === 'written') return text;
   return text
-    .replace(SUM_SAID, (all, first, second, metric) => !isTotal(first, second, metric) ? all : system === 'metric' ? metric : all.slice(0, all.lastIndexOf('/')).trimEnd())
+    .replace(SUM_SAID, (all, first, second, metric) => !isTotal(first, second, metric) ? all : system === 'metric' ? metric : all.slice(0, -metric.length).replace(/\s*[/;]\s*$/, ''))
     .replace(SUM_RANGE_SAID, (all, spoons, metric) => system === 'metric' ? metric : spoons);
 }
 
 /** A note without a part that only says the row's own amount a second time, in two measures. */
-export function withoutRepeat(notes: string, quantity: number | null, unit: string | null): string | null {
+export function withoutRepeat(notes: string, quantity: number | null, unit: string | null, system: System): string | null {
   const own = unitOf(unit);
+  // Beside a weight in US, the cups and spoons are the second way of saying it, for a cook without a scale.
+  if (system === 'imperial' && own?.kind === 'weight') return notes;
   const repeats = (said: string) => {
     const found = own && quantity !== null && ALONE.exec(said);
     if (!found || !isTotal(found[1], found[2], found[3])) return false;

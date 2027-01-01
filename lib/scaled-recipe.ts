@@ -101,7 +101,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
   const read = shownReading(saved, text);
   // One amount the note gives in two measures is said in the view's own, or not at all.
   const reading = system === 'written' ? read : { ...read, ingredients: read.ingredients.map(one => {
-    const left = one.notes && withoutRepeat(one.notes, one.quantity, one.unit);
+    const left = one.notes && withoutRepeat(one.notes, one.quantity, one.unit, system);
     return { ...one, notes: left && oneMeasure(left, system) };
   }) };
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);

@@ -855,6 +855,9 @@ test('one amount given in cups and again in grams or ml never reads as a sum', (
   assert.deepEqual(rows(0.6875, 'cup', '½ cup (1 stick) plus 3 tablespoons/160 grams, soft', '½ cup (1 stick) plus 3 tablespoons/160 grams lard, soft', 1, 'metric'), ['soft', 'soft']);
   assert.match(scaleLine('½ cup (1 stick) plus 3 tablespoons/160 grams lard', 1, 'metric'), /^160 g(?:rams)? lard$/);
   assert.deepEqual(rows(5, 'ounce', 'about ½ tightly packed cup plus 2 tablespoons; 140g', '5 ounces muscovado', 1, 'metric'), [null, null]);
+  // In US a weighed row keeps its cups and spoons, the only way to measure it without a scale.
+  const cups = 'about ½ tightly packed cup plus 2 tablespoons';
+  assert.deepEqual(rows(5, 'ounce', `${cups}; 140g`, '5 ounces muscovado', 1, 'imperial'), [cups, cups]);
   // The recipe's own weight stays the row's, not one worked out from its ounces.
   assert.equal(scaledReading(noted(5, 'ounce', 'muscovado', 'about ½ tightly packed cup plus 2 tablespoons; 140g'), 1, 'metric', '5 ounces muscovado').ingredients[0].amount, '140 g');
   for (const factor of [1, 2]) assert.doesNotMatch(rows(0.75, 'cup', 'warm, 1/2 cup to 1/2 cup plus 2 tablespoons (110–140 g)', '1/2 cup milk', factor, 'metric')[0]!, / plus /);
