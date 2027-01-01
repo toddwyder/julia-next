@@ -79,6 +79,38 @@ test('a reason after a comma takes no amount off an ingredient the step names on
   assert.equal(words('Start with the butter, then melt the rest of the butter.', [BUTTER]), 'Start with [½ cup]butter, then melt the rest of the butter.');
 });
 
+const SEEDS: Line = ['¼ cup sesame seeds', 0.25, 'cup', 'sesame seed'];
+const RICE: Line = ['1 cup rice', 1, 'cup', 'rice'];
+const TOFU: Line = ['1 package tofu', 1, 'package', 'tofu'];
+
+test('a thing made of all the ingredients takes no amount, which stays in the list', () => {
+  for (const [step, line, amount] of [
+    ['For the yogurt, whizz up all the ingredients for the dill yogurt.', YOGURT, '1 cup'],
+    ['For the yogurt, later on, shake up all of the ingredients.', YOGURT, '1 cup'],
+    ['To prepare the sesame seeds, tip all of the ingredients into a skillet.', SEEDS, '¼ cup'],
+    ['For the rice, put the ingredients in a pot.', RICE, '1 cup'],
+    ['To make the rice, measure out all ingredients.', RICE, '1 cup'],
+  ] as [string, Line, string][]) assert.deepEqual(cooked(step, [line]), { words: step, listed: [amount] });
+});
+
+test('an ingredient the cook handles keeps its amount', () => {
+  for (const [step, shows] of [
+    ['To make the rice, rinse it and boil.', 'To make [1 cup]rice, rinse it and boil.'],
+    ['For the rice, rinse it, then mix all the ingredients.', 'For [1 cup]rice, rinse it, then mix all the ingredients.'],
+    ['For the rice, rinse it. Mix all the ingredients.', 'For [1 cup]rice, rinse it. Mix all the ingredients.'],
+    ['For the rice, boil it and toss with all the other ingredients.', 'For [1 cup]rice, boil it and toss with all the other ingredients.'],
+    ['For the rice, boil it and toss with the rest of the ingredients.', 'For [1 cup]rice, boil it and toss with the rest of the ingredients.'],
+    ['For the rice, boil it while you whisk all the ingredients for the glaze.', 'For [1 cup]rice, boil it while you whisk all the ingredients for the glaze.'],
+    ['For the rice, boil it and measure the ingredients for the glaze.', 'For [1 cup]rice, boil it and measure the ingredients for the glaze.'],
+  ]) assert.equal(words(step!, [RICE]), shows);
+});
+
+test('what a made thing is for is no place its amount stands, where the step names it again', () => {
+  assert.equal(words('Make the soak for the smoked tofu, then lay the cubed tofu in a dish.', [TOFU]),
+    'Make the soak for the smoked tofu, then lay the cubed tofu{1 package} in a dish.');
+  assert.equal(words('Make a well for the butter and drop it in.', [BUTTER]), 'Make a well for [½ cup]butter and drop it in.');
+});
+
 test('sauce, butter and their like make another thing only where the recipe shows the thing', () => {
   const cheese: Line = ['½ lb cheese', 0.5, 'pound', 'cheese'];
   const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];

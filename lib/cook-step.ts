@@ -32,11 +32,17 @@ const LEAD = String.raw`(?:[^\s,.!?;:]+[^\S\n]+){0,5}[^\s,.!?;:]+,\s*`;
 // After a short opening "for the X," may as well be a reason, "for the garlic burns easily", so such
 // a name takes an amount off only where the step names the ingredient again.
 const OPENED = new RegExp(String.raw`${OPENS}${LEAD}for(?:\s+making)?\s+${AN}${NAME}(?=(?:[^\S\n]+(?:in|on|over|with|using)\b[^,.!?;:]*)?[,:])`, 'dgiu');
+// "Make a soak for the chickpeas" names what the soak is for, which is not added here either.
+const MEANT = new RegExp(String.raw`\b(?:make|prepare)\s+(?:the|a|an|your)\s+[\p{L}'’-]+\s+for\s+${AN}${NAME}`, 'dgiu');
+// The step takes all that the thing is made of, so its name is no ingredient the cook handles:
+// "tip all the ingredients into a jug". "All the other ingredients", or those of something else, are not that.
+const ALL = /(?<!\bof\s)\b(?:all(?:\s+of)?(?:\s+the)?|the)\s+ingredients\b(?!\s+(?:for|of|except|but)\b)/iu;
+const ALL_FOR = /\bingredients\s+for\s+(?:(?:the|a|an|your)\s+)?([^,.!?;:]+)/giu;
 const MAKES = [
   String.raw`${OPENS}(?:to\s+(?:make|prepare|assemble)|for(?:\s+making)?)\s+${AN}${NAME}`,
   String.raw`${OPENS}start\s+with\s+${AN}${NAME}(?=:)`,
   String.raw`\b(?:(?:make|making|prepare|preparing|assemble)\s+(?:the|a|an|your)|ingredients\s+for(?:\s+(?:the|a|an|your))?)\s+${NAME}`,
-].map(source => new RegExp(source, 'dgiu')).concat(OPENED);
+].map(source => new RegExp(source, 'dgiu')).concat(OPENED, MEANT);
 // A noun right after a name that makes another thing of it: "horseradish cream". The second list
 // is also part of ingredients' own names, "maple syrup", so the recipe has to show the thing.
 const MADE = 'dressing|mixture|cream|filling|glaze|vinaigrette|drizzle|salad|relish|topping|crumb';
@@ -69,7 +75,7 @@ function matcherFor(content: Content, stepId: string): Named[] {
 }
 
 const labels = (text: string) => MAKES.flatMap(pattern => [...text.matchAll(pattern)]
-  .map((match): Label => [...match.indices![1]!, pattern === OPENED]));
+  .map((match): Label => [...match.indices![1]!, pattern === OPENED || pattern === MEANT]));
 
 /** Whether the recipe shows `head` as a thing of its own: made in a step, a heading, or an ingredient that is that thing by itself. */
 function shown(content: Content, head: string, id: string | number): boolean {
@@ -83,6 +89,14 @@ function shown(content: Content, head: string, id: string | number): boolean {
   return listed.some((item: { id: string | number; name: string; heading: boolean }) => item.heading ? word.test(item.name) : item.id !== id && singular(item.name.trim().replace(STILL, '')) === head)
     || lines.some(line => /:\s*$/.test(line) && word.test(line))
     || linesOf(content.steps).some(({ text }: { text: string }) => labels(text).some(([from, to]) => word.test(text.slice(from, to))));
+}
+
+/** Whether the clause that names the thing says it is made of all the ingredients it takes. */
+function madeOfAll(instruction: string, from: number, to: number): boolean {
+  const ends = [...instruction.matchAll(/\bthen\b|[.!?;](?=\s|$)/gi)].map(match => match.index);
+  const clause = instruction.slice(ends.filter(end => end < from).at(-1) ?? 0, ends.find(end => end >= to));
+  const name = instruction.slice(from, to).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return ALL.test(clause) || [...clause.matchAll(ALL_FOR)].some(match => new RegExp(`\\b${name}\\b`, 'i').test(match[1]!));
 }
 
 /** The mentions that are part of another thing's name, which gets no amount. */
@@ -121,6 +135,10 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
     }
     const span = inSpan(mention);
     if (!span) continue;
+    if (madeOfAll(instruction, span[0], span[1])) {
+      things.push(mention);
+      continue;
+    }
     const own = new Set(instruction.slice(mention.from, mention.to).split(/[\s-]+/).map(singular));
     const extra = instruction.slice(span[0], span[1]).split(/[\s-]+/).filter(Boolean)
       .some(word => !PLAIN.test(word) && !own.has(singular(word)) && !mention.words.has(plain(word)));
