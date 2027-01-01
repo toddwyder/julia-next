@@ -1,0 +1,36 @@
+{
+  "card": "JUL-536",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "c3842fd8e61eb02df363746c1fb4f5b7ffac2179",
+  "at": "2027-01-01T19:47:49.774Z",
+  "steps": "1002e66b6f565ac3a49c682c70efc569d7925e7962c370b87419b6fd0b5f02fb",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "1",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/01.png"
+    },
+    {
+      "line": "2",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/02.png"
+    },
+    {
+      "line": "3",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/03.png"
+    },
+    {
+      "line": "4",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/04.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/shopping"
+  ]
+}
