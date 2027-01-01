@@ -8,7 +8,7 @@ import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { isCounting, pluralInLine, shownReading, tidyNotes, withUnits, wordOf } from './shown-reading.ts';
-import { agreeWord, CONTAINER, converts, COUNTING, dividedFrom, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts } from './scale.ts';
+import { agreeWord, CONTAINER, converts, COUNTING, dividedFrom, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, oneMeasure, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts, withoutRepeat } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -98,7 +98,12 @@ function readWeight(line: string, quantity: number, unit: string | null, times: 
  * estimated one where one is sure, unless `estimate` is false.
  */
 export function scaledReading(saved: Reading, factor: number, system: System = 'written', text?: string, estimate = true): { ingredients: Row[]; steps: Map<string, Row[]> } {
-  const reading = shownReading(saved, text);
+  const read = shownReading(saved, text);
+  // One amount the note gives in two measures is said in the view's own, or not at all.
+  const reading = system === 'written' ? read : { ...read, ingredients: read.ingredients.map(one => {
+    const left = one.notes && withoutRepeat(one.notes, one.quantity, one.unit);
+    return { ...one, notes: left && oneMeasure(left, system) };
+  }) };
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
   const before = new Map(withUnits(saved, text).ingredients.map(ingredient => [ingredient.id, ingredient]));

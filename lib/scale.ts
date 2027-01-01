@@ -910,6 +910,50 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
   return `${lead}${amount}${others.join('')}`;
 }
 
+// ---- one amount in two measures
+
+// "1 cup plus 2 tbsp/150g": the figure behind the slash is the whole of it, not the spoons alone.
+const SPOONFUL = String.raw`(?:${NUMBER})\s*(?:cups?|tablespoons?|teaspoons?|tbsps?\.?|tsps?\.?)(?![\p{L}])`;
+const PLUS = String.raw`(?:\s*\+\s*|\s+plus\s+)`;
+const METRIC = String.raw`(?:${NUMBER})\s*(?:kg|g|ml|l)(?![\p{L}])`;
+const SUM_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL})${PLUS}(${SPOONFUL})\s*\/\s*(${METRIC})`, 'giu');
+// "¾ cup to ¾ cup plus 2 tbsp (170g to 213g)": the same said of a range.
+const SUM_RANGE_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL}\s+to\s+${SPOONFUL}${PLUS}${SPOONFUL})\s*\(\s*(${METRIC}\s+to\s+${METRIC})\s*\)`, 'giu');
+const ALONE = new RegExp(String.raw`^\s*(?:about\s+)?(?:${SUM_SAID.source})\s*$`, 'iu');
+
+/** "150g" or "2 tbsp" in ml, or in grams for a weight. */
+function sizeOf(said: string) {
+  const [, number, word] = new RegExp(String.raw`^(${NUMBER})\s*(.+?)\.?$`, 'u').exec(said)!;
+  const unit = unitOf(word)!;
+  return { size: numberOf(number) * unit.size, kind: unit.kind };
+}
+
+// The recipe's sum is only left where the metric figure cannot be all of it: it says the second
+// volume again, or it is too light for the two together. No dry good weighs 0.08 g to the ml.
+function isTotal(first: string, second: string, metric: string): boolean {
+  const [a, b, m] = [first, second, metric].map(sizeOf);
+  return m.kind === 'volume' ? Math.abs(m.size - b.size) > b.size / 10 : m.size >= (a.size + b.size) * 0.08;
+}
+
+/** `text` with one amount given in two measures said in `system`'s alone, so that nothing reads as added twice. */
+export function oneMeasure(text: string, system: System): string {
+  if (system === 'written') return text;
+  return text
+    .replace(SUM_SAID, (all, first, second, metric) => !isTotal(first, second, metric) ? all : system === 'metric' ? metric : all.slice(0, all.lastIndexOf('/')).trimEnd())
+    .replace(SUM_RANGE_SAID, (all, spoons, metric) => system === 'metric' ? metric : spoons);
+}
+
+/** A note without a part that only says the row's own amount a second time, in two measures. */
+export function withoutRepeat(notes: string, quantity: number | null, unit: string | null): string | null {
+  const own = unitOf(unit);
+  const parts = notes.split(new RegExp(`(${NOTE_BREAK})`));
+  const kept = parts.filter((part, index) => {
+    const found = index % 2 === 0 && own && quantity !== null && ALONE.exec(part);
+    return !found || !isTotal(found[1], found[2], found[3]) || Math.abs((sizeOf(found[1]).size + sizeOf(found[2]).size) / (quantity * own.size) - 1) > 0.02;
+  });
+  return kept.join('').replace(/^[\s,;]+|[\s,;]+$/g, '') || null;
+}
+
 /**
  * One ingredient line at `factor` times the recipe, in `system`. A line that cannot be read stays
  * as written. `estimate` also says cups and spoons as estimated weights, in metric.
@@ -917,9 +961,9 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
 export function scaleLine(line: string, factor: number, system: System = 'written', estimate = false): string {
   if (factor === 1 && system === 'written') return noEighthCups(line);
   // At the recipe's own size, Imperial leaves such an amount as the recipe wrote it.
-  const words = plain(line, factor !== 1 || system !== 'imperial');
+  const words = plain(system === 'metric' ? oneMeasure(line, system) : line, factor !== 1 || system !== 'imperial');
   const said = sizesKept(words, rest => scaleOpening(rest, factor, system, estimate ? [] : undefined));
-  return noEighthCups(said === words ? line : pinchSaid(said));
+  return noEighthCups(said === words && !(system === 'metric' && oneMeasure(line, system) !== line) ? line : pinchSaid(said));
 }
 
 // "2 1/8 cups", "⅜ cup", "1/8 to 1/4 cup": an amount in cups, or a range of them.
