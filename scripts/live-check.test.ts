@@ -117,3 +117,12 @@ test('arguments: links, an optional base, or cleanup alone', () => {
 test('secrets are taken out of anything printed', () => {
   assert.equal(redact('key abc, abc', ['abc', '']), 'key [secret], [secret]');
 });
+
+test('--check takes the checker’s own steps to the live site, and nothing beside them', () => {
+  const command = parseArgs(['--card', 'jul-7', '--check', '/tmp/julia-check/steps.ts']);
+  assert.ok(!command.cleanup);
+  assert.deepEqual([command.live, command.steps], ['check', '/tmp/julia-check/steps.ts']);
+  for (const args of [['--card', 'JUL-7', '--check'], ['--check', 's.ts'], ['--card', 'JUL-7', '--check', 's.ts', '--after'], ['--card', 'JUL-7', '--check', 's.ts', '--from', 'HEAD']]) {
+    assert.throws(() => parseArgs(args), /usage/);
+  }
+});

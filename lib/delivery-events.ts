@@ -22,25 +22,26 @@ export const SENTRY_OPTIONS = Object.freeze({
   integrations: (defaults: { name: string }[]) => defaults.filter(integration => integration.name !== 'Dedupe'),
 });
 
-export function emitOperationalEvent(fields: Record<string, unknown>, options?: Options) {
-  return sendAxiomEvent('julia-next.delivery', ['issueId', 'stage', 'outcome', 'round', 'commit', 'problemId', 'deploymentId'], fields, options);
-}
-
-// Sends only the named `keys` of `fields`, and only string or number values.
-export async function sendAxiomEvent(name: string, keys: string[], fields: Record<string, unknown>, { env = process.env, fetchImpl = fetch }: Options = {}): Promise<Delivery> {
+// Sends only the named `keys` of `fields`, and only string or number values. A list of them goes
+// as that many events in the one request.
+export async function sendAxiomEvent(name: string, keys: string[], fields: Record<string, unknown> | Record<string, unknown>[], { env = process.env, fetchImpl = fetch }: Options = {}): Promise<Delivery> {
   if (!env.AXIOM_TOKEN || !env.AXIOM_DATASET) return { status: 'unconfigured' };
-  const event: Record<string, unknown> = { event: name, _time: new Date().toISOString(), ...emulatorTag(env) };
-  for (const key of keys) {
-    if (['string', 'number'].includes(typeof fields[key])) event[key] = fields[key];
-  }
+  const time = new Date().toISOString();
+  const events = [fields].flat().map(one => {
+    const event: Record<string, unknown> = { event: name, _time: time, ...emulatorTag(env) };
+    for (const key of keys) {
+      if (['string', 'number'].includes(typeof one[key])) event[key] = one[key];
+    }
+    return event;
+  });
   try {
     const response = await fetchImpl(`https://api.axiom.co/v1/datasets/${encodeURIComponent(env.AXIOM_DATASET)}/ingest`, {
       method: 'POST', headers: { Authorization: `Bearer ${env.AXIOM_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify([event]), signal: AbortSignal.timeout(5000),
+      body: JSON.stringify(events), signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) return { status: 'failed', httpStatus: response.status };
     const result = await response.json();
-    return result.ingested === 1 && result.failed === 0 ? { status: 'sent' } : { status: 'failed', reason: 'ingestion did not confirm one accepted event' };
+    return result.ingested === events.length && result.failed === 0 ? { status: 'sent' } : { status: 'failed', reason: 'ingestion did not confirm one accepted event' };
   } catch { return { status: 'failed', reason: 'Axiom ingestion failed' }; }
 }
 

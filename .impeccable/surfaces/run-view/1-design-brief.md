@@ -1,4 +1,4 @@
-Section 7 was answered on 10 Nov 2026 in `docs/advisor-notes/run-view-technical-checks-2026-11-10.md`.
+Section 7 was answered on 10 Nov 2026 in the technical checks of that day, now in the private archive.
 
 # Run view: design brief (7 Nov 2026; confirmed by Todd 17:45)
 

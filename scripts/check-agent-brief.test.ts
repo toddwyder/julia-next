@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 
 import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.ts';
 
-const SURFACE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work, on your own change before the pull request and on the live site again after the merge, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
+const SURFACE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
 const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then end your turn and wait for the answer.';
 const TRIAL = `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\nProduct files: none`;
@@ -191,7 +191,8 @@ test('refuses a product files line that differs from the paths listed, in either
   assert.doesNotMatch(left, /AGENTS/);
   const [extra] = trial(t, `${PLAN}\n${touches}\nProduct files: \`next.config.mjs\`, \`tsconfig.json\`, \`AGENTS.md\``);
   assert.match(extra, /wrongly names `AGENTS\.md`/);
-  assert.deepEqual(trial(t, `${PLAN}\n${touches}\nProduct files: \`tsconfig.json\`, \`next.config.mjs\``), []);
+  const list = '## Done list\nWritten by the Chief of Staff, 1 January.\n1. It starts.';
+  assert.deepEqual(trial(t, `${PLAN}\n${touches}\nProduct files: \`tsconfig.json\`, \`next.config.mjs\`\n\n${list}`), []);
 });
 
 test('the plan sentence quoted in a repository document is not copied text', t => {
@@ -212,4 +213,18 @@ test('refuses two paths in one pair of backticks', t => {
   for (const paths of ['`scripts/x.ts, app/page.tsx`', '`scripts/x.ts app/page.tsx`']) {
     assert.match(trial(t, `${PLAN}\nFiles it will touch: ${paths}\nProduct files: none`)[0], /does not name the files it touches/);
   }
+});
+
+test('a brief for an app change is refused until it holds the Chief of Staff’s done list, which then stands for criteria', t => {
+  const touches = `${PLAN}\nFiles it will touch: \`app/page.tsx\`\nProduct files: \`app/page.tsx\``;
+  const list = '## Done list\nWritten by the Chief of Staff, 1 January.\n1. We never see the old code, whatever we do.';
+  const check = (rest: string, lines = touches, doc = '') => checkBrief({ text: `${SURFACE} ${REPORTS}\n\n${lines}\n\n${rest}`, file: 'brief.md', root: root(t, doc) });
+  assert.deepEqual(check(list), []);
+  // The list is the card's own, even where a document holds the same words.
+  assert.deepEqual(check(list, touches, '# Rules\n\nWe never see the old code, whatever we do, on any day.\n'), []);
+  assert.match(check(CRITERIA)[0], /no "## Done list" written by the Chief of Staff/);
+  assert.match(check(list.replace(/Written.*\n/, ''))[0], /no line "Written by the Chief of Staff/);
+  // Criteria still written are checked.
+  assert.match(check(`${list}\n\n## Acceptance criteria\n\n- The code changes.`)[0], /implementation word/);
+  assert.match(check(list, `${PLAN}\n${TOUCHES}`)[0], /no acceptance criteria/);
 });

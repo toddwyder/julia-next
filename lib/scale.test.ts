@@ -848,3 +848,39 @@ test('every share of a divided amount stays in metric', () => {
   const words = 'divided into 1/2 cup, 1/4 cup, and 1/4 cup';
   assert.equal(scaledReading(noted(1, 'cup', 'buttermilk', words), 2, 'metric').ingredients[0].notes, 'divided into 237 ml, 118 ml, and 118 ml');
 });
+
+// Each text with its number said in words, and the same text with digits (JUL-531).
+const SAID_BOTH_WAYS: [string, string][] = [
+  ['Serves four', 'Serves 4'], ['Serves: Four', 'Serves: 4'], ['Serves six to eight', 'Serves 6 to 8'], ['four-six servings', '4-6 servings'],
+  ['Makes twelve', 'Makes 12'], ['about twenty-four bars', 'about 24 bars'], ['Makes forty cookies', 'Makes 40 cookies'], ['four dozen', '4 dozen'],
+  ['Makes twelve rolls; serves six', 'Makes 12 rolls; serves 6'], ['Serves five at lunch, or seven at supper', 'Serves 5 at lunch, or 7 at supper'],
+  ['one 9-inch pan', '1 9-inch pan'], ['two-layer cake', '2-layer cake'], ['two 20cm cakes', '2 20cm cakes'], ['six-ounce portions', '6-ounce portions'],
+];
+
+test('a number of servings said in words is the number the same words give with digits', () => {
+  const made = (words: string) => servingsOf({ kind: 'written', yield: words });
+  assert.deepEqual(SAID_BOTH_WAYS.map(([words]) => made(words)), SAID_BOTH_WAYS.map(([, digits]) => made(digits)));
+  assert.deepEqual(['Serves four', 'Serves six to eight', 'Makes twelve', 'two-layer cake'].map(made), [4, 6, 12, null]);
+});
+
+test('words are read only where the digits give no number, save right after "serves"', () => {
+  const made = (words: string) => servingsOf({ kind: 'written', yield: words });
+  // The digits come first: one tray is for the people the text counts.
+  assert.deepEqual(['One tray of flapjacks, to feed 10-12', 'Makes 12 rolls; serves six'].map(made), [10, 12]);
+  // A number before a half-litre is not glued to the half.
+  assert.equal(made('Fills three ½-litre bottles'), 3);
+  assert.deepEqual(['Serves five at lunch, 7 at supper', 'Serves six, about 1 cup each', 'Feeds about five, or 10 as a snack', 'A serving: two, with 1 roll'].map(made), [5, 6, 5, 2]);
+  assert.deepEqual(['a few', 'a couple of loaves', 'one hundred cookies', 'Serves someone', 'the second batch', 'one-pot supper'].map(made), [null, null, null, null, null, null]);
+});
+
+// Ordinary texts a review of the first reading of number words got wrong.
+test('a range of dozens, "Servings:", a size said in words, a half and a compound are read as digits are', () => {
+  const made = (words: string) => servingsOf({ kind: 'written', yield: words });
+  assert.deepEqual(['Makes four to six dozen cookies', 'Makes two to three dozen cookies'].map(made), ['Makes 4 to 6 dozen cookies', 'Makes 2 to 3 dozen cookies'].map(made));
+  assert.equal(made('Servings: four, about 1 cup each'), 4);
+  assert.deepEqual(['A two-layer cake, serves eight', 'One-pot meal, serves four'].map(made), [8, 4]);
+  assert.deepEqual(['Makes one and a half loaves', 'Makes two and a half cups of sauce', 'one and a half dozen'].map(made), [1.5, 2.5, 18]);
+  assert.deepEqual(['Makes all-in-one supper', 'A catch-all-one bake'].map(made), [null, null]);
+  // A dozen already read is not displaced by a number said before it.
+  assert.equal(made('Fills four tins, about a dozen'), 12);
+});

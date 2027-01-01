@@ -3,7 +3,7 @@
 // the device until the server has it, so one that happens with no signal, or just before the
 // page reloads, is still told.
 type Reporter = { getIdToken: () => Promise<string> };
-type Report = { action: string; outcome: string; code?: string; count?: number };
+type Report = { action: string; outcome: string; code?: string; count?: number; timing?: object[] };
 
 const HELD_KEY = 'julia.unsent-reports.v1';
 const HELD_MOST = 20;
