@@ -3,12 +3,17 @@
 One JSON request on stdin, one JSON answer on stdout. Secrets come in on stdin, never as arguments,
 and no error is printed with its message, which could quote one.
 
+Google sends every note, so nothing of one may get out of this process but the shopping list's
+lines: whatever the libraries print or log goes nowhere, and no core dump is made.
+
   {"op": "list",  "email", "token", "device"}           the unticked lines of the Keep list "Shopping list"
   {"op": "clear", "email", "token", "device", "items"}  deletes those lines, if they still say the same
   {"op": "sign-in", "email", "code", "device"}          turns a one-time sign-in code into the master token
 """
 
+import ctypes
 import json
+import os
 import sys
 
 import gkeepapi
@@ -51,11 +56,19 @@ def run(request):
     return {"cleared": True}
 
 
+# Only these two reach the sync. A library's warning can quote a note.
+answer, said = os.fdopen(os.dup(1), "w"), os.fdopen(os.dup(2), "w")
+nowhere = os.open(os.devnull, os.O_WRONLY)
+os.dup2(nowhere, 1)
+os.dup2(nowhere, 2)
+ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE: a crash writes no memory to disk
+
 try:
     result = run(json.load(sys.stdin))
 except gkeepapi.exception.LoginException:
     result = {"error": "rejected"}
-except Exception as thrown:  # the class only: a message can quote what was sent
-    print(type(thrown).__name__, file=sys.stderr)
+except BaseException as thrown:  # the class only: a message can quote a note or what was sent
+    print(type(thrown).__name__, file=said, flush=True)
     result = {"error": "failed"}
-json.dump(result, sys.stdout)
+json.dump(result, answer)
+answer.flush()

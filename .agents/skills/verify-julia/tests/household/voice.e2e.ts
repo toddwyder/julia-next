@@ -28,6 +28,7 @@ test('the sign-in the downloaded file brings back is left for the sync, and no o
   await screen.getByRole('link', { name: 'Voice adding' }).click();
   const download = screen.getByRole('button', { name: 'Download the sign-in file' });
   await expect(download).toBeVisible();
+  await expect(screen.getByText('The window closes by itself. This gives Julia’s server a key to your whole Google account. To find your shopping list, the server has to download all your Keep notes each time it looks. It uses only the shopping list, and doesn’t save, show or change your other notes.')).toBeVisible();
 
   await app.open('/recipes');
   await app.open('/settings/voice#code=oauth2_4%2Fplanted&nonce=someone-else');

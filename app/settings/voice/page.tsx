@@ -92,7 +92,7 @@ export default function VoiceAddingPage() {
           <li>A new Chrome window opens. Sign in with the Google account your phone uses, and press &ldquo;I agree&rdquo;.</li>
         </ol>
         <p><button type="button" className={styles.solidButton} onClick={download}>Download the sign-in file</button></p>
-        <p className={styles.importHint}>The window closes by itself. This gives Julia&rsquo;s server a key to your whole Google account; it uses it only for the Keep shopping list.</p>
+        <p className={styles.importHint}>The window closes by itself. This gives Julia&rsquo;s server a key to your whole Google account. To find your shopping list, the server has to download all your Keep notes each time it looks. It uses only the shopping list, and doesn&rsquo;t save, show or change your other notes.</p>
       </>}
     </main>
   );
