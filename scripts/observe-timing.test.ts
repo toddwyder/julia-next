@@ -42,3 +42,66 @@ test('an item ticked, un-ticked and ticked again pairs each arrival with its own
   assert.match(unheard, /h1 tick: no word from the changing phone/);
   assert.match(unheard, /s2 tick: tap→server 200 ms \| no word from the other phone/);
 });
+
+test('a single tap pairs even when a phone did not read the clock, without comparing clocks', () => {
+  const oneTap = { ...sent, _time: 's1', tap: 100_000, took: 120, rtt: 100 };
+  // Listener clock behind (no-clock): still one line, server→listener unknown.
+  assert.equal(
+    formatTimings([{ ...heard, _time: 'h1', at: 95_300, since: 94_300, rtt: undefined, mark: 'no-clock' }, oneTap]),
+    's1 add: tap→server 120 ms | server→listener unknown (a clock was not read) | listener→screen 16 ms | listening 1.0 s (open) | NOT COUNTED: other phone no-clock | link auto',
+  );
+  // Listener clock minutes fast (no-clock): must not falsely mark "made before the other list was looking".
+  const fast = formatTimings([{ ...heard, _time: 'h1', at: 700_000, since: 699_000, rtt: undefined, mark: 'no-clock' }, oneTap]);
+  assert.doesNotMatch(fast, /made before the other list was looking/);
+  // Changing phone has no-clock: still one line.
+  assert.match(
+    formatTimings([heard, { ...oneTap, rtt: undefined, mark: 'no-clock' }]),
+    /s1 add: tap→server 120 ms \| server→listener unknown \(a clock was not read\) \| .*NOT COUNTED: changing phone no-clock/,
+  );
+});
+
+test('multiple taps with a missing clock on either side stay unpaired rather than guessing', () => {
+  const tick = (_time: string, tap: number, took: number, extra = {}) => ({ ...sent, _time, op: 'tick', tap, took, ...extra });
+  const arrival = (_time: string, at: number, extra = {}) => ({ ...heard, _time, op: 'tick', at, ...extra });
+  // Listener has no-clock, two calibrated taps: ambiguous, no server→listener printed.
+  const noListenerClock = formatTimings([
+    arrival('h1', 95_300, { since: 94_300, rtt: undefined, mark: 'no-clock' }),
+    tick('s2', 60_000, 200),
+    tick('s1', 1000, 120),
+  ]);
+  assert.match(noListenerClock, /h1 tick: which tap is unknown \(a clock was not read\)/);
+  assert.match(noListenerClock, /s2 tick: tap→server 200 ms \| which arrival is unknown \(a clock was not read\)/);
+  assert.doesNotMatch(noListenerClock, /server→listener/);
+
+  // One of the two taps has no-clock, listener has a clock: still ambiguous.
+  const noSenderClock = formatTimings([
+    arrival('h1', 1500),
+    tick('s2', 95_000, 200, { rtt: undefined, mark: 'no-clock' }),
+    tick('s1', 1000, 120),
+  ]);
+  assert.match(noSenderClock, /h1 tick: which tap is unknown \(a clock was not read\)/);
+  assert.doesNotMatch(noSenderClock, /server→listener/);
+});
+
+test('two listeners pair independently and second look pairs only with its own tap', () => {
+  const tick = (_time: string, tap: number, took: number) => ({ ...sent, _time, op: 'tick', tap, took });
+  const arrival = (_time: string, at: number, extra = {}) => ({ ...heard, _time, op: 'tick', at, ...extra });
+  // Two listeners on one tap where one has no-clock: calibrated listener gets its timing, the other gets unknown.
+  const mixed = formatTimings([
+    arrival('h2', 95_300, { since: 94_300, rtt: undefined, mark: 'no-clock' }),
+    arrival('h1', 100_500, { since: 99_500 }),
+    tick('s1', 100_000, 120),
+  ]);
+  assert.match(mixed, /server→listener unknown \(a clock was not read\)/);
+  assert.match(mixed, /server→listener 380 ms ±80 ms/);
+
+  // Second look pairs with its own tap, not an earlier unmatched arrival.
+  const withLooked = formatTimings([
+    { _time: 'l2', kind: 'looked', op: 'tick', made: 1, at: 65_200, rtt: 60 },
+    tick('s2', 60_000, 200),
+    arrival('h1', 1500),
+  ]);
+  const [heardLine, sentLine] = withLooked.split('\n');
+  assert.doesNotMatch(heardLine, /second look/);
+  assert.match(sentLine, /second look had it 5\.0 s ±80 ms after the server/);
+});

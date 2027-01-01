@@ -20,37 +20,43 @@ function middle(sent: Row, heard: Row): string {
   return between < unsure ? `under ${ms(unsure)}` : `${ms(between)} ±${ms(unsure)}`;
 }
 
-function line(sent: Row | undefined, heard: Row | undefined, looked: Row | undefined): string {
+const hasClock = (row: Row | undefined) => number(row, 'rtt') !== undefined;
+
+function line(sent: Row | undefined, heard: Row | undefined, looked: Row | undefined, ambiguous = false): string {
+  const bothClocks = hasClock(sent) && hasClock(heard);
   const taken = number(sent, 'tap') === undefined ? undefined : number(sent, 'tap')! + (number(sent, 'took') ?? 0);
   const since = number(heard, 'since');
   const marks = [
     text(sent, 'mark') && `changing phone ${text(sent, 'mark')}`,
     text(heard, 'mark') && `other phone ${text(heard, 'mark')}`,
     text(looked, 'mark') && `second look’s phone ${text(looked, 'mark')}`,
-    sent && heard && taken !== undefined && since !== undefined && taken < since && 'made before the other list was looking',
+    bothClocks && taken !== undefined && since !== undefined && taken < since && 'made before the other list was looking',
   ].filter(Boolean);
   const parts = [
-    sent ? `tap→server ${number(sent, 'took') === undefined ? '?' : ms(number(sent, 'took')!)}` : 'no word from the changing phone',
+    sent
+      ? `tap→server ${number(sent, 'took') === undefined ? '?' : ms(number(sent, 'took')!)}`
+      : (ambiguous ? 'which tap is unknown (a clock was not read)' : 'no word from the changing phone'),
     ...(heard ? [
       ...(sent ? [`server→listener ${middle(sent, heard)}`] : []),
       number(heard, 'screen') === undefined ? 'not painted' : `listener→screen ${ms(number(heard, 'screen')!)}`,
       `listening ${ms(number(heard, 'age') ?? 0)} (${text(heard, 'way') ?? '?'})`,
-    ] : ['no word from the other phone']),
+    ] : [ambiguous ? 'which arrival is unknown (a clock was not read)' : 'no word from the other phone']),
   ];
   if (looked) parts.push(`second look had it ${sent ? `${middle(sent, looked)} after the server` : 'first'}`);
   // A marked change says how long it took and is not one to call slow.
   if (marks.length) parts.push(`NOT COUNTED: ${marks.join(', ')}`);
-  return `${parts.join(' | ')} | link ${text(sent, 'link') ?? text(heard, 'link') ?? '?'}`;
+  return `${parts.join(' | ')} | link ${text(sent, 'link') ?? text(heard, 'link') ?? text(looked, 'link') ?? '?'}`;
 }
 
 /**
- * The report of the tap this arrival came from: the nearest one before it, as far as two clocks can
- * tell. One whose clock was not read has no place in that order, and is taken when no other is.
+ * The tap this arrival came from: the nearest one before it, as far as two clocks can tell. With a
+ * clock not read there is no order, so one tap is taken as it and several are not guessed between.
  */
-function tapOf(sent: Row[], heard: Row): Row | undefined {
-  const at = number(heard, 'at') ?? 0;
-  const before = sent.filter(one => number(one, 'rtt') !== undefined && (number(one, 'tap') ?? Infinity) <= at + (number(one, 'rtt') ?? 0) + (number(heard, 'rtt') ?? 0));
-  return before.sort((a, b) => number(b, 'tap')! - number(a, 'tap')!)[0] ?? sent.find(one => number(one, 'rtt') === undefined);
+function tapOf(sent: Row[], arrival: Row): { tap?: Row; ambiguous?: boolean } {
+  const ordered = hasClock(arrival) && sent.every(hasClock);
+  if (!ordered && sent.length > 1) return { ambiguous: true };
+  const canFollow = (one: Row) => (number(one, 'tap') ?? Infinity) <= (number(arrival, 'at') ?? -Infinity) + number(one, 'rtt')! + number(arrival, 'rtt')!;
+  return { tap: sent.filter(one => !ordered || canFollow(one)).sort((a, b) => number(b, 'tap')! - number(a, 'tap')!)[0] };
 }
 
 /** The newest `most` changes, each on one line for each phone that heard of it. */
@@ -63,16 +69,20 @@ export function formatTimings(events: Row[], most = 20): string {
   return [...changes.values()].slice(0, most).flatMap(halves => {
     const of = (kind: string) => halves.filter(one => one.kind === kind);
     const sent = of('sent');
-    const pairs: [Row | undefined, Row | undefined][] = of('heard').map(one => [tapOf(sent, one), one]);
+    const looked = of('looked').map(one => ({ one, ...tapOf(sent, one) }));
+    const heard = of('heard').map(one => ({ one, ...tapOf(sent, one) }));
+    const anyAmbiguous = heard.some(one => one.ambiguous);
+    const pairs: [Row | undefined, Row | undefined, boolean][] = heard.map(({ tap, one, ambiguous }) => [tap, one, Boolean(ambiguous)]);
     // A tap no phone has reported hearing keeps its own line.
-    pairs.push(...sent.filter(one => pairs.every(([used]) => used !== one)).map((one): [Row, undefined] => [one, undefined]));
-    if (!pairs.length) pairs.push([undefined, undefined]);
-    return pairs.map(([from, to]) => {
+    pairs.push(...sent.filter(one => pairs.every(([used]) => used !== one)).map((one): [Row, undefined, boolean] => [one, undefined, anyAmbiguous]));
+    if (!pairs.length) pairs.push([undefined, undefined, false]);
+    const lookedFor = (from: Row | undefined) => looked.find(one => !one.ambiguous && one.tap === from)?.one;
+    return pairs.map(([from, to, ambiguous]) => {
       // Newest first, so the last is when it happened.
       const when = from ?? to ?? halves.at(-1)!;
       // The line is named by when the item was added, which finds a change without naming the item.
       const added = typeof when.made === 'number' && when.made > 1e12 ? ` of an item added ${new Date(when.made).toISOString()}` : '';
-      return `${when._time} ${when.op}${added}: ${line(from, to, of('looked')[0])}`;
+      return `${when._time} ${when.op}${added}: ${line(from, to, lookedFor(from), ambiguous)}`;
     });
   }).join('\n');
 }
