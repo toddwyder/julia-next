@@ -1,3 +1,4 @@
+import { browserMark } from './automated-browser.ts';
 import { captureApplicationError, sendAxiomEvent } from './delivery-events.ts';
 import { parseTiming, TIMING_FIELDS, type TimingHalf } from './shopping/timing-report.ts';
 import { testTag } from './test-events.ts';
@@ -33,24 +34,23 @@ export function parseRecipeEvent(body: unknown): RecipeEvent | null {
   };
 }
 
-/** A headless browser refuses every wake lock, and nobody in the household uses one. */
-const fromTestBrowser = (event: RecipeEvent, userAgent: unknown) => event.action === 'wake-lock' && /\bHeadlessChrome\//.test(String(userAgent));
-
 /**
  * Every event goes to Axiom; a failure also goes to Sentry, as one issue for each action and
- * reason. A test browser's own failure is marked as a test and goes to Axiom alone.
+ * reason. A headless browser's refused wake lock is marked as a test and goes to Axiom alone.
  */
 export async function recordRecipeEvent(event: RecipeEvent, options?: Options) {
   const env = options?.env ?? process.env;
-  const headless = fromTestBrowser(event, options?.userAgent);
+  const mark = browserMark(options?.userAgent);
+  // A headless browser refuses every wake lock, so that one failure is no fault of Julia's.
+  const ownWakeLock = event.action === 'wake-lock' && mark.browser !== undefined;
   const { timing, ...said } = event;
-  const fields = { ...said, commit: env.VERCEL_GIT_COMMIT_SHA, ...(headless ? { test: 'headless' } : {}) };
+  const fields = { ...said, commit: env.VERCEL_GIT_COMMIT_SHA, ...mark, ...(ownWakeLock ? { test: 'headless' } : {}) };
   // One line in Axiom for each half of a change.
-  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'page', 'jsonld', 'found', 'commit', 'test', ...TIMING_FIELDS], (timing ?? [{}]).map(half => ({ ...half, ...fields, ...testTag(env) })), options);
-  if (event.outcome !== 'failed' || headless) return { axiom };
+  const axiom = await sendAxiomEvent('julia-next.recipes', ['action', 'outcome', 'code', 'count', 'page', 'jsonld', 'found', 'commit', 'test', 'browser', ...TIMING_FIELDS], (timing ?? [{}]).map(half => ({ ...half, ...fields, ...testTag(env) })), options);
+  if (event.outcome !== 'failed' || ownWakeLock) return { axiom };
   const error = new Error(`julia-next: recipe ${event.action} failed (${event.code ?? 'unknown'})`);
   const sentry = await captureApplicationError(error, {
-    routePath: '/api/recipe-events', routeType: 'route', fingerprint: ['julia-next.recipes', event.action, event.code ?? 'unknown'],
+    routePath: '/api/recipe-events', routeType: 'route', fingerprint: ['julia-next.recipes', event.action, event.code ?? 'unknown'], ...mark,
   }, options);
   return { axiom, sentry };
 }

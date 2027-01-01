@@ -1,7 +1,7 @@
 // `pnpm live-check <recipe-link>...` drives import, Keep and cook mode with the real AI.
 //
 // A link after `--button` is opened on its own site and sent with the Send to Julia bookmark, as a
-// person does it. `CHROME_PATH` names a Chrome to use, and with a display it is shown there.
+// person does it. `CHROME_PATH` names a Chrome to use.
 // Where a site refuses this server, `LIVE_CHECK_SAVED_PAGE` names a saved copy of the `--button`
 // page: the browser is given that copy at the site's address, with none of the site's scripts, and
 // the run says so.
@@ -346,7 +346,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
   useJuliaTmp();
   const browser = await chromium.launch({
     handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
-    executablePath: process.env.CHROME_PATH || undefined, headless: !process.env.DISPLAY,
+    executablePath: process.env.CHROME_PATH || undefined, headless: true,
   });
   say(`Browser: ${process.env.CHROME_PATH ? 'Google Chrome' : 'Chromium'} ${browser.version()}`);
   const close = () => void browser.close().catch(() => {});

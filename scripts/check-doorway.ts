@@ -65,7 +65,7 @@ export const RULES: Rule[] = [
 ];
 
 const FOLDERS = ['app', 'lib', 'scripts'];
-const FILES = ['next.config.mjs', 'instrumentation.js'];
+const FILES = ['next.config.mjs', 'instrumentation.ts'];
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const TEST = /\.(test|spec)\./;
 const ITSELF = 'scripts/check-doorway.ts';

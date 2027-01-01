@@ -24,7 +24,7 @@ const nextConfig = {
   // Development only. With it on, a page reloaded with no signal waits for the development server's
   // socket and never starts, so the shopping list's offline tests could not run.
   experimental: { reactDebugChannel: false },
-  // Written into a test site's build, for instrumentation.js to check again when it starts.
+  // Written into a test site's build, for instrumentation.ts to check again when it starts.
   env: { JULIA_BUILD_JOB: job ?? '', ...(isTestSite(process.env) ? { JULIA_BUILT_AS: 'test' } : {}) },
   cacheComponents: true,
   partialPrefetching: true,

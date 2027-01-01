@@ -45,6 +45,7 @@ function line(sent: Row | undefined, heard: Row | undefined, looked: Row | undef
   if (looked) parts.push(`second look had it ${sent ? `${middle(sent, looked)} after the server` : 'first'}`);
   // A marked change says how long it took and is not one to call slow.
   if (marks.length) parts.push(`NOT COUNTED: ${marks.join(', ')}`);
+  if ([sent, heard, looked].some(one => text(one, 'browser'))) parts.push('browser=headless');
   return `${parts.join(' | ')} | link ${text(sent, 'link') ?? text(heard, 'link') ?? text(looked, 'link') ?? '?'}`;
 }
 
