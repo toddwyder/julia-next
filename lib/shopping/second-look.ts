@@ -155,20 +155,21 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
     try {
       // Counts mean nothing while this phone is sending: then the whole list is read.
       if (!full && !whole && !busy.size) {
-        const [counted, edited] = await Promise.all([
-          one(counts()),
-          one(edits()).catch(thrown => {
-            lost ??= { thrown };
-            return null;
-          }),
-        ]);
+        const summed = one(edits()).catch(thrown => {
+          lost ??= { thrown };
+          return null;
+        });
+        const counted = (await one(counts())).join(' ');
+        // Counts that newly differ say enough: the list is read without waiting for the sum.
+        const plain = !sending().size && !totals(merge()).startsWith(`${counted} `) && !readFor.startsWith(`${counted} `);
+        const edited = plain ? null : await summed;
         // The looks have stopped meanwhile, as on a list put away: nothing more is asked.
         if (asked !== round) return;
         if (!sending().size) {
           const rows = merge();
           const shown = totals(rows);
           // Without the sum, as the counts alone would have it.
-          const there = `${counted.join(' ')} ${edited ?? editsIn(rows)}`;
+          const there = `${counted} ${edited ?? editsIn(rows)}`;
           if (there === shown) readFor = '';
           if (there === shown || `${there} ${shown}` === readFor) return;
         }

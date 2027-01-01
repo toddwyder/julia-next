@@ -42,12 +42,13 @@ function list(heard: ShoppingItem[] | null = [], way: Way = 'open') {
     /** How long each request takes, counts and list alike; a list read its own time where set. */
     takes: 0,
     noSum: false,
+    hungSum: false,
     readTakes: undefined as number | undefined,
   };
   const look = secondLook({
     way,
     counts: () => { state.counted += 1; return after(state.takes, () => [state.server.length, state.server.filter(one => one.done).length] as [number, number]); },
-    edits: () => state.noSum ? Promise.reject(Object.assign(new Error('no sum'), { name: 'NoSum' })) : after(state.takes, () => state.server.reduce((sum, one) => sum + (one.edits ?? 0), 0)),
+    edits: () => state.hungSum ? new Promise<number>(() => {}) : state.noSum ? Promise.reject(Object.assign(new Error('no sum'), { name: 'NoSum' })) : after(state.takes, () => state.server.reduce((sum, one) => sum + (one.edits ?? 0), 0)),
     read: () => { state.read += 1; return state.answer ? state.answer() : after(state.readTakes ?? state.takes, () => state.server); },
     sending: () => state.sending,
     mine: () => state.mine,
@@ -617,4 +618,14 @@ test('the sum of changes failing alone leaves the counts doing their work, and i
   state.server = [item('Milk'), item('Cumin')];
   await pass(EVERY + 250);
   assert.deepEqual([now(), state.read], [['Cumin', 'Milk'], 1]);
+});
+
+test('counts that differ are read for at once, without waiting for a sum that is not answered', async () => {
+  const { state, now } = list([item('Milk')]);
+  state.takes = 100;
+  await pass(10_000);
+  state.hungSum = true;
+  state.server = [item('Milk'), item('Cumin')];
+  await pass(EVERY + 500);
+  assert.deepEqual(now(), ['Cumin', 'Milk']);
 });
