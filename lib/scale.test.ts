@@ -884,3 +884,9 @@ test('a range of dozens, "Servings:", a size said in words, a half and a compoun
   // A dozen already read is not displaced by a number said before it.
   assert.equal(made('Fills four tins, about a dozen'), 12);
 });
+
+test('cans counted in brackets follow the servings, and a weight beside portions reads as before', () => {
+  assert.equal(scaleLine('3 cups pumpkin (2 small cans)', 2), '6 cups pumpkin (4 small cans)');
+  const portions = '250 g, fresh, divided into 4 equal portions';
+  assert.equal(scaledReading(noted(9, 'ounce', 'udon', portions), 1, 'metric').ingredients[0].notes, 'fresh, divided into 4 equal portions');
+});

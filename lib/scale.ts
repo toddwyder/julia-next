@@ -727,6 +727,9 @@ function side(number: string, unit: string, more?: string, of?: string): Said | 
   return { low: String(numberOf(number) + numberOf(more) * second.size / first.size), gap: ' ', unit };
 }
 
+// "divided into ½ cup, …", not "divided into 4 portions".
+const DIVIDED_AMOUNTS = new RegExp(String.raw`\bdivided\s+into\s+(?:${NUMBER})\s*(?:${UNIT_WORDS})(?![\p{L}])`, 'iu');
+
 /**
  * A reading's note that restates its amount in another unit: in `system` only one
  * of the two is said. Gives the amount to say, when it is not the reading's own,
@@ -735,7 +738,7 @@ function side(number: string, unit: string, more?: string, of?: string): Said | 
 export function restated(notes: string | null | undefined, quantity: number, unit: string | null, system: System): { quantity: number; unit: string | null; notes: string | null } {
   const own = { quantity, unit, notes: notes ?? null };
   // The shares of a division are no second way of saying the amount.
-  if (system === 'written' || !notes || !unitOf(unit) || /\bdivided\s+into\b/i.test(notes)) return own;
+  if (system === 'written' || !notes || !unitOf(unit) || DIVIDED_AMOUNTS.test(plain(notes))) return own;
   const parts = notes.split(/(;\s*|,\s+)/);
   const others: Said[] = [];
   const rest: string[] = [];
