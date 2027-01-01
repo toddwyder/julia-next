@@ -2,23 +2,49 @@
   "card": "JUL-538",
   "run": "before",
   "site": "https://julia-next-hazel.vercel.app",
-  "commit": "ab2f187141d00ea6fa9cc32e5738f6146ccf42e7",
-  "at": "2027-01-01T19:15:50.096Z",
-  "steps": "2bb0aea01de414d06c6d84595fc1ed9ea012fee494f5266bc27ae80119db1c31",
+  "commit": "e97418727728c83e6e18dcce63b182addcfb6c5e",
+  "at": "2027-01-01T22:10:25.194Z",
+  "steps": "888324584749eefaf14ea6ef97d0b9e27a2f4714f129635e9d7c6deebe61354c",
   "outcome": "failed",
   "seen": [
     {
       "line": "2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-538/before-2027-01-01T22-08-49-802Z/01.png"
+    },
+    {
+      "line": "2",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-538/before-2027-01-01T22-08-49-802Z/02.png"
+    },
+    {
+      "line": "1",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-538/before-2027-01-01T22-08-49-802Z/03.png"
+    },
+    {
+      "line": "3",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-538/before-2027-01-01T22-08-49-802Z/04.png"
+    },
+    {
+      "line": "4",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-538/before-2027-01-01T22-08-49-802Z/05.png"
+    },
+    {
+      "line": "2",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-538/before-2027-01-01T19-14-59-557Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-538/before-2027-01-01T22-08-49-802Z/06.png"
     }
   ],
   "failure": null,
   "pages": [
     "https://julia-next-hazel.vercel.app/api/health",
     "https://julia-next-hazel.vercel.app/recipes/import",
-    "https://julia-next-hazel.vercel.app/recipes/8de41beb-0cc9-4614-a9e7-cd57008f2399",
-    "https://julia-next-hazel.vercel.app/recipes/8de41beb-0cc9-4614-a9e7-cd57008f2399/edit",
-    "https://julia-next-hazel.vercel.app/recipes"
+    "https://julia-next-hazel.vercel.app/recipes/2baa2cf7-eee2-4d9a-8764-c6c3e7c7dd67",
+    "https://julia-next-hazel.vercel.app/recipes/2baa2cf7-eee2-4d9a-8764-c6c3e7c7dd67/edit",
+    "https://julia-next-hazel.vercel.app/recipes",
+    "https://julia-next-hazel.vercel.app/recipes/new"
   ]
 }

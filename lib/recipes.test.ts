@@ -35,53 +35,53 @@ function browserStorage(recipes: unknown, { removeFails = false } = {}) {
 const browserRecipe = (id: string, title: string, createdAt: string) => ({ id, title, ingredients: 'salt', steps: 'stir', createdAt });
 
 test('a saved recipe keeps every character of the typed text, and the other member opens it', async () => {
-  const recipe = await saveRecipe(household.as(TODD), 'r1', TYPED);
+  const recipe = await saveRecipe(household.as(TODD), 'r1', TYPED, 'recipes');
   assert.deepEqual(recipe, { id: 'r1', ...TYPED, createdAt: recipe.createdAt });
   assert.ok(!Number.isNaN(Date.parse(recipe.createdAt)));
   assert.deepEqual(await getRecipe(household.as(KATINA), 'r1'), recipe);
 });
 
 test('saving the same id again, even with other text, keeps the first recipe and stores one', async () => {
-  const first = await saveRecipe(household.as(TODD), 'r1', TYPED);
-  const again = await saveRecipe(household.as(TODD), 'r1', { title: 'Other', ingredients: '', steps: '' });
+  const first = await saveRecipe(household.as(TODD), 'r1', TYPED, 'recipes');
+  const again = await saveRecipe(household.as(TODD), 'r1', { title: 'Other', ingredients: '', steps: '' }, 'recipes');
   assert.deepEqual(again, first);
   assert.deepEqual(await storedIds(), ['r1']);
 });
 
 test('two devices saving the same id at the same moment store one recipe and both see it', async () => {
   const [onPhone, onDesktop] = await Promise.all([
-    saveRecipe(household.as(TODD), 'r1', { ...TYPED, title: 'From the phone' }),
-    saveRecipe(household.as(KATINA), 'r1', { ...TYPED, title: 'From the desktop' }),
+    saveRecipe(household.as(TODD), 'r1', { ...TYPED, title: 'From the phone' }, 'recipes'),
+    saveRecipe(household.as(KATINA), 'r1', { ...TYPED, title: 'From the desktop' }, 'recipes'),
   ]);
   assert.deepEqual(onPhone, onDesktop);
   assert.deepEqual(await storedIds(), ['r1']);
 });
 
 test('two recipes with the same text but different ids are two recipes', async () => {
-  await saveRecipe(household.as(TODD), 'r1', TYPED);
-  await saveRecipe(household.as(TODD), 'r2', TYPED);
+  await saveRecipe(household.as(TODD), 'r1', TYPED, 'recipes');
+  await saveRecipe(household.as(TODD), 'r2', TYPED, 'recipes');
   assert.deepEqual(await storedIds(), ['r1', 'r2']);
 });
 
 test('a recipe keeps its yield, total time and source, and stores no key for one it does not have', async () => {
   const facts = { yield: '4 servings', totalMinutes: 45, source: 'https://kitchen.example/stew' };
-  const whole = await saveRecipe(household.as(TODD), 'r1', { ...TYPED, ...facts });
+  const whole = await saveRecipe(household.as(TODD), 'r1', { ...TYPED, ...facts }, 'recipes');
   assert.deepEqual(await getRecipe(household.as(KATINA), 'r1'), whole);
   assert.deepEqual(whole, { id: 'r1', ...TYPED, ...facts, createdAt: whole.createdAt });
-  await saveRecipe(household.as(TODD), 'r2', { ...TYPED, yield: undefined, totalMinutes: undefined, source: undefined });
+  await saveRecipe(household.as(TODD), 'r2', { ...TYPED, yield: undefined, totalMinutes: undefined, source: undefined }, 'recipes');
   assert.deepEqual(Object.keys((await getRecipe(household.as(TODD), 'r2'))!).sort(), ['createdAt', 'id', 'ingredients', 'steps', 'title']);
 });
 
 test('a yield, total time or source that is not a real value is refused before anything is stored', async () => {
   for (const wrong of [{ yield: ' ' }, { yield: null }, { totalMinutes: 0 }, { totalMinutes: 2.5 }, { source: 'javascript:alert(1)' }, { source: 'Grandmother' }]) {
-    await assert.rejects(saveRecipe(household.as(TODD), 'r1', { ...TYPED, ...wrong }), /must be/);
+    await assert.rejects(saveRecipe(household.as(TODD), 'r1', { ...TYPED, ...wrong }, 'recipes'), /must be/);
   }
   assert.deepEqual(await storedIds(), []);
 });
 
 test('a title that is empty or only whitespace is refused and nothing is stored', async () => {
   for (const title of ['', '  \n\t ']) {
-    await assert.rejects(saveRecipe(household.as(TODD), 'r1', { ...TYPED, title }), /needs a title/);
+    await assert.rejects(saveRecipe(household.as(TODD), 'r1', { ...TYPED, title }, 'recipes'), /needs a title/);
   }
   assert.deepEqual(await storedIds(), []);
 });
@@ -142,16 +142,16 @@ test('newRecipeId gives a different id each time', () => {
 test('a recipe keeps its AI reading through the real rules, and one that does not fit its words stores nothing', async () => {
   const reading = { version: 1, ingredients: [{ id: 'i1', line: 0, quantity: 2, unit: 'cup', name: 'flour', notes: null }], steps: [{ line: 0, uses: [{ ingredientId: 'i1', share: null }] }] };
   const fields = { title: 'Loaf', ingredients: '2 cups flour', steps: 'Dust with flour.', reading };
-  await saveRecipe(household.as(TODD), 'r1', fields);
+  await saveRecipe(household.as(TODD), 'r1', fields, 'recipes');
   assert.deepEqual((await getRecipe(household.as(KATINA), 'r1'))!.reading, reading);
-  await assert.rejects(saveRecipe(household.as(TODD), 'r2', { ...fields, steps: 'One.\nTwo.' }), /must fit/);
+  await assert.rejects(saveRecipe(household.as(TODD), 'r2', { ...fields, steps: 'One.\nTwo.' }, 'recipes'), /must fit/);
   assert.deepEqual(await storedIds(), ['r1']);
 });
 
 test('the test household keeps a recipe in its own library, and nothing reaches the household\'s', async () => {
   await household.admin(db => setDoc(doc(db, 'testHousehold', 'members'), { emails: [TEST_EMAIL] }));
   const db = household.as({ uid: 'smoke', email: TEST_EMAIL });
-  await saveRecipe(db, 'r1', TYPED, undefined, libraryFor(TEST_EMAIL).recipes);
+  await saveRecipe(db, 'r1', TYPED, libraryFor(TEST_EMAIL).recipes);
   assert.deepEqual((await household.admin(all => getDocs(collection(all, 'testRecipes')))).docs.map(stored => stored.id), ['r1']);
   assert.deepEqual(await storedIds(), []);
 });

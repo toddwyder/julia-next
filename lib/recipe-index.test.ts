@@ -197,11 +197,11 @@ const TYPED = { title: 'Soup', ingredients: 'water', steps: 'Boil.' };
 
 test('keeping, editing and deleting write the recipe\'s entry, and only when something changed', async () => {
   const db = household.as(TODD);
-  await saveRecipe(db, 'a-1', TYPED);
-  await saveRecipe(db, 'b', TYPED);
+  await saveRecipe(db, 'a-1', TYPED, 'recipes');
+  await saveRecipe(db, 'b', TYPED, 'recipes');
   const first = await entries();
   assert.deepEqual(Object.keys(first).sort(), ['a-1', 'b']);
-  await saveRecipe(db, 'a-1', TYPED);
+  await saveRecipe(db, 'a-1', TYPED, 'recipes');
   const opened = draftOf(TYPED.title, TYPED);
   await updateRecipe(db, 'a-1', opened, structuredClone(opened));
   assert.deepEqual(await entries(), first);

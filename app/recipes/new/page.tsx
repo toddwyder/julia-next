@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { newRecipeId, saveRecipe } from '../../../lib/recipes';
 import { errorCode, reportRecipeEvent } from '../../../lib/report-recipe-event';
 import { enteredYield, SERVINGS_PROBLEM } from '../../../lib/servings';
+import { libraryFor } from '../../../lib/test-household';
 import { parseTotalTime, TOTAL_TIME_PROBLEM } from '../../../lib/total-time';
 import { useHousehold } from '../household-gate';
 import styles from '../recipes.module.css';
@@ -45,7 +46,7 @@ export default function NewRecipePage() {
     setSaving(true);
     setError('');
     try {
-      await saveRecipe(db, id, fields);
+      await saveRecipe(db, id, fields, libraryFor(user.email).recipes);
     } catch (thrown) {
       reportRecipeEvent(user, { action: 'save', outcome: 'failed', code: errorCode(thrown) });
       setError('Julia could not save this recipe. Nothing is lost: check the connection and press Save Recipe again.');

@@ -1,8 +1,9 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
+import { TEST_EMAIL } from '../../../../../lib/test-household.ts';
 import { fillRecipeForm } from './form';
-import { TODD, firestoreOrigin, resetHousehold, rows, signIn, storedRecipeCount } from './household';
+import { TODD, firestoreDocuments, firestoreOrigin, resetHousehold, rows, signIn, storedRecipeCount } from './household';
 
 const A = { title: 'Coq au Vin', ingredients: '1 chicken', steps: 'Simmer.' };
 const TYPED = {
@@ -14,6 +15,30 @@ const SAVED = /\/recipes\/(?!new$)[^/]+$/;
 
 test.beforeEach(async () => {
   await resetHousehold();
+});
+
+test('the test account types in a recipe with servings and time, and it lands in its own library only', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const owner = { Authorization: 'Bearer owner' };
+  const listed = await fetch(`${firestoreDocuments()}/testHousehold/members`, {
+    method: 'PATCH', headers: owner, body: JSON.stringify({ fields: { emails: { arrayValue: { values: [{ stringValue: TEST_EMAIL }] } } } }),
+  });
+  expect(listed.status).toBe(200);
+  await signIn(browser, TEST_EMAIL);
+  await app.open('/recipes/new');
+  await expect(screen.getByRole('heading', { name: 'Enter a Recipe' })).toBeVisible();
+  await fillRecipeForm(screen, A);
+  await screen.getByLabel('Servings').fill('4');
+  await screen.getByLabel('Total time').fill('1:30');
+
+  await screen.getByRole('button', { name: 'Save Recipe' }).click();
+  await browser.waitForURL(SAVED);
+  await expect(screen.getByTestId('recipe-title')).toContainText(A.title);
+  await expect(screen.getByText('90 min')).toBeVisible();
+  await expect(screen.getByText('Serves 4')).toBeVisible();
+
+  const own = await (await fetch(`${firestoreDocuments()}/testRecipes`, { headers: owner })).json();
+  expect(own.documents.map(({ fields }) => [fields.title.stringValue, fields.yield.stringValue, fields.totalMinutes.integerValue])).toEqual([[A.title, '4', '90']]);
+  expect(await storedRecipeCount()).toBe(0);
 });
 
 test('Cancel adds nothing', { tags: ['household'] }, async ({ app, browser, screen }) => {

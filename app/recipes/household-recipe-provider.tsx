@@ -44,7 +44,7 @@ export default function HouseholdRecipeProvider({ children }: { children: ReactN
     loadRecipe: id => told(user, readRecipe(db, user.email, id).then(stored => stored ? fromStoredRecipe(stored) : null)),
     keepRecipe: async (id, fields) => {
       try {
-        const kept = await saveRecipe(db, id, fields, undefined, libraryFor(user.email).recipes);
+        const kept = await saveRecipe(db, id, fields, libraryFor(user.email).recipes);
         reportRecipeEvent(user, { action: 'import', outcome: 'ok' });
         return kept;
       } catch (thrown) {

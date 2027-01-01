@@ -18,7 +18,7 @@ export const LIBRARY_VERSION = 1;
  * connection dropped mid-save, leaves exactly one complete recipe. `library` is
  * the collection the signed-in account keeps its recipes in (lib/test-household.ts).
  */
-export async function saveRecipe(db: Firestore, id: string, fields: Parameters<typeof recipeRecord>[1] = {}, createdAt = new Date().toISOString(), library = 'recipes'): Promise<Recipe> {
+export async function saveRecipe(db: Firestore, id: string, fields: Parameters<typeof recipeRecord>[1], library: string, createdAt = new Date().toISOString()): Promise<Recipe> {
   const recipe = recipeRecord(id, fields, createdAt);
   const ref = doc(db, library, id);
   return runTransaction(db, async transaction => {
@@ -64,7 +64,7 @@ export function readBrowserRecipes(storage: Pick<Storage, 'getItem'>): Recipe[] 
  */
 export async function moveBrowserRecipes(db: Firestore, storage: Pick<Storage, 'getItem' | 'removeItem'>): Promise<number> {
   const recipes = readBrowserRecipes(storage);
-  for (const recipe of recipes) await saveRecipe(db, recipe.id, recipe, recipe.createdAt);
+  for (const recipe of recipes) await saveRecipe(db, recipe.id, recipe, 'recipes', recipe.createdAt);
   storage.removeItem(LIBRARY_KEY);
   return recipes.length;
 }
