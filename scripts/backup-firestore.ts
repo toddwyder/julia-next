@@ -1,19 +1,19 @@
 // Reading and writing a whole Firestore database over its REST API, for backup and restore.
 import { FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
 import { admit, HOUSEHOLD } from '../lib/site.ts';
-import { libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
-import { canonical, documentsRoot, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
+import { indexFor, libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
+import { canonical, documentsRoot, entryWrite, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = HOUSEHOLD;
 /**
- * Never read: the daily counts, which start again each day, the Keep sync's own records, and the test household's collections
+ * Never read: the recipe index, which restoring writes again, the daily counts, which start again each day, the Keep sync's own records, and the test household's collections
  * (`pnpm smoke`), which are not the household's data.
  */
-const NOT_KEPT = new Set(['usage', 'keepSync', 'keepImported', 'keepSignIn', ...Object.values(libraryFor(TEST_EMAIL))]);
+const NOT_KEPT = new Set(['usage', 'keepSync', 'keepImported', 'keepSignIn', indexFor('recipes'), ...Object.values(libraryFor(TEST_EMAIL))]);
 const PAGE = 300;
-/** A commit is all or nothing. */
-const BATCH_WRITES = 500;
+/** A commit is all or nothing. One place of its 500 is the recipe index's. */
+const BATCH_WRITES = 499;
 
 export type Database = { project: string; origin: string; token: string };
 
@@ -109,24 +109,32 @@ export async function readDatabase(database: Database, pageSize = PAGE): Promise
   return documents;
 }
 
-/** The commits that writing these documents takes, each counted as the request body that is sent. */
+/** The id of a recipe itself, not of a document kept under one. */
+const recipeId = (path: string) => /^recipes\/([^/]+)$/.exec(path)?.[1];
+
+/**
+ * The commits that writing these documents takes, each counted as the request body that is sent.
+ * A commit with recipes in it writes their index entries too.
+ */
 export function commits(project: string, documents: StoredDocument[]): unknown[][] {
   const wrapper = Buffer.byteLength(canonical({ writes: [] }));
-  const batches: unknown[][] = [];
-  let bytes = 0;
+  const batches: { writes: unknown[]; ids: string[]; bytes: number }[] = [];
   for (const document of documents) {
     const write = writeOf(project, document);
-    const size = Buffer.byteLength(canonical(write));
+    const id = recipeId(document.path);
+    // The entry's own bytes are counted as if it were sent alone, which leaves room to spare.
+    const size = Buffer.byteLength(canonical(write)) + (id ? Buffer.byteLength(canonical(entryWrite(project, indexFor('recipes'), [id]))) : 0);
+    const last = batches.at(-1);
     // The 1 is the comma before it.
-    if (!batches.length || batches.at(-1)!.length === BATCH_WRITES || bytes + 1 + size > MAX_REQUEST) {
-      batches.push([write]);
-      bytes = wrapper + size;
+    if (!last || last.writes.length === BATCH_WRITES || last.bytes + 1 + size > MAX_REQUEST) {
+      batches.push({ writes: [write], ids: id ? [id] : [], bytes: wrapper + size });
     } else {
-      batches.at(-1)!.push(write);
-      bytes += 1 + size;
+      last.writes.push(write);
+      if (id) last.ids.push(id);
+      last.bytes += 1 + size;
     }
   }
-  return batches;
+  return batches.map(({ writes, ids }) => (ids.length ? [...writes, entryWrite(project, indexFor('recipes'), ids)] : writes));
 }
 
 /** Writes each document whole, one commit after another. Deletes nothing. */
@@ -135,7 +143,8 @@ export async function writeDocuments(database: Database, documents: StoredDocume
   try {
     for (const writes of commits(database.project, documents)) {
       await call(database, `${documentsRoot(database.project)}:commit`, { writes });
-      written += writes.length;
+      // The index write is not one of the documents.
+      written += writes.filter(write => !(write as { updateMask?: unknown }).updateMask).length;
     }
   } catch (thrown) {
     throw new Error(`${(thrown as Error).message}. ${written} of ${documents.length} documents were written; running it again is safe`, { cause: thrown });

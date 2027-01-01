@@ -1,5 +1,6 @@
 import { collection, doc, getDoc, getDocs, orderBy, query, runTransaction, type Firestore } from 'firebase/firestore';
 
+import { writeEntry } from './recipe-index.ts';
 import { isRecipe, recipeRecord, type Recipe } from './recipe-record.js';
 
 export { newRecipeId } from './recipe-record.js';
@@ -24,6 +25,7 @@ export async function saveRecipe(db: Firestore, id: string, fields: Parameters<t
     const stored = await transaction.get(ref);
     if (stored.exists()) return stored.data() as Recipe;
     transaction.set(ref, recipe);
+    writeEntry(transaction, db, library, id);
     return recipe;
   });
 }

@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import { buildJob, isTestSite, refuseWrongSettings } from './lib/site.ts';
 
 // Read at build and by `next start`, so the test site is neither built nor served on wrong settings.
@@ -12,9 +13,14 @@ try {
   throw error;
 }
 
+// A verify-julia launch gives the run a tsconfig of its own, which extends the tracked one. Next leaves
+// a config that extends another one alone, so `next dev` writes neither config file.
+const verifyDistDir = process.env.JULIA_VERIFY_DIST_DIR;
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  distDir: process.env.JULIA_VERIFY_DIST_DIR ?? '.next',
+  distDir: verifyDistDir ?? '.next',
+  ...(verifyDistDir ? { typescript: { tsconfigPath: join(dirname(verifyDistDir), 'tsconfig.json') } } : {}),
   // Development only. With it on, a page reloaded with no signal waits for the development server's
   // socket and never starts, so the shopping list's offline tests could not run.
   experimental: { reactDebugChannel: false },

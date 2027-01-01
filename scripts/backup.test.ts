@@ -352,7 +352,8 @@ test('a commit is counted as the request that is sent, commas and all', () => {
   }));
   const batches = commits('demo-julia', documents);
   for (const writes of batches) assert.ok(Buffer.byteLength(canonical({ writes })) <= 9_000_000);
-  assert.equal(batches.flat().length, 10);
+  // Each commit with recipes in it carries their index entries too, in one write more.
+  assert.equal(batches.flat().length, 10 + batches.length);
 });
 
 test('every place that names the two commands says to run them with -s', () => {

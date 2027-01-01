@@ -11,7 +11,7 @@ All commands run in bash from the repository root. Each command below reads the 
 
 ## Launch
 
-Start one run. On a fresh checkout with no `node_modules`, launch runs `pnpm install --frozen-lockfile` first. If `pnpm-lock.yaml` changed since the last install, run `pnpm install --frozen-lockfile` yourself before launch. After a local launch, restore `tsconfig.json` if the only change is this run's `.next/verify-julia/` lines, because doctor otherwise reports a changed worktree.
+Start one run. On a fresh checkout with no `node_modules`, launch runs `pnpm install --frozen-lockfile` first. If `pnpm-lock.yaml` changed since the last install, run `pnpm install --frozen-lockfile` yourself before launch.
 
 ```bash
 node .agents/skills/verify-julia/verify-julia.mjs launch                 # local candidate
@@ -109,7 +109,7 @@ node .agents/skills/verify-julia/verify-julia.mjs cleanup
 ls "$EVIDENCE"
 ```
 
-Cleanup closes this run's browser session, stops only the process groups it started (SIGTERM, then SIGKILL after 5 seconds for the server and 50 for the emulators, which stop their Java children themselves), kills whatever emulator processes a dead run left behind (every new run does the same), removes that run's `.next/verify-julia/<run>` folder, and clears the run file. It never kills by name or port. It keeps `$EVIDENCE` and exits 1 if `$EVIDENCE/launch.json` is missing afterwards. Run it after every failed attempt too.
+Cleanup closes this run's browser session, stops only the process groups it started (SIGTERM, then SIGKILL after 5 seconds for the server and 50 for the emulators, which stop their Java children themselves), kills whatever emulator processes a dead run left behind (every new run does the same), removes that run's `.next/verify-julia/<run>` folder and the TypeScript settings file launch wrote beside it, and clears the run file. It never kills by name or port. It keeps `$EVIDENCE` and exits 1 if `$EVIDENCE/launch.json` is missing afterwards. Run it after every failed attempt too.
 
 ## Helpers
 

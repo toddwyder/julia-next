@@ -6,7 +6,7 @@
 //   pnpm -s restore <file> --test-site    into the test site's project, never the household's
 //
 // The whole file is checked before anything is written: its SHA-256, its schema version, and every
-// document's path and values against Firestore's limits. Up to 500 documents (and 9 MB) are then
+// document's path and values against Firestore's limits. Up to 499 documents (and 9 MB) are then
 // written in one commit, all or nothing. A larger file takes several, so a refusal by Firestore
 // part way would leave some written: add --i-know-it-may-be-partial. Each document
 // in the file is written whole, so a recipe changed since the backup goes back to how it was

@@ -4,6 +4,7 @@
 import { doc, runTransaction, type Firestore } from 'firebase/firestore';
 
 import { PRACTICE_KEY, readPracticeRecipes } from './practice-library.js';
+import { writeEntry } from './recipe-index.ts';
 import type { Recipe } from './recipe-record.js';
 
 /**
@@ -12,7 +13,10 @@ import type { Recipe } from './recipe-record.js';
  * one already gone succeeds, so two members may delete the same recipe.
  */
 export async function deleteRecipe(db: Firestore, id: string, collection: string): Promise<void> {
-  await runTransaction(db, async transaction => { transaction.delete(doc(db, collection, id)); });
+  await runTransaction(db, async transaction => {
+    transaction.delete(doc(db, collection, id));
+    writeEntry(transaction, db, collection, id, { gone: true });
+  });
 }
 
 export function deletePracticeRecipe(storage: Pick<Storage, 'getItem' | 'setItem'>, id: string): void {

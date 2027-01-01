@@ -6,6 +6,7 @@
 
 import { deleteField, doc, runTransaction, type Firestore } from 'firebase/firestore';
 
+import { writeEntry } from './recipe-index.ts';
 import { PRACTICE_KEY, readPracticeRecipes } from './practice-library.js';
 import { decodeRecipeText, fromStoredRecipe } from './recipe-display.js';
 import { draftOf, fieldsToSave, type Draft, type Fields } from './recipe-edit.ts';
@@ -76,6 +77,7 @@ export async function updateRecipe(db: Firestore, id: string, opened: Draft, edi
     if (!Object.keys(changes).length) return;
     // A fact the recipe no longer has is an absent key.
     transaction.update(ref, Object.fromEntries(Object.entries(changes).map(([field, value]) => [field, value ?? deleteField()])));
+    writeEntry(transaction, db, library, id);
   });
 }
 

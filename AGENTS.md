@@ -28,8 +28,8 @@ This file holds what is specific to Julia, the household recipe app.
 - A change to `firestore.rules` reaches the live site only through `pnpm publish:rules --publish`, never `pnpm provision:firebase`, which also rewrites the household's member list; `scripts/publish-rules.ts` says the rest.
 - The household project has 50,000 free document reads a day, and `pnpm observe` shows how many are used. A build or script that names nothing is on the emulator or the test site; only the jobs listed in `lib/site.ts` reach the household project, and an agent's run stops before the allowance is gone; `scripts/doorway.ts` says how, and `docs/audits/household-reads.md` what else reads it.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
-- `pnpm -s backup-copy`, run after it, sends the newest backup to a private GitHub repository, and `pnpm observe` says when that copy is over 26 hours old; `scripts/backup-copy.ts` says the rest.
 - `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
+- `pnpm -s backup-copy`, run after it, sends the newest backup to a private GitHub repository, and `pnpm observe` says when that copy is over 26 hours old; `scripts/backup-copy.ts` says the rest.
 
 ## Enforced rules
 
