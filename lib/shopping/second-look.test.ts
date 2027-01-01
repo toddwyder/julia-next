@@ -292,6 +292,18 @@ test('opening with a silent listener, what was there before is not timed, and a 
   assert.deepEqual(state.changes, ['add Tea', 'tick Milk']);
 });
 
+test('coming back, the first read times only an add made since, and a missed one is counted from the return', async () => {
+  const { state, now } = list([item('Milk')]);
+  show('hidden');
+  await pass(60_000);
+  show('visible');
+  // Milk was ticked and Tea added while this phone was away; Rice was added after it came back.
+  const rice = { ...item('Rice'), createdAt: new Date(Date.now()).toISOString() };
+  state.server = [item('Milk', true), item('Tea'), rice];
+  await pass(GRACE + 250);
+  assert.deepEqual([now(), state.changes, state.told], [['Milk (done)', 'Rice', 'Tea'], ['add Rice'], ['return 1']]);
+});
+
 test('a look that fails or is not answered is told of once, leaves the list, and the next still runs', async () => {
   const failing = list(null);
   failing.hear([item('Milk')], true);

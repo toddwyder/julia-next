@@ -76,8 +76,8 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   /** The listener has spoken while a read differed from it: look once more, however late. */
   let confirm = false;
   let answered = false;
-  /** The server's list has been seen here, from the listener or from a read. */
-  let seen = false;
+  /** No read has been taken since the list started or came back: what the next one finds may have been there before. */
+  let first = true;
   let reading = false;
   /** The counts that led to the last read, so that the same are not read for twice. */
   let readFor = '';
@@ -150,9 +150,9 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     const before = byId(merge());
     const still = sending();
     const done = mine();
-    // The first sight of a list is what was there already, not changes that were slow to arrive.
-    const asItWas = !seen;
-    seen = true;
+    // So only an add made since that start is timed, and a miss is counted from the start.
+    const asItWas = first;
+    first = false;
     sent = sentThen;
     server = byId(items);
     over.clear();
@@ -200,6 +200,7 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     stopLooking();
     told.clear();
     whole = true;
+    first = true;
     confirm = false;
     began = Date.now();
     if (document.visibilityState !== 'hidden') next = setTimeout(tick, after);
@@ -236,7 +237,6 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       listed = now;
       was = still;
       if (stale) return;
-      seen = true;
       // Opening, the listener's own answer from the server stands for the first read.
       if (way !== 'return') whole = false;
       // It is current again: one fresh read says what is still different.
