@@ -47,7 +47,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Test runs pick their own emulator ports. | `scripts/check-emulator-ports.test.ts` |
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |
-| Source under `app/`, `lib/` and `scripts/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
+| Source under `app/`, `lib/`, `scripts/` and `browser-tests/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
 | Every working branch has an open pull request. Preview and archive branches need none; a preview branch over a day old is warned about. | `scripts/check-branch-pr.ts` |
 | Every pull request has a Proof section. | `scripts/check-proof.ts` |
 | A change the household can notice carries the card's runs on the live site and on the change. | `scripts/check-card-runs.ts` |
