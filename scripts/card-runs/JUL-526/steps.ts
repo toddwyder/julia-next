@@ -7,7 +7,7 @@ import type { Page } from 'playwright';
 import type { Steps } from '../../card-run.ts';
 import { LIVE } from '../../card-run-plan.ts';
 import { call, password, signIn } from '../../test-session.ts';
-import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project.ts';
+import { FIRESTORE_ORIGIN, jobConfig } from '../../../lib/firebase-project.ts';
 import { recipeRecord } from '../../../lib/recipe-record.js';
 import { PRACTICE_KEY } from '../../../lib/practice-library.js';
 
@@ -27,7 +27,7 @@ const plain = (value: any): any => 'stringValue' in value ? value.stringValue
 /** Puts the test household's saved recipe in a preview's library, as they are. */
 async function lend(page: Page, base: string) {
   const { idToken } = await signIn(await password(false));
-  const documents = `https://firestore.googleapis.com/v1/projects/${FIREBASE_WEB_CONFIG!.projectId}/databases/(default)/documents`;
+  const documents = `${FIRESTORE_ORIGIN}/v1/projects/${jobConfig('live-check').projectId}/databases/(default)/documents`;
   const { answer } = await call(`${documents}/testRecipes/${TURKEY}`, { token: idToken });
   const fields = plain({ mapValue: { fields: answer.fields } });
   const recipes = [recipeRecord(TURKEY, fields, fields.createdAt)];

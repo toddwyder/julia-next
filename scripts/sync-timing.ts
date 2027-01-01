@@ -4,7 +4,7 @@
 //
 // It repeats work, so it runs only on the test site or the emulator (with
 // NEXT_PUBLIC_FIREBASE_EMULATOR=1), never on anything built for the household's project, and on the
-// test site it stops itself at the day's read limit (scripts/repeat-guard.ts).
+// test site it stops itself at the day's read limit (scripts/doorway.ts).
 //
 // Each sample is one change on one browser: an item typed, a recipe's checklist, a tick or an un-tick.
 // It saves `samples.tsv` and `samples.json` with the time from the tap to the other browser showing it,
@@ -39,13 +39,13 @@ import { loadavg } from 'node:os';
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
 
-import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
+import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG, FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { MARKS } from '../lib/shopping/fresh-list.ts';
 import { recordFirestore, type Asked } from './firestore-traffic.ts';
 import { readsToday } from './firestore-usage.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
-import { repeatTarget, TEST_SITE, testSiteBudget } from './repeat-guard.ts';
+import { repeatTarget, TEST_SITE, testSiteBudget } from './doorway.ts';
 import { Refusal } from './safe-error.ts';
 import { testSession, type Session } from './test-session.ts';
 
@@ -108,8 +108,7 @@ if ((project === TEST_SITE) === EMULATED) throw new Refusal(`NEXT_PUBLIC_FIREBAS
 const budget = await testSiteBudget(project);
 const config = project === TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!;
 const { call, password, signIn, signInPage } = testSession(config);
-const FIRESTORE = EMULATED ? `http://${EMULATOR.firestoreHost}` : 'https://firestore.googleapis.com';
-const DOCUMENTS = `${FIRESTORE}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents`;
+const DOCUMENTS = `${FIRESTORE_ORIGIN}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents`;
 const LIST = `${DOCUMENTS}/testShopping`;
 const out = resolve(values.out);
 await mkdir(out, { recursive: true, mode: 0o700 });
@@ -410,7 +409,7 @@ async function openings(way: Way, rounds: number, counted: number | null, before
   const receiving = async () => {
     const device = await open('phoneB');
     devices.push(device);
-    const made = { device, asked: await recordFirestore(device.page, FIRESTORE), reports: reportsOf(device.page) };
+    const made = { device, asked: await recordFirestore(device.page, FIRESTORE_ORIGIN), reports: reportsOf(device.page) };
     await list(device, NEW_OPEN_READS);
     return made;
   };

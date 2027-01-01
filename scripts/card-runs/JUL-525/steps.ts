@@ -7,7 +7,7 @@ import type { Steps } from '../../card-run.ts';
 import { awaitReview, keepReviewed, pasteAndRead } from '../../card-run.ts';
 import { LIVE } from '../../card-run-plan.ts';
 import { call, password, signIn } from '../../test-session.ts';
-import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project.ts';
+import { FIRESTORE_ORIGIN, jobConfig } from '../../../lib/firebase-project.ts';
 
 /** The copy read without the unit, and the one read with it. */
 const COPIES = ['db031ed7', 'bc56bd86'];
@@ -26,7 +26,7 @@ const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** The saved copies' addresses, and the link the first was imported from. */
 async function saved() {
   const { idToken } = await signIn(await password(false));
-  const documents = `https://firestore.googleapis.com/v1/projects/${FIREBASE_WEB_CONFIG!.projectId}/databases/(default)/documents`;
+  const documents = `${FIRESTORE_ORIGIN}/v1/projects/${jobConfig('live-check').projectId}/databases/(default)/documents`;
   const { answer } = await call(`${documents}/testRecipes?pageSize=300`, { token: idToken });
   const found = COPIES.map(start => (answer.documents ?? []).find((one: { name: string }) => one.name.split('/').at(-1)!.startsWith(start)));
   if (found.some(one => !one)) throw new Error('A saved copy of the soup is not in the test household');

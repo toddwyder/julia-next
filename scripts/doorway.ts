@@ -1,24 +1,27 @@
-// What keeps our scripts from spending the household's free document reads (50,000 a day). On
-// 30 Dec timing runs against a local build, which carries the household's settings, used them up
-// and Julia stopped answering until midnight Pacific.
+// The doorway to the household's project for our scripts, and what keeps them from spending its free
+// document reads (50,000 a day). On 30 Dec timing runs against a local build used them up and
+// Julia stopped answering until midnight Pacific. The list of jobs that may reach the project is in
+// lib/site.ts; scripts/check-doorway.ts fails on code that connects around this.
+//
+//   A job names itself with `enterHousehold` before it connects. One marked `watched` there is kept
+//   to `watchReads`: it does not start once AGENT_DAILY_READS of the day's reads are used, and stops
+//   there.
 //
 //   A script that repeats work (loops, rounds, reloads, timing probes) calls `repeatTarget` before
 //   it does anything. It runs only on the emulator or on the test site's own project (JUL-511), and
 //   on the test site it counts its reads with `testSiteBudget` and stops at AGENT_DAILY_READS.
-//   scripts/repeat-guard.test.ts fails on a repeat script that does not import this file.
+//   scripts/doorway.test.ts fails on a repeat script that does not.
 //
-//   A live check does touch the household project. `watchReads` refuses to start it once
-//   AGENT_DAILY_READS of the day's reads are used, and stops it there.
-//
-// Where the reads cannot be read, both refuse. A run stopped or refused for its reads is shown by
-// `pnpm observe` as stage=read-guard (JULIA_READ_GUARD_TEST=1 marks the event as a test).
+// Where the reads cannot be read, both refuse. A run stopped or refused, for its reads or because
+// its job is not on the list (lib/site.ts), is shown by `pnpm observe` as stage=read-guard
+// (JULIA_READ_GUARD_TEST=1 marks the event as a test).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
 
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
-import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { EMULATED } from '../lib/firebase-project.ts';
+import { admit, HOUSEHOLD, HOUSEHOLD_JOBS, TEST_SITE_FIREBASE_CONFIG, type Job } from '../lib/site.ts';
 import { DAILY_FREE_READS, pacificDay, readsToday } from './firestore-usage.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
@@ -26,7 +29,7 @@ import { onePassword } from './observe-read.ts';
 import { Refusal } from './safe-error.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
-export const HOUSEHOLD = HOUSEHOLD_WEB_CONFIG.projectId;
+export { HOUSEHOLD };
 export const TEST_SITE = TEST_SITE_FIREBASE_CONFIG.projectId;
 /**
  * The day's reads of a project, out of 50,000, that agents' work may reach, on either project. It is
@@ -51,6 +54,7 @@ const BUILDS: Record<string, string> = {
 export async function probeBuild(base: string, wait = 20_000): Promise<string | null> {
   const origin = new URL(base).origin;
   useJuliaTmp();
+  const { chromium } = await import('playwright');
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ serviceWorkers: 'block' });
@@ -99,7 +103,7 @@ export type Target = { project?: string; config?: { projectId?: string }; base?:
  * The project a repeating script may work on: the emulator's or the test site's. It throws for the
  * household's, named by any of the three, and for anything it cannot tell.
  */
-export async function repeatTarget({ project, config, base }: Target, probe = probeBuild): Promise<string> {
+export async function repeatTarget({ project, config, base }: Target, probe = probeBuild, report = reportGuard): Promise<string> {
   const named = [project, config?.projectId].filter((one): one is string => one !== undefined);
   if (base !== undefined && !named.includes(HOUSEHOLD)) {
     const built = await probe(base);
@@ -107,6 +111,7 @@ export async function repeatTarget({ project, config, base }: Target, probe = pr
     named.push(built);
   }
   if (named.includes(HOUSEHOLD)) {
+    await report('not-allowed');
     throw new Refusal(`Refused: this script repeats work, and ${base ? `${new URL(base).origin} is` : 'its target is'} the household's project ${HOUSEHOLD}. ${INSTEAD}`);
   }
   const [first] = named;
@@ -118,7 +123,7 @@ export async function repeatTarget({ project, config, base }: Target, probe = pr
 }
 
 /** Tells `pnpm observe` that a run was refused or stopped for its reads. It never throws. */
-export async function reportGuard(code: 'unread' | 'over-limit'): Promise<void> {
+export async function reportGuard(code: 'unread' | 'over-limit' | 'not-allowed'): Promise<void> {
   try {
     const env = { AXIOM_TOKEN: await onePassword('Julia Axiom', 'AXIOM_TOKEN'), AXIOM_DATASET };
     const test = process.env.JULIA_READ_GUARD_TEST === '1' ? 'yes' : undefined;
@@ -197,8 +202,9 @@ export async function watchReads({ onStop, say = console.log, every = 60_000, pr
   const end = () => { ended = true; clearTimeout(timer); };
   const stop = async (code: 'unread' | 'over-limit', reason: string) => {
     end();
-    onStop(reason);
+    // Reported first: onStop may end the process.
     await report(code);
+    onStop(reason);
   };
   const look = async () => {
     try {
@@ -213,4 +219,24 @@ export async function watchReads({ onStop, say = console.log, every = 60_000, pr
   };
   timer = setTimeout(look, every).unref();
   return end;
+}
+
+/**
+ * Lets a listed job at the household's project and, for a `watched` one, keeps it to the day's free
+ * reads. Any other is refused. Returns the end of the watch. An emulator run has no allowance.
+ */
+export async function enterHousehold(job: Job, { onStop = stopProcess, say, emulated = EMULATED, ...deps }:
+  Deps & { onStop?: (reason: string) => void; say?: (line: string) => void; emulated?: boolean } = {}): Promise<() => void> {
+  try {
+    admit(job);
+  } catch (error) {
+    await (deps.report ?? reportGuard)('not-allowed');
+    throw new Refusal(why(error));
+  }
+  return HOUSEHOLD_JOBS[job].watched && !emulated ? watchReads({ ...deps, say, onStop }) : () => {};
+}
+
+function stopProcess(reason: string): void {
+  console.error(reason);
+  process.exit(1);
 }
