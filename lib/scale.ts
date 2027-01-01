@@ -932,8 +932,9 @@ const SPOONFUL = String.raw`(?:${NUMBER})\s*(?:(?:loosely|lightly|firmly|tightly
 const PLUS = String.raw`(?:\s*\+\s*|\s+plus\s+)`;
 const METRIC = String.raw`(?:${NUMBER})\s*(?:kg|grams?|g|ml|milliliters?|millilitres?|l)(?![\p{L}])`;
 const SUM_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL})${PLUS}(${SPOONFUL})\s*[\/;]\s*(${METRIC})`, 'giu');
-// "¾ cup to ¾ cup plus 2 tbsp (170g to 213g)", or "(170–213 g)": the same said of a range.
-const SUM_RANGE_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL}\s+to\s+${SPOONFUL}${PLUS}${SPOONFUL})\s*\(\s*((?:${METRIC}\s+to\s+|(?:${NUMBER})\s*[-–]\s*)${METRIC})\s*\)`, 'giu');
+// "¾ cup to ¾ cup plus 2 tbsp (170g to 213g)", or "(170–213 g)": the same said of a range. The
+// reading may keep only "to ¾ cup plus …" in the note.
+const SUM_RANGE_SAID = new RegExp(String.raw`(?<![\d/.])((?:${SPOONFUL}\s+)?to\s+${SPOONFUL}${PLUS}${SPOONFUL})\s*\(\s*((?:${METRIC}\s+to\s+|(?:${NUMBER})\s*[-–]\s*)${METRIC})\s*\)`, 'giu');
 const ALONE = new RegExp(String.raw`^\s*(?:about\s+)?(?:${SUM_SAID.source})\s*$`, 'iu');
 
 /** "150g" or "2 tbsp" in ml, or in grams for a weight. */
