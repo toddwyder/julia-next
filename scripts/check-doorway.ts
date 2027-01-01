@@ -54,8 +54,6 @@ export const RULES: Rule[] = [
       'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts', 'scripts/setup-test-vercel.ts',
       // Writes to the test site's project only: a made-up member of its household.
       'scripts/test-site-member.ts',
-      // Removes what its run made on the test site's project, where a member may not: a remembered aisle.
-      '.agents/skills/verify-julia/goals/shopping-menu.e2e.ts',
     ],
   },
   {
