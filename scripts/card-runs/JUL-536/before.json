@@ -2,30 +2,30 @@
   "card": "JUL-536",
   "run": "before",
   "site": "https://julia-next-hazel.vercel.app",
-  "commit": "c3842fd8e61eb02df363746c1fb4f5b7ffac2179",
-  "at": "2027-01-01T19:47:49.774Z",
-  "steps": "1002e66b6f565ac3a49c682c70efc569d7925e7962c370b87419b6fd0b5f02fb",
+  "commit": "bd5dd07a380ecd1a761c775063a63fe4837c3512",
+  "at": "2027-01-01T22:30:40.181Z",
+  "steps": "82d79b3e9d5015edf9a91a275ef3394f93f20dec034c1e8f0869f7d467446db4",
   "outcome": "failed",
   "seen": [
     {
       "line": "1",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T22-30-17-952Z/01.png"
     },
     {
       "line": "2",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T22-30-17-952Z/02.png"
     },
     {
       "line": "3",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T22-30-17-952Z/03.png"
     },
     {
       "line": "4",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T19-47-27-496Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-536/before-2027-01-01T22-30-17-952Z/04.png"
     }
   ],
   "failure": null,
