@@ -16,7 +16,7 @@
 //
 // Linear accounts are shared, so these lines say who wrote and who checked and cannot prove it.
 // The brief check, `pnpm ready-for-todd` and `pnpm close-card` read them here.
-import { headed, type Comment } from './proof-plan.ts';
+import { commented, headed, type Comment } from './proof-plan.ts';
 
 export type Sentence = { number: number; text: string };
 export type Case = { sentence: number; held: boolean; tried: string; seen: string; evidence: string; commit: string };
@@ -25,6 +25,25 @@ export type Case = { sentence: number; held: boolean; tried: string; seen: strin
 const plain = (line: string) => line.replace(/\\([^A-Za-z0-9\s])/g, '$1').trim().replace(/^(?:[-*+>]\s+)+/, '').replace(/\*+|__|`|^_+|_+$/g, '').trim();
 
 const linesOf = (body: string) => body.split(/\r?\n/).map(plain).filter(Boolean);
+
+/**
+ * Why the Chief of Staff has not said yes to releasing the commit `head`, by the newest "## Release yes"
+ * comment of the pull request. With the done list's sentences, each also needs its own numbered line.
+ * `scripts/may-auto-merge.ts` says the form.
+ */
+export function releaseProblems(comments: Comment[], head: string, sentences: Sentence[] = []): string[] {
+  const yes = commented(comments, 'release yes').at(-1);
+  if (!yes) return ['It reaches the household and no "## Release yes" comment says the Chief of Staff agreed.'];
+  const lines = yes.section.map(plain).filter(Boolean);
+  const named = lines.map(line => /^Commit:\s*([0-9a-f]{40})$/i.exec(line)?.[1].toLowerCase()).find(Boolean);
+  const seen = new Set(lines.map(line => /^(\d+)[.)]\s+\S/.exec(line)?.[1]).filter(Boolean).map(Number));
+  return [
+    ...(lines.some(line => /^Written by\b.*\bChief of Staff\b/i.test(line)) ? [] : ['The release yes has no line "Written by the Chief of Staff".']),
+    ...(named === head ? [] : [named ? `The release yes names ${named.slice(0, 8)}; the head is now ${head.slice(0, 8)}.` : 'The release yes has no line "Commit: <full sha of the head>".']),
+    ...sentences.filter(({ number }) => !seen.has(number))
+      .map(({ number, text }) => `The release yes has no line "${number}. <where it was seen on the change’s own build>" for "${text}".`),
+  ];
+}
 
 /** The newest "## Done list" of these texts, which the caller gives oldest first. */
 export function doneList(bodies: string[]): { sentences: Sentence[]; unnoticed: boolean; problems: string[] } {

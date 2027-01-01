@@ -9,9 +9,10 @@ import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './che
 
 const SURFACE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
+const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the suites the change needs, and run here only the test files you touch and the card’s own case; mark it ready when its card run and Proof section are in.';
 const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then end your turn and wait for the answer.';
 const TRIAL = `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\nProduct files: none`;
-const PROOF = `${SURFACE} ${REPORTS}\n\n${TRIAL}`;
+const PROOF = `${SURFACE} ${REPORTS} ${SUITES}\n\n${TRIAL}`;
 
 function root(t: TestContext, doc = '') {
   const directory = mkdtempSync(join(tmpdir(), 'agent-brief-'));
@@ -129,20 +130,30 @@ test('the required poteto-mode opener is not reported as copied text', () => {
 
 test('refuses a brief that does not require the card’s real case before, during and after the work', t => {
   // AGENTS.md quotes the sentence, which must not count as copying it.
-  const directory = root(t, `# Rules\n\nPut "${SURFACE} ${REPORTS}" in every builder brief.\n`);
+  const directory = root(t, `# Rules\n\nPut "${SURFACE} ${REPORTS} ${SUITES}" in every builder brief.\n`);
   const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
-  const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${REPORTS}\n\n${TRIAL}\n\n${without}`, file: 'brief.md', root: directory });
+  const findings = checkBrief({ text: `Fill in the Proof section later.\n\n${REPORTS} ${SUITES}\n\n${TRIAL}\n\n${without}`, file: 'brief.md', root: directory });
   assert.equal(findings.length, 1);
   assert.match(findings[0], /does not require the card’s real case before, during and after the work/);
   assert.deepEqual(checkBrief({ text: `${PROOF}\n\n${without}`, file: 'brief.md', root: directory }), []);
 });
 
 test('refuses a brief that does not require failures to be reported', t => {
-  const directory = root(t, `# Rules\n\nPut "${SURFACE} ${REPORTS}" in every builder brief.\n`);
+  const directory = root(t, `# Rules\n\nPut "${SURFACE} ${REPORTS} ${SUITES}" in every builder brief.\n`);
   const without = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
-  const findings = checkBrief({ text: `${SURFACE}\n\n${TRIAL}\n\n${without}`, file: 'brief.md', root: directory });
+  const findings = checkBrief({ text: `${SURFACE} ${SUITES}\n\n${TRIAL}\n\n${without}`, file: 'brief.md', root: directory });
   assert.equal(findings.length, 1);
   assert.match(findings[0], /does not require failures to be reported/);
+});
+
+test('refuses a brief that leaves the full suites to this server', t => {
+  const directory = root(t, `# Rules\n\nPut "${SUITES}" in every builder brief.\n`);
+  const rest = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
+  const findings = checkBrief({ text: `${SURFACE} ${REPORTS}\n\n${TRIAL}\n\n${rest}`, file: 'brief.md', root: directory });
+  assert.equal(findings.length, 1);
+  assert.match(findings[0], /does not say where the full suites run/);
+  assert.deepEqual(checkBrief({ text: `${PROOF}\n\n${rest}`, file: 'brief.md', root: directory }), []);
+  assert.deepEqual(checkBrief({ text: `${PROOF.replaceAll('’', "'")}\n\n${rest}`, file: 'brief.md', root: directory }), []);
 });
 
 // Todd's trial of 30 Dec 2026, five jobs: this block goes with `trialFindings`.
@@ -150,7 +161,7 @@ const CRITERIA = '## Acceptance criteria\n\n- [ ] The dashboard shows each finis
 const TOUCHES = 'Files it will touch: `scripts/x.ts`\nProduct files: none';
 
 function trial(t: TestContext, lines: string, doc = '') {
-  return checkBrief({ text: `${SURFACE} ${REPORTS}\n\n${lines}\n\n${CRITERIA}`, file: 'brief.md', root: root(t, doc) });
+  return checkBrief({ text: `${SURFACE} ${REPORTS} ${SUITES}\n\n${lines}\n\n${CRITERIA}`, file: 'brief.md', root: root(t, doc) });
 }
 
 test('accepts a brief that asks for the plan first, or says why its job is tiny', t => {
@@ -218,7 +229,7 @@ test('refuses two paths in one pair of backticks', t => {
 test('a brief for an app change is refused until it holds the Chief of Staff’s done list, which then stands for criteria', t => {
   const touches = `${PLAN}\nFiles it will touch: \`app/page.tsx\`\nProduct files: \`app/page.tsx\``;
   const list = '## Done list\nWritten by the Chief of Staff, 1 January.\n1. We never see the old code, whatever we do.';
-  const check = (rest: string, lines = touches, doc = '') => checkBrief({ text: `${SURFACE} ${REPORTS}\n\n${lines}\n\n${rest}`, file: 'brief.md', root: root(t, doc) });
+  const check = (rest: string, lines = touches, doc = '') => checkBrief({ text: `${SURFACE} ${REPORTS} ${SUITES}\n\n${lines}\n\n${rest}`, file: 'brief.md', root: root(t, doc) });
   assert.deepEqual(check(list), []);
   // The list is the card's own, even where a document holds the same words.
   assert.deepEqual(check(list, touches, '# Rules\n\nWe never see the old code, whatever we do, on any day.\n'), []);

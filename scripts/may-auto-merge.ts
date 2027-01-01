@@ -11,6 +11,18 @@
 // head and nothing under "### Fixes within the approved sentence", the description's Proof section
 // is filled in and every check is green. It never may for a change to firestore.rules (those are
 // published by hand before the merge) or for JUL-511 step 4 (the release check itself).
+//
+// A change that reaches the household (`reachesHousehold` in scripts/card-run-plan.ts) also needs the
+// Chief of Staff's yes to that very commit, as a comment on the pull request:
+//   ## Release yes
+//   Written by the Chief of Staff, 1 January.
+//   Commit: <full sha of the head>
+//   1. where sentence 1 of the card's done list was seen on the change's own build
+//   2. and so on, one line for each numbered sentence
+// The card is the one the title or branch names. CI's guard has no Linear access, so it and
+// `--revoke` ask only that the yes names the head; the sentences are counted before MAY.
+// It guards against forgetting, not faking: all agents share one GitHub login, CI counts no sentences, and a sentence reworded under its number keeps the yes.
+//
 // The repository is public, so only a comment by an owner, member or collaborator counts.
 //
 // Exit 0: may (or done). 1: may not, with the reasons. 2: GitHub could not be read or written.
@@ -22,6 +34,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
+import { cardIn, reachesHousehold } from './card-run-plan.ts';
+import { doneList, releaseProblems } from './done-plan.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
 import { commented, parseProof, reviewProblems, type Comment } from './proof-plan.ts';
@@ -37,12 +51,16 @@ export type Pull = {
 
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
+const needsYes = (pull: Pull) => pull.files.some(reachesHousehold);
+const trusted = (pull: Pull) => pull.comments.filter(comment => TRUSTED.includes(comment.association));
+
 /** What no later check run can change: the kind of change, and the review of this head. */
-export function headProblems(pull: Pull): string[] {
+export function headProblems(pull: Pull, sentences?: Parameters<typeof releaseProblems>[2]): string[] {
   const problems: string[] = [];
   if (pull.files.includes('firestore.rules')) problems.push('It changes firestore.rules.');
   if (/jul-511\D*step[ -]?4(?!\d)/i.test(`${pull.title} ${pull.headRefName}`)) problems.push('It is JUL-511 step 4.');
-  const comments = pull.comments.filter(comment => TRUSTED.includes(comment.association));
+  const comments = trusted(pull);
+  if (needsYes(pull)) problems.push(...releaseProblems(comments, pull.headRefOid, sentences));
   const review = reviewProblems(comments);
   problems.push(...review);
   const newest = commented(comments, 'proof review').at(-1);
@@ -54,12 +72,14 @@ export function headProblems(pull: Pull): string[] {
 }
 
 /** Why GitHub may not finish this pull request by itself; empty when it may. */
-export function mergeProblems(pull: Pull): string[] {
+export function mergeProblems(pull: Pull, done?: ReturnType<typeof doneList>): string[] {
   const problems = [
     ...(pull.state === 'OPEN' ? [] : [`It is ${pull.state.toLowerCase()}.`]),
     ...(pull.isDraft ? ['It is a draft.'] : []),
     ...(pull.baseRefName === 'main' ? [] : [`It merges into ${pull.baseRefName}, not main.`]),
-    ...headProblems(pull),
+    ...headProblems(pull, done?.sentences),
+    // With no done list read, nothing says which sentences the yes has to answer for.
+    ...(needsYes(pull) ? done?.problems ?? ['No done list was read: the title or branch names no card (JUL-n).'] : []),
     ...parseProof(pull.body).problems,
   ];
   if (!pull.checks.some(check => check.name === 'checks')) problems.push('The required check "checks" has not reported.');
@@ -80,6 +100,8 @@ const unclearedProblems = (pull: Pull, runHead?: string) => {
 
 export type Deps = {
   pull(number: number): Promise<Pull>;
+  /** The done list on the card, from Linear. */
+  doneList(card: string): Promise<ReturnType<typeof doneList>>;
   enable(number: number, head: string): Promise<void>;
   disable(number: number): Promise<void>;
   report(stage: 'auto-merge-read' | 'auto-merge-write'): Promise<void>;
@@ -112,7 +134,8 @@ export async function run(args: string[], deps: Deps): Promise<number> {
       deps.say(`Auto-merge switched OFF on #${number}:\n  ${problems.join('\n  ')}`);
       return 0;
     }
-    const problems = mergeProblems(pull);
+    const card = needsYes(pull) ? cardIn(pull.title, pull.headRefName) : null;
+    const problems = mergeProblems(pull, card ? await deps.doneList(card) : undefined);
     if (problems.length) {
       deps.say(`MAY NOT  #${number} at ${pull.headRefOid.slice(0, 8)}\n  ${problems.join('\n  ')}`);
       return 1;
@@ -152,11 +175,12 @@ async function readPull(number: number): Promise<Pull> {
     list<{ filename: string; previous_filename?: string }>(`pulls/${number}/files`),
     list<{ body: string; created_at: string; author_association: string }>(`issues/${number}/comments`),
   ]);
+  const paths = files.flatMap(file => [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]);
   return {
     ...view,
     autoMerge: !!view.autoMergeRequest,
     bot: !!view.author?.is_bot,
-    files: files.flatMap(file => [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]),
+    files: paths,
     comments: comments.map(comment => ({ body: comment.body ?? '', createdAt: comment.created_at, association: comment.author_association })),
     checks: (view.statusCheckRollup as Check[]).map(check => ({
       name: check.name ?? check.context!,
@@ -174,6 +198,12 @@ async function report(stage: string): Promise<void> {
 
 export const realDeps: Deps = {
   pull: readPull,
+  // Loaded here: CI's guard never asks for it.
+  doneList: async card => {
+    const { linearClient } = await import('./close-card.ts');
+    const { comments } = await (await linearClient()).card(card);
+    return doneList([...comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(one => one.body));
+  },
   enable: async (number, head) => { await gh(['pr', 'merge', String(number), '--auto', '--squash', '--match-head-commit', head]); },
   disable: async number => { await gh(['pr', 'merge', String(number), '--disable-auto']); },
   report,
