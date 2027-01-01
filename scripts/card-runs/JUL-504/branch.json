@@ -1,0 +1,20 @@
+{
+  "card": "JUL-504",
+  "run": "branch",
+  "site": "https://julia-next-6p6snaa76-toddwyder-2186s-projects.vercel.app",
+  "commit": "8e2d31b09989522092e4034d75500b92229703fe",
+  "at": "2027-01-01T22:28:40.671Z",
+  "steps": "fe51a37de5d8bab832bf83a79f445d5e7e7518cd60498ac4025b1a19267a1622",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "the Voice adding page says what the server downloads",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-504/branch-2027-01-01T22-28-38-935Z/01.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-6p6snaa76-toddwyder-2186s-projects.vercel.app/settings/voice"
+  ]
+}
