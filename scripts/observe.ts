@@ -27,12 +27,13 @@ import { axiomReader, issues, latestEvent, secrets, sentryToken } from './observ
 const DAY = 86400;
 const say = (line: string) => console.log(redact(line, secrets));
 
-/** A list does not carry the release, so it comes from each issue's latest event. */
+/** A list does not carry the release or the headless mark, so they come from each issue's latest event. */
 async function show(token: string, listed: Issue[]) {
   if (!listed.length) say('none');
   for (const [index, issue] of listed.entries()) {
-    const release = index < 20 ? (await latestEvent(token, issue.id)).release?.version?.slice(0, 8) : undefined;
-    say(formatIssue(issue, release));
+    const latest = index < 20 ? await latestEvent(token, issue.id) : undefined;
+    const browser = latest?.tags?.find(tag => tag.key === 'browser')?.value;
+    say(formatIssue(issue, latest?.release?.version?.slice(0, 8), browser));
   }
 }
 

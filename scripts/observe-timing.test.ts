@@ -105,3 +105,10 @@ test('two listeners pair independently and second look pairs only with its own t
   assert.doesNotMatch(heardLine, /second look/);
   assert.match(sentLine, /second look had it 5\.0 s ±80 ms after the server/);
 });
+
+test('a change made or heard in a headless browser says so on its line', () => {
+  for (const halves of [[{ ...heard, browser: 'headless' }, sent], [heard, { ...sent, browser: 'headless' }]]) {
+    assert.match(formatTimings(halves), / \| browser=headless/);
+  }
+  assert.doesNotMatch(formatTimings([heard, sent]), /browser/);
+});

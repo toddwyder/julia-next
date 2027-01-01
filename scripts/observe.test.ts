@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  countsApl, latestApl,
+  countsApl, formatCounts, latestApl,
   axiomRequest, classify, formatEvent, formatIssue, formatLatest, issuesUrl, nextPage, parseArgs,
   previewSignals, redact, rows, seenSince, type Issue,
 } from './observe-plan.ts';
@@ -67,6 +67,20 @@ test('an event shows its exception, in-app frames and four tags, and nothing els
 test('a title is redacted before it is cut', () => {
   const shown = formatIssue({ ...issue('1', 'error'), title: `${'x'.repeat(190)} someone@example.com` });
   assert.ok(!shown.includes('someone'));
+});
+
+test('a headless browser’s lines and Sentry issues show it, and its failure still counts', () => {
+  assert.equal(formatLatest([{ _time: 't', event: 'e', outcome: 'failed', browser: 'headless' }]), 't e outcome=failed browser=headless');
+  assert.match(countsApl(), /by event, .*browser=column_ifexists\("browser", ""\)/);
+  assert.match(formatCounts([{ event: 'e', outcome: 'failed', browser: 'headless', n: 1, last: 't' }]), /^e outcome=failed browser=headless {2}x1/);
+  const marked = issue('1', 'error');
+  assert.deepEqual(classify([marked]).errors, [marked]);
+  assert.match(formatIssue(marked, 'abc', 'headless'), /latest event from a headless browser/);
+  // Sentry gives every other event a browser tag of its own, from the user agent.
+  for (const browser of [undefined, 'Chrome 159.0']) assert.doesNotMatch(formatIssue(marked, 'abc', browser), /browser/);
+  const tagged = (value: string) => formatEvent({ tags: [{ key: 'browser', value }] });
+  assert.match(tagged('headless'), /tags: browser=headless/);
+  assert.match(tagged('Chrome 159.0'), /tags: -/);
 });
 
 test('an Axiom answer becomes rows, and the latest keep to the named fields', () => {
