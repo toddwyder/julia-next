@@ -18,6 +18,9 @@ export default (async ({ page, base, keep, see, say }) => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.waitForURL(url => url.pathname === kept, { timeout: 30_000 });
   };
+  // The line under the title, where the recipe page says its servings and time. Never the whole
+  // page: a step may name minutes of its own.
+  const fact = (words: string | RegExp) => page.locator('[data-testid="recipe-title"] ~ div > p').getByText(words, { exact: true });
   const underThirty = async () => {
     await page.goto(`${base}/recipes`);
     await page.getByRole('switch', { name: 'Under 30 minutes' }).check();
@@ -29,12 +32,14 @@ export default (async ({ page, base, keep, see, say }) => {
     const boxes = await shown(time, 5_000) && await servings.isVisible();
     await see(2, boxes, 'Edit', boxes ? 'boxes for servings and total time' : 'no box for the total time');
     if (!boxes) return;
+    await save('1 h 30');
+    await see(2, await shown(fact('90 min')), '1 h 30 typed on Edit', 'the recipe page says 90 min');
     await save('20', '4');
-    await see(1, await shown(page.getByText('20 min').first()), 'time 20 saved', 'the recipe page says 20 min');
+    await see(1, await shown(fact('20 min')), 'time 20 saved', 'the recipe page says 20 min');
     await see(3, await underThirty(), 'Under 30 minutes on', 'the recipe is listed');
     await save('');
     await shown(page.getByTestId('recipe-title'));
-    await see(4, await page.getByText(/\b\d+ min\b/).count() === 0, 'time box emptied', 'the recipe page shows no time');
+    await see(4, await fact(/^\d+ min$/).count() === 0, 'time box emptied', 'the recipe page shows no time');
     await page.goto(`${base}/recipes/new`);
     await shown(page.locator('main h1'), 30_000);
     // A preview keeps no typed recipes, so this screen is looked at only where it exists.
