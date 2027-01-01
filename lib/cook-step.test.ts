@@ -292,12 +292,22 @@ const DRESSING: Line = ['3 tbsp dressing', 3, 'tablespoon', 'dressing'];
 const CHESTNUTS: Line = ['1 cup water chestnuts', 1, 'cup', 'water chestnuts'];
 const VESSELS: [string, Line[], string][] = [
   ['Bring a pot of water to a boil. Whisk the miso with water.', [WATER, PASTE], 'Bring a pot of water to a boil. Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
-  ['Bring a large pot of lightly salted water to a boil.', [WATER], 'Bring a large pot of lightly salted water to a boil.'],
-  ['Fill a saucepan full of cold water.', [WATER], 'Fill a saucepan full of cold water.'],
-  ['Set out a bowl filled with iced water.', [WATER], 'Set out a bowl filled with iced water.'],
+  ['Bring a large pot of lightly salted water to a boil. Whisk the miso with water.', [WATER, PASTE], 'Bring a large pot of lightly salted water to a boil. Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
+  ['Fill a saucepan full of cold water. Whisk the miso with water.', [WATER, PASTE], 'Fill a saucepan full of cold water. Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
+  ['Set out a bowl filled with iced water. Whisk the miso with water.', [WATER, PASTE], 'Set out a bowl filled with iced water. Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
+  ['Fill a pan with water and bring it to a boil. Whisk water into the glaze.', [WATER], 'Fill a pan with water and bring it to a boil. Whisk [4 tablespoons]water into the glaze.'],
+  ['Bring the water to a boil in a pot. Whisk water into the glaze.', [WATER], 'Bring the water to a boil in a pot. Whisk [4 tablespoons]water into the glaze.'],
   ['Bring a pot of water to a boil. Salt the water and add the noodles. Whisk the miso with water.', [WATER, PASTE], 'Bring a pot of water to a boil. Salt the water and add the noodles. Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
   ['Bring a pot of water to a boil. Salt water well. Whisk the miso with hot water.', [WATER, PASTE], 'Bring a pot of water to a boil. Salt water well. Whisk [2 tablespoons]miso with [4 tablespoons]hot water.'],
-  ['Bring a kettle of water to a boil and pour the boiling water away.', [WATER], 'Bring a kettle of water to a boil and pour the boiling water away.'],
+  ['Bring a pot of water to a boil for steaming. In another bowl, whisk the water into the batter.', [WATER], 'Bring a pot of water to a boil for steaming. In another bowl, whisk [4 tablespoons]water into the batter.'],
+  ['Whisk the water into the batter. Bring a pot of water to a boil for steaming.', [WATER], 'Whisk [4 tablespoons]water into the batter. Bring a pot of water to a boil for steaming.'],
+  ['Set out a bowl of water chestnuts. Whisk the water into the batter.', [CHESTNUTS, WATER], 'Set out a bowl of [1 cup]water chestnuts. Whisk [4 tablespoons]water into the batter.'],
+  // With nowhere better in the step, the amount stays where it was: the vessel may hold the measured water.
+  ['Bring a saucepan of cold water to a simmer, then add the rice.', [WATER], 'Bring a saucepan of [4 tablespoons]cold water to a simmer, then add the rice.'],
+  ['Bring a large pot of salted water to a boil.', [WATER], 'Bring a large pot of [4 tablespoons]salted water to a boil.'],
+  ['Bring a pot of water to a boil, add the noodles and lift them from the water.', [WATER], 'Bring a pot of [4 tablespoons]water to a boil, add the noodles and lift them from the water.'],
+  ['Bring a pot of water to a boil. Loosen with a splash of water.', [WATER], 'Bring a pot of [4 tablespoons]water to a boil. Loosen with a splash of water.'],
+  ['Bring a pot of water to a boil. Add more water if it runs dry.', [WATER], 'Bring a pot of [4 tablespoons]water to a boil. Add more water if it runs dry.'],
   // With no vessel of water, "the water" is the measured one.
   ['Whisk the miso with the water.', [WATER, PASTE], 'Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
   ['Serve with a bowl of the dressing.', [DRESSING], 'Serve with a bowl of [3 tablespoons]dressing.'],
@@ -305,9 +315,5 @@ const VESSELS: [string, Line[], string][] = [
   ['Set a bowl of water chestnuts on the table.', [CHESTNUTS], 'Set a bowl of [1 cup]water chestnuts on the table.'],
 ];
 for (const [step, lines, shows] of VESSELS) {
-  test(`a vessel of water takes no amount: ${step}`, () => assert.equal(words(step, lines), shows));
+  test(`the water of a vessel gives its amount to where water is added: ${step}`, () => assert.equal(words(step, lines), shows));
 }
-
-test('water named only as the pot of it is listed under the step', () => {
-  assert.deepEqual(cooked('Bring a pot of water to a boil.', [WATER]).listed, ['4 tablespoons']);
-});

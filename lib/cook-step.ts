@@ -3,19 +3,25 @@
 // dusting mention is hidden from the matcher that places amounts. So is a mention inside the name
 // of something else, the "tahini" of "tahini dressing". No amount stands on what is not
 // there, "no molasses left". Nor does the whole amount stand on what is left over, "the remaining
-// molasses"; a share of it the reading worked out stays. A vessel of water, "a pot of water", is not
-// the measured water.
+// molasses"; a share of it the reading worked out stays. The water of a vessel, "a pot of water",
+// gives its amount to a later place in the step where water is added, if there is one.
 
 import { readingAmounts, writtenCookStep } from './recipe-display.js';
 import { isHeading, linesOf, type Reading } from './recipe-reading/shape.js';
 import { ingredientsFrom, namedIngredients, wordsOf } from './step-amounts.js';
 import { claim, mentions } from './step-links.ts';
 
-// What is said of water: "a pot of lightly salted water". In a step with a vessel of it, "the water"
-// and "salt water" are the vessel's too.
+// Water said of a vessel or brought to the boil, "a pot of lightly salted water", and water that is not
+// what the cook adds next, "salt the water", unless it is whisked in.
 const OF_WATER = String.raw`(?:(?:cold|cool|warm|hot|lukewarm|tepid|boiling|boiled|just|simmering|iced?|salted|lightly|well|generously|heavily|very|fresh|clean)[\s,-]+)*water\b`;
-const VESSEL = new RegExp(String.raw`\b(?:pot|saucepan|pan|kettle|bowl|basin|tray|dish|bath)\s+(?:of|full\s+of|filled\s+with)\s+${OF_WATER}`, 'gi');
-const ITS_WATER = new RegExp(String.raw`\b(?:the|salt)\s+${OF_WATER}`, 'gi');
+const VES = '(?:pot|saucepan|pan|kettle|bowl|basin|tray|dish|bath)';
+const VESSEL = [
+  String.raw`\b${VES}\s+(?:of|full\s+of|filled\s+with)\s+${OF_WATER}`,
+  String.raw`\bfill\s+(?:a|an|the)\s+(?:[\w-]+\s+){0,2}?${VES}\s+with\s+${OF_WATER}`,
+  String.raw`\bbring\s+(?:(?:the|some)\s+)?${OF_WATER}(?=\s+(?:up\s+)?to\s+(?:a\s+)?(?:[\w-]+\s+)?(?:boil|simmer))`,
+].map(source => new RegExp(source, 'gi'));
+const NOT_ADDED = new RegExp(String.raw`\b(?:the|salt|more|extra|little|of|under|running)\s+${OF_WATER}`, 'gi');
+const MIXED_IN = /\b(?:whisk|stir|mix|beat)\s+(?:in\s+the\s+water\b|the\s+water(?=\s+(?:into|with)\b))/gi;
 
 type Content = { ingredients: string; steps: string; reading?: Reading };
 type Piece = { text?: string; amount?: string; after?: boolean; key?: string };
@@ -138,15 +144,7 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
   const inState = ({ from }: Span) => states.some(([start, end]) => from >= start && from < end);
   found.sort((a, b) => a.from - b.from);
   const things: Span[] = [];
-  // Where the water of a vessel ends: a name that ends there is no measured thing.
-  const ends = (pattern: RegExp) => [...instruction.matchAll(pattern)].map(match => match.index + match[0].length);
-  const vessel = ends(VESSEL);
-  const unmeasured = new Set(vessel.length ? [...vessel, ...ends(ITS_WATER)] : []);
   for (const mention of found) {
-    if (unmeasured.has(mention.to)) {
-      things.push(mention);
-      continue;
-    }
     // "X-water" names another thing. The names are matched longest first, so an ingredient's own hyphen
     // is inside its mention.
     if (/^[-‐‑–](?=\p{L})/u.test(instruction.slice(mention.to))) {
@@ -184,6 +182,17 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
   };
   things.push(...found.filter(mention => another(mention) && found.some(other => other.id === mention.id && other.from > mention.from && sentence(other.from) === sentence(mention.from)
     && !inState(other) && !another(other))));
+  // The amount only leaves a vessel's water for a better place, never for none.
+  const ends = (pattern: RegExp) => [...instruction.matchAll(pattern)].map(match => match.index + match[0].length);
+  const vessel = new Set(VESSEL.flatMap(ends));
+  const mixed = new Set(ends(MIXED_IN));
+  const passing = new Set(ends(NOT_ADDED).filter(end => !mixed.has(end)));
+  for (const id of new Set(found.map(mention => mention.id))) {
+    const [first, ...later] = found.filter(mention => mention.id === id && !things.includes(mention));
+    if (!first || !vessel.has(first.to)) continue;
+    const better = later.find(mention => !vessel.has(mention.to) && !passing.has(mention.to) && !inState(mention));
+    if (better) things.push(first, ...later.filter(mention => mention.from < better.from));
+  }
   // An amount moved off a thing does not land where nothing is added or inside a word; it is listed
   // under the step.
   const moved = new Set(found.filter((mention, i) => things.includes(mention) && found.findIndex(other => other.id === mention.id) === i).map(mention => mention.id));
