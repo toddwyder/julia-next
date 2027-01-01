@@ -79,6 +79,67 @@ test('a reason after a comma takes no amount off an ingredient the step names on
   assert.equal(words('Start with the butter, then melt the rest of the butter.', [BUTTER]), 'Start with [½ cup]butter, then melt the rest of the butter.');
 });
 
+const SEEDS: Line = ['¼ cup sesame seeds', 0.25, 'cup', 'sesame seed'];
+const RICE: Line = ['1 cup rice', 1, 'cup', 'rice'];
+const TOFU: Line = ['1 package tofu', 1, 'package', 'tofu'];
+
+test('a thing made of all the ingredients takes no amount, which stays in the list', () => {
+  for (const [step, line, amount] of [
+    ['For the yogurt, whizz up all the ingredients for the dill yogurt.', YOGURT, '1 cup'],
+    ['For the yogurt, later on, shake up all of the ingredients.', YOGURT, '1 cup'],
+    ['To prepare the sesame seeds, tip all of the ingredients into a skillet.', SEEDS, '¼ cup'],
+    ['For the rice, put the ingredients in a pot.', RICE, '1 cup'],
+    ['To make the rice, measure out all ingredients.', RICE, '1 cup'],
+    // The name ends what the ingredients are for where the step goes on to say what to do with them.
+    ['For the yogurt, place all the ingredients for the mint yogurt in a bowl.', YOGURT, '1 cup'],
+    ['To make the rice, stir the ingredients for the lime rice with a fork.', RICE, '1 cup'],
+  ] as [string, Line, string][]) assert.deepEqual(cooked(step, [line]), { words: step, listed: [amount] });
+});
+
+test('an ingredient the cook handles keeps its amount', () => {
+  for (const [step, shows] of [
+    ['To make the rice, rinse it and boil.', 'To make [1 cup]rice, rinse it and boil.'],
+    ['For the rice, rinse it, then mix all the ingredients.', 'For [1 cup]rice, rinse it, then mix all the ingredients.'],
+    ['For the rice, rinse it. Mix all the ingredients.', 'For [1 cup]rice, rinse it. Mix all the ingredients.'],
+    ['For the rice, boil it and toss with all the other ingredients.', 'For [1 cup]rice, boil it and toss with all the other ingredients.'],
+    ['For the rice, boil it and toss with the rest of the ingredients.', 'For [1 cup]rice, boil it and toss with the rest of the ingredients.'],
+    ['For the rice, boil it while you whisk all the ingredients for the glaze.', 'For [1 cup]rice, boil it while you whisk all the ingredients for the glaze.'],
+    ['For the rice, boil it and measure the ingredients for the glaze.', 'For [1 cup]rice, boil it and measure the ingredients for the glaze.'],
+  ]) assert.equal(words(step!, [RICE]), shows);
+});
+
+test('what a made thing is for is no place its amount stands, where the step names it again', () => {
+  assert.equal(words('Make the soak for the smoked tofu, then lay the cubed tofu in a dish.', [TOFU]),
+    'Make the soak for the smoked tofu, then lay the cubed tofu{1 package} in a dish.');
+  assert.equal(words('Make a well for the butter and drop it in.', [BUTTER]), 'Make a well for [½ cup]butter and drop it in.');
+});
+
+test('an amount stands where its ingredient is named by itself, not inside another one\u2019s longer name', () => {
+  const fennel: Line = ['2 cups fennel', 2, 'cup', 'fennel'];
+  const other: Line = ['1 cup wild fennel fronds', 1, 'cup', 'wild fennel fronds'];
+  const beside = (step: string) => cooked(step, [fennel], 1, 'written', [], [other]).words;
+  assert.equal(beside('Blitz the wild fennel, fennel and dill.'), 'Blitz the wild fennel, [2 cups]fennel and dill.');
+  // Named by itself only in a later sentence, or never, it stays.
+  assert.equal(beside('Blitz the wild fennel and dill. Serve the fennel.'), 'Blitz the wild fennel{2 cups} and dill. Serve the fennel.');
+  assert.equal(beside('Blitz the wild fennel finely.'), 'Blitz the wild fennel{2 cups} finely.');
+  // A mention that only says how things stand is not where it is added.
+  assert.equal(beside('Blitz the wild fennel, stirring until the fennel is smooth.'), 'Blitz the wild fennel{2 cups}, stirring until the fennel is smooth.');
+});
+
+test('a name joined by a hyphen to another word is another thing, and takes no amount there', () => {
+  const malt: Line = ['2 tbsp malt', 2, 'tablespoon', 'malt'];
+  for (const dash of ['-', '‑', '–']) {
+    assert.deepEqual(cooked(`Pour in the malt${dash}milk.`, [malt]), { words: `Pour in the malt${dash}milk.`, listed: ['2 tablespoons'] });
+  }
+  assert.equal(words('Pour in the malt-milk, then spoon over more malt.', [malt]), 'Pour in the malt-milk, then spoon over more malt{2 tablespoons}.');
+  assert.equal(words('Pour in the malt-extract.', [['2 tbsp malt-extract', 2, 'tablespoon', 'malt-extract']]), 'Pour in [2 tablespoons]malt-extract.');
+});
+
+test('a moved amount does not land right after a hyphenated word', () => {
+  const paste: Line = ['2 tbsp sweet plum paste', 2, 'tablespoon', 'sweet plum paste'];
+  assert.equal(words('Add the plum-lime paste, then the plum paste.', [paste]), 'Add the plum-lime paste, then [2 tablespoons]plum paste.');
+});
+
 test('sauce, butter and their like make another thing only where the recipe shows the thing', () => {
   const cheese: Line = ['½ lb cheese', 0.5, 'pound', 'cheese'];
   const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];
@@ -162,4 +223,65 @@ test('the amount stands in the same place at half, at double, in imperial and in
   for (const [factor, system] of [[0.5, 'written'], [2, 'written'], [1, 'imperial'], [1, 'metric']] as const) {
     assert.equal(place(factor, system), 'For the herbed cream cheese, beat []cream cheese until soft.', `${factor} ${system}`);
   }
+});
+
+// Ordinary wording, which a comparison over saved recipes shows only where they happen to use it: every
+// amount stands on its ingredient, and each line reads as it did before these rules. An amount moved off
+// an opening is not put inside "well-mixed", "thin-sliced" or "lemon-scented", and is listed under the
+// step. "farm-[4]fresh" splits a word, which these rules neither made nor mend.
+const OIL: Line = ['2 tbsp olive oil', 2, 'tablespoon', 'olive oil'];
+const FLOUR: Line = ['1 cup flour', 1, 'cup', 'flour'];
+const SUGAR: Line = ['½ cup sugar', 0.5, 'cup', 'sugar'];
+const CHOCOLATE: Line = ['6 oz chocolate', 6, 'ounce', 'chocolate'];
+const CHICKEN: Line = ['2 lb chicken', 2, 'pound', 'chicken'];
+const SOY: Line = ['3 tbsp soy sauce', 3, 'tablespoon', 'soy sauce'];
+const MILK: Line = ['1 cup milk', 1, 'cup', 'milk'];
+const STOCK: Line = ['2 cups stock', 2, 'cup', 'stock'];
+const THYME: Line = ['2 tsp thyme', 2, 'teaspoon', 'thyme'];
+const RICE_CUP: Line = ['1 cup rice', 1, 'cup', 'rice'];
+const EVERYDAY: [string, Line[], string][] = [
+  ['For the garlic butter, beat the room-temperature butter with the garlic.', [BUTTER, GARLIC], 'For the garlic butter, beat [½ cup]room-temperature butter with [4 cloves]garlic.'],
+  ['For the chocolate glaze, melt the semi-sweet chocolate.', [CHOCOLATE], 'For the chocolate glaze, melt [6 ounces]semi-sweet chocolate.'],
+  ['For the yogurt sauce, whisk the full-fat yogurt with the garlic.', [YOGURT, GARLIC], 'For the yogurt sauce, whisk the full-fat yogurt{1 cup} with [4 cloves]garlic.'],
+  ['For the olive oil dressing, whisk the extra-virgin olive oil with the honey.', [OIL, HONEY], 'For the olive oil dressing, whisk the extra-virgin olive oil{2 tablespoons} with [3 tablespoons]honey.'],
+  ['For the soy sauce glaze, whisk the low-sodium soy sauce with the honey.', [SOY, HONEY], 'For the soy sauce glaze, whisk the low-sodium soy sauce{3 tablespoons} with [3 tablespoons]honey.'],
+  ['For the flour mixture, whisk the all-purpose flour with the sugar.', [FLOUR, SUGAR], 'For the flour mixture, whisk the all-purpose flour{1 cup} with [½ cup]sugar.'],
+  ['For the chicken marinade, coat the bone-in chicken with the yogurt.', [CHICKEN, YOGURT], 'For the chicken marinade, coat the bone-in chicken{2 pounds} with [1 cup]yogurt.'],
+  ['For the rice, rinse the short-grain rice.', [RICE_CUP], 'For the rice, rinse the short-grain rice{1 cup}.'],
+  ['For the garlic butter, beat the good-quality butter until pale.', [BUTTER, GARLIC], 'For the garlic butter, beat the good-quality butter{½ cup} until pale.'],
+  ['For the honey syrup, warm the raw wild-flower honey.', [HONEY], 'For the honey syrup, warm the raw wild-flower [3 tablespoons]honey.'],
+  ['For the almond butter, blend the oven-dry almonds.', [ALMONDS], 'For the almond butter, blend the oven-dry almonds{1 cup}.'],
+  ['For the tahini sauce, stir the well-mixed tahini.', [TAHINI], 'For the tahini sauce, stir the well-mixed tahini.'],
+  ['For the chicken stock, warm the store-bought stock.', [STOCK], 'For the chicken stock, warm the store-bought stock{2 cups}.'],
+  ['For the milk glaze, heat the full-cream milk.', [MILK], 'For the milk glaze, heat the full-cream milk{1 cup}.'],
+  ['For the onion relish, fry the thin-sliced onion.', [ONION], 'For the onion relish, fry the thin-sliced onion.'],
+  ['For the carrot salad, grate the farm-fresh carrots.', [CARROTS], 'For the carrot salad, grate the farm-[4]fresh carrots.'],
+  ['For the thyme oil, strip the lemon-scented thyme.', [THYME], 'For the thyme oil, strip the lemon-scented thyme.'],
+  ['For the cream cheese filling, beat the full-fat cream cheese.', [CREAM_CHEESE], 'For the cream cheese filling, beat the full-fat cream cheese{8 ounces}.'],
+  ['For the sugar syrup, dissolve the fine-grain sugar.', [SUGAR], 'For the sugar syrup, dissolve the fine-grain sugar{½ cup}.'],
+  ['For the garlic butter, beat the butter with the garlic.', [BUTTER, GARLIC], 'For the garlic butter, beat [½ cup]butter with [4 cloves]garlic.'],
+  ['For the garlic yogurt, grate the garlic into the yogurt.', [YOGURT, GARLIC], 'For the garlic yogurt, grate [4 cloves]garlic into [1 cup]yogurt.'],
+  ['For the honey butter, mash the butter and honey together.', [BUTTER, HONEY], 'For the honey butter, mash [½ cup]butter and [3 tablespoons]honey together.'],
+  ['To make the chocolate sauce, melt the chocolate with the milk.', [CHOCOLATE, MILK], 'To make the chocolate sauce, melt [6 ounces]chocolate with [1 cup]milk.'],
+  ['Add the melted butter, then whisk until the butter is smooth.', [BUTTER], 'Add [½ cup]melted butter, then whisk until the butter is smooth.'],
+  ['Add the unsalted butter, stirring the butter to melt.', [BUTTER], 'Add [½ cup]unsalted butter, stirring the butter to melt.'],
+  ['Pour in the whole milk, then whisk the milk until frothy.', [MILK], 'Pour in [1 cup]whole milk, then whisk the milk until frothy.'],
+  ['For the garlic, mince it while you combine the ingredients for the garlic sauce.', [GARLIC], 'For [4 cloves]garlic, mince it while you combine the ingredients for the garlic sauce.'],
+  ['For the rice, rinse it while you whisk the ingredients for the rice vinegar dressing.', [RICE_CUP], 'For [1 cup]rice, rinse it while you whisk the ingredients for the rice vinegar dressing.'],
+  ['For the rice, rinse it and stir in the ingredients from the bowl.', [RICE_CUP], 'For [1 cup]rice, rinse it and stir in the ingredients from the bowl.'],
+  ['For the chicken, pat it dry and rub with the ingredients listed above.', [CHICKEN], 'For [2 pounds]chicken, pat it dry and rub with the ingredients listed above.'],
+];
+const everyday = (step: string, lines: Line[]) => {
+  // The recipe also lists the longer lines that "melted butter" and "whole milk" are part of.
+  const other: Line[] = [['2 tbsp melted butter', 2, 'tablespoon', 'melted butter'], ['2 tbsp unsalted butter', 2, 'tablespoon', 'unsalted butter'], ['2 tbsp whole milk powder', 2, 'tablespoon', 'whole milk powder']];
+  return cooked(step, lines, 1, 'written', [], /(?:melted|unsalted) butter|whole milk/.test(step) ? other : []).words;
+};
+for (const [step, lines, shows] of EVERYDAY) {
+  test(`ordinary wording keeps its amounts: ${step}`, () => assert.equal(everyday(step, lines), shows));
+}
+
+test('a long unbroken word does not stall the step', { timeout: 5_000 }, () => {
+  const start = performance.now();
+  cooked(`Make the soak for the ${'a'.repeat(400)} 123`, [BUTTER]);
+  assert.ok(performance.now() - start < 1_000);
 });
