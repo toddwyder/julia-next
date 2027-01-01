@@ -61,7 +61,7 @@ timeout 300 adb wait-for-device
 timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
 adb shell wm size 720x1600
 adb shell wm density 280
-adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
+adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run --force-renderer-accessibility" > /data/local/tmp/chrome-command-line'
 adb shell am set-debug-app --persistent com.android.chrome
 adb shell pm grant com.android.chrome android.permission.POST_NOTIFICATIONS || true
 for port in 3000 9099 8080; do adb reverse tcp:$port tcp:$port; done
