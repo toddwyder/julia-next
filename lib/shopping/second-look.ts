@@ -76,6 +76,8 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   /** The listener has spoken while a read differed from it: look once more, however late. */
   let confirm = false;
   let answered = false;
+  /** The server's list has been seen here, from the listener or from a read. */
+  let seen = false;
   let reading = false;
   /** The counts that led to the last read, so that the same are not read for twice. */
   let readFor = '';
@@ -108,10 +110,15 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     reading = true;
     const asked = round;
     const heard = version;
+    // What was being sent when this look was asked, and what had been done here and sent by then.
+    const going = new Set(sending());
+    const sentThen = new Map([...mine()].filter(([id]) => !going.has(id)));
     let given: ReturnType<typeof setTimeout> | undefined;
     let key = '';
     const ask = async () => {
       if (!full && !whole) {
+        // A listener says nothing when a removal made here is sent, so the server's list is put right here.
+        for (const [id] of [...sentThen].filter(([, what]) => what === 'removed')) server.delete(id);
         const [there, ticked] = await counts();
         key = `${there} ${ticked} ${heard}`;
         if (there === server.size && ticked === [...server.values()].filter(item => item.done).length || key === readFor) return null;
@@ -122,9 +129,11 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       const answer = await Promise.race([ask(), new Promise<never>((_, reject) => {
         given = setTimeout(() => reject(Object.assign(new Error('the second look had no answer'), { name: 'TimeoutError' })), PATIENCE);
       })]);
-      if (!answer || asked !== round || heard !== version) return;
+      // Sent meanwhile: the answer was asked before it, and would undo it.
+      const still = sending();
+      if (!answer || asked !== round || heard !== version || [...going].some(id => !still.has(id))) return;
       readFor = key;
-      take(answer.filter(isShoppingItem));
+      take(answer.filter(isShoppingItem), sentThen);
     } catch (thrown) {
       if (asked === round && !told.has('failed')) {
         told.add('failed');
@@ -137,38 +146,45 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   }
 
   /** Shows a read of the whole list. */
-  function take(items: ShoppingItem[]) {
+  function take(items: ShoppingItem[], sentThen: Mine) {
     const before = byId(merge());
     const still = sending();
-    sent = new Map([...mine()].filter(([id]) => !still.has(id)));
+    const done = mine();
+    // The first sight of a list is what was there already, not changes that were slow to arrive.
+    const asItWas = !seen;
+    seen = true;
+    sent = sentThen;
     server = byId(items);
     over.clear();
     for (const id of new Set([...server.keys(), ...listed.keys()])) {
-      if (!still.has(id) && state(server.get(id)) !== state(listed.get(id))) over.set(id, server.get(id) ?? null);
+      const listeners = still.has(id) && (listed.has(id) || done.get(id) === 'removed');
+      if (!listeners && state(server.get(id)) !== state(listed.get(id))) over.set(id, server.get(id) ?? null);
     }
     whole = false;
     answered = true;
     changed();
     const after = byId(merge());
-    const changes = [...new Set([...before.keys(), ...after.keys()])].flatMap((id): Change[] => {
+    const changes = [...over.keys()].flatMap((id): Change[] => {
       const [old, now] = [before.get(id), after.get(id)];
-      if (!over.has(id) || state(old) === state(now)) return [];
+      if (state(old) === state(now)) return [];
       return [[!old ? 'add' : !now ? 'remove' : now.done ? 'tick' : 'untick', (now ?? old)!]];
     });
     if (!changes.length) return;
-    tellFound?.(changes);
+    const timed = asItWas ? changes.filter(([change, item]) => change === 'add' && Date.parse(item.createdAt) >= began) : changes;
+    if (timed.length) tellFound?.(timed);
     const timer = setTimeout(() => {
       timers.delete(timer);
       const unheard = changes.filter(([, item]) => over.has(item.id));
       if (!unheard.length || told.has('missed')) return;
       told.add('missed');
-      const added = unheard.filter(([change]) => change === 'add').map(([, item]) => Date.parse(item.createdAt) || Date.now());
+      const added = asItWas ? [] : unheard.filter(([change]) => change === 'add').map(([, item]) => Date.parse(item.createdAt) || Date.now());
       missed(way, Math.min(100_000, Math.max(0, Math.round((Date.now() - (added.length ? Math.min(...added) : began)) / 1000))));
     }, GRACE);
     timers.add(timer);
   }
 
   function tick() {
+    if (document.visibilityState === 'hidden' || !navigator.onLine) return;
     const gone = Date.now() - began;
     if (gone >= FOR && !over.size && !confirm && !reading) return;
     confirm = false;
@@ -220,6 +236,7 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       listed = now;
       was = still;
       if (stale) return;
+      seen = true;
       // Opening, the listener's own answer from the server stands for the first read.
       if (way !== 'return') whole = false;
       // It is current again: one fresh read says what is still different.

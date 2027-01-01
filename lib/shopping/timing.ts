@@ -167,9 +167,12 @@ export function shoppingTiming({ send, clock, fault, now = Date.now, painted = d
         looked(changes: readonly (readonly [Op, Row])[]) {
           safely(() => {
             const at = now();
+            let mark: Half['mark'] = document.visibilityState === 'hidden' ? 'hidden' : undefined;
+            const stop = onInterrupted(() => { mark ??= navigator.onLine ? 'hidden' : 'offline'; });
             painted(() => safely(() => {
+              stop();
               for (const [change, item] of changes) {
-                queue({ kind: 'looked', op: change, made: Date.parse(item.createdAt), at: now(), screen: Math.round(now() - at), link: LINK });
+                queue({ kind: 'looked', op: change, made: Date.parse(item.createdAt), at: now(), screen: Math.round(now() - at), mark, link: LINK });
               }
             }));
           });

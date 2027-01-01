@@ -964,6 +964,8 @@ test('a quiet opening and a quiet return ask for two counts at a time, and stop'
   expect(opening.length).toBeGreaterThan(30);
   expect(opening.length).toBeLessThanOrEqual(42);
   expect(asked.length).toBeLessThanOrEqual(43);
+  // And stopped: nothing more is asked.
+  const stopped = asked.length;
   await new Promise(done => setTimeout(done, 5_000));
-  expect(asked.length).toBeLessThanOrEqual(43);
+  expect(asked.length).toBe(stopped);
 });

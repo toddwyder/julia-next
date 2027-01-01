@@ -209,12 +209,97 @@ test('a hidden, offline or closed page reads nothing', async () => {
   assert.deepEqual([state.counted, state.read], [0, 0]);
 });
 
+// A change of this phone's own that is sent while a read is under way: the read's answer was asked before it.
+for (const [change, before, mine, optimistic, after] of [
+  ['tick', [item('Milk')], true, [item('Milk', true)], ['Milk (done)']],
+  ['un-tick', [item('Milk', true)], false, [item('Milk')], ['Milk']],
+  ['add', [], undefined, [item('Milk')], ['Milk']],
+  ['removal', [item('Milk')], 'removed', [], []],
+] as const) {
+  test(`a read under way when this phone's ${change} is sent does not undo it`, async () => {
+    const { state, hear, now } = list([...before]);
+    let answer: (items: unknown[]) => void = () => {};
+    state.sending = new Set(['milk']);
+    if (mine !== undefined) state.mine.set('milk', mine);
+    hear([...optimistic]);
+    // The other phone adds Tea, so the next look reads; the server does not yet have the change made here.
+    state.answer = () => new Promise(done => { answer = done; });
+    state.server = [...before, item('Tea')];
+    await pass(EVERY);
+    state.sending = new Set();
+    // A listener says nothing when a removal is sent.
+    if (mine !== 'removed') hear([...optimistic]);
+    answer([...before, item('Tea')]);
+    await pass(250);
+    assert.deepEqual([now(), state.changes], [[...after], []]);
+    state.answer = undefined;
+    state.server = [...optimistic, item('Tea')];
+    await pass(EVERY);
+    assert.deepEqual(now(), [...after, 'Tea'].sort());
+  });
+}
+
+test('a removal made while a read is under way, of a row only a read had brought, stays removed', async () => {
+  const { state, now } = list();
+  state.server = [item('Eggs')];
+  await pass(EVERY);
+  let answer: (items: unknown[]) => void = () => {};
+  state.answer = () => new Promise(done => { answer = done; });
+  state.server = [item('Eggs'), item('Tea')];
+  await pass(EVERY);
+  // Removed and sent before the read is answered: the listener never had it, so says nothing.
+  state.mine.set('eggs', 'removed');
+  answer([item('Eggs'), item('Tea')]);
+  await pass(250);
+  assert.deepEqual(now(), ['Tea']);
+});
+
+test('a row only a read has brought stays on the screen while its tick is being sent, over the next read', async () => {
+  const { state, now } = list();
+  state.server = [item('Eggs')];
+  await pass(EVERY);
+  state.sending = new Set(['eggs']);
+  state.mine.set('eggs', true);
+  state.server = [item('Eggs'), item('Tea')];
+  await pass(EVERY);
+  assert.deepEqual(now(), ['Eggs (done)', 'Tea']);
+});
+
+test('the listener speaking after 32 s starts no look on a page that is out of view or has no signal', async () => {
+  for (const away of [() => show('hidden'), () => { net.onLine = false; window.dispatchEvent(new Event('offline')); }]) {
+    const { state, hear } = list([item('Milk')]);
+    state.server = [item('Milk'), item('Cumin')];
+    await pass(FOR + 1000);
+    away();
+    const asked = [state.counted, state.read];
+    hear([item('Milk'), item('Tea')]);
+    await pass(3 * THEN);
+    assert.deepEqual([state.counted, state.read, state.told.includes('silent')], [...asked, false]);
+    net.onLine = true;
+    page.visibilityState = 'visible';
+  }
+});
+
+test('opening with a silent listener, what was there before is not timed, and a missed one is counted from the opening', async () => {
+  const { state, look } = list(null);
+  const old = (name: string) => ({ ...item(name), createdAt: new Date(NOW - 86_400_000).toISOString() });
+  state.server = [old('Milk'), item('Tea')];
+  await pass(EVERY + GRACE + 250);
+  assert.deepEqual([state.changes, state.told, look.merge().length], [['add Tea'], ['open 3'], 2]);
+  // From the second read on, a difference is a change made while this list was looking.
+  state.server = [{ ...old('Milk'), done: true }, item('Tea')];
+  await pass(EVERY);
+  assert.deepEqual(state.changes, ['add Tea', 'tick Milk']);
+});
+
 test('a look that fails or is not answered is told of once, leaves the list, and the next still runs', async () => {
   const failing = list(null);
+  failing.hear([item('Milk')], true);
   failing.state.answer = () => Promise.reject(Object.assign(new Error('refused'), { name: 'PermissionError' }));
   const silent = list(null);
   silent.state.answer = () => new Promise(() => {});
   await pass(EVERY + 2 * (PATIENCE + EVERY));
   assert.deepEqual([failing.state.failed, silent.state.failed], [['PermissionError'], ['TimeoutError']]);
   assert.ok(failing.state.read > 2 && silent.state.read > 1);
+  assert.deepEqual([failing.now(), failing.look.shows()], [['Milk'], true]);
 });
