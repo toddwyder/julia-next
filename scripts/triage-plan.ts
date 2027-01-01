@@ -72,7 +72,7 @@ export function windowSeconds(state: State, now: number): number {
  * request carries. `note` says why an error is here again. `from` is set on an Axiom failure that
  * was counted only from after its fix.
  */
-export type Work = { key: string; source: 'sentry' | 'axiom'; title: string; detail: string; look: string; mark: string; note?: string; seen?: string; from?: string };
+export type Work = { key: string; source: 'sentry' | 'axiom' | 'check'; title: string; detail: string; look: string; mark: string; note?: string; seen?: string; from?: string };
 const markFor = (key: string) => `Triage: ${key}`;
 
 const latest = (state: State, key: string) => state.handed.filter(out => out.key === key).at(-1);
@@ -244,7 +244,7 @@ export type Run = { started: string; read: string; from: string };
 
 /**
  * What to hand out now, and the state once it has been. `sentry` holds the issues that are new or
- * returned; `axiom` every group that is abnormal now; `open` every unresolved Sentry error, for
+ * returned; `axiom` every group that is abnormal now, and every check that fails now; `open` every unresolved Sentry error, for
  * the retries. What is over `limit` waits for a later run.
  */
 export function plan(state: State, sentry: Work[], axiom: Work[], run: Run, limit: number, open: Work[] = []): { work: Work[]; waiting: Work[]; human: Work[]; state: State } {
@@ -254,7 +254,7 @@ export function plan(state: State, sentry: Work[], axiom: Work[], run: Run, limi
   const keys = new Set(failing.map(item => item.key));
   // A group that stopped failing is closed, so that its return is handed out again. Not while its
   // fix waits to be merged: a quiet day is not the end of it.
-  let handed = state.handed.map(out => out.key.startsWith('axiom:') && !out.closedAt && !awaitingMerge(out) && !keys.has(out.key) ? { ...out, closedAt: run.read } : out);
+  let handed = state.handed.map(out => !out.key.startsWith('sentry:') && !out.closedAt && !awaitingMerge(out) && !keys.has(out.key) ? { ...out, closedAt: run.read } : out);
 
   const record = new Map<string, Pick<HandOut, 'kind' | 'tries' | 'first'>>();
   const fresh: Work[] = [];
@@ -306,7 +306,7 @@ export function plan(state: State, sentry: Work[], axiom: Work[], run: Run, limi
         return { key, title, at, first: at, ...record.get(key) };
       })],
       // A retry stays due by itself.
-      waiting: waiting.filter(item => item.source === 'axiom' && record.get(item.key)?.kind !== 'retry'),
+      waiting: waiting.filter(item => item.source !== 'sentry' && record.get(item.key)?.kind !== 'retry'),
     },
   };
 }

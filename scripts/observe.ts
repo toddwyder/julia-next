@@ -9,7 +9,8 @@
 //
 // The listing ends with the day's Firestore document reads against the free 50,000 and when they
 // start again (scripts/firestore-usage.ts); with --site test, the test site's project. The full listing
-// also says how old the newest backup copy on GitHub is, STALE past 26 hours (scripts/backup-copy.ts).
+// also says how old the newest backup copy on GitHub is, STALE past 26 hours (scripts/backup-copy.ts),
+// and whether Julia's real address may still sign in (scripts/sign-in-address.ts).
 //
 // It reads its tokens from ~/.config/julia-agents/keys.json, or else 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
@@ -17,6 +18,7 @@ import { HOUSEHOLD, TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { githubToken, readHeld } from './backup-copy-github.ts';
 import { BRANCH, describeCopy, REPOSITORY } from './backup-copy-plan.ts';
 import { describeReads, readsToday } from './firestore-usage.ts';
+import { addressListed, describeAddress } from './sign-in-address.ts';
 import {
   AXIOM_DATASET, classify, countsApl, formatCounts, formatEvent, formatIssue, formatLatest,
   latestApl, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue, type Which,
@@ -76,6 +78,10 @@ async function copyListing() {
   say(describeCopy(await readHeld({ token: await githubToken() }, { repository: REPOSITORY, branch: BRANCH })));
 }
 
+async function addressListing() {
+  say(describeAddress(await addressListed()));
+}
+
 async function readsListing(project: string) {
   say(describeReads(project, await readsToday(project)));
 }
@@ -101,7 +107,7 @@ async function main(command: Command): Promise<number> {
     ...(command.axiomOnly ? [] : [() => sentryListing(command.since)]),
     () => axiomListing(command.since ?? DAY, command.testSite ? 'test-site' : command.tests ? 'all' : 'real'),
     () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD),
-    ...(command.axiomOnly ? [] : [copyListing]),
+    ...(command.axiomOnly ? [] : [copyListing, addressListing]),
   ];
   for (const [index, source] of sources.entries()) {
     if (index) say('');
