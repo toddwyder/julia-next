@@ -1,20 +1,20 @@
 {
   "card": "JUL-513",
   "run": "branch",
-  "site": "https://julia-next-nnt1n3ile-toddwyder-2186s-projects.vercel.app",
-  "commit": "0deffc39aa14d657fb5c3651aefcec471a37f97d",
-  "at": "2026-12-31T14:25:08.484Z",
-  "steps": "62fd6ad7d0c411a891c140496371e14b656f48f84bbc6bce7e5260606e4cf9f6",
+  "site": "https://julia-next-1xerhq8vu-toddwyder-2186s-projects.vercel.app",
+  "commit": "bfdd1bd7ea8b09720f5ac44bb40babdcbab63de0",
+  "at": "2027-01-01T10:29:33.818Z",
+  "steps": "7c533587b9b9b5403de46a10091bc70f7efdc64fda8766c907bd47578399e667",
   "outcome": "passed",
   "seen": [
     {
-      "line": "A typed item is listed, and ticking it offers \"Ticked off\" with Undo, as before",
+      "line": "On a preview, which has no shared list: a typed item is listed, and ticking it offers \"Ticked off\" with Undo, as before",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-513/branch-2026-12-31T14-25-06-518Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-513/branch-2027-01-01T10-29-31-939Z/01.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-nnt1n3ile-toddwyder-2186s-projects.vercel.app/shopping"
+    "https://julia-next-1xerhq8vu-toddwyder-2186s-projects.vercel.app/shopping"
   ]
 }

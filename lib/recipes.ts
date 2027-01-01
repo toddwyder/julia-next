@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, orderBy, query, runTransaction, type Firestore } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, type Firestore } from 'firebase/firestore';
 
 import { writeEntry } from './recipe-index.ts';
 import { isRecipe, recipeRecord, type Recipe } from './recipe-record.js';
@@ -28,18 +28,6 @@ export async function saveRecipe(db: Firestore, id: string, fields: Parameters<t
     writeEntry(transaction, db, library, id);
     return recipe;
   });
-}
-
-/**
- * Recipes newest first. `search` matches any part of a title, ignoring case;
- * an empty or whitespace-only search returns everything.
- */
-export async function listRecipes(db: Firestore, search = ''): Promise<Recipe[]> {
-  const needle = String(search).trim().toLowerCase();
-  const snapshot = await getDocs(query(collection(db, 'recipes'), orderBy('createdAt', 'desc')));
-  const recipes = snapshot.docs.map(stored => stored.data() as Recipe);
-  if (needle === '') return recipes;
-  return recipes.filter(recipe => recipe.title.toLowerCase().includes(needle));
 }
 
 export async function getRecipe(db: Firestore, id: string): Promise<Recipe | null> {

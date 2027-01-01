@@ -4,7 +4,7 @@ import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, TODD } from './household-emulator.ts';
 import { libraryFor, TEST_EMAIL } from './test-household.ts';
-import { getRecipe, LIBRARY_KEY, listRecipes, moveBrowserRecipes, newRecipeId, saveRecipe } from './recipes.ts';
+import { getRecipe, LIBRARY_KEY, moveBrowserRecipes, newRecipeId, saveRecipe } from './recipes.ts';
 
 let household: Awaited<ReturnType<typeof householdEmulator>>;
 before(async () => { household = await householdEmulator(); });
@@ -86,16 +86,6 @@ test('a title that is empty or only whitespace is refused and nothing is stored'
   assert.deepEqual(await storedIds(), []);
 });
 
-test('the library lists newest first and finds any part of a title in any case', async () => {
-  const db = household.as(TODD);
-  await saveRecipe(db, 'old', { ...TYPED, title: 'Chicken Soup' }, '2026-01-01T00:00:00.000Z');
-  await saveRecipe(db, 'new', { ...TYPED, title: 'Coq au Vin' }, '2026-02-01T00:00:00.000Z');
-  assert.deepEqual((await listRecipes(db)).map(({ id }) => id), ['new', 'old']);
-  assert.deepEqual((await listRecipes(db, '  ')).map(({ id }) => id), ['new', 'old']);
-  assert.deepEqual((await listRecipes(db, 'CHICK')).map(({ id }) => id), ['old']);
-  assert.deepEqual(await listRecipes(db, 'lasagne'), []);
-});
-
 test('get returns null for an id that is not stored', async () => {
   assert.equal(await getRecipe(household.as(TODD), 'missing'), null);
 });
@@ -105,7 +95,7 @@ test('the move stores each browser recipe under its id and date, then empties th
   assert.equal(await moveBrowserRecipes(household.as(TODD), storage), 2);
   assert.equal(storage.has(), false);
   assert.deepEqual(await getRecipe(household.as(KATINA), 'a'), browserRecipe('a', 'Bread', '2025-05-01T00:00:00.000Z'));
-  assert.deepEqual((await listRecipes(household.as(KATINA))).map(({ id }) => id), ['b', 'a']);
+  assert.deepEqual(await getRecipe(household.as(KATINA), 'b'), browserRecipe('b', 'Jam', '2025-06-01T00:00:00.000Z'));
 });
 
 test('a move cut off before the browser is emptied, then run again, stores each recipe once', async () => {

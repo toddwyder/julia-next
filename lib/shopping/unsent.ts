@@ -23,12 +23,15 @@ function all(store: Store): Unsent[] {
   }
 }
 
-function save(store: Store, changes: Unsent[]) {
+/** Whether the browser kept the notes. */
+function save(store: Store, changes: Unsent[]): boolean {
   try {
     if (changes.length) store.setItem(KEY, JSON.stringify(changes));
     else store.removeItem(KEY);
+    return true;
   } catch {
-    // A browser that denies storage still sends the change; only the check after a reload is lost.
+    // unreported: a browser that denies storage still sends the change, and `tracked` reports an add
+    return false;
   }
 }
 
@@ -37,10 +40,10 @@ export function forgetChanges(store: Store, changes: Pick<Unsent, 'key'>[]) {
   save(store, all(store).filter(change => !gone.has(change.key)));
 }
 
-/** Notes a change, and returns what to call once its write has settled either way. */
-export function noteChange(store: Store, uid: string, id: string, op: Op, page: string = PAGE, item?: ShoppingItem): () => void {
+/** Notes a change, and returns what to call once its write has settled either way. `unkept` hears at once of a note the browser refused. */
+export function noteChange(store: Store, uid: string, id: string, op: Op, page: string = PAGE, item?: ShoppingItem, unkept?: () => void): () => void {
   const key = crypto.randomUUID();
-  save(store, [...all(store), { key, uid, page, id, op, item }]);
+  if (!save(store, [...all(store), { key, uid, page, id, op, item }])) unkept?.();
   return () => forgetChanges(store, [{ key }]);
 }
 
@@ -93,12 +96,26 @@ export function refusedChanges(changes: Pick<Unsent, 'id' | 'op'>[], item: (id: 
   });
 }
 
+let toldUnkept = false;
+
+/** One report for a tap, however many items it added: a recipe's are all added in one turn. */
+function onceATap(report: () => void) {
+  if (toldUnkept) return;
+  toldUnkept = true;
+  queueMicrotask(() => { toldUnkept = false; });
+  report();
+}
+
 /**
  * Runs a write under its note. `refused` hears of a failure, also one thrown at once, as a
  * database that has stopped working does where a refused write would reject.
+ *
+ * It also hears, before the write is made, of an add whose note the browser would not keep: a cook
+ * who leaves at once may lose that item, and no later page would know. The write goes on. Items
+ * added in one tap share one such report.
  */
 export function tracked(store: Store, uid: string, id: string, op: Op, write: () => Promise<void>, refused: (thrown: unknown) => void, item?: ShoppingItem): Promise<void> {
-  const settled = noteChange(store, uid, id, op, PAGE, item);
+  const settled = noteChange(store, uid, id, op, PAGE, item, op === 'add' ? () => onceATap(() => refused({ code: 'not-kept' })) : undefined);
   let written: Promise<void>;
   try {
     written = write();

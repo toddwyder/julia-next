@@ -154,11 +154,11 @@ export async function writeReport(path: string, report: RunReport): Promise<stri
 export type Command = { cleanup: true } | {
   cleanup: false; links: string[]; button: string[]; from: string; report?: string;
   /** Take this card's steps instead of links; `live` names a run on the live site. */
-  card?: string; live?: 'before' | 'after'; answered?: string;
+  card?: string; live?: 'before' | 'after' | 'check'; steps?: string; answered?: string;
 };
 
 export function parseArgs(args: string[]): Command {
-  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] [--button] <recipe-link>...  |  pnpm live-check --card JUL-n (--before [--answered <words>] | --from <ref> | --after)  |  pnpm live-check --cleanup';
+  const usage = 'usage: pnpm live-check [--from <ref>] [--report <file>] [--button] <recipe-link>...  |  pnpm live-check --card JUL-n (--before [--answered <words>] | --from <ref> | --after | --check <steps file>)  |  pnpm live-check --cleanup';
   const rest = args.filter(arg => arg !== '--');
   if (rest.length === 1 && rest[0] === '--cleanup') return { cleanup: true };
   let from = 'origin/main';
@@ -167,7 +167,8 @@ export function parseArgs(args: string[]): Command {
   const button: string[] = [];
   let pressed = false;
   let card: string | undefined;
-  let live: 'before' | 'after' | undefined;
+  let live: 'before' | 'after' | 'check' | undefined;
+  let steps: string | undefined;
   let answered: string | undefined;
   let based = false;
   for (let index = 0; index < rest.length; index += 1) {
@@ -183,6 +184,10 @@ export function parseArgs(args: string[]): Command {
     } else if (arg === '--before' || arg === '--after') {
       if (live) throw new Error(usage);
       live = arg === '--before' ? 'before' : 'after';
+    } else if (arg === '--check') {
+      steps = rest[index += 1];
+      if (live || !steps || steps.startsWith('-')) throw new Error(usage);
+      live = 'check';
     } else if (arg === '--answered') {
       answered = rest[index += 1]?.trim();
       if (!answered) throw new Error(usage);
@@ -200,7 +205,7 @@ export function parseArgs(args: string[]): Command {
   // A card run takes its recipes from its steps. On the change it needs `--from`, so that nobody
   // takes a run of `main` for a run of their work.
   if (card ? links.length || report || (live ? based : !based) || (answered && live !== 'before') : !links.length || live || answered) throw new Error(usage);
-  return { cleanup: false, links, button, from, ...(report ? { report } : {}), ...(card ? { card } : {}), ...(live ? { live } : {}), ...(answered ? { answered } : {}) };
+  return { cleanup: false, links, button, from, ...(report ? { report } : {}), ...(card ? { card } : {}), ...(live ? { live } : {}), ...(steps ? { steps } : {}), ...(answered ? { answered } : {}) };
 }
 
 export function redact(text: string, secrets: string[]): string {

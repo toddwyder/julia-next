@@ -36,6 +36,8 @@ export const HOUSEHOLD_JOBS = {
   smoke: { watched: false },
   backup: { watched: false },
   restore: { watched: false },
+  // The importer of cookbook recipes. Not watched: a watched job can be stopped halfway through.
+  'recipe-import': { watched: false },
   'keep-sync': { watched: false },
   observe: { watched: false },
   'publish-rules': { watched: false },

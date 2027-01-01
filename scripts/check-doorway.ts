@@ -30,20 +30,12 @@ export const RULES: Rule[] = [
       'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts',
       // Reads which addresses may sign in, never the database; its test names the same address.
       'scripts/sign-in-address.ts', 'scripts/sign-in-address.test.ts',
-      // Refuses the household's project.
-      'scripts/prove-household-rules.ts',
-      // Signs in with the proof project's own key.
-      'scripts/record-proof.mjs',
-      // Their cards' saved live run is tied to each file exactly (scripts/card-run-plan.ts). A script
-      // that names no job is on the test site, so they cannot reach the household. Whoever runs one
-      // again first changes it to jobConfig('live-check').
-      'scripts/card-runs/JUL-506/steps.ts', 'scripts/card-runs/JUL-512/steps.ts', 'scripts/card-runs/JUL-523/steps.ts',
     ],
   },
   {
     what: 'opens a database with a Firebase library',
     pattern: /['"]firebase-admin[/'"]|\binitializeApp\(|\binitializeFirestore\(/,
-    allowed: ['lib/firebase.ts', 'scripts/prove-household-rules.ts', 'scripts/record-proof.mjs'],
+    allowed: ['lib/firebase.ts'],
   },
   {
     what: "takes the owner's sign-in, which opens any project",

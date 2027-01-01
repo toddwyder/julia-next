@@ -43,11 +43,6 @@ test('no proof identity is on the household list', () => {
   assert.equal(HOUSEHOLD.id, 'julia-home-261225');
 });
 
-test('the household key names the vault the storage proof reads from', async () => {
-  const { VAULT_ITEMS } = await import('./prove-household-rules.ts');
-  assert.deepEqual(VAULT_ITEMS, [vaultItemFor(PROOF), vaultItemFor(HOUSEHOLD)]);
-});
-
 test('the service account asks Google for the one token the Firebase calls need', () => {
   const claims = jwtClaims('proof-agent@julia-household-proof.iam.gserviceaccount.com', 1_700_000_000);
   assert.equal(claims.iss, 'proof-agent@julia-household-proof.iam.gserviceaccount.com');

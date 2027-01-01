@@ -4,7 +4,7 @@
 //
 // It repeats work, so it runs only on the test site or the emulator (with
 // NEXT_PUBLIC_FIREBASE_EMULATOR=1), never on anything built for the household's project, and on the
-// test site it stops itself at 20,000 reads a day (scripts/doorway.ts).
+// test site it stops itself at the day's read limit (scripts/doorway.ts).
 //
 // Each sample is one change on one browser: an item typed, a recipe's checklist, a tick or an un-tick.
 // It saves `samples.tsv` and `samples.json` with the time from the tap to the other browser showing it,
