@@ -43,7 +43,8 @@ export function outcomeOf(seen: RunRecord['seen'], failure: string | null): Outc
 
 /**
  * Whether a change to this path could be noticed by the household. Tools, documents and tests cannot.
- * `package.json` alone is a script list; a dependency change also changes the lockfile.
+ * `package.json` is not counted here: a dependency change also changes the lockfile. For a merge it
+ * does count, because it holds the build and start commands (`reachesHousehold`).
  */
 export function isProductPath(path: string): boolean {
   return !(path.endsWith('.md')
