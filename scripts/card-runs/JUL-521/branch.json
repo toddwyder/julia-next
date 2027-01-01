@@ -1,0 +1,34 @@
+{
+  "card": "JUL-521",
+  "run": "branch",
+  "site": "https://julia-next-hk6cr6h4d-toddwyder-2186s-projects.vercel.app",
+  "commit": "4735c679e020da3f7071a4bedcc6639375a45825",
+  "at": "2027-01-01T06:19:48.734Z",
+  "steps": "82c7c46e649eaf84809729a7a34932d7566cfdea6ce553030a1bf6b3b9dc389c",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "A real recipe is read by the real AI and kept: Chicken Fajitas",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-521/branch-2027-01-01T06-19-23-779Z/01.png"
+    },
+    {
+      "line": "The kept recipe opens from the list, with its ingredients",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-521/branch-2027-01-01T06-19-23-779Z/02.png"
+    },
+    {
+      "line": "Settings opens Voice adding, as before",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-521/branch-2027-01-01T06-19-23-779Z/03.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hk6cr6h4d-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-hk6cr6h4d-toddwyder-2186s-projects.vercel.app/recipes/25c946b0-1ddb-40c3-9d65-3a4077cc8770",
+    "https://julia-next-hk6cr6h4d-toddwyder-2186s-projects.vercel.app/recipes",
+    "https://julia-next-hk6cr6h4d-toddwyder-2186s-projects.vercel.app/settings",
+    "https://julia-next-hk6cr6h4d-toddwyder-2186s-projects.vercel.app/settings/voice"
+  ]
+}
