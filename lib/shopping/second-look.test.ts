@@ -276,6 +276,50 @@ test('a record on the server that is not a shopping item is read for once, not a
   assert.deepEqual([state.counted, state.read], [3, 1]);
 });
 
+test('a tick on a row only a read brought stays on the screen when a later tick of another item is sent', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  state.server = [item('Milk'), item('Eggs')];
+  await pass(EVERY);
+  state.sending = new Set(['eggs', 'milk']);
+  state.mine.set('eggs', true).set('milk', true);
+  hear([item('Milk', true)]);
+  // Both are sent; the listener never had Eggs, so it speaks only of Milk.
+  state.sending = new Set();
+  hear([item('Milk', true)]);
+  assert.deepEqual(now(), ['Eggs (done)', 'Milk (done)']);
+});
+
+test('a read taken after a send is not undone by the listener speaking of something else', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  state.sending = new Set(['milk']);
+  state.mine.set('milk', true);
+  hear([item('Milk', true)]);
+  // Sent, and the listener said so before the phone's own note of it was cleared. Then the other person un-ticks.
+  state.sending = new Set();
+  state.server = [item('Milk'), item('Tea')];
+  await pass(EVERY);
+  state.sending = new Set(['rice']);
+  hear([item('Milk', true), item('Rice')]);
+  assert.deepEqual(now(), ['Milk', 'Rice', 'Tea']);
+});
+
+test('an item ticked again here stays ticked once sent, over an older read that showed it un-ticked', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  const tick = async () => {
+    state.sending = new Set(['milk']);
+    state.mine.set('milk', true);
+    hear([item('Milk', true)]);
+    state.sending = new Set();
+    hear([item('Milk', true)]);
+  };
+  await tick();
+  // The other person un-ticks it: a read shows that, and the listener says nothing.
+  state.server = [item('Milk')];
+  await pass(EVERY);
+  await tick();
+  assert.deepEqual(now(), ['Milk (done)']);
+});
+
 // In the shop: ten items ticked one after another, while the other person adds one and the listener is silent.
 for (const send of [300, 1000, 3000]) {
   test(`ten ticks 0.8 s apart, each sent in ${send / 1000} s, leave the other person's add on screen within 5 s`, async context => {

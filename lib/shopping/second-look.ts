@@ -2,7 +2,7 @@
 // half a minute though the server has the change, while a plain request gets through. So for a while
 // after the list starts or comes back into view it asks by plain requests, past the listener: the
 // whole list first, unless the listener has just brought the server's, and then how many items there
-// are and how many are ticked. Where a count differs, the whole list is read and shown.
+// are and how many are ticked. Where a count differs from what is shown, the whole list is read.
 //
 // What a read has that the listener does not is shown over the listener's rows, item by item, until
 // the listener says something new about that item or a later read agrees with it. While any remain,
@@ -57,9 +57,8 @@ const state = (item: ShoppingItem | null | undefined) => (item ? String(item.don
 const byId = (items: readonly ShoppingItem[]) => new Map(items.map(item => [item.id, item]));
 
 export function secondLook({ way, counts, read, sending, mine, changed, missed, silent, failed, found: tellFound }: SecondLookOptions) {
-  /** The listener's rows, and what the server is known to hold: they part only where a read has said so. */
+  /** The listener's rows. */
   let listed = new Map<string, ShoppingItem>();
-  let server = new Map<string, ShoppingItem>();
   /** Where the last read differed from the listener: the server's row, or null for a removed one. */
   const over = new Map<string, ShoppingItem | null>();
   /** What was already sent from here when that read was made: the read knows better. */
@@ -81,7 +80,7 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   /** Nothing from the server since the list started or came back: what the next read finds may have been there before. */
   let first = true;
   let reading = false;
-  /** The disagreement the last read left, as its own counts and this phone's after it: not read for twice. */
+  /** The disagreement the last read left, as its own counts and the screen's after it: not read for twice. */
   let readFor = '';
   const told = new Set<'missed' | 'silent' | 'failed'>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -107,7 +106,13 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     return [...rows.values()];
   }
 
-  const totals = (items: Iterable<ShoppingItem>) => { const all = [...items]; return `${all.length} ${all.filter(item => item.done).length}`; };
+  const totals = (items: readonly ShoppingItem[]) => `${items.length} ${items.filter(item => item.done).length}`;
+  /** The counts of what is shown, less what was added here and is not yet sent: what the server should say. */
+  const held = () => {
+    const still = sending();
+    const done = mine();
+    return totals(merge().filter(item => !still.has(item.id) || done.has(item.id)));
+  };
 
   async function look(full: boolean) {
     if (reading || !navigator.onLine) return;
@@ -120,16 +125,8 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     let given: ReturnType<typeof setTimeout> | undefined;
     const ask = async () => {
       if (!full && !whole) {
-        // A listener says nothing when a removal is sent, or a tick on a row it never brought: both are put right here.
-        for (const [id, what] of sentThen) {
-          if (sent.get(id) === what || listed.has(id)) continue;
-          const row = server.get(id);
-          if (what === 'removed') server.delete(id);
-          else if (row) server.set(id, { ...row, done: what });
-        }
         const there = (await counts()).join(' ');
-        const held = totals(server.values());
-        if (there === held || `${there} ${held}` === readFor) return null;
+        if (there === held() || `${there} ${held()}` === readFor) return null;
       }
       return read();
     };
@@ -140,8 +137,8 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       if (!answer || asked !== round || heard !== version) return;
       const still = sending();
       take(answer.filter(isShoppingItem), sentThen);
-      // Something of this phone's was sent meanwhile: the same counts are to be read for again.
-      readFor = [...busy].some(id => !still.has(id)) ? '' : `${totals(answer as ShoppingItem[])} ${totals(server.values())}`;
+      // Something of this phone's was on its way meanwhile: what the screen counts will change, so read for it again.
+      readFor = busy.size || still.size ? '' : `${totals(answer as ShoppingItem[])} ${held()}`;
     } catch (thrown) {
       if (asked === round && !told.has('failed')) {
         told.add('failed');
@@ -162,17 +159,15 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     const asItWas = first;
     first = false;
     sent = sentThen;
-    server = byId(items);
+    // The read is newer than any send settled before it: the listener's word on those is not awaited.
+    was = new Set([...was].filter(id => still.has(id)));
+    const server = byId(items);
     over.clear();
     for (const id of new Set([...server.keys(), ...listed.keys()])) {
       // What this phone has been changing stays as it has it: the answer may be from before.
       const row = listed.get(id);
-      if ((still.has(id) || busy.has(id)) && (row || done.get(id) === 'removed')) {
-        // Once sent, the server should have it so: a count that says otherwise is read for.
-        if (still.has(id)) continue;
-        if (row) server.set(id, row);
-        else server.delete(id);
-      } else if (state(server.get(id)) !== state(row)) over.set(id, server.get(id) ?? null);
+      if ((still.has(id) || busy.has(id)) && (row || done.get(id) === 'removed')) continue;
+      if (state(server.get(id)) !== state(row)) over.set(id, server.get(id) ?? null);
     }
     whole = false;
     answered = true;
@@ -244,11 +239,8 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
           over.delete(id);
           news ||= !still.has(id);
         }
-        if ((said || was.has(id)) && !still.has(id)) {
-          over.delete(id);
-          if (item) server.set(id, item);
-          else server.delete(id);
-        }
+        // What this phone has now sent, it speaks for: no older read lies over that. Only for a row it has or had.
+        if (was.has(id) && !still.has(id) && (listed.has(id) || item)) over.delete(id);
       }
       listed = now;
       was = still;

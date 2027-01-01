@@ -1,11 +1,13 @@
 // Two phones with the real second look, on a made-up server and mocked time (JUL-513). Both change
 // one list in random ordinary ways while their listeners are silent or late. The seed is fixed, so a
-// failing sequence fails again: its number is in the message.
+// failing sequence fails again: its number is in the message. One in four goes on past 32 s, ticking and
+// adding while a read still differs from the listener; the looks end by design, so from there only what
+// leaves a screen is checked.
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 
 import type { ShoppingItem } from './list.ts';
-import { EVERY, secondLook, type Mine } from './second-look.ts';
+import { EVERY, FOR, secondLook, type Mine } from './second-look.ts';
 
 const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
 Object.defineProperty(globalThis, 'document', { value: page, configurable: true });
@@ -45,6 +47,8 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
   /** The server's changes, for the check of what the other phone shows. */
   const changes: { at: number; by: number; id: string }[] = [];
   let sendingLeft = 0;
+  /** What somebody has removed: only these may leave a screen. */
+  const removed = new Set<string>();
 
   const phones = [0, 1].map(number => {
     // Most listeners bring the list and then go silent; some never bring it; some wake up later.
@@ -85,8 +89,12 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
       after(applied - Date.now(), () => { refused = !remote(); });
       after(settled - Date.now(), () => {
         sendingLeft -= 1;
-        const left = leftovers.get(id)!;
-        if ((left.count -= 1) === 0) leftovers.delete(id);
+        const saidFirst = send % 200 === 0;
+        const done = () => {
+          const left = leftovers.get(id)!;
+          if ((left.count -= 1) === 0) leftovers.delete(id);
+        };
+        if (!saidFirst) done();
         // A refused write is taken back from what the phone shows.
         if (refused && shown && !leftovers.has(id)) {
           if (before) cached.set(id, before);
@@ -94,6 +102,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
         }
         // The listener says nothing when a removal is answered.
         if (shown && (refused || what !== 'removed')) hear();
+        if (saidFirst) done();
       });
     };
     const store = (row: ShoppingItem) => { server.set(row.id, row); changes.push({ at: Date.now(), by: number, id: row.id }); return true; };
@@ -103,7 +112,10 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
       if (server.delete(id)) changes.push({ at: Date.now(), by: number, id });
       return true;
     };
-    const remove = (row: ShoppingItem) => write(row.id, 'removed', () => cached.delete(row.id), () => drop(row.id));
+    const remove = (row: ShoppingItem) => {
+      removed.add(row.id);
+      write(row.id, 'removed', () => cached.delete(row.id), () => drop(row.id));
+    };
 
     return {
       look, touched,
@@ -123,12 +135,12 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
         return news;
       },
       /** One thing a person does with what is on their screen. */
-      act() {
+      act(kinds = 9) {
         const rows = look.merge();
         const ticked = rows.filter(row => row.done);
         const open = rows.filter(row => !row.done);
         const pick = (from: ShoppingItem[]) => from[between(0, from.length - 1)];
-        const kind = between(0, 9);
+        const kind = between(0, kinds);
         if (kind < 3 || !rows.length) {
           const row = item(false);
           write(row.id, 'add', () => { cached.set(row.id, row); return true; }, () => store({ ...row }));
@@ -163,6 +175,16 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     hidden = true;
     return true;
   };
+  const ends = () => {
+    for (const number of [0, 1]) {
+      for (const id of new Set([...server.keys(), ...phones[number].look.merge().map(row => row.id)])) {
+        if (!check(number, id)) wrong ??= `phone ${number} ends with ${id} ${said(phones[number].look.merge().find(row => row.id === id))}, the server ${said(server.get(id))}`;
+      }
+    }
+  };
+  const shown = phones.map(phone => new Set(phone.look.merge().map(row => row.id)));
+  /** The part after 32 s, in one sequence of four. */
+  let late = false;
   for (;;) {
     mock.timers.tick(STEP);
     due.sort(([a], [b]) => a - b);
@@ -171,11 +193,19 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     const news = phones.map(phone => phone.wake()).includes(true);
     if (actions && Date.now() >= nextAction) {
       actions -= 1;
-      phones[between(0, 1)].act();
+      // Late on, only adds and ticks.
+      phones[between(0, 1)].act(late ? 5 : 9);
       nextAction = Date.now() + between(300, 3_000);
     }
+    phones.forEach((phone, number) => {
+      const now = new Set(phone.look.merge().map(row => row.id));
+      for (const id of shown[number]) {
+        if (!now.has(id) && !removed.has(id)) wrong ??= `${id}, which nobody removed, left phone ${number}'s screen at ${(Date.now() - NOW) / 1000} s`;
+      }
+      shown[number] = now;
+    });
     // The other person's change to an item this phone did not touch shows within 5 s.
-    for (const change of changes) {
+    for (const change of late ? [] : changes) {
       const number = 1 - change.by;
       if (phones[number].touched.has(change.id) || firstShown[number].has(change)) continue;
       const later = changes.some(one => one !== change && one.id === change.id && one.at >= change.at);
@@ -189,12 +219,14 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     if (actions || sendingLeft || news) quietSince = undefined;
     else quietSince ??= Date.now();
     // Two looks after the last send, or after a late listener's last word: it drops the answer under way.
-    if (quietSince !== undefined && Date.now() - quietSince >= 2 * EVERY + 600) break;
-  }
-  for (const number of [0, 1]) {
-    for (const id of new Set([...server.keys(), ...phones[number].look.merge().map(row => row.id)])) {
-      if (!check(number, id)) wrong ??= `phone ${number} ends with ${id} ${said(phones[number].look.merge().find(row => row.id === id))}, the server ${said(server.get(id))}`;
-    }
+    if (quietSince === undefined || Date.now() - quietSince < 2 * EVERY + 600) continue;
+    if (late) break;
+    ends();
+    if (seed % 4) break;
+    late = true;
+    actions = between(2, 4);
+    nextAction = Math.max(Date.now(), NOW + FOR) + between(1_000, 12_000);
+    quietSince = undefined;
   }
   phones.forEach(phone => phone.look.stop());
   return { wrong, hidden };
