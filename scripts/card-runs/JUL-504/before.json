@@ -1,0 +1,21 @@
+{
+  "card": "JUL-504",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "e97418727728c83e6e18dcce63b182addcfb6c5e",
+  "at": "2027-01-01T22:23:15.362Z",
+  "steps": "fe51a37de5d8bab832bf83a79f445d5e7e7518cd60498ac4025b1a19267a1622",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "the Voice adding page says what the server downloads",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-504/before-2027-01-01T22-23-09-797Z/01.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/settings/voice"
+  ]
+}
