@@ -4,7 +4,7 @@
 // of something else, the "tahini" of "tahini dressing". No amount stands on what is not
 // there, "no molasses left". Nor does the whole amount stand on what is left over, "the remaining
 // molasses"; a share of it the reading worked out stays. The water of a vessel, "a pot of water",
-// gives its amount to a later place in the step where water is added, if there is one.
+// gives its amount to where water is added, later in the step or in a step the reading gives it to.
 
 import { readingAmounts, writtenCookStep } from './recipe-display.js';
 import { isHeading, linesOf, type Reading } from './recipe-reading/shape.js';
@@ -191,7 +191,11 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
     const [first, ...later] = found.filter(mention => mention.id === id && !things.includes(mention));
     if (!first || !vessel.has(first.to)) continue;
     const better = later.find(mention => !vessel.has(mention.to) && !passing.has(mention.to) && !inState(mention));
+    // Else to another step the reading gives it to, one that fills no vessel.
+    const elsewhere = content.reading?.steps.some(({ line, uses }) => `written-${line}` !== stepId && uses.some(use => use.ingredientId === id)
+      && !VESSEL.some(pattern => content.steps.split('\n')[line]!.search(pattern) >= 0));
     if (better) things.push(first, ...later.filter(mention => mention.from < better.from));
+    else if (elsewhere) things.push(first, ...later);
   }
   // An amount moved off a thing does not land where nothing is added or inside a word; it is listed
   // under the step.

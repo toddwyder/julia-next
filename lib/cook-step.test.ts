@@ -317,3 +317,29 @@ const VESSELS: [string, Line[], string][] = [
 for (const [step, lines, shows] of VESSELS) {
   test(`the water of a vessel gives its amount to where water is added: ${step}`, () => assert.equal(words(step, lines), shows));
 }
+
+/** The first step of a recipe as cook mode shows it, where the reading gives the water to the steps `given`. */
+function first(steps: string[], given: number[] | null, lines: Line[] = [WATER]) {
+  const reading = given && {
+    version: 1 as const,
+    ingredients: lines.map(([, quantity, unit, name], line) => ({ id: `i${line}`, line, quantity, unit, name, notes: null })),
+    steps: given.map(line => ({ line, uses: lines.map((_, i) => ({ ingredientId: `i${i}`, share: 1 })) })),
+  };
+  const content = { ingredients: lines.map(([line]) => line).join('\n'), steps: steps.join('\n'), reading: reading ?? undefined };
+  return scaledCookStep(content, { id: 'written-0', instruction: steps[0] }, 1, 'written').pieces
+    .map(p => p.after ? `${p.text ?? ''}{${p.amount}}` : (p.amount ? `[${p.amount}]` : '') + (p.text ?? '')).join('');
+}
+const POT = 'Bring a large pot of water to a boil.';
+const ON_POT = 'Bring a large pot of [4 tablespoons]water to a boil.';
+const OTHER_STEPS: [string, string[], number[] | null, string][] = [
+  ['the water is whisked in later', [POT, 'Cook the noodles.', 'Whisk the water into the glaze.'], [0, 2], POT],
+  ['a later step takes all the other ingredients', [POT, 'Toss all the other ingredients together.'], [0, 1], POT],
+  ['with no reading the amount stays', [POT, 'Stir the miso and water together.'], null, 'Bring a large pot of [4 tbsp]water to a boil.'],
+  ['no other step has it: the pot may hold the measured water', ['Bring a saucepan of cold water to a simmer, then add the rice.', 'Cover and cook.'], [0], 'Bring a saucepan of [4 tablespoons]cold water to a simmer, then add the rice.'],
+  ['another step only names other water', [POT, 'Loosen with a splash of water.'], [0], ON_POT],
+  ['another pot is no better place', [POT, 'Bring another pot of water to a boil.'], [0, 1], ON_POT],
+  ['water chestnuts are not water', [POT, 'Slice the water chestnuts.'], [0], ON_POT],
+];
+for (const [what, steps, given, shows] of OTHER_STEPS) {
+  test(`a pot of water, and the other steps: ${what}`, () => assert.equal(first(steps, given), shows));
+}
