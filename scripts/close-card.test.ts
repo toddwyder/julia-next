@@ -70,7 +70,7 @@ test('item 1: a pull request without a complete Proof section fails the check, a
     fetchImpl: (async () => Response.json({ body: description })) as typeof fetch,
     say: () => {},
   });
-  assert.deepEqual([await check('Just words.'), await check(body().replace('Safari.', '<!-- todo -->')), await check(body().replace(/### Evidence[^#]*/, ''))], [1, 1, 0]);
+  assert.deepEqual([await check('Just words.'), await check(body().replace('Safari.', '<!-- todo -->')), await check(body().replace(/### Evidence[^#]*/, '')), await check(body().replace('Failures reported', 'Other'))], [1, 1, 0, 1]);
 });
 
 test('item 2: only the deployed site and pnpm observe close a card, which then gets the evidence', async () => {
