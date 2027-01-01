@@ -66,6 +66,8 @@ export function checkPlan(comments: Comment[]): { cases: Case[]; recipesOnly: bo
 export const latestCases = (cases: Case[]) => [...new Map(cases.map(one => [`${one.sentence} ${one.tried.toLowerCase().replace(/\s+/g, ' ')}`, one])).values()];
 
 export function caseProblems(sentences: Sentence[], cases: Case[]): string[] {
+  // With no list there is nothing to hold a case against, and the list's own problem says so.
+  if (!sentences.length) return [];
   const latest = latestCases(cases);
   return [
     ...sentences.filter(({ number }) => !latest.some(one => one.sentence === number))
