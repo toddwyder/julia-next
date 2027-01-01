@@ -5,8 +5,10 @@
 //   node scripts/setup-test-branch.ts
 //
 // The key is the 1Password item `Vercel Personal Access Token`, which reaches that project only.
-// The branch has to be on GitHub already: push it with scripts/publish-test-site.ts. The settings
-// reach the site with the next publish. No value is ever printed. Exit 0: done. 1: a step failed,
+// The branch has to be on GitHub already. The first time, push it by hand
+// (`git push origin origin/main:refs/heads/preview/test-site`; that build fails, having no settings
+// yet), run this, then publish with scripts/publish-test-site.ts. Settings reach the site with the
+// next publish. No value is ever printed. Exit 0: done. 1: a step failed,
 // and `pnpm observe` shows it as stage=test-site-setup.
 import { resolve } from 'node:path';
 

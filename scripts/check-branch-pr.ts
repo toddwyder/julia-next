@@ -17,7 +17,7 @@ import { run as scanForSecrets } from './secret-scan.ts';
 // They never get a pull request, so they are not what this check is for.
 const isArchive = (name: string) => name.startsWith('archive/');
 
-// `preview/` branches are pushed only to get a Vercel preview and are deleted afterwards. Another builder's
+// `preview/` branches are pushed only to get a Vercel preview and are deleted afterwards, all but the test site's. Another builder's
 // preview must never fail an unrelated pull request, so an old one is only warned about.
 const isPreview = (name: string) => name.startsWith('preview/');
 const PREVIEW_LIFETIME_MS = 24 * 60 * 60 * 1000;

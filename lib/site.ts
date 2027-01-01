@@ -104,9 +104,9 @@ export const startupSettings = (env: Env, builtAs: string | undefined): Env =>
 export function refuseWrongSettings(env: Env): void {
   if (!isTestSite(env)) {
     // The real Julia names no Firebase settings: its own are built in. So settings that name the
-    // real household, anywhere but its own Vercel project, are a test app given production's file.
+    // real household, anywhere but there, are a preview or a test app given production's file.
     const real = Object.entries(SETTINGS).filter(([name, key]) => env[name] === HOUSEHOLD_WEB_CONFIG[key]).map(([name]) => name);
-    if (real.length && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID) {
+    if (real.length && !vercelJob(env)) {
       throw new Error(`Refused: ${real.join(', ')} name the real household, and this is not shown to be the real site.`);
     }
     return;
