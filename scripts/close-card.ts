@@ -4,27 +4,20 @@
 //                                         list cards Complete in the last 14 days with no evidence comment
 //
 // Whether the app changed is told by the files of the card's merged pull requests (`isProductPath`),
-// never by a label.
-//
-// An app change needs the card's done list and check plan (`scripts/done-plan.ts`): every sentence
-// checked on the live site with this merge in it, no case left broken, and on main the run from before
-// the work showing the fault or the missing feature (`scripts/card-run.ts`). A card that only put
-// recipes into the household says so in its check plan, has no pull request, and needs the same list
-// and plan.
+// never by a label. An app change, and a card of recipes only, needs the card's done list and check
+// plan (`scripts/done-plan.ts` says both); an app change also needs on main the run from before the
+// work showing the fault or the missing feature (`scripts/card-run.ts`).
 //
 // A tools change needs the evidence its pull request's Proof lists: screenshots or recordings of the
 // deployed site, each with the address it shows and the commit that was live, and saved `pnpm observe`
 // output. Test output, green CI and local or emulator screens are refused.
 //
-// A card labelled "Julia product" also needs a "## UAT steps" comment and, after it, a comment from
-// Todd saying "UAT passed" (`scripts/uat-plan.ts`).
+// A "Julia product" card also needs Todd's pass (`scripts/uat-plan.ts`). Every pull request needs a
+// "## Proof review" with "### Fixes within the approved sentence" (these block) and "### Suggestions
+// for Todd" (these never do), and after more than two fix pushes since the first, a "## Design review".
 //
-// Every pull request needs a reviewer's "## Proof review" with "### Fixes within the approved
-// sentence" (these block) and "### Suggestions for Todd" (these never do). After more than two fix
-// pushes since the first review, a "## Design review" comment with its result is needed too.
-//
-// A card whose work began before this rule reached main closes with the scripts of the commit before it; the
-// refusal prints the command.
+// A card whose work began before this rule reached main closes with the scripts of the commit before
+// it; the refusal prints the command.
 //
 // Exit 0: proven (and closed, unless --check). 1: refused. 2: could not check or could not write, which
 // is also reported to `pnpm observe`. `scripts/linear-access.ts` says how Linear is reached.
@@ -127,10 +120,9 @@ async function judge(pull: PullRequest, app: boolean, deps: Deps): Promise<{ pro
 }
 
 /** Every sentence of the done list seen true on the live site as it is with `merge` in it. */
-async function checked(card: Card, merge: string | undefined, deps: Deps) {
+async function checked(card: Card, plan: ReturnType<typeof checkPlan>, merge: string | undefined, deps: Deps) {
   const oldestFirst = [...card.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const list = doneList(oldestFirst.map(one => one.body));
-  const plan = checkPlan(card.comments);
   const problems = [...list.problems, ...plan.problems, ...caseProblems(list.sentences, plan.cases)];
   const cases = latestCases(plan.cases);
   for (const one of cases) {
@@ -144,19 +136,6 @@ async function checked(card: Card, merge: string | undefined, deps: Deps) {
   return { sentences: list.sentences, cases, problems };
 }
 
-async function beforeProblems(card: string, deps: Deps): Promise<string[]> {
-  const run = await deps.before(card);
-  if (!run) return [`No run of ${card} before the work is on main (${recordFile(card, 'before')}), so nothing shows the fault or the missing feature.`];
-  const shows = run.card === card && run.run === 'before' && run.site === LIVE && run.outcome === 'failed' && !practicePages(run.pages ?? []).length;
-  return shows ? [] : [`The run before the work does not show the fault or the missing feature: it must fail, on the live site, on a real recipe (${recordFile(card, 'before')}).`];
-}
-
-/** Where the scripts that hold the rule a card started under are, and how to run one of them. */
-export function oldRule(card: string, commit: string, command: string): string {
-  const folder = '/tmp/julia-old-rule';
-  return `${card} was started before this rule, so it closes by the rule it started under: { [ -d ${folder} ] || git worktree add --detach ${folder} ${commit}^; } && node ${folder}/scripts/${command}`;
-}
-
 /** Everything a card needs to close but Todd's own part, which `scripts/uat-plan.ts` judges. */
 export async function assess(card: string, deps: Deps, command = `close-card.ts ${card}`) {
   const linear = await deps.linear();
@@ -166,29 +145,30 @@ export async function assess(card: string, deps: Deps, command = `close-card.ts 
     .filter(one => one.mergedAt && (named.test(one.title) || named.test(one.headRefName)))
     .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!));
   const pull = pulls[0];
+  const ran = await deps.before(card);
   const live = await deps.goLive();
   // Linear gives no start time to a card that never sat in a started state, so its work dates it too.
-  const began = live ? [found.startedAt, ...pulls.map(one => one.createdAt), (await deps.before(card))?.at] : [];
-  if (began.some(at => at && Date.parse(at) < Date.parse(live!.at))) {
-    return { old: oldRule(card, live!.commit, command), pull: undefined, proof: null, problems: [] as string[], sentences: [], cases: [] as Case[], linear, found };
+  if (live && [found.startedAt, ran?.at, ...pulls.map(one => one.createdAt)].some(at => at && Date.parse(at) < Date.parse(live.at))) {
+    const folder = '/tmp/julia-old-rule';
+    const old = `${card} was started before this rule, so it closes by the rule it started under: { [ -d ${folder} ] || git worktree add --detach ${folder} ${live.commit}^; } && node ${folder}/scripts/${command}`;
+    return { old, pull: undefined, proof: null, problems: [] as string[], sentences: [], cases: [] as Case[], linear, found };
   }
-  const { recipesOnly } = checkPlan(found.comments);
-  const recipes = !pull && recipesOnly;
+  const plan = checkPlan(found.comments);
+  const recipes = !pull && plan.recipesOnly;
   // GitHub lists at most 100 files, so a longer change may hide one of the app's.
   const app = pulls.some(one => one.files.length >= 100 || one.files.some(file => isProductPath(file.path)));
   const judged = pull && await judge(pull, app, deps);
   const problems = judged ? judged.problems
     : recipes ? [] : [`No merged pull request names ${card} in its title or branch. A card of recipes only says so in its check plan: "Recipes only; Julia unchanged."`];
-  if (pull && recipesOnly) problems.push(`The check plan says recipes only, but pull request #${pull.number} names ${card}.`);
-  let sentences: { number: number; text: string }[] = [];
-  let cases: Case[] = [];
-  if (app || recipes) {
-    const seen = await checked(found, pull?.mergeCommit!.oid, deps);
-    ({ sentences, cases } = seen);
-    problems.push(...seen.problems);
-    if (app) problems.push(...await beforeProblems(card, deps));
+  if (pull && plan.recipesOnly) problems.push(`The check plan says recipes only, but pull request #${pull.number} names ${card}.`);
+  const seen = app || recipes ? await checked(found, plan, pull?.mergeCommit!.oid, deps) : { sentences: [], cases: [], problems: [] };
+  problems.push(...seen.problems);
+  if (app && !ran) {
+    problems.push(`No run of ${card} before the work is on main (${recordFile(card, 'before')}), so nothing shows the fault or the missing feature.`);
+  } else if (app && !(ran!.card === card && ran!.run === 'before' && ran!.site === LIVE && ran!.outcome === 'failed' && !practicePages(ran!.pages ?? []).length)) {
+    problems.push(`The run before the work does not show the fault or the missing feature: it must fail, on the live site, on a real recipe (${recordFile(card, 'before')}).`);
   }
-  return { old: null, pull, proof: judged && !app ? judged.proof : null, problems, sentences, cases, linear, found };
+  return { old: null, pull, proof: judged && !app ? judged.proof : null, problems, sentences: seen.sentences, cases: seen.cases, linear, found };
 }
 
 async function close(card: string, check: boolean, deps: Deps): Promise<number> {
@@ -255,7 +235,14 @@ export async function run(args: string[], deps: Deps): Promise<number> {
 }
 
 const gh = async (args: string[]) => JSON.parse((await promisify(execFile)('gh', args, { maxBuffer: 32 * 1024 * 1024 })).stdout);
-const git = (...args: string[]) => execFileSync('git', args, { stdio: 'ignore' });
+const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+
+let fetched = false;
+/** origin/main, read from GitHub once a run. */
+function fetchMain() {
+  if (!fetched) git('fetch', '--quiet', 'origin', 'main');
+  fetched = true;
+}
 
 /** One push is one run of the CI workflow on the pull request. */
 async function pushes(pull: PullRequest) {
@@ -268,7 +255,7 @@ async function pushes(pull: PullRequest) {
 }
 
 async function deployed(commit: string, merge: string) {
-  git('fetch', '--quiet', 'origin', 'main');
+  fetchMain();
   try {
     git('merge-base', '--is-ancestor', commit, 'origin/main');
     git('merge-base', '--is-ancestor', merge, commit);
@@ -317,9 +304,9 @@ export async function linearClient(): Promise<Linear> {
 }
 
 async function before(card: string): Promise<RunRecord | null> {
-  git('fetch', '--quiet', 'origin', 'main');
+  fetchMain();
   try {
-    return JSON.parse(execFileSync('git', ['show', `origin/main:${recordFile(card, 'before')}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    return JSON.parse(git('show', `origin/main:${recordFile(card, 'before')}`));
   } catch {
     return null;
   }
@@ -327,8 +314,8 @@ async function before(card: string): Promise<RunRecord | null> {
 
 /** The first commit on main that has `scripts/done-plan.ts`. */
 async function goLive() {
-  git('fetch', '--quiet', 'origin', 'main');
-  const added = execFileSync('git', ['log', 'origin/main', '--first-parent', '--diff-filter=A', '--format=%H %cI', '--', 'scripts/done-plan.ts'], { encoding: 'utf8' }).trim().split('\n').at(-1);
+  fetchMain();
+  const added = git('log', 'origin/main', '--first-parent', '--diff-filter=A', '--format=%H %cI', '--', 'scripts/done-plan.ts').trim().split('\n').at(-1);
   if (!added) return null;
   const [commit, at] = added.split(' ');
   return { commit, at };

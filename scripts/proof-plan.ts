@@ -5,7 +5,7 @@ export type Proof = { evidence: { file: string; line: string }[] };
 
 const SECTIONS = ['Failures reported', 'Not proven'];
 
-/** The lines under each heading of one level, keyed by the heading in lower case. */
+/** The lines under each heading of one level, keyed by the heading in lower case. A heading said twice keeps both. */
 export function headed(lines: string[], level: number): Map<string, string[]> {
   const found = new Map<string, string[]>();
   let current: string[] | undefined;
@@ -13,7 +13,7 @@ export function headed(lines: string[], level: number): Map<string, string[]> {
     const heading = /^(#{1,6})\s+(.*?)\s*$/.exec(line);
     if (!heading || heading[1].length > level) current?.push(line);
     else if (heading[1].length < level) current = undefined;
-    else found.set(heading[2].toLowerCase(), current = []);
+    else found.set(heading[2].toLowerCase(), current = found.get(heading[2].toLowerCase()) ?? []);
   }
   return found;
 }

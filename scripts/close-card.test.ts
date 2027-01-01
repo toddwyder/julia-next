@@ -146,7 +146,7 @@ test('an app change stays open until each sentence has live evidence from someon
   for (const [card, problem] of [
     [appCard(undefined, '## Notes\n1. x'), /no "## Done list" written by the Chief of Staff/],
     [appCard(undefined, '## Done list\n1. Pressing Keep lists the recipe.'), /no line "Written by the Chief of Staff, <when>"/],
-    [appCard([]), /Nobody has checked sentence 1/],
+    [appCard([]), /No case of any sentence is checked/],
     [appCard(undefined, two), /Nobody has checked sentence 2, "It opens\."/],
     [appCard([`## Check plan\n${line()}`]), /no line "Checked by <name>, who did not build it\."/],
     [appCard([plan(line()).replace('Ann', '<your name>')]), /no line "Checked by/],
@@ -204,7 +204,7 @@ test('a card of recipes only closes on its done list and check plan, and can go 
     [null, [said(LIST, 1), said(plan(line()), 2)], /No merged pull request names JUL-507/],
     [{ files: [{ path: 'app/page.tsx' }] }, comments, /says recipes only, but pull request #900/],
     [null, [said(only, 2)], /no "## Done list"/],
-    [null, [said(LIST, 1), said(only.replace(/^1 \|.*$/m, ''), 2)], /Nobody has checked sentence 1/],
+    [null, [said(LIST, 1), said(only.replace(/^1 \|.*$/m, ''), 2)], /No case of any sentence is checked/],
   ] as const) {
     const refused = world(pull as Partial<PullRequest> | null, { card: { comments: [...card] } });
     assert.equal(await run(['JUL-507'], refused.deps), 1, refused.text());
@@ -234,4 +234,40 @@ test('a card that cannot be checked exits 2 and is reported', async () => {
   assert.equal(await run(['JUL-507'], card.deps), 2);
   assert.equal(await ready(['JUL-507'], card.deps), 2);
   assert.equal(card.broken(), 2);
+});
+
+test('a missing or prose-only check plan is refused once, with a case line to copy', async () => {
+  for (const plans of [[], ['## Check plan\nChecked by Ann, who did not build it.\n\n- Tried a soup and it worked.']]) {
+    const card = appCard(plans, `${LIST}\n2. It opens.`);
+    assert.equal(await run(['JUL-507'], card.deps), 1);
+    assert.equal(card.text().match(/^ {2}\S.*/gm)!.length, 1, card.text());
+    assert.match(card.text(), /## Check plan\nChecked by <name>, who did not build it\.\n1 \| held \|/);
+  }
+});
+
+test('ordinary wordings, emphasis and a Markdown table are read', async () => {
+  for (const writer of ['Written by the Chief of Staff on 1 January.', 'Written by Chief of Staff — 1 January.', '*Written by the Chief of Staff, 1 January.*', '**Written by:** the Chief of Staff']) {
+    const card = appCard(undefined, LIST.replace(/Written by.*January\./, writer));
+    assert.equal(await run(['JUL-507', '--check'], card.deps), 0, `${writer}\n${card.text()}`);
+  }
+  const table = `| Sentence | Result | Tried | Seen | Picture | Commit |\n| --- | :---: | --- | --- | --- | --- |\n| ${line('held', 'a soup', 'C9EB051')} |`;
+  for (const checker of ['Checked by Sarah, who didn’t build it.', 'Checked by Sarah (not the builder).', '_Checked by Sarah, who did not build it._']) {
+    const card = appCard([`## **Check plan**\n${checker}\n\n${table}`]);
+    assert.equal(await run(['JUL-507', '--check'], card.deps), 0, `${checker}\n${card.text()}`);
+  }
+});
+
+test('no broken case and no sentence is lost to a heading or a number said twice', async () => {
+  const twice = appCard([`${plan(line('broke', 'a tart'))}\n\n${plan(line())}`]);
+  assert.equal(await run(['JUL-507'], twice.deps), 1, twice.text());
+  assert.match(twice.text(), /Sentence 1 broke in "a tart"/);
+  // A table with no heading row: Linear draws the divider under the first case.
+  const first = appCard([plan(`| ${line('broke', 'a tart')} |`, '| - | - | - | - | - | - |', `| ${line()} |`)]);
+  assert.equal(await run(['JUL-507'], first.deps), 1, first.text());
+  assert.match(first.text(), /broke in "a tart"/);
+  for (const list of [`${LIST}\n1. It opens.`, `${LIST}\n\n${LIST}`]) {
+    const card = appCard(undefined, list);
+    assert.equal(await run(['JUL-507'], card.deps), 1, card.text());
+    assert.match(card.text(), /have the same number/);
+  }
 });
