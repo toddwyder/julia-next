@@ -970,8 +970,9 @@ export function withoutRepeat(notes: string, quantity: number | null, unit: stri
     const near = (size: number) => Math.abs(size / (quantity! * own.size) - 1) <= 0.02;
     return near(sizeOf(found[1]).size + sizeOf(found[2]).size) || metric.kind === own.kind && near(metric.size);
   };
-  if (repeats(notes)) return null;
   const parts = notes.split(new RegExp(`(${NOTE_BREAK})`));
+  // "…cup plus 2 tablespoons; 140g" is two parts saying one amount: the recipe's own figure stays for the row.
+  if (parts.length > 1 && repeats(notes)) return ALONE.exec(notes)![3];
   const kept = parts.filter((part, index) => index % 2 !== 0 || !repeats(part));
   return kept.join('').replace(/^[\s,;]+|[\s,;]+$/g, '') || null;
 }
