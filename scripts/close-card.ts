@@ -23,7 +23,7 @@
 // sentence" (these block) and "### Suggestions for Todd" (these never do). After more than two fix
 // pushes since the first review, a "## Design review" comment with its result is needed too.
 //
-// A card started before this rule reached main closes with the scripts of the commit before it; the
+// A card whose work began before this rule reached main closes with the scripts of the commit before it; the
 // refusal prints the command.
 //
 // Exit 0: proven (and closed, unless --check). 1: refused. 2: could not check or could not write, which
@@ -51,7 +51,7 @@ const EVIDENCE = 'close-card proof';
 
 export type PullRequest = {
   number: number; title: string; url: string; body: string; headRefName: string;
-  mergedAt: string | null; mergeCommit: { oid: string } | null; comments: Comment[]; files: { path: string }[];
+  createdAt?: string; mergedAt: string | null; mergeCommit: { oid: string } | null; comments: Comment[]; files: { path: string }[];
 };
 export type Card = {
   id: string; title: string; description: string; labels: string[]; comments: CardComment[]; state: string; startedAt?: string | null; states: { id: string; type: string; name: string }[];
@@ -161,15 +161,17 @@ export function oldRule(card: string, commit: string, command: string): string {
 export async function assess(card: string, deps: Deps, command = `close-card.ts ${card}`) {
   const linear = await deps.linear();
   const found = await linear.card(card);
-  const live = await deps.goLive();
-  if (live && found.startedAt && Date.parse(found.startedAt) < Date.parse(live.at)) {
-    return { old: oldRule(card, live.commit, command), pull: undefined, proof: null, problems: [] as string[], sentences: [], cases: [] as Case[], linear, found };
-  }
   const named = new RegExp(`\\b${card}(?!\\d)`, 'i');
   const pulls = (await deps.pulls(card))
     .filter(one => one.mergedAt && (named.test(one.title) || named.test(one.headRefName)))
     .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!));
   const pull = pulls[0];
+  const live = await deps.goLive();
+  // Linear gives no start time to a card that never sat in a started state, so its work dates it too.
+  const began = live ? [found.startedAt, ...pulls.map(one => one.createdAt), (await deps.before(card))?.at] : [];
+  if (began.some(at => at && Date.parse(at) < Date.parse(live!.at))) {
+    return { old: oldRule(card, live!.commit, command), pull: undefined, proof: null, problems: [] as string[], sentences: [], cases: [] as Case[], linear, found };
+  }
   const { recipesOnly } = checkPlan(found.comments);
   const recipes = !pull && recipesOnly;
   // GitHub lists at most 100 files, so a longer change may hide one of the app's.
@@ -348,7 +350,7 @@ export const realDeps: Deps = {
   before,
   goLive,
   broke,
-  pulls: card => gh(['pr', 'list', '--state', 'merged', '--search', card, '--limit', '50', '--json', 'number,title,url,body,headRefName,mergedAt,mergeCommit,comments,files']),
+  pulls: card => gh(['pr', 'list', '--state', 'merged', '--search', card, '--limit', '50', '--json', 'number,title,url,body,headRefName,createdAt,mergedAt,mergeCommit,comments,files']),
   pushes,
   deployed,
   linear: linearClient,

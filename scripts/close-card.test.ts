@@ -216,7 +216,12 @@ test('a card already in work when the rule went live is sent to the scripts it s
   assert.match(old.text(), /git worktree add --detach \/tmp\/julia-old-rule f00dfeed\^; \} && node \/tmp\/julia-old-rule\/scripts\/close-card\.ts JUL-507 --check/);
   assert.equal(await ready(['JUL-507'], old.deps), 1);
   assert.match(old.text(), /julia-old-rule\/scripts\/ready-for-todd\.ts JUL-507/);
-  const later = world({}, { live, card: { startedAt: '2027-01-02T01:00:00.000Z' } });
+  // A card Linear gave no start time is dated by its pull request or its run before the work.
+  for (const early of [world({ createdAt: '2027-01-01T23:00:00Z' }, { live }), world({}, { live, before: BEFORE })]) {
+    assert.equal(await run(['JUL-507', '--check'], early.deps), 1, early.text());
+    assert.match(early.text(), /julia-old-rule/);
+  }
+  const later = world({}, { live, before: null, card: { startedAt: '2027-01-02T01:00:00.000Z' } });
   assert.equal(await run(['JUL-507', '--check'], later.deps), 0, later.text());
 });
 
