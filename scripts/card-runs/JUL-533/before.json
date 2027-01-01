@@ -1,0 +1,24 @@
+{
+  "card": "JUL-533",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "4fdd6f95cb7fbc00286dd87399408e55cacc8ca0",
+  "at": "2027-01-01T14:35:43.843Z",
+  "steps": "f9f40c80b8576412c53a8d0a6991d9cb2fe687940a7efa4872c63fc8af6ddacd",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "The imported recipe opens with its title and an ingredient",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-533/before-2027-01-01T14-34-56-663Z/01.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/recipes/import",
+    "https://julia-next-hazel.vercel.app/recipes/15fd7774-611d-415d-81a2-01ac92d04eb2",
+    "https://julia-next-hazel.vercel.app/recipes"
+  ],
+  "answered": "Passing before the work is expected: nobody in the household notices this change. The run shows that importing and opening a recipe still works. What the change adds, the mark on log lines, is shown by pnpm observe in the Proof."
+}
