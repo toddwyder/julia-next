@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { RULES, TODD, firestoreDocuments, publishRules, recordRecipeEvents, resetHousehold, signIn } from './household';
+import { RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, resetHousehold, signIn } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -144,24 +144,45 @@ test('with no signal an add is kept without a problem, even if the cook leaves a
   await expect.poll(async () => (await stored()).filter(item => item.endsWith('(Soup)')).length).toBe(4);
 });
 
-test('a browser that will not keep the note of an add reports it, even when the cook leaves at once', { tags: ['household'] }, async ({ app, browser, screen }) => {
+/** From here on this page's browser refuses to keep the note of an unsent change, as with full storage. */
+const refuseNotes = browser => browser.evaluate(() => {
+  const write = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key: string, value: string) {
+    if (key === 'julia.unsent-shopping.v1') throw new DOMException('full', 'QuotaExceededError');
+    write.call(this, key, value);
+  };
+});
+
+test('a browser that will not keep the note of an add reports it once a tap, while the write is still to come', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await browser.setViewport(PHONE);
   await signIn(browser, TODD);
   await seed();
   const events = await recordRecipeEvents(browser);
+  const reports = () => events.filter(event => event.action === 'shopping-add');
+  const report = { action: 'shopping-add', outcome: 'failed', code: 'not-kept' };
   await app.open('/recipes/cake');
   await screen.getByRole('button', { name: 'Add to shopping list' }).click();
   await expect(screen.getByRole('button', { name: 'Add 2 items' })).toBeEnabled();
-  await browser.evaluate(() => {
-    const write = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key: string, value: string) {
-      if (key === 'julia.unsent-shopping.v1') throw new DOMException('full', 'QuotaExceededError');
-      write.call(this, key, value);
-    };
-  });
+  await refuseNotes(browser);
+  // The database is out of reach and the app is not, so the report can only be ahead of the write.
+  const database = new RegExp(firestoreOrigin().replaceAll('.', '\\.'));
+  await browser.route(database, route => route.abort());
+  await screen.getByRole('button', { name: 'Add 2 items' }).click();
+  await expect(screen.getByRole('status').filter({ hasText: 'added.' })).toContainText('2 items added.');
+  await expect(screen.getByRole('alert').filter({ hasText: 'could not' })).toHaveCount(0);
+  await expect.poll(reports).toEqual([report]);
+  expect(await stored()).toEqual([]);
+  await browser.unroute(database);
+  await expect.poll(stored, { timeout: 60_000 }).toEqual(['butter: 4 oz (Cake)', 'milk: 8 tablespoons (Cake)']);
+
+  // A later tap is told again, even by a cook who leaves at once.
+  await app.open('/recipes/soup');
+  await screen.getByRole('button', { name: 'Add to shopping list' }).click();
+  await expect(screen.getByRole('button', { name: /Add \d items/ })).toBeEnabled();
+  await refuseNotes(browser);
   await addAndLeave(browser);
-  await expect.poll(() => events.filter(event => event.action === 'shopping-add').map(event => `${event.outcome} ${event.code}`)).toEqual(['failed not-kept', 'failed not-kept']);
-  console.log('posted to /api/recipe-events:', JSON.stringify(events.filter(event => event.action === 'shopping-add')));
+  await expect.poll(reports).toEqual([report, report]);
+  console.log('posted to /api/recipe-events:', JSON.stringify(reports()));
 });
 
 test('a refused add is said on the screen and reported', { tags: ['household'] }, async ({ app, browser, screen }) => {

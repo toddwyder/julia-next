@@ -105,3 +105,15 @@ test('an add the browser will not note is reported at once, while its write is s
   assert.equal(told.length, 1);
   assert.equal(writes, 3);
 });
+
+test('a whole recipe added in one tap makes one such report, and a later tap makes another', async () => {
+  const full = { ...store(), setItem: () => { throw new DOMException('full', 'QuotaExceededError'); } };
+  let told = 0;
+  const add = (id: string) => void tracked(full, 'todd', id, 'add', async () => {}, () => { told += 1; });
+  await Promise.resolve();
+  for (const id of ['milk', 'butter', 'eggs']) add(id);
+  assert.equal(told, 1);
+  await Promise.resolve();
+  add('oregano');
+  assert.equal(told, 2);
+});

@@ -96,15 +96,26 @@ export function refusedChanges(changes: Pick<Unsent, 'id' | 'op'>[], item: (id: 
   });
 }
 
+let toldUnkept = false;
+
+/** One report for a tap, however many items it added: a recipe's are all added in one turn. */
+function onceATap(report: () => void) {
+  if (toldUnkept) return;
+  toldUnkept = true;
+  queueMicrotask(() => { toldUnkept = false; });
+  report();
+}
+
 /**
  * Runs a write under its note. `refused` hears of a failure, also one thrown at once, as a
  * database that has stopped working does where a refused write would reject.
  *
  * It also hears, before the write is made, of an add whose note the browser would not keep: a cook
- * who leaves at once may lose that item, and no later page would know. The write goes on.
+ * who leaves at once may lose that item, and no later page would know. The write goes on. Items
+ * added in one tap share one such report.
  */
 export function tracked(store: Store, uid: string, id: string, op: Op, write: () => Promise<void>, refused: (thrown: unknown) => void, item?: ShoppingItem): Promise<void> {
-  const settled = noteChange(store, uid, id, op, PAGE, item, op === 'add' ? () => refused({ code: 'not-kept' }) : undefined);
+  const settled = noteChange(store, uid, id, op, PAGE, item, op === 'add' ? () => onceATap(() => refused({ code: 'not-kept' })) : undefined);
   let written: Promise<void>;
   try {
     written = write();
