@@ -1,4 +1,4 @@
-// New and changed source is TypeScript. A JavaScript file under app/, lib/ or scripts/ that
+// New and changed source is TypeScript. A JavaScript file under app/, lib/, scripts/ or browser-tests/ that
 // differs from the base branch fails until it is renamed to .ts or .tsx and typed.
 // Node runs this file as it is. CI runs it through static-checks.test.ts.
 import { execFileSync } from 'node:child_process';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ALLOWLIST = 'scripts/typescript-allowlist.txt';
 
-const JAVASCRIPT_SOURCE = /^(?:app|lib|scripts)\/.*\.(?:js|jsx|mjs|cjs)$/;
+const JAVASCRIPT_SOURCE = /^(?:app|lib|scripts|browser-tests)\/.*\.(?:js|jsx|mjs|cjs)$/;
 
 function git(root: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

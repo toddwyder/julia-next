@@ -21,18 +21,13 @@
     },
     {
       // `leftOut` is destructured only to keep it out of `...fields`.
-      "files": ["lib/recipe-import.test.mjs"],
+      "files": ["lib/recipe-import.test.ts"],
       "rules": { "no-unused-vars": "off" }
     },
     {
-      // Dead names: `nothingFound`, a loop's `project`, an unused import.
-      "files": ["scripts/provision-firebase.mjs", "scripts/no-personal-paths.test.mjs"],
+      // Dead names: `nothingFound` and a loop's `project`.
+      "files": ["scripts/provision-firebase.mjs"],
       "rules": { "no-unused-vars": "off" }
-    },
-    {
-      // A redundant `\/` escape inside a character class.
-      "files": ["scripts/personal-paths.mjs"],
-      "rules": { "no-useless-escape": "off" }
     }
   ]
 }

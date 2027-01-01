@@ -114,6 +114,6 @@ test('a visible window’s user agent, once said to be automated, is marked', ()
 // A browser opens headless unless a script says otherwise, and one that does not must be marked.
 test('a script that can open a visible window says it is automated', () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
-  const opening = execFileSync('git', ['grep', '-lE', 'headless: *[^t ]|headed: *true|--headed', '--', 'scripts', '.agents/skills/verify-julia'], { cwd: root, encoding: 'utf8' }).trim().split('\n');
+  const opening = execFileSync('git', ['grep', '-lE', 'headless: *[^t ]|headed: *true|--headed', '--', 'scripts', 'browser-tests', '.agents/skills/verify-julia'], { cwd: root, encoding: 'utf8' }).trim().split('\n');
   assert.deepEqual(opening.filter(path => !readFileSync(resolve(root, path), 'utf8').includes('asAutomated(')), []);
 });

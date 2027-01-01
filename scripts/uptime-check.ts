@@ -24,7 +24,8 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const SITE = 'https://julia-next-hazel.vercel.app';
+/** Julia's real address, as the household uses it. */
+export const SITE = 'https://julia-next-hazel.vercel.app';
 const STATE_FILE = join(homedir(), '.julia-uptime-state.json');
 const TIMEOUT_MS = 10_000;
 
