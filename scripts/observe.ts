@@ -20,8 +20,9 @@ import { BRANCH, describeCopy, REPOSITORY } from './backup-copy-plan.ts';
 import { describeReads, readsToday } from './firestore-usage.ts';
 import {
   AXIOM_DATASET, classify, countsApl, formatCounts, formatEvent, formatIssue, formatLatest,
-  latestApl, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue, type Which,
+  KEPT, latestApl, parseArgs, redact, seenSince, SENTRY_ORG, SENTRY_PROJECT, type Command, type Issue, type Which,
 } from './observe-plan.ts';
+import { formatTimings, timingApl } from './observe-timing.ts';
 import { axiomReader, issues, latestEvent, secrets, sentryToken } from './observe-read.ts';
 
 const DAY = 86400;
@@ -71,6 +72,9 @@ async function axiomListing(since: number, which: Which) {
   say(`Axiom ${AXIOM_DATASET}: events in the last ${span(since)}${SHOWN[which]}`);
   say(counts.length ? marked(formatCounts(counts)) : 'none');
   if (latest.length) say(`\nlatest of each (boot left out)\n${marked(formatLatest(latest))}`);
+  // The halves of each shopping-list change, which the listing above leaves out.
+  const timed = await query(timingApl(KEPT[which]));
+  if (timed.length) say(`\nshopping-list changes, newest first\n${marked(formatTimings(timed))}`);
 }
 
 async function copyListing() {

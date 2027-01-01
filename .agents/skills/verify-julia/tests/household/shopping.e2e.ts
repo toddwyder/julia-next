@@ -783,6 +783,21 @@ test('a list that hears nothing from its listener still shows what the other pho
   release();
 });
 
+test('every change says how long each of its parts took, on this phone and from the other', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const events = await recordRecipeEvents(browser);
+  await open(app, browser, screen);
+  await expect(boxes(browser)).toHaveCount(0);
+  await add(screen, 'Milk');
+  await otherPhone('theirs', 'Bagels', false, new Date().toISOString());
+  await expect(box(screen, 'Bagels')).toBeVisible();
+  const halves = () => events.filter(event => event.action === 'shopping-timing').flatMap(event => event.timing ?? []);
+  const has = (kind: string, fields: string[]) => halves().some(half => half.kind === kind && half.op === 'add' && fields.every(name => half[name] !== undefined));
+  // Halves wait a few seconds to be sent together.
+  await expect.poll(() => has('sent', ['made', 'tap', 'took', 'rtt', 'link']), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => has('heard', ['made', 'at', 'screen', 'since', 'age', 'way', 'rtt', 'link']), { timeout: 20_000 }).toBe(true);
+  expect(JSON.stringify(halves())).not.toMatch(/Milk|Bagels|theirs/);
+});
+
 /**
  * Gives the phone a different number at every draw, across reloads, so that no list query is
  * asked twice by chance (lib/shopping/fresh-list.ts draws one of a fixed set).
