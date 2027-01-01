@@ -1,0 +1,39 @@
+{
+  "card": "JUL-527",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "b14b4b1b1bc4849e789070009f3230a1c334193e",
+  "at": "2027-01-01T06:04:14.951Z",
+  "steps": "52aacf60619b0691eb7b43231d73328fa9f6c34559732ad9afaa9b0564174385",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "A reload of the list reads only what changed, not the whole library",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-527/before-2027-01-01T06-02-52-811Z/01.png"
+    },
+    {
+      "line": "The recipe just kept and renamed is in the list under its new name",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-527/before-2027-01-01T06-02-52-811Z/02.png"
+    },
+    {
+      "line": "Searching for it finds that one recipe",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-527/before-2027-01-01T06-02-52-811Z/03.png"
+    },
+    {
+      "line": "Deleted, it is gone from the list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-527/before-2027-01-01T06-02-52-811Z/04.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/recipes",
+    "https://julia-next-hazel.vercel.app/recipes/import",
+    "https://julia-next-hazel.vercel.app/recipes/cb15fdc3-df86-4587-9e0e-8b77349f8372",
+    "https://julia-next-hazel.vercel.app/recipes/cb15fdc3-df86-4587-9e0e-8b77349f8372/edit"
+  ]
+}

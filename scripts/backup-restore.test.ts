@@ -64,7 +64,7 @@ test('only recipes count as recipes, and the last line says how many for a progr
 test("the test household's collections and Julia's own counts and sync records are never saved, counted or restored", async () => {
   await library(3);
   // The household project holds these beside the recipes; one saved would stop every backup.
-  const theirs = [...Object.values(libraryFor(TEST_EMAIL)), 'usage', 'keepSync', 'keepImported', 'keepSignIn'];
+  const theirs = [...Object.values(libraryFor(TEST_EMAIL)), 'usage', 'keepSync', 'keepImported', 'keepSignIn', 'recipeIndex'];
   await writeDocuments(database, [...theirs.map(name => `${name}/x`), 'testRecipes/x/notes/first'].map(path => ({ path, fields: {} })));
   const run = backup(day(1));
   assert.equal(run.status, 0, run.stderr);
@@ -73,6 +73,24 @@ test("the test household's collections and Julia's own counts and sync records a
   const back = command('restore.ts', [day(1), '--emulator', host, '--project', project]);
   assert.equal(back.status, 0, back.stderr);
   assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), ['household/members', 'recipes/r0', 'recipes/r1', 'recipes/r2']);
+});
+
+/** The ids the household's recipe index has an entry for, each with a server's time. */
+async function indexed() {
+  const answer = await fetch(`http://${host}/v1/${documentsRoot(project)}/recipeIndex/all`, { headers: { authorization: 'Bearer owner' } });
+  const { fields } = await answer.json() as { fields: { v: { mapValue: { fields: Record<string, { timestampValue?: string }> } } } };
+  const entries = Object.entries(fields.v.mapValue.fields);
+  assert.ok(entries.every(([, value]) => value.timestampValue));
+  return entries.map(([id]) => id).toSorted();
+}
+
+test('restoring gives every restored recipe its index entry, leaves the others, and counts only documents', async () => {
+  // Ids with a hyphen or a backquote have to be quoted in a field path.
+  const odd = ['samsung-1a', 'a`b\\c', '7f3e-uuid'].map(id => ({ path: `recipes/${id}`, fields: { id: { stringValue: id } } }));
+  await writeDocuments(database, [members, ...odd]);
+  assert.deepEqual(await indexed(), odd.map(document => document.path.slice(8)).toSorted());
+  assert.equal(await writeDocuments(database, recipes(501)), 501);
+  assert.equal((await indexed()).length, 504);
 });
 
 test('a write the database refuses says why and how far it got', async () => {
