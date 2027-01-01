@@ -90,7 +90,7 @@ test('the notes a phone already holds are still read, and unreadable ones are dr
   }
 });
 
-test('an add the browser will not note is reported at once, while its write is still to come, and is written all the same', () => {
+test('an add the browser will not note is reported at once, while its write is still to come, and is written all the same', async () => {
   const full = { ...store(), setItem: () => { throw new DOMException('full', 'QuotaExceededError'); } };
   const told: unknown[] = [];
   let writes = 0;
@@ -100,6 +100,8 @@ test('an add the browser will not note is reported at once, while its write is s
   assert.deepEqual([...told], [{ code: 'not-kept' }]);
   assert.equal(writes, 1);
   // Only an add can be lost this way, and only a refused note says so.
+  // In a later turn, so that the one report a tap allows cannot hide a second one.
+  await Promise.resolve();
   void tracked(full, 'todd', 'milk', 'tick', write, thrown => told.push(thrown));
   void tracked(store(), 'todd', 'eggs', 'add', write, thrown => told.push(thrown));
   assert.equal(told.length, 1);
