@@ -36,9 +36,11 @@ export type SecondLookOptions = {
   /** A look added what the listener had not brought: said once for each start. */
   missed: (way: Way, seconds: number) => void;
   failed: (thrown: unknown) => void;
+  /** The rows this has just added, for the timing (lib/shopping/timing.ts). */
+  found?: (items: ShoppingItem[]) => void;
 };
 
-export function secondLook({ way, read, mine, changed, missed, failed }: SecondLookOptions) {
+export function secondLook({ way, read, mine, changed, missed, failed, found: tellFound }: SecondLookOptions) {
   const began = Date.now();
   /** Every item the listener has shown. */
   const seen = new Set<string>();
@@ -105,6 +107,7 @@ export function secondLook({ way, read, mine, changed, missed, failed }: SecondL
     if (!still.length) return;
     for (const item of still) added.set(item.id, item);
     changed();
+    tellFound?.(still);
     if (toldMissed) return;
     toldMissed = true;
     const oldest = Math.min(...still.map(item => Date.parse(item.createdAt) || Date.now()));
