@@ -119,3 +119,10 @@ test('a change the second look showed in view counts, though the listener’s la
   assert.match(formatTimings([late, { ...looked, mark: 'hidden' }, from]), /NOT COUNTED: other phone hidden, second look’s phone hidden/);
   assert.match(formatTimings([late, from]), /NOT COUNTED: other phone hidden/);
 });
+
+test('a change made or heard in a headless browser says so on its line', () => {
+  for (const halves of [[{ ...heard, browser: 'headless' }, sent], [heard, { ...sent, browser: 'headless' }]]) {
+    assert.match(formatTimings(halves), / \| browser=headless/);
+  }
+  assert.doesNotMatch(formatTimings([heard, sent]), /browser/);
+});

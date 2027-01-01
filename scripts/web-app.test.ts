@@ -12,7 +12,7 @@ const REQUIRED_FILES = [
   'next.config.mjs',
   'app/layout.jsx',
   'app/page.jsx',
-  'instrumentation.js',
+  'instrumentation.ts',
   'lib/boot-events.ts',
   '.env.example',
   '.gitignore',

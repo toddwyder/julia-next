@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 
+import { browserMark } from '../../../lib/automated-browser.ts';
 import { captureApplicationError } from '../../../lib/delivery-events.ts';
 import { EMULATED } from '../../../lib/firebase-project.ts';
 import { householdMemberStatus } from '../../../lib/household-member.ts';
@@ -16,6 +17,7 @@ export const maxDuration = 60;
 // and two counts, never the address or any text from the page.
 export async function POST(request: Request) {
   const started = Date.now();
+  const userAgent = request.headers.get('user-agent');
   const deadline = importDeadline(started);
   if (!recipePreviewEnabled(process.env)) {
     const { status } = await householdMemberStatus(request, deadline.within(5000));
@@ -25,11 +27,11 @@ export async function POST(request: Request) {
   try {
     result = await importFromRequest(request, deadline, { allowLocalPages: EMULATED });
   } catch (error) {
-    after(() => captureApplicationError(error, { routePath: '/api/recipe-import', routeType: 'route' }));
+    after(() => captureApplicationError(error, { routePath: '/api/recipe-import', routeType: 'route', ...browserMark(userAgent) }));
     result = { status: 'failed' };
   }
   const ms = Date.now() - started;
-  after(() => recordImport(result, ms));
+  after(() => recordImport(result, ms, userAgent));
   const { via: _via, tried, sent: _sent, ...answer } = result as typeof result & { sent?: unknown };
   // A refusal also says what the site and the archive answered, which `pnpm daily-check` reads.
   return Response.json(result.status === 'blocked' ? { ...answer, tried } : answer, { status: result.status === 'failed' ? 500 : result.status === 'too-big' ? 413 : 200 });

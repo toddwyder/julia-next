@@ -22,7 +22,7 @@ import { API } from 'typescript/sync';
 export const EXEMPT_ROUTES: Record<string, string> = {
   'app/api/recipe-events/route.ts': 'It is the path the screens report through, and records every event it takes (lib/recipe-events-route.test.ts).',
   'app/api/health/route.js': 'Answers a fixed status; a server that cannot is seen by `pnpm uptime`.',
-  'app/api/observability-proof/route.js': 'Throws on purpose, and instrumentation.js sends every uncaught error to Sentry.',
+  'app/api/observability-proof/route.js': 'Throws on purpose, and instrumentation.ts sends every uncaught error to Sentry.',
 };
 
 /** Pages with nothing to report, and why. */
