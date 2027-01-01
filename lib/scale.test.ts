@@ -802,3 +802,16 @@ test('counts that sum to the line count, labels, per-unit rates, divisions and r
   assert.equal(scaleLine('1 tbsp tomato paste (from 1 [15-ounce] can)', 2), '2 Tbsp tomato paste (from 2 [15-ounce] cans)');
   assert.equal(scaleLine('3 (5") or 9 (3") rounds', 2), '6 (5") or 18 (3") rounds');
 });
+
+test('a count of things said for a measured row follows the servings, and one package keeps its size', () => {
+  const said = (quantity: number, unit: string | null, name: string, notes: string) => both(noted(quantity, unit, name, notes), 2)[0].split(' | ')[1];
+  assert.equal(said(10, 'ounce', 'leek', '4 stalks'), '8 stalks');
+  assert.equal(said(2, 'pound', 'golden beet', '3 beets'), '6 beets');
+  assert.equal(said(1, 'pound', 'parsnip', '2 medium parsnips (about 1 pound)'), '4 medium parsnips (about 2 pounds)');
+  assert.equal(said(2, 'cup', 'diced fennel', '1 small'), '2 small');
+  // Not a count of the row: a grade, a size per pound.
+  assert.equal(said(1, 'pound', 'prawns', '26-30 count'), '26-30 count');
+  assert.equal(said(1, 'cup', 'flour', '00 type'), '00 type');
+  assert.equal(said(1, null, 'tempeh', '1 package, 7–9 ounces'), '7–9 ounces');
+  assert.equal(said(2, null, 'sea bass fillets', '5–7-oz. each'), '5–7-oz. each');
+});

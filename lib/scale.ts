@@ -665,7 +665,7 @@ function growAmounts(text: string, factor: number, system: System, context: Line
 /** A note's own amounts, grown with its line's: "dark (110 grams)", "about 4". */
 export function noteAmounts(notes: string, factor: number, system: System, line: { quantity: number; unit: string | null; name: string; resized?: boolean }): string {
   const context = lineContext(line.quantity, line.unit, `${line.name} ${notes}`, isEgg(line.name));
-  return growAmounts(notes, factor, system, { ...context, resized: line.resized ?? true });
+  return growAmounts(notes, factor, system, { ...context, resized: line.resized ?? true, row: line });
 }
 
 /**
@@ -997,6 +997,8 @@ export function noteRange(notes: string, quantity: number, unit: string | null, 
   const [whole, low, join, high, gap, written = ''] = found;
   const same = written ? (measureOf(written) ?? PIECE.get(written.toLowerCase())) === (measureOf(unit ?? '') ?? PIECE.get((unit ?? '').toLowerCase())) : true;
   if (!same || Math.abs(numberOf(low) - quantity) > 0.01) return null;
+  // "4–6-oz. each" is the size of one: a hyphen ties the range to its unit.
+  if (factor !== 1 && /^-\s*\p{L}/u.test(plain(notes).slice(whole.length))) return null;
   // A length is no amount of the thing: "2-3 inches long".
   if (/^\s*-?\s*(?:inch(?:es)?|in\.|cm|mm|centimet(?:er|re)s?)(?![\p{L}])/iu.test(plain(notes).slice(whole.length))) return null;
   const asWritten = factor === 1 && (system === 'written' || !converts(numberOf(low), written || unit, system));

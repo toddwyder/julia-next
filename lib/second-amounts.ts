@@ -16,6 +16,8 @@ export type Context = {
   counted?: boolean;
   /** The line is measured by weight or volume: "2 pounds squash", "8 oz cheese". */
   measured?: boolean;
+  /** For a note read beside its row: the row's words, its unit and its name. Absent for a whole line. */
+  row?: { unit: string | null; name: string };
   /** The phrase starts at the line's count, before the name: a bracket there is the size of one, "1 (3 pound) chicken". */
   beforeName: boolean;
   /** The line's own number, which a range further along may say again, or parts in the note may add up to. */
@@ -67,6 +69,11 @@ const BETWEEN = /^\.?\s*[)\]]?\s*(?:[/,;|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
 const OFFERED = /(?:\bor|\bplus|\+)\s*[([]?\s*(?:(?:about|sub|substitute|use)\s+)?$/i;
 // "2 1/2 ounces or 70 g", "1 cup (240 ml)": one amount said twice.
 const SAME_AMOUNT = /^\.?\s*[)\]]?\s*(?:[/|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
+// "1 block, 14 ounces": the size of the one package just named.
+const ONE_PACKAGE_THEN = new RegExp(`(?<![\\d./½¼¾⅓⅔\\p{L}])(?:1|one)\\s+(?:${PACKAGE}),\\s*$`, 'iu');
+// A part of a note that is nothing but a count of a thing: "5 stalks", "1 bunch", "2 medium zucchini", "1 large".
+const COUNT_ALONE = /^\s+(?:(large|medium|small|big)(?![\p{L}]))?\s*([\p{L}-]+)?\s*(?=$|[,;(])/iu;
+const THING = /^(?:pieces?|stalks?|bunch(?:es)?|heads?|bulbs?)$/i;
 // A length, time, temperature, percent, ratio, ordinal, hyphenated compound or rate is never a count.
 const NOT_A_COUNT = /^\s*(?:-?\s*(?:inch(?:es)?|in(?![\p{L}])|["”″]|cm(?![\p{L}])|mm(?![\p{L}])|centimet(?:er|re)s?|millimet(?:er|re)s?|seconds?|secs?|minutes?|mins?(?![\p{L}])|hours?|hrs?|days?|weeks?|months?|years?|degrees?|°|º|%|percent(?![\p{L}])|\/|:(?=\d))|(?:st|nd|rd|th)(?![\p{L}])|-\s*[x×]|-\p{L}|(?:times?|ways?|sides?|at\s+a\s+time|by\s+one)(?![\p{L}]))/iu;
 const TEMP_LETTER = /^\s*[FC](?![\p{L}])/u;
@@ -153,6 +160,7 @@ function isSize(text: string, all: Mention[], index: number, words: Words, conte
   if (context.resized && each && chain.some(context.repeats)) return false;
   if (each || chain.some(one => PER_ONE.test(text.slice(one.end)) || A_PACKAGE.test(text.slice(one.end)))) return true;
   if (EACH_ONE.test(lead)) return true;
+  if (context.resized && ONE_PACKAGE_THEN.test(lead) && !chain.some(context.repeats) && !TOTAL(words).test(text.slice(chain.at(-1)!.end))) return true;
   const after = text.slice(chain.at(-1)!.end);
   if (context.resized && (TOTAL(words).test(after) || INSTEAD.test(after))) return false;
   if (context.pieces && !/^[^,;()]*\)?\s*(?:in )?total\b/i.test(after)) return true;
@@ -217,6 +225,21 @@ export function divisionStart(text: string, words: Words, quantity: number, coun
   return first ? partStart(text, first.start) : null;
 }
 
+/**
+ * Whether a bare number is the row's amount said again as a count of things, "6 ounces celery,
+ * 5 stalks": the count is all that part of the note says, and it names a size, a piece or the
+ * ingredient. "16-20 count" and "00 flour" do not.
+ */
+function countsTheRow(before: string, after: string, row: NonNullable<Context['row']>): boolean {
+  if (!row.unit || !/(?:^|[,;])\s*$/.test(before)) return false;
+  const found = COUNT_ALONE.exec(after);
+  if (!found) return false;
+  const [, size, thing = ''] = found;
+  if (size || THING.test(thing)) return true;
+  const singular = (word: string) => word.toLowerCase().replace(/(?:es|s)$/, '');
+  return Boolean(thing) && row.name.split(/[^\p{L}]+/u).some(word => word && singular(word) === singular(thing));
+}
+
 /** Whether the number at `index` is an amount of the ingredient, and so follows the servings. */
 export function grows(text: string, all: Mention[], index: number, words: Words, context: Context): boolean {
   const found = all[index];
@@ -235,6 +258,7 @@ export function grows(text: string, all: Mention[], index: number, words: Words,
   if (found.unit) return !isWeightOrVolume(found.unit) || !isSize(text, all, index, words, context);
   if (weighedCut) return true;
   if (bareBlocked(text, found)) return false;
+  if (context.resized && !perThing && !context.packaged && context.row && countsTheRow(before, after, context.row)) return true;
   if (COUNTS_NEXT.test(before)) return true;
   if (context.resized && !perThing) {
     if (RESIZED_NEXT.test(before) || SIZED_ONES.test(after) || COUNTED_THING.test(after)) return true;
