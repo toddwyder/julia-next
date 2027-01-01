@@ -3,7 +3,7 @@
 // sets that up.
 //
 // It tells him when `/`, `/srv/agent` or `/srv/agent/work` passes 70, 80 and 90% full, when at the
-// rate of the last 6 hours it would be full within 24, and when a `pnpm clean-server --apply` failed.
+// rate of the last 6 hours it would be full within 24 and is at least 60% full, and when a `pnpm clean-server --apply` failed.
 // Each is sent once, and again only after it has passed and come back. A send that fails is tried
 // again next time.
 //
@@ -27,6 +27,8 @@ const LEVELS = [70, 80, 90];
 const REARM_POINTS = 3;
 const FULL_WITHIN_HOURS = 24;
 const FULL_REARM_HOURS = 36;
+/** Below this a fast fill is not told: a big install or build on a roomy disk looks like one. */
+const FULL_FROM_PERCENT = 60;
 /** How far back the rate is taken from, and the least it takes to call it one. */
 const RATE_WINDOW = 6 * HOUR;
 const RATE_LEAST_SPAN = HOUR;
@@ -91,7 +93,7 @@ export async function tick({ folder, disks, now, send, levels = LEVELS, test }: 
     }
     const soon = `${path}:full-soon`;
     if (before.includes(soon) && hours !== undefined && hours < FULL_REARM_HOURS) told.push(soon);
-    else if (hours !== undefined && hours < FULL_WITHIN_HOURS) {
+    else if (percent >= FULL_FROM_PERCENT && hours !== undefined && hours < FULL_WITHIN_HOURS) {
       await tell([soon], `${name} may be full in ${Math.max(1, Math.round(hours))} hours`, `It is filling fast. ${left}`);
     }
     seen.push({ path, percentFull: percent, freeGB: Number((free / GB).toFixed(1)) });

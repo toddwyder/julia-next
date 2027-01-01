@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { findPersonalPaths, scanPersonalPaths, scanForPersonalPaths } from './personal-paths.mjs';
-
-export { scanPersonalPaths, scanForPersonalPaths };
+import { scanPersonalPaths } from './personal-paths.ts';
 
 // A literal C:\Users\<name> default (e.g. a fallback for a CLI binary path)
 // works on exactly one machine and fails with a raw, unactionable error
@@ -15,7 +13,7 @@ export { scanPersonalPaths, scanForPersonalPaths };
 // publisher App has no `workflows` permission and can never push a change to
 // .github/workflows/*, deliberately -- the machine that publishes code
 // shouldn't be able to edit its own CI. A regular test in this suite runs
-// under the same `node --test scripts/*.test.mjs` CI already invokes,
+// under the same `node --test` CI already invokes,
 // without touching the workflow file at all.
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SCRIPTS_DIR = path.join(REPO_ROOT, 'scripts');
@@ -39,8 +37,11 @@ test('a personal path in a nested folder is caught and reported by the scan', ()
     const testPath = path.join(nestedDir, 'fixture.test.mjs');
     writeFileSync(testPath, "export const ignoredTest = 'C:\\\\Users\\\\name\\\\test.mjs';\n");
 
+    writeFileSync(path.join(nestedDir, 'typed.ts'), "export const typed = 'C:\\\\Users\\\\name\\\\typed.ts';\n");
+    writeFileSync(path.join(nestedDir, 'typed.test.ts'), "export const ignored = 'C:\\\\Users\\\\name\\\\test.ts';\n");
+
     const offenders = scanPersonalPaths(dir);
-    assert.deepEqual(offenders, ['nested/worker-scripts/fixture.mjs']);
+    assert.deepEqual(offenders.sort(), ['nested/worker-scripts/fixture.mjs', 'nested/worker-scripts/typed.ts']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
