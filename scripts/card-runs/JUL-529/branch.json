@@ -1,62 +1,108 @@
 {
   "card": "JUL-529",
   "run": "branch",
-  "site": "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app",
-  "commit": "31e0f5ab8f1c0201f8861983c5d3bc3544ef0418",
-  "at": "2027-01-01T10:09:24.166Z",
-  "steps": "48e5803a88c9b402b665d7d973309e9810d1f2ebb8c7d71b2467eac16b7b2838",
+  "site": "https://julia-next-4ckufxtcz-toddwyder-2186s-projects.vercel.app",
+  "commit": "30ff82d31c201c2b22e5ac4515ae6ba38a28ad7a",
+  "at": "2027-01-01T11:40:28.356Z",
+  "steps": "9e07d67f9363a12207b5e002127922cea358406275eb0fe4e9097d00cb99a5c2",
   "outcome": "passed",
   "seen": [
     {
       "line": "As written: no amount stands on the sauce, \"Make the tahini sauce\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/01.png"
     },
     {
       "line": "As written: the amount stands where the tahini is combined",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/02.png"
     },
     {
       "line": "As written: the tahini and its amount are listed under the step",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/03.png"
     },
     {
       "line": "Doubled: no amount stands on the sauce, \"Make the tahini sauce\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/04.png"
     },
     {
       "line": "Doubled: the amount stands where the tahini is combined",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/05.png"
     },
     {
       "line": "Doubled: the tahini and its amount are listed under the step",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/06.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/06.png"
     },
     {
       "line": "Doubled, Metric: no amount stands on the sauce, \"Make the tahini sauce\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/07.png"
     },
     {
       "line": "Doubled, Metric: the amount stands where the tahini is combined",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/08.png"
     },
     {
       "line": "Doubled, Metric: the tahini and its amount are listed under the step",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/09.png"
+    },
+    {
+      "line": "As written: no amount stands on the pickled beetroot, \"for the pickled beetroot\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/10.png"
+    },
+    {
+      "line": "As written: the amount stands where the sliced beetroot is added",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/11.png"
+    },
+    {
+      "line": "As written: the beetroot and its amount are listed under the step",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/12.png"
+    },
+    {
+      "line": "Doubled: no amount stands on the pickled beetroot, \"for the pickled beetroot\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/13.png"
+    },
+    {
+      "line": "Doubled: the amount stands where the sliced beetroot is added",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/14.png"
+    },
+    {
+      "line": "Doubled: the beetroot and its amount are listed under the step",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/15.png"
+    },
+    {
+      "line": "Doubled, Metric: no amount stands on the pickled beetroot, \"for the pickled beetroot\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/16.png"
+    },
+    {
+      "line": "Doubled, Metric: the amount stands where the sliced beetroot is added",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/17.png"
+    },
+    {
+      "line": "Doubled, Metric: the beetroot and its amount are listed under the step",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T11-39-36-463Z/18.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app/recipes/969e7f07-11ad-4efc-8f7b-a86dcd7b0e1a",
-    "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app/recipes"
+    "https://julia-next-4ckufxtcz-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-4ckufxtcz-toddwyder-2186s-projects.vercel.app/recipes/90aa6829-3652-46f1-8e08-3c58954e238c",
+    "https://julia-next-4ckufxtcz-toddwyder-2186s-projects.vercel.app/recipes",
+    "https://julia-next-4ckufxtcz-toddwyder-2186s-projects.vercel.app/recipes/d1d49d28-48de-4a27-bd83-1554caedb801"
   ]
 }
