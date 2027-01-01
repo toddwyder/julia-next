@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-// Production smoke, the check docs/retros/jul-208.md asked for. Against a URL
+// Production smoke. Against a URL
 // the config fills JULIA_SMOKE_COMMIT from the checkout that runs the suite, so
 // every URL run proves the address serves this build. It skips only when the
 // run has no address, or when git cannot name a commit; JULIA_SMOKE_COMMIT names

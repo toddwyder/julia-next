@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { findPersonalPaths, PERSONAL_PATH } from './personal-paths.mjs';
+import { findPersonalPaths, PERSONAL_PATH } from './personal-paths.ts';
 
 test('a fixture file that contains the escaped form C:\\\\Users\\\\name is flagged', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'personal-paths-fixture-'));
