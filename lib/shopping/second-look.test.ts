@@ -231,7 +231,8 @@ for (const [change, before, mine, optimistic, after] of [
     if (mine !== 'removed') hear([...optimistic]);
     answer([...before, item('Tea')]);
     await pass(250);
-    assert.deepEqual([now(), state.changes], [[...after], []]);
+    // The item changed here is as this phone has it, and the rest of the answer is taken.
+    assert.deepEqual([now(), state.changes], [[...after, 'Tea'].sort(), ['add Tea']]);
     state.answer = undefined;
     state.server = [...optimistic, item('Tea')];
     await pass(EVERY);
@@ -253,6 +254,107 @@ test('a removal made while a read is under way, of a row only a read had brought
   await pass(250);
   assert.deepEqual(now(), ['Tea']);
 });
+
+test('a tick made while a read is under way, of a row only a read had brought, stays', async () => {
+  const { state, now } = list();
+  state.server = [item('Eggs')];
+  await pass(EVERY);
+  let answer: (items: unknown[]) => void = () => {};
+  state.answer = () => new Promise(done => { answer = done; });
+  state.server = [item('Eggs'), item('Tea')];
+  await pass(EVERY);
+  state.mine.set('eggs', true);
+  answer([item('Eggs'), item('Tea')]);
+  await pass(250);
+  assert.deepEqual(now(), ['Eggs (done)', 'Tea']);
+});
+
+// Both people change one item at once: the server's last word is what the list ends with.
+for (const [name, mine, optimistic, server, ends] of [
+  ['ticked here and un-ticked there', true, [item('Milk', true)], [item('Milk'), item('Tea')], ['Milk', 'Tea']],
+  ['ticked here and cleared there', true, [item('Milk', true)], [item('Tea')], ['Tea']],
+  ['cleared here and brought back there', 'removed', [], [item('Milk'), item('Tea')], ['Milk', 'Tea']],
+] as const) {
+  test(`an item ${name} ends as the server has it within two looks`, async () => {
+    const { state, hear, now } = list([item('Milk')]);
+    let answer: (items: unknown[]) => void = () => {};
+    state.sending = new Set(['milk']);
+    state.mine.set('milk', mine);
+    hear([...optimistic]);
+    state.answer = () => new Promise(done => { answer = done; });
+    state.server = [item('Milk'), item('Tea')];
+    await pass(EVERY);
+    state.sending = new Set();
+    if (mine !== 'removed') hear([...optimistic]);
+    answer([item('Milk'), item('Tea')]);
+    await pass(250);
+    state.answer = undefined;
+    state.server = [...server];
+    await pass(2 * EVERY);
+    assert.deepEqual(now(), [...ends]);
+  });
+}
+
+test('an item brought back there after it was cleared here does not hide a later removal', async () => {
+  const { state, hear, now } = list([item('Milk', true), item('Tea')]);
+  state.sending = new Set(['milk']);
+  state.mine.set('milk', 'removed');
+  hear([item('Tea')]);
+  state.sending = new Set();
+  state.server = [item('Tea')];
+  await pass(EVERY);
+  // The other phone un-ticks it, which writes it back; the listener brings it, and then goes silent.
+  hear([item('Milk'), item('Tea')]);
+  state.server = [item('Milk')];
+  await pass(EVERY);
+  assert.deepEqual(now(), ['Milk']);
+});
+
+// In the shop: ten items ticked one after another, while the other person adds one and the listener is silent.
+for (const send of [300, 1000, 3000]) {
+  test(`ten ticks 0.8 s apart, each sent in ${send / 1000} s, leave the other person's add on screen within 5 s`, async context => {
+    const times: number[] = [];
+    for (let phase = 0; phase < 1500; phase += 150) {
+      const names = Array.from({ length: 10 }, (_, index) => `Item${index}`);
+      const here = names.map(name => item(name));
+      const there = [...names.map(name => item(name)), item('Oregano')];
+      const sending = new Set<string>();
+      const mine = new Map<string, boolean>();
+      const later = <T>(value: T) => new Promise<T>(done => setTimeout(() => done(value), send / 2));
+      let seen: number | undefined;
+      const began = Date.now();
+      const look = secondLook({
+        way: 'open', sending: () => new Set(sending), mine: () => new Map(mine),
+        counts: () => later<[number, number]>([there.length, there.filter(one => one.done).length]),
+        read: () => later(there.map(one => ({ ...one }))),
+        changed: () => { if (seen === undefined && look.merge().some(one => one.id === 'oregano')) seen = Date.now() - began; },
+        missed: () => {}, silent: () => {}, failed: () => {},
+      });
+      look.heard([...here], false);
+      names.forEach((name, index) => setTimeout(() => {
+        const id = name.toLowerCase();
+        sending.add(id);
+        mine.set(id, true);
+        here[index] = item(name, true);
+        look.heard([...here], false);
+        setTimeout(() => {
+          sending.delete(id);
+          there[index] = item(name, true);
+          look.heard([...here], false);
+        }, send);
+      }, phase + index * 800));
+      for (let gone = 0; gone < 40_000 && seen === undefined; gone += 50) {
+        mock.timers.tick(50);
+        for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+      }
+      look.stop();
+      mock.timers.tick(40_000);
+      times.push(seen ?? Infinity);
+    }
+    context.diagnostic(`send ${send} ms: ${times.map(time => (time / 1000).toFixed(1)).join(', ')} s`);
+    assert.ok(Math.max(...times) <= 5_000, `slowest ${Math.max(...times)} ms`);
+  });
+}
 
 test('a row only a read has brought stays on the screen while its tick is being sent, over the next read', async () => {
   const { state, now } = list();

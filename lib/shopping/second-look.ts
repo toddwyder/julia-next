@@ -65,7 +65,9 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   /** What was already sent from here when that read was made: the read knows better. */
   let sent: Mine = new Map();
   let was: ReadonlySet<string> = new Set();
-  /** Goes up when the listener says something, so that an older answer is dropped. */
+  /** The items this phone has been changing at any time since the look under way began. */
+  let busy = new Set<string>();
+  /** Goes up when the listener says something of the other person's, so that an older answer is dropped. */
   let version = 0;
   /** Goes up when the looks stop, so that a late answer is dropped. */
   let round = 0;
@@ -111,14 +113,14 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     const asked = round;
     const heard = version;
     // What was being sent when this look was asked, and what had been done here and sent by then.
-    const going = new Set(sending());
-    const sentThen = new Map([...mine()].filter(([id]) => !going.has(id)));
+    busy = new Set(sending());
+    const sentThen = new Map([...mine()].filter(([id]) => !busy.has(id)));
     let given: ReturnType<typeof setTimeout> | undefined;
     let key = '';
     const ask = async () => {
       if (!full && !whole) {
         // A listener says nothing when a removal made here is sent, so the server's list is put right here.
-        for (const [id] of [...sentThen].filter(([, what]) => what === 'removed')) server.delete(id);
+        for (const [id, what] of sentThen) if (what === 'removed' && sent.get(id) !== 'removed' && !listed.has(id)) server.delete(id);
         const [there, ticked] = await counts();
         key = `${there} ${ticked} ${heard}`;
         if (there === server.size && ticked === [...server.values()].filter(item => item.done).length || key === readFor) return null;
@@ -129,10 +131,10 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       const answer = await Promise.race([ask(), new Promise<never>((_, reject) => {
         given = setTimeout(() => reject(Object.assign(new Error('the second look had no answer'), { name: 'TimeoutError' })), PATIENCE);
       })]);
-      // Sent meanwhile: the answer was asked before it, and would undo it.
+      if (!answer || asked !== round || heard !== version) return;
+      // Something of this phone's was sent meanwhile: the same counts are to be read for again.
       const still = sending();
-      if (!answer || asked !== round || heard !== version || [...going].some(id => !still.has(id))) return;
-      readFor = key;
+      readFor = [...busy].some(id => !still.has(id)) ? '' : key;
       take(answer.filter(isShoppingItem), sentThen);
     } catch (thrown) {
       if (asked === round && !told.has('failed')) {
@@ -157,8 +159,14 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     server = byId(items);
     over.clear();
     for (const id of new Set([...server.keys(), ...listed.keys()])) {
-      const listeners = still.has(id) && (listed.has(id) || done.get(id) === 'removed');
-      if (!listeners && state(server.get(id)) !== state(listed.get(id))) over.set(id, server.get(id) ?? null);
+      // What this phone has been changing stays as it has it: the answer may be from before.
+      const row = listed.get(id);
+      if ((still.has(id) || busy.has(id)) && (row || done.get(id) === 'removed')) {
+        // Once sent, the server should have it so: a count that says otherwise is read for.
+        if (still.has(id)) continue;
+        if (row) server.set(id, row);
+        else server.delete(id);
+      } else if (state(server.get(id)) !== state(row)) over.set(id, server.get(id) ?? null);
     }
     whole = false;
     answered = true;
@@ -224,8 +232,9 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       for (const id of new Set([...listed.keys(), ...now.keys(), ...was])) {
         const item = now.get(id);
         const said = state(listed.get(id)) !== state(item);
+        if (still.has(id)) busy.add(id);
         if (said) {
-          version += 1;
+          if (!still.has(id)) version += 1;
           over.delete(id);
           news ||= !still.has(id);
         }
