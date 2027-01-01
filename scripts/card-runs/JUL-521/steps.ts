@@ -16,7 +16,9 @@ export default (async ({ page, base, keep, see, say }) => {
     await page.goto(`${base}/recipes`);
     const listed = await shown(link);
     if (listed) await link.first().click();
-    await see('The kept recipe opens from the list, with its ingredients', listed && await shown(page.getByText(/tortilla/i)));
+    // The list names tortillas too, so wait for the recipe's own page first.
+    const opened = listed && await shown(page.getByTestId('recipe-title').filter({ hasText: title }));
+    await see('The kept recipe opens from the list, with its ingredients', opened && new URL(page.url()).pathname === kept && await shown(page.getByText(/tortilla/i)));
 
     await page.goto(`${base}/settings`);
     await page.getByRole('link', { name: 'Voice adding' }).click();
