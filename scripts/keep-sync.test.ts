@@ -1,7 +1,7 @@
 // What the sync calls a sign-in that is missing or refused, and how often it looks for a new one.
 // Most cases run the sync itself for one round, against this run's own Firestore emulator.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -67,4 +67,133 @@ test('a sign-in that cannot be read is failed, never never-signed-in', async () 
 test('a refused sign-in is still rejected, and a new one is looked for every 5 seconds', () => {
   assert.deepEqual(failureOf(new KeepError('rejected')), { problem: 'rejected', needsPerson: true });
   assert.equal(lookEvery({ email: 'a@b.test', token: 'made-up' }), 5_000);
+});
+
+// The helper itself, run with stand-ins for its two libraries, so no Google account and no
+// installed gkeepapi is needed. The stand-in Keep holds the notes named in notes.json.
+const GKEEPAPI = `
+import json, os, sys
+
+HERE = os.path.dirname(__file__)
+
+class exception:
+    class LoginException(Exception):
+        pass
+
+class Item:
+    def __init__(self, note, text, checked=False):
+        self.id, self.text, self.checked = note + "/" + text, text, checked
+    def delete(self):
+        print("deleted " + self.id, file=sys.stderr)
+
+class Note:
+    def __init__(self, made):
+        self.title = made["title"]
+        self.trashed = made.get("trashed", False)
+        self.archived = made.get("archived", False)
+
+class List(Note):
+    def __init__(self, made):
+        super().__init__(made)
+        self.items = [Item(self.title, "oregano"), Item(self.title, "milk", True)]
+
+class node:
+    List = List
+
+class Keep:
+    def authenticate(self, *args, **kwargs):
+        pass
+    def all(self):
+        with open(os.path.join(HERE, "notes.json")) as file:
+            rounds = json.load(file)
+        # One set of notes for each round; the last one stays.
+        notes = rounds.pop(0) if len(rounds) > 1 else rounds[0]
+        with open(os.path.join(HERE, "notes.json"), "w") as file:
+            json.dump(rounds, file)
+        return [(Note if made.get("plain") else List)(made) for made in notes]
+    def sync(self):
+        print("synced", file=sys.stderr)
+`;
+
+type Made = { title: string; plain?: boolean; archived?: boolean; trashed?: boolean };
+const HELPER = join(import.meta.dirname, 'keep', 'helper.py');
+
+function standIns(dir: string, ...rounds: Made[][]) {
+  writeFileSync(join(dir, 'gkeepapi.py'), GKEEPAPI);
+  writeFileSync(join(dir, 'gpsoauth.py'), '');
+  writeFileSync(join(dir, 'notes.json'), JSON.stringify(rounds));
+}
+
+function helper(notes: Made[], request: Record<string, unknown>) {
+  const dir = mkdtempSync(join(tmpdir(), 'julia-keep-'));
+  try {
+    standIns(dir, notes);
+    const ran = spawnSync('python3', ['-B', HELPER], { input: JSON.stringify({ email: 'a@b.test', token: 'made-up', device: 'd', ...request }), encoding: 'utf8', env: { NODE_ENV: 'test', PATH: '/usr/bin:/bin', PYTHONPATH: dir } });
+    assert.equal(ran.status, 0, ran.stderr);
+    return { answer: JSON.parse(ran.stdout), did: ran.stderr.split('\n').filter(Boolean) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const READ: Made[] = [{ title: 'shopping' }, { title: ' Shopping ' }, { title: 'Shopping list' }, { title: 'SHOPPING LIST' }];
+const LEFT: Made[] = [
+  { title: 'shoppage' }, { title: 'shopping 2016' }, { title: 'my shopping' }, { title: 'shopping lists' },
+  { title: 'shopping', archived: true }, { title: 'shopping', trashed: true }, { title: 'shopping', plain: true },
+];
+
+test('the open lists titled shopping or Shopping list are read and cleared, and no other', () => {
+  const items = READ.map(({ title }) => ({ id: `${title}/oregano`, text: 'oregano' }));
+  assert.deepEqual(helper([...LEFT, ...READ], { op: 'list' }).answer, { items });
+  const everyLine = [...LEFT, ...READ].map(({ title }) => ({ id: `${title}/oregano`, text: 'oregano' }));
+  assert.deepEqual(helper([...LEFT, ...READ], { op: 'clear', items: everyLine }).did, [...items.map(({ id }) => `deleted ${id}`), 'synced']);
+  assert.deepEqual(helper(LEFT, { op: 'list' }).answer, { error: 'list-not-found' });
+});
+
+// Loaded into the sync: its waits pass at once on a clock of their own, and each time it asks the
+// helper is printed. The fourth ask ends it.
+const FAST_CLOCK = `
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import timers from 'node:timers/promises';
+
+const real = Date.now;
+let passed = 0, asked = 0;
+Date.now = () => real() + passed;
+timers.setTimeout = async ms => { passed += ms; };
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, ...rest) => {
+  if (command.endsWith('/venv/bin/python')) {
+    console.log('asked ' + Date.now());
+    if (++asked === 4) process.exit(0);
+  }
+  return spawn(command, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
+test('once the list is found it is read about every 90 seconds, after 15 minutes while a person was needed', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'julia-keep-'));
+  const documents = `http://${emulators.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${emulators.stack.projectId}/databases/(default)/documents`;
+  try {
+    // As the first sign-in left it: a person was needed, and no round has been good since.
+    const written = await fetch(`${documents}/keepSync/status`, { method: 'PATCH', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify({ fields: { startedAt: { stringValue: HOURS_AGO }, needsPerson: { booleanValue: true } } }) });
+    assert.equal(written.status, 200);
+    // No list in the first round. The second finds one, so it asks twice: to read it, then to clear it.
+    standIns(home, [{ title: 'shoppage' }], [{ title: 'shopping' }]);
+    const venv = join(home, '.local/share/julia-keep-sync/venv/bin');
+    mkdirSync(venv, { recursive: true });
+    writeFileSync(join(venv, 'python'), `#!/bin/sh\nPYTHONPATH='${home}' exec python3 -B "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(home, 'fast-clock.mjs'), FAST_CLOCK);
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', join(home, 'fast-clock.mjs'), join(import.meta.dirname, 'keep-sync.ts')], {
+      env: { NODE_ENV: 'test', HOME: home, PATH: '/usr/bin:/bin', JULIA_KEEP_EMULATOR: emulators.env.FIRESTORE_EMULATOR_HOST, JULIA_KEEP_PROJECT: emulators.stack.projectId, JULIA_KEEP_TOKEN: 'made-up' },
+      timeout: 60_000,
+    });
+    const asked = stdout.split('\n').filter(line => line.startsWith('asked ')).map(line => Number(line.slice(6)) / 1000);
+    const [refused, found] = [asked[1] - asked[0], asked[3] - asked[1]];
+    assert.ok(refused >= 900 && refused < 960, `${refused} s with no list`);
+    assert.ok(found >= 90 && found < 120, `${found} s with the list`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

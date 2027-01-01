@@ -1,6 +1,7 @@
 // Puts what was said to Google ("Hey Google, add oregano to my shopping list") on Julia's list.
-// Google saves it in the Google Keep list "Shopping list"; this reads that list about every 90
-// seconds, puts each unticked line on the household's list, and only then deletes it from Keep.
+// Google saves it in Google Keep. This reads the open list titled "shopping" or "Shopping list",
+// whatever its capitals (scripts/keep/helper.py), about every 90 seconds, puts each unticked line
+// on the household's list, and only then deletes it from Keep.
 //
 // It runs on this server as the systemd user service julia-keep-sync, which `pnpm
 // install-keep-sync` sets up from the checkout it is run in. After this file changes, pull that
