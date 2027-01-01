@@ -68,6 +68,22 @@ export async function type(box: any, words: string) {
   }
 }
 
+/**
+ * Scrolls to a control the way a thumb does, until it is clear of Julia's bar along the
+ * bottom of the screen: a tap on a control still under the bar lands on the bar.
+ */
+export async function press({ device, screen }: any, control: any) {
+  await device.dismissKeyboard();
+  await screen.scrollUntilVisible(control);
+  for (let turn = 0; turn < 5; turn++) {
+    const place = await control.boundingBox();
+    if (place.y + place.height < 1350) break;
+    await screen.swipe({ from: { x: 360, y: 1100 }, to: { x: 360, y: 700 }, duration: 600 });
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  await control.tap();
+}
+
 /** Runs the steps; on a failure keeps what was on the screen at that moment. */
 export async function watched(screen: any, name: string, steps: () => Promise<void>) {
   try {
