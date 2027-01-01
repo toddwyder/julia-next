@@ -2,64 +2,45 @@
   "card": "JUL-526",
   "run": "before",
   "site": "https://julia-next-hazel.vercel.app",
-  "commit": "b20ca81377c540a151ad182e19e09b0c53fb00a7",
-  "at": "2026-12-31T16:30:36.696Z",
-  "steps": "7958f0aacfa48ff53c7ff25cf9cdee834a7d7f5c2e3be6462ec76eb618550f75",
+  "commit": "febe1aa4babd36c2da216a3c83f6c8b0a85e900f",
+  "at": "2026-12-31T18:54:04.553Z",
+  "steps": "55c7daf55a57209c7c8673ffdb4b1d56726cea35887e7d94728e24c06052bc74",
   "outcome": "failed",
   "seen": [
     {
-      "line": "Half: the omelette says \"1-1½ tarragon leaves, chopped\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/01.png"
-    },
-    {
-      "line": "Half: the turkey says \"3 sage leaves\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/02.png"
-    },
-    {
-      "line": "Original: the omelette says \"2-3 tarragon leaves, chopped\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/03.png"
-    },
-    {
-      "line": "Original: the turkey says \"6 sage leaves\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/04.png"
-    },
-    {
-      "line": "Double: the omelette says \"4-6 tarragon leaves, chopped\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/05.png"
-    },
-    {
-      "line": "Double: the turkey says \"12 sage leaves\"",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/06.png"
-    },
-    {
-      "line": "Double: cook mode's \"Ingredients, scaled\" says \"12 sage leaves\", amount first",
+      "line": "15 servings, As written: half an onion says \"¾ onion, sliced\"",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T18-53-58-036Z/01.png"
     },
     {
-      "line": "Double: the checklist says 12 leaves of sage, not \"sages\"",
+      "line": "15 servings, As written: \"1½ young turkeys\", each 14 to 16 pound",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T18-53-58-036Z/02.png"
     },
     {
-      "line": "Double: the cranberries say \"6 bags\", each still 12 ounces",
+      "line": "15 servings, Metric: half an onion says \"¾ onion, sliced\"",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T16-29-33-585Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T18-53-58-036Z/03.png"
+    },
+    {
+      "line": "15 servings, Metric: \"1½ young turkeys\", each 6,350 to 7,257 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T18-53-58-036Z/04.png"
+    },
+    {
+      "line": "15 servings, Imperial: half an onion says \"¾ onion, sliced\"",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T18-53-58-036Z/05.png"
+    },
+    {
+      "line": "15 servings, Imperial: \"1½ young turkeys\", each 14 to 16 pound",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-526/before-2026-12-31T18-53-58-036Z/06.png"
     }
   ],
   "failure": null,
   "pages": [
     "https://julia-next-hazel.vercel.app/api/health",
-    "https://julia-next-hazel.vercel.app/recipes/2b6acb24-7ddf-4f82-ab3a-bfd67723e5c4",
-    "https://julia-next-hazel.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f",
-    "https://julia-next-hazel.vercel.app/recipes/import",
-    "https://julia-next-hazel.vercel.app/recipes/2ffb8476-aaa0-47be-80a1-e977025780ca",
-    "https://julia-next-hazel.vercel.app/recipes"
+    "https://julia-next-hazel.vercel.app/recipes/324e0184-2cc9-4f29-938f-1c7ede57045f"
   ]
 }

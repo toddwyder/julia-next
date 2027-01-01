@@ -183,7 +183,7 @@ export function formatCounts(counts: Row[]): string {
   ).join('\n');
 }
 
-const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'via', 'tried', 'page', 'jsonld', 'found', 'ms', 'ingredients', 'steps', 'lostSpaces', 'flags', 'unitsPutBack', 'stage', 'status', 'commit', 'test'];
+const SHOWN_FIELDS = ['action', 'outcome', 'code', 'count', 'via', 'tried', 'page', 'jsonld', 'found', 'ms', 'ingredients', 'steps', 'lostSpaces', 'flags', 'unitsPutBack', 'weightsPutBack', 'stage', 'status', 'commit', 'test'];
 
 /** The newest `each` events of every event name, with the named fields only. */
 export function formatLatest(events: Row[], each = 3): string {
