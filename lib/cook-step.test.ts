@@ -5,13 +5,14 @@ import { scaledCookStep } from './scaled-recipe.ts';
 type Line = [line: string, quantity: number | null, unit: string | null, name: string];
 
 /** The step as cook mode shows it, "[amount]" before a name or "{amount}" after it, and the list under it. */
-function cooked(step: string, lines: Line[], factor = 1, system: 'written' | 'imperial' | 'metric' = 'written', earlier: string[] = []) {
+function cooked(step: string, lines: Line[], factor = 1, system: 'written' | 'imperial' | 'metric' = 'written', earlier: string[] = [], unused: Line[] = []) {
+  const all = [...lines, ...unused];
   const reading = {
     version: 1 as const,
-    ingredients: lines.map(([, quantity, unit, name], line) => ({ id: `i${line}`, line, quantity, unit, name, notes: null })),
+    ingredients: all.map(([, quantity, unit, name], line) => ({ id: `i${line}`, line, quantity, unit, name, notes: null })),
     steps: [{ line: earlier.length, uses: lines.map((_, line) => ({ ingredientId: `i${line}`, share: 1 })) }],
   };
-  const content = { ingredients: lines.map(([line]) => line).join('\n'), steps: [...earlier, step].join('\n'), reading };
+  const content = { ingredients: all.map(([line]) => line).join('\n'), steps: [...earlier, step].join('\n'), reading };
   const { pieces, rows } = scaledCookStep(content, { id: `written-${earlier.length}`, instruction: step }, factor, system);
   return {
     words: pieces.map(p => p.after ? `${p.text ?? ''}{${p.amount}}` : (p.amount ? `[${p.amount}]` : '') + (p.text ?? '')).join(''),
@@ -66,6 +67,46 @@ test('a moved amount does not land where nothing is added, until or when somethi
     'Make the seed topping: bake until the seeds are brown, then crush [1 cup]seeds.');
   // An amount that was never on a thing stays where it is.
   assert.equal(words('Toast until the seeds are brown.', [seeds]), 'Toast until [1 cup]seeds are brown.');
+});
+
+test('another bottled sauce or paste in the recipe takes no amount away', () => {
+  const beside = (step: string, line: Line, other: Line) => cooked(step, [line], 1, 'written', [], [other]).words;
+  assert.equal(beside('Swirl in the Sriracha sauce.', ['1 tbsp sriracha', 1, 'tablespoon', 'sriracha'], ['2 tbsp soy sauce', 2, 'tablespoon', 'soy sauce']),
+    'Swirl in [1 tablespoon]Sriracha sauce.');
+  assert.equal(beside('Add the hoisin sauce.', ['2 tbsp hoisin', 2, 'tablespoon', 'hoisin'], ['1 tbsp fish sauce', 1, 'tablespoon', 'fish sauce']),
+    'Add [2 tablespoons]hoisin sauce.');
+  assert.equal(beside('Whisk in the miso paste until dissolved.', ['2 tbsp miso', 2, 'tablespoon', 'miso'], ['1 tbsp tomato paste', 1, 'tablespoon', 'tomato paste']),
+    'Whisk in the miso paste{2 tablespoons} until dissolved.');
+  assert.equal(beside('Spread the toast with garlic butter.', ['4 cloves garlic', 4, 'clove', 'garlic'], ['2 tbsp unsalted butter', 2, 'tablespoon', 'unsalted butter']),
+    'Spread the toast with garlic butter.');
+});
+
+const TAHINI: Line = ['¼ cup tahini', 0.25, 'cup', 'tahini'];
+const JUICE: Line = ['2 tbsp lemon juice', 2, 'tablespoon', 'lemon juice'];
+const AFTER_THE_NAME: [string, Line[], string][] = [
+  ['Make the tahini sauce in a small bowl: whisk the tahini and lemon juice.', [TAHINI, JUICE],
+    'Make the tahini sauce in a small bowl: whisk [¼ cup]tahini and [2 tablespoons]lemon juice.'],
+  ['Make the tomato sauce in a large pot: simmer the tomatoes.', [['2 lb tomatoes', 2, 'pound', 'tomato']],
+    'Make the tomato sauce in a large pot: simmer [2 pounds]tomatoes.'],
+  ['Make the tahini sauce and set aside. In a bowl, whisk the tahini.', [TAHINI], 'Make the tahini sauce and set aside. In a bowl, whisk [¼ cup]tahini.'],
+  ['Make the sauce with the tahini.', [TAHINI], 'Make the sauce with [¼ cup]tahini.'],
+];
+for (const [step, lines, shows] of AFTER_THE_NAME) {
+  test(`what is made keeps its name before more words: ${step}`, () => assert.equal(words(step, lines), shows));
+}
+
+test('a syrup, marinade, stock, dip or batter the recipe makes is a thing of its own', () => {
+  const made = (thing: string, step: string, line: Line) => words(step, [line], [`To make the ${thing}, stir everything together.`]);
+  const honey: Line = ['½ cup honey', 0.5, 'cup', 'honey'];
+  const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];
+  for (const [thing, step, line] of [
+    ['honey syrup', 'Pour the honey syrup over the warm cake.', honey],
+    ['garlic marinade', 'Brush the chicken with the garlic marinade.', garlic],
+    ['mushroom stock', 'Ladle the mushroom stock over the rice.', ['1 lb mushrooms', 1, 'pound', 'mushroom']],
+    ['honey dip', 'Serve the apples beside the honey dip.', honey],
+    ['beer batter', 'Lower the fish into the beer batter.', ['1 cup beer', 1, 'cup', 'beer']],
+  ] as [string, string, Line][]) assert.equal(made(thing, step, line), step);
+  assert.equal(made('honey syrup', 'Drizzle with maple syrup.', ['2 tbsp maple syrup', 2, 'tablespoon', 'maple syrup']), 'Drizzle with [2 tablespoons]maple syrup.');
 });
 
 test('an ingredient keeps its amount where the step names it alone', () => {

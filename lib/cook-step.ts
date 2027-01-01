@@ -18,8 +18,9 @@ type Row = { ingredientId: string; name: string; amount?: string; notes?: string
 // named, or says what is being done: "without over-mixing". "without" may have an article first.
 const GONE = /\b((?:(?:no|remaining)\s+|without\s+(?:(?:the|a|an)\s+)?))(?:(?!(?:the|a|an|and|or|in|on|of|to|from|then|until|left)\b|[\p{L}-]*ing\b)[\p{L}-]+[^\S\n]*){1,3}/giu;
 
-// The name of a thing: up to four words, ending at punctuation, "by" or "while".
-const NAME = String.raw`((?:(?!(?:the|a|an|together|by|while|in|on|with|from|of|to|into|for)\b)[\p{L}'’-]+[^\S\n]*){1,4}?)(?=[,:.;!?]|$|[^\S\n]+(?:by|while)\b)`;
+// The name of a thing: up to four words, ending at punctuation or where what follows is no part of it:
+// "in a small bowl", "and set aside".
+const NAME = String.raw`((?:(?!(?:the|a|an|together|by|while|in|on|with|from|of|to|into|for)\b)[\p{L}'’-]+[^\S\n]*){1,4}?)(?=[,:.;!?]|$|[^\S\n]+(?:(?:by|while|in|on|with|from|using|for|then|until)|and\s+(?:set|let|keep|leave|put|chill|refrigerate|reserve))\b)`;
 // What a step says it is making: "For the X," or "To make X:" opening a sentence, "make the X" or
 // "ingredients for X" anywhere.
 const MAKES = [
@@ -27,14 +28,17 @@ const MAKES = [
   String.raw`\b(?:(?:make|making|prepare|preparing|assemble)\s+(?:the|a|an|your)|ingredients\s+for(?:\s+(?:the|a|an|your))?)\s+${NAME}`,
 ].map(source => new RegExp(source, 'dgiu'));
 // A noun right after a name that makes another thing of it: "horseradish cream". The second list
-// is also part of ingredients' own names, "Sriracha sauce", so the recipe has to show the thing.
+// is also part of ingredients' own names, "maple syrup", so the recipe has to show the thing.
 const MADE = 'dressing|mixture|cream|filling|glaze|vinaigrette|drizzle|salad|relish|topping|crumb';
-const SHOWN = 'sauce|butter|oil|paste|water|brine|base';
+const SHOWN = 'sauce|butter|oil|paste|water|brine|base|syrup|marinade|stock|dip|batter';
 const HEAD = new RegExp(String.raw`^(?:-[\p{L}]+){0,3}[ -](${MADE}|${SHOWN})s?\b`, 'iu');
 const PLAIN = /^(?:the|a|an|your|fresh|large|small|medium|ripe|whole|chopped|sliced|diced|cooked|raw)$/i;
 
 // A clause that says how things stand, not what the cook adds: "until the seeds are brown".
 const STATE = /(?<!\b(?:at|such|well)\s)\b(?:until|when|once|as(?!\s+well\b))\b(?:(?!\bthen\b)(?![,;:.!?](?:\s|$))[^])*/gi;
+
+// Words that leave a thing itself: "unsalted butter" is butter, "olive oil" and "soy sauce" are other things.
+const STILL = /^(?:unsalted|salted|softened|melted|cold|warm|hot|boiling|lukewarm|iced|plain|fresh)\s+/i;
 
 type Named = { key: string; id: string | number; words: Set<string> };
 type Span = { from: number; to: number };
@@ -52,14 +56,16 @@ function matcherFor(content: Content, stepId: string): Named[] {
 
 const labels = (text: string) => MAKES.flatMap(pattern => [...text.matchAll(pattern)].map(match => match.indices![1]!));
 
-/** Whether the recipe shows `head` as a thing of its own: made in a step, a heading, or another ingredient. */
+/** Whether the recipe shows `head` as a thing of its own: made in a step, a heading, or an ingredient that is that thing by itself. */
 function shown(content: Content, head: string, id: string | number): boolean {
   const word = new RegExp(String.raw`\b${head}s?\b`, 'i');
   const lines = content.ingredients.split('\n');
   const listed = content.reading
     ? content.reading.ingredients.map(item => ({ id: item.id as string | number, name: item.name, heading: isHeading(item) }))
-    : ingredientsFrom(content.ingredients).map((item: Named) => ({ id: item.id, name: item.key, heading: false }));
-  return listed.some((item: { id: string | number; name: string; heading: boolean }) => item.heading ? word.test(item.name) : item.id !== id && singular(item.name.trim().split(/\s+/).pop()!) === head)
+    // The longest name of each comes first, and is its own.
+    : ingredientsFrom(content.ingredients).filter((item: Named, i: number, all: Named[]) => all.findIndex(one => one.id === item.id) === i)
+      .map((item: Named) => ({ id: item.id, name: item.key, heading: false }));
+  return listed.some((item: { id: string | number; name: string; heading: boolean }) => item.heading ? word.test(item.name) : item.id !== id && singular(item.name.trim().replace(STILL, '')) === head)
     || lines.some(line => /:\s*$/.test(line) && word.test(line))
     || linesOf(content.steps).some(({ text }: { text: string }) => labels(text).some(([from, to]) => word.test(text.slice(from, to))));
 }
