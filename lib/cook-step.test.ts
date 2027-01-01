@@ -92,7 +92,7 @@ test('a thing made of all the ingredients takes no amount, which stays in the li
     ['To make the rice, measure out all ingredients.', RICE, '1 cup'],
     // The name ends what the ingredients are for where the step goes on to say what to do with them.
     ['For the yogurt, place all the ingredients for the mint yogurt in a bowl.', YOGURT, '1 cup'],
-    ['To make the rice, tip the ingredients for the lime rice into a pot.', RICE, '1 cup'],
+    ['To make the rice, stir the ingredients for the lime rice with a fork.', RICE, '1 cup'],
   ] as [string, Line, string][]) assert.deepEqual(cooked(step, [line]), { words: step, listed: [amount] });
 });
 

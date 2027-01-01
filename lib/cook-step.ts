@@ -103,7 +103,7 @@ function madeOfAll(instruction: string, from: number, to: number): boolean {
   const ends = [...instruction.matchAll(/\bthen\b|[.!?;](?=\s|$)/gi)].map(match => match.index);
   const clause = instruction.slice(ends.filter(end => end < from).at(-1) ?? 0, ends.find(end => end >= to));
   const name = instruction.slice(from, to).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return ALL.test(clause) || [...clause.matchAll(ALL_FOR)].some(match => new RegExp(`\\b${name}(?=${END}|[^\\S\\n]+(?:into|together)\\b)`, 'i').test(match[1]!.trim()));
+  return ALL.test(clause) || [...clause.matchAll(ALL_FOR)].some(match => new RegExp(`\\b${name}(?=${END})`, 'i').test(match[1]!.trim()));
 }
 
 /** The mentions that are part of another thing's name, which gets no amount. */
