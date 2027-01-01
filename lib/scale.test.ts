@@ -927,3 +927,45 @@ test('cans counted in brackets follow the servings, and a weight beside portions
   const portions = '250 g, fresh, divided into 4 equal portions';
   assert.equal(scaledReading(noted(9, 'ounce', 'udon', portions), 1, 'metric').ingredients[0].notes, 'fresh, divided into 4 equal portions');
 });
+
+test('the weight said before a division still stands for the row, and counted sticks share nothing out', () => {
+  const shown = (quantity: number, unit: string, words: string) => {
+    const row = scaledReading(noted(quantity, unit, 'thing', words), 1, 'metric').ingredients[0];
+    return [row.amount, row.notes];
+  };
+  assert.deepEqual(shown(1, 'cup', '225 g, divided into ½ cup for the dough and ½ cup for the filling'), ['225 g', 'divided into ½ cup for the dough and ½ cup for the filling']);
+  const doubled = scaledReading(noted(1, 'cup', 'thing', 'divided into ½ cup for the dough and ½ cup for the filling'), 2, 'metric').ingredients[0].notes;
+  assert.equal(doubled, 'divided into 237 ml for the dough and 237 ml for the filling');
+  assert.deepEqual(shown(9, 'ounce', '250 g, divided into 4 sticks'), ['250 g', 'divided into 4 sticks']);
+  for (const words of ['divided into ½ cup, ¼ cup and ¼ cup', 'divided into about ½ cup, ¼ cup and ¼ cup']) {
+    assert.match(scaledReading(noted(1, 'cup', 'cream', words), 2, 'metric').ingredients[0].notes!, /^divided into (?:about )?237 ml, 118 ml and 118 ml$/, words);
+  }
+  assert.equal(scaleLine('2 cups chopped celery (3 ribs)', 2), '4 cups chopped celery (6 ribs)');
+});
+
+test('a weight said after the shares still stands for the row, on the page and in a cook step', () => {
+  const division = 'divided into ½ cup for the batter and ½ cup for the topping';
+  const instruction = 'Fold in the chocolate chips.';
+  for (const words of [`${division}, 170 g`, `(${division}), 170 g`]) {
+    const ingredients = `1 cup chocolate chips, ${words}`;
+    const reading = noted(1, 'cup', 'chocolate chips', words, 0.5);
+    for (const [factor, whole, half] of [[1, '170 g', '85 g'], [2, '340 g', '170 g']] as const) {
+      const row = scaledReading(reading, factor, 'metric', ingredients).ingredients[0];
+      const { rows } = cookStep({ ingredients, steps: instruction, reading }, { id: 'written-0', instruction }, factor, 'metric');
+      assert.deepEqual([row.amount, rows![0].amount], [whole, half], `${words} x${factor}`);
+      assert.doesNotMatch(`${row.notes} ${rows![0].notes}`, /170 g|340 g/, `${words} x${factor}`);
+    }
+  }
+  for (const shares of ['divided into ½ cup, ¼ cup and ¼ cup', 'divided into 100 g, 50 g and 50 g', 'divided into 100 g, 50 g, 50 g']) {
+    assert.equal(scaledReading(noted(1, 'cup', 'cream', shares), 1, 'metric').ingredients[0].notes!.split(/,| and /).length, 3, shares);
+  }
+  // A count in brackets is the step's own equivalent, as with bananas: only a note on the use stays whole.
+  assert.match(both(noted(1, 'cup', 'celery', '2 ribs', 0.25), 2)[1], /\| 1 rib$/);
+});
+
+test('a note of a thousand numbers is read at once', () => {
+  const words = '1 '.repeat(1000);
+  const from = performance.now();
+  assert.equal(scaledReading(noted(4, null, 'onion', words), 2).ingredients[0].notes, words);
+  assert.ok(performance.now() - from < 1000);
+});
