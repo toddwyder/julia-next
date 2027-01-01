@@ -58,7 +58,25 @@ test('only recipes count as recipes, and the last line says how many for a progr
   const run = backup(day(1));
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Backed up 3 recipes/);
-  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, documents: 5, file: day(1) });
+  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, gone: null, documents: 5, file: day(1) });
+});
+
+test('a recipe that vanished while another was added is counted, and an ordinary delete is written as before', async () => {
+  await library(10);
+  assert.equal(backup(day(1)).status, 0);
+  // One deleted and one added: as many as before, but one of them is gone.
+  await library(9);
+  await writeDocuments(database, [{ path: 'recipes/new', fields: {} }]);
+  const swapped = backup(day(2));
+  assert.equal(swapped.status, 0, swapped.stderr);
+  assert.match(swapped.stdout, /the last backup had 10, 1 of them gone now/);
+  assert.deepEqual(lastLine(swapped.stdout), { exit: 0, recipes: 10, previousRecipes: 10, gone: 1, documents: 11, file: day(2) });
+  // The newest backup is the one compared: one recipe deleted on purpose since it.
+  await library(9);
+  const deleted = backup(day(3));
+  assert.equal(deleted.status, 0, deleted.stderr);
+  assert.deepEqual(lastLine(deleted.stdout), { exit: 0, recipes: 9, previousRecipes: 10, gone: 1, documents: 10, file: day(3) });
+  assert.equal(existsSync(day(3)), true);
 });
 
 test("the test household's collections and Julia's own counts and sync records are never saved, counted or restored", async () => {
@@ -68,7 +86,7 @@ test("the test household's collections and Julia's own counts and sync records a
   await writeDocuments(database, [...theirs.map(name => `${name}/x`), 'testRecipes/x/notes/first'].map(path => ({ path, fields: {} })));
   const run = backup(day(1));
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, documents: 4, file: day(1) });
+  assert.deepEqual(lastLine(run.stdout), { exit: 0, recipes: 3, previousRecipes: null, gone: null, documents: 4, file: day(1) });
   await fetch(`http://${host}/emulator/v1/${documentsRoot(project)}`, { method: 'DELETE' });
   const back = command('restore.ts', [day(1), '--emulator', host, '--project', project]);
   assert.equal(back.status, 0, back.stderr);
@@ -254,7 +272,7 @@ test('a much smaller library than the last backup is refused unless allowed', as
     const run = backup(day(2));
     assert.equal(run.status, 4, run.stdout);
     assert.match(run.stderr, new RegExp(`${count} recipes.*10`));
-    assert.deepEqual(lastLine(run.stdout), { exit: 4, recipes: count, previousRecipes: 10, documents: count + 1, file: day(2) });
+    assert.deepEqual(lastLine(run.stdout), { exit: 4, recipes: count, previousRecipes: 10, gone: 10 - count, documents: count + 1, file: day(2) });
     assert.equal(existsSync(day(2)), false);
   }
   await library(8);

@@ -9,8 +9,8 @@ import { expect, test } from '@playwright/test';
 
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
-import { probeBuild } from './doorway.ts';
-import { scratchDir } from './scratch-dir.mjs';
+import { probeBuild } from '../scripts/doorway.ts';
+import { scratchDir } from '../scripts/scratch-dir.mjs';
 
 const page = (apiKey: string, host: string) => `<script>
   const request = indexedDB.open('firebaseLocalStorageDb', 1);
@@ -56,7 +56,7 @@ test('a timing run against a local household build is refused before its first r
       };
     `);
     const base = await serve(page(HOUSEHOLD_WEB_CONFIG.apiKey, 'https://securetoken.googleapis.com'));
-    const run = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'no-network.mjs')).href, join(import.meta.dirname, 'sync-timing.ts'), '--out', join(folder, 'out'), '--base', base], {
+    const run = spawn(process.execPath, ['--import', pathToFileURL(join(folder, 'no-network.mjs')).href, join(import.meta.dirname, '..', 'scripts', 'sync-timing.ts'), '--out', join(folder, 'out'), '--base', base], {
       env: { ...process.env, PATH: `${folder}${delimiter}${process.env.PATH}` },
     });
     let said = '';
