@@ -69,8 +69,6 @@ const BETWEEN = /^\.?\s*[)\]]?\s*(?:[/,;|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
 const OFFERED = /(?:\bor|\bplus|\+)\s*[([]?\s*(?:(?:about|sub|substitute|use)\s+)?$/i;
 // "2 1/2 ounces or 70 g", "1 cup (240 ml)": one amount said twice.
 const SAME_AMOUNT = /^\.?\s*[)\]]?\s*(?:[/|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
-// "1 block, 14 ounces": the size of the one package just named.
-const ONE_PACKAGE_THEN = new RegExp(`(?<![\\d./½¼¾⅓⅔\\p{L}])(?:1|one)\\s+(?:${PACKAGE}),\\s*$`, 'iu');
 // A part of a note that is nothing but a count of a thing: "5 stalks", "1 bunch", "2 medium zucchini", "1 large".
 const COUNT_ALONE = /^\s+(?:(large|medium|small|big)(?![\p{L}]))?\s*([\p{L}-]+)?\s*(?=$|[,;(])/iu;
 const THING = /^(?:pieces?|stalks?|bunch(?:es)?|heads?|bulbs?)$/i;
@@ -160,7 +158,6 @@ function isSize(text: string, all: Mention[], index: number, words: Words, conte
   if (context.resized && each && chain.some(context.repeats)) return false;
   if (each || chain.some(one => PER_ONE.test(text.slice(one.end)) || A_PACKAGE.test(text.slice(one.end)))) return true;
   if (EACH_ONE.test(lead)) return true;
-  if (context.resized && ONE_PACKAGE_THEN.test(lead) && !chain.some(context.repeats) && !TOTAL(words).test(text.slice(chain.at(-1)!.end))) return true;
   const after = text.slice(chain.at(-1)!.end);
   if (context.resized && (TOTAL(words).test(after) || INSTEAD.test(after))) return false;
   if (context.pieces && !/^[^,;()]*\)?\s*(?:in )?total\b/i.test(after)) return true;
