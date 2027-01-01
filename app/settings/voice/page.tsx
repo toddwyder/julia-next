@@ -15,6 +15,8 @@ import styles from '../../recipes/recipes.module.css';
 const NONCE_KEY = 'julia.keep-sign-in.v1';
 /** The sync looks every few seconds while it waits for a sign-in. */
 const SLOW = 2 * 60_000;
+/** Said to the household, and where there is none: anybody may read what the sign-in gives away. */
+const WHAT_THE_SIGN_IN_GIVES = 'This gives Julia’s server a key to your whole Google account. To find your shopping list, the server has to download all your Keep notes each time it looks. It uses only the shopping list, and doesn’t save, show or change your other notes.';
 
 export default function VoiceAddingPage() {
   // A preview has no household, and no sync to sign in. Nor does the test site.
@@ -84,7 +86,10 @@ export default function VoiceAddingPage() {
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
       <h1 className={styles.displayHeading}>Voice adding</h1>
-      {!household ? <p>This works only on the real site.</p> : <>
+      {!household ? <>
+        <p>This works only on the real site.</p>
+        <p className={styles.importHint}>{WHAT_THE_SIGN_IN_GIVES}</p>
+      </> : <>
         <p role="status">{message}</p>
         <p>Sign in to Google once, on your Windows computer with Chrome, so that what you say to Google reaches the shopping list.</p>
         <ol>
@@ -92,7 +97,7 @@ export default function VoiceAddingPage() {
           <li>A new Chrome window opens. Sign in with the Google account your phone uses, and press &ldquo;I agree&rdquo;.</li>
         </ol>
         <p><button type="button" className={styles.solidButton} onClick={download}>Download the sign-in file</button></p>
-        <p className={styles.importHint}>The window closes by itself. This gives Julia&rsquo;s server a key to your whole Google account. To find your shopping list, the server has to download all your Keep notes each time it looks. It uses only the shopping list, and doesn&rsquo;t save, show or change your other notes.</p>
+        <p className={styles.importHint}>The window closes by itself. {WHAT_THE_SIGN_IN_GIVES}</p>
       </>}
     </main>
   );
