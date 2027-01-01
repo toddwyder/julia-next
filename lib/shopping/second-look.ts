@@ -107,13 +107,6 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   }
 
   const totals = (items: readonly ShoppingItem[]) => `${items.length} ${items.filter(item => item.done).length}`;
-  /** The counts of what is shown, less what was added here and is not yet sent: what the server should say. */
-  const held = () => {
-    const still = sending();
-    const done = mine();
-    return totals(merge().filter(item => !still.has(item.id) || done.has(item.id)));
-  };
-
   async function look(full: boolean) {
     if (reading || !navigator.onLine) return;
     reading = true;
@@ -124,9 +117,14 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
     const sentThen = new Map([...mine()].filter(([id]) => !busy.has(id)));
     let given: ReturnType<typeof setTimeout> | undefined;
     const ask = async () => {
-      if (!full && !whole) {
+      // Counts mean nothing while this phone is sending: then the whole list is read.
+      if (!full && !whole && !busy.size) {
         const there = (await counts()).join(' ');
-        if (there === held() || `${there} ${held()}` === readFor) return null;
+        if (!sending().size) {
+          const shown = totals(merge());
+          if (there === shown) readFor = '';
+          if (there === shown || `${there} ${shown}` === readFor) return null;
+        }
       }
       return read();
     };
@@ -138,7 +136,7 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
       const still = sending();
       take(answer.filter(isShoppingItem), sentThen);
       // Something of this phone's was on its way meanwhile: what the screen counts will change, so read for it again.
-      readFor = busy.size || still.size ? '' : `${totals(answer as ShoppingItem[])} ${held()}`;
+      readFor = busy.size || still.size ? '' : `${totals(answer as ShoppingItem[])} ${totals(merge())}`;
     } catch (thrown) {
       if (asked === round && !told.has('failed')) {
         told.add('failed');

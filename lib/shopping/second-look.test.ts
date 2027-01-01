@@ -320,6 +320,58 @@ test('an item ticked again here stays ticked once sent, over an older read that 
   assert.deepEqual(now(), ['Milk (done)']);
 });
 
+test('a tick being sent from here does not hide the other person’s tick of another item', async () => {
+  const { state, hear, now } = list([item('Milk'), item('Eggs')]);
+  state.sending = new Set(['eggs']);
+  state.mine.set('eggs', true);
+  hear([item('Milk'), item('Eggs', true)]);
+  // One tick each: the server's counts and the screen's are the same.
+  state.server = [item('Milk', true), item('Eggs')];
+  await pass(EVERY);
+  assert.deepEqual(now(), ['Eggs (done)', 'Milk (done)']);
+});
+
+/** Eggs only a read has brought, and a second read, for Tea, that is still to be answered. */
+async function readUnderWay() {
+  const made = list();
+  made.state.server = [item('Eggs')];
+  await pass(EVERY);
+  let answer: (items: unknown[]) => void = () => {};
+  made.state.answer = () => new Promise(done => { answer = done; });
+  made.state.server = [item('Eggs'), item('Tea')];
+  await pass(EVERY);
+  /** Ticks Eggs here, which the listener says nothing about, and answers the read as it was before. */
+  const tickAndAnswer = async (sent: boolean) => {
+    made.state.sending = new Set(sent ? [] : ['eggs']);
+    made.state.mine.set('eggs', true);
+    answer([item('Eggs'), item('Tea')]);
+    made.state.answer = undefined;
+    await pass(250);
+  };
+  return { ...made, tickAndAnswer };
+}
+
+test('a difference that the counts have since agreed about is read for again when it returns', async () => {
+  const { state, now, tickAndAnswer } = await readUnderWay();
+  await tickAndAnswer(true);
+  state.server = [item('Eggs', true), item('Tea')];
+  await pass(EVERY);
+  // The other person un-ticks it: the numbers are those the answered read had.
+  state.server = [item('Eggs'), item('Tea')];
+  await pass(EVERY);
+  assert.deepEqual(now(), ['Eggs', 'Tea']);
+});
+
+test('a read answered while a tick made here is still being sent is not remembered', async () => {
+  const { state, now, tickAndAnswer } = await readUnderWay();
+  await tickAndAnswer(false);
+  // Sent, and un-ticked by the other person, before the next look.
+  state.sending = new Set();
+  state.server = [item('Eggs'), item('Tea')];
+  await pass(EVERY);
+  assert.deepEqual(now(), ['Eggs', 'Tea']);
+});
+
 // In the shop: ten items ticked one after another, while the other person adds one and the listener is silent.
 for (const send of [300, 1000, 3000]) {
   test(`ten ticks 0.8 s apart, each sent in ${send / 1000} s, leave the other person's add on screen within 5 s`, async context => {
