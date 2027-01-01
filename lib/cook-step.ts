@@ -1,12 +1,13 @@
 // Cook mode's step for a written recipe. Where one step both dusts with an
 // ingredient and mixes it in, its amount belongs where it is mixed in, so the
-// dusting mention is hidden from the matcher that places amounts. No amount stands on what is not
+// dusting mention is hidden from the matcher that places amounts. So is a mention inside the name
+// of something else, the "tahini" of "tahini dressing". No amount stands on what is not
 // there, "no molasses left". Nor does the whole amount stand on what is left over, "the remaining
 // molasses"; a share of it the reading worked out stays.
 
-import { writtenCookStep } from './recipe-display.js';
-import type { Reading } from './recipe-reading/shape.js';
-import { namedIngredients } from './step-amounts.js';
+import { readingAmounts, writtenCookStep } from './recipe-display.js';
+import { isHeading, linesOf, type Reading } from './recipe-reading/shape.js';
+import { ingredientsFrom, namedIngredients, wordsOf } from './step-amounts.js';
 import { claim, mentions } from './step-links.ts';
 
 type Content = { ingredients: string; steps: string; reading?: Reading };
@@ -16,6 +17,90 @@ type Row = { ingredientId: string; name: string; amount?: string; notes?: string
 // Up to three words after "no", "without" or "remaining", up to the first word that ends the thing
 // named, or says what is being done: "without over-mixing". "without" may have an article first.
 const GONE = /\b((?:(?:no|remaining)\s+|without\s+(?:(?:the|a|an)\s+)?))(?:(?!(?:the|a|an|and|or|in|on|of|to|from|then|until|left)\b|[\p{L}-]*ing\b)[\p{L}-]+[^\S\n]*){1,3}/giu;
+
+// The name of a thing: up to four words, ending at punctuation, "by" or "while".
+const NAME = String.raw`((?:(?!(?:the|a|an|together|by|while|in|on|with|from|of|to|into|for)\b)[\p{L}'’-]+[^\S\n]*){1,4}?)(?=[,:.;!?]|$|[^\S\n]+(?:by|while)\b)`;
+// What a step says it is making: "For the X," or "To make X:" opening a sentence, "make the X" or
+// "ingredients for X" anywhere.
+const MAKES = [
+  String.raw`(?:^\W*(?:\d+[.)]\s*)?|[.!?;:]\s+)(?:to\s+(?:make|prepare|assemble)|for(?:\s+making)?)\s+(?:(?:the|a|an|your)\s+)?${NAME}`,
+  String.raw`\b(?:(?:make|making|prepare|preparing|assemble)\s+(?:the|a|an|your)|ingredients\s+for(?:\s+(?:the|a|an|your))?)\s+${NAME}`,
+].map(source => new RegExp(source, 'dgiu'));
+// A noun right after a name that makes another thing of it: "horseradish cream". The second list
+// is also part of ingredients' own names, "Sriracha sauce", so the recipe has to show the thing.
+const MADE = 'dressing|mixture|cream|filling|glaze|vinaigrette|drizzle|salad|relish|topping|crumb';
+const SHOWN = 'sauce|butter|oil|paste|water|brine|base';
+const HEAD = new RegExp(String.raw`^(?:-[\p{L}]+){0,3}[ -](${MADE}|${SHOWN})s?\b`, 'iu');
+const PLAIN = /^(?:the|a|an|your|fresh|large|small|medium|ripe|whole|chopped|sliced|diced|cooked|raw)$/i;
+
+type Named = { key: string; id: string | number; words: Set<string> };
+type Span = { from: number; to: number };
+
+const singular = (word: string) => word.toLowerCase().replace(/ies$/, 'y').replace(/(?<=[^s])s$/, '');
+const plain = (word: string) => word.toLowerCase().replace(/[ -]/g, '');
+
+/** What the matcher that places amounts looks for in this step. */
+function matcherFor(content: Content, stepId: string): Named[] {
+  if (!content.reading) return ingredientsFrom(content.ingredients);
+  const lines = content.ingredients.split('\n');
+  const words = new Map(content.reading.ingredients.map(({ id, line, name }) => [id, wordsOf(`${lines[line]} ${name}`)]));
+  return namedIngredients(readingAmounts(content.reading).steps.get(stepId) ?? []).map((item: Omit<Named, 'words'>) => ({ ...item, words: words.get(String(item.id))! }));
+}
+
+const labels = (text: string) => MAKES.flatMap(pattern => [...text.matchAll(pattern)].map(match => match.indices![1]!));
+
+/** Whether the recipe shows `head` as a thing of its own: made in a step, a heading, or another ingredient. */
+function shown(content: Content, head: string, id: string | number): boolean {
+  const word = new RegExp(String.raw`\b${head}s?\b`, 'i');
+  const lines = content.ingredients.split('\n');
+  const listed = content.reading
+    ? content.reading.ingredients.map(item => ({ id: item.id as string | number, name: item.name, heading: isHeading(item) }))
+    : ingredientsFrom(content.ingredients).map((item: Named) => ({ id: item.id, name: item.key, heading: false }));
+  return listed.some((item: { id: string | number; name: string; heading: boolean }) => item.heading ? word.test(item.name) : item.id !== id && singular(item.name.trim().split(/\s+/).pop()!) === head)
+    || lines.some(line => /:\s*$/.test(line) && word.test(line))
+    || linesOf(content.steps).some(({ text }: { text: string }) => labels(text).some(([from, to]) => word.test(text.slice(from, to))));
+}
+
+/** The mentions that are part of another thing's name, which gets no amount. */
+function partsOfThings(content: Content, stepId: string, instruction: string): Span[] {
+  const matcher = matcherFor(content, stepId);
+  const found: (Span & Named)[] = [];
+  // The same names, longest first, as the matcher itself finds them.
+  for (const item of matcher) {
+    const name = item.key.split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+    for (const match of instruction.matchAll(new RegExp(`\\b${name}(?:e?s)?\\b`, 'gi'))) {
+      const [from, to] = [match.index, match.index + match[0].length];
+      if (!found.some(other => from < other.to && to > other.from)) found.push({ ...item, from, to });
+    }
+  }
+  const spans = labels(instruction);
+  // A thing of several words keeps its name wherever the step says it again.
+  for (const [from, to] of spans.slice()) {
+    const name = instruction.slice(from, to).trim();
+    if (!/[\s-]/.test(name)) continue;
+    const again = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    for (const match of instruction.matchAll(again)) if (match.index !== from) spans.push([match.index, match.index + name.length]);
+  }
+  const inSpan = ({ from }: Span) => spans.find(([start, end]) => from >= start && from < end);
+  const things: Span[] = [];
+  for (const mention of found) {
+    const after = HEAD.exec(instruction.slice(mention.to));
+    const head = after?.[1].toLowerCase();
+    if (head && !mention.words.has(head) && (new RegExp(`^(?:${MADE})$`).test(head) || shown(content, head, mention.id))) {
+      // The noun goes too, or an ingredient called "butter" would put its amount on "garlic butter".
+      const end = mention.to + after![0].length;
+      things.push(mention, { from: end - after![1].length, to: end });
+      continue;
+    }
+    const span = inSpan(mention);
+    if (!span) continue;
+    const own = new Set(instruction.slice(mention.from, mention.to).split(/[\s-]+/).map(singular));
+    const extra = instruction.slice(...span).split(/[\s-]+/).filter(Boolean)
+      .some(word => !PLAIN.test(word) && !own.has(singular(word)) && !mention.words.has(plain(word)));
+    if (extra || found.some(other => other.id === mention.id && !inSpan(other))) things.push(mention);
+  }
+  return things.sort((a, b) => a.from - b.from).filter((one, i, all) => !i || one.from >= all[i - 1].to);
+}
 
 export function cookStep(content: Content, step: { id: string; instruction: string }): { pieces: Piece[]; rows?: Row[] } {
   const { instruction } = step;
@@ -32,9 +117,11 @@ export function cookStep(content: Content, step: { id: string; instruction: stri
     }));
   }).flat().sort((a, b) => a.from - b.from);
   const dusting = found.filter(({ id, untouched }) => untouched && found.some(other => other.id === id && !other.untouched));
+  const things = partsOfThings(content, step.id, instruction);
+  const hide = [...things, ...dusting.filter(one => !things.some(thing => one.from < thing.to && one.to > thing.from))];
   let masked = instruction;
   const hidden: string[] = [];
-  for (const { from, to } of dusting) {
+  for (const { from, to } of hide.sort((a, b) => a.from - b.from)) {
     hidden.push(instruction.slice(from, to));
     masked = masked.slice(0, from) + '_'.repeat(to - from) + masked.slice(to);
   }
