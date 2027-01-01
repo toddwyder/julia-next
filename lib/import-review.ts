@@ -130,7 +130,7 @@ export function missingNote(draft: { title?: string; yield?: string; totalMinute
 
 type Words = { field: string; text: string };
 type Fields = { title: string; ingredients: string; steps: string; yield?: string; totalMinutes?: number; source?: string };
-export type Checked =
+type Checked =
   | { fields: Fields; ask?: Words; problem?: undefined }
   | { problem: Words; fields?: undefined; ask?: undefined };
 

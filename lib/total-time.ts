@@ -11,7 +11,8 @@ const TYPED = new RegExp(String.raw`^(?:(\d+)\s*(?:h|hr|hrs|hour|hours)(?:\s*([0
 export function parseTotalTime(typed: string): number | null | undefined {
   const text = typed.trim();
   if (!text) return null;
-  const found = TYPED.exec(text);
+  // 1:30 is an hour and a half.
+  const found = TYPED.exec(text.replace(/^(\d+):([0-5]\d)$/, '$1 h $2'));
   if (!found) return undefined;
   const [, hours, extra, alone] = found;
   const minutes = alone === undefined ? Number(hours) * 60 + Number(extra ?? 0) : Number(alone);

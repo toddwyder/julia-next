@@ -58,7 +58,7 @@ export function draftOf(title: string, { ingredients, steps, yield: made = null,
 }
 
 /** What the Total time box shows for the minutes kept. */
-export const timeBox = (minutes: number | null) => (minutes === null ? '' : String(minutes));
+const timeBox = (minutes: number | null) => (minutes === null ? '' : String(minutes));
 
 const fold = (text: string) => text.toLowerCase().trim().replace(/s$/, '');
 
