@@ -37,10 +37,12 @@ test('a member types and changes a recipe time and servings by finger', async ({
     await look(screen, 'boxes-03-opened-from-the-library');
 
     await press({ device, screen }, screen.getByRole('link', 'Edit'));
-    await expect(screen.getByRole('heading', 'Edit the recipe')).toBeVisible();
+    await expect(screen.getByText('Edit the recipe')).toBeVisible();
+    // On the edit page the phone names each box's group by its label.
+    const boxIn = (label: string) => screen.getByRole('group', label).getByRole('textbox');
     await look(screen, 'boxes-04-edit');
-    await typeInto(servings, '6');
-    await typeInto(time, '45');
+    await typeInto(boxIn('Servings'), '6');
+    await typeInto(boxIn('Total time'), '45');
     await device.dismissKeyboard();
     await look(screen, 'boxes-05-changed');
     await press({ device, screen }, screen.getByRole('button', 'Save'));
