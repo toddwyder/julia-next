@@ -100,12 +100,19 @@ class Note:
 class List(Note):
     def __init__(self, made):
         super().__init__(made)
+        self.id = self.title
         self.items = [Item(self.title, "oregano"), Item(self.title, "milk", True)]
 
 class node:
     List = List
 
+class Api:
+    def changes(self, **kwargs):
+        pass
+
 class Keep:
+    def __init__(self):
+        self._keep_api = Api()
     def authenticate(self, *args, **kwargs):
         pass
     def all(self):

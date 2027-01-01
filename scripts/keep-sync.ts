@@ -15,7 +15,8 @@
 // How it shows: the screen reads keepSync/status (lib/shopping/keep.ts) for its two warnings, and
 // `pnpm observe` shows `keep-import` (what was added) and `keep-sync` failures, with `why` being
 // `never-signed-in` (no sign-in was ever kept), `not-signed-in` (the one kept is gone),
-// `rejected` (Google refused the sign-in), `list-not-found`, `failed` or `stale`. Before the first
+// `rejected` (Google refused the sign-in), `list-not-found`, `unguarded` (the server would not rule out a
+// core dump, so nothing was read), `failed` or `stale`. Before the first
 // sign-in only `never-signed-in` is sent, and no `stale`; `pnpm triage` hands that one to nobody.
 // A failure goes to Axiom, where `pnpm triage` reads it, at once and then hourly while it lasts.
 // With JULIA_KEEP_TEST=1 the events are marked as tests.

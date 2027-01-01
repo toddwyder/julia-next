@@ -4,7 +4,7 @@
 // a marker, which stands for another note, into what they say. No Google account is used.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -45,32 +45,47 @@ class Item:
         at("delete")
 
 class List:
+    id = "shop"
     trashed = archived = False
     title = "Shopping list"
     items = [Item()]
+
+class Api:
+    def changes(self, nodes=(), labels=None):
+        with open(os.path.join(HERE, "sent"), "a") as file:
+            file.write(",".join(n["id"] for n in nodes) + ("+labels" if labels else "") + ";")
+
+# What a library might take to be changed: a note, a label, and the shopping list.
+DIRTY = [{"id": "other"}, {"id": "shop"}, {"id": "item"}]
 
 class node:
     List = List
 
 class Keep:
+    def __init__(self):
+        self._keep_api = Api()
+
     def authenticate(self, *args, **kwargs):
         # 0 means the kernel makes no core dump of this process, whoever would take it.
         with open(os.path.join(HERE, "dumpable"), "w") as file:
             file.write(str(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0)))
         at("authenticate")
+        self._keep_api.changes(nodes=DIRTY, labels=[{"id": "label"}])
     def all(self):
         at("all")
         return [List()]
     def sync(self):
         at("sync")
+        self._keep_api.changes(nodes=DIRTY, labels=[{"id": "label"}])
 `;
 
 /** One request as the sync makes it: what it was answered, everything it printed, and the files left. */
-function ask(stage: string, how: string, op: 'list' | 'clear') {
+function ask(stage: string, how: string, op: 'list' | 'clear', more: Record<string, string> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'julia-keep-'));
   try {
     writeFileSync(join(home, 'gkeepapi.py'), GKEEPAPI);
     writeFileSync(join(home, 'gpsoauth.py'), '');
+    for (const [name, text] of Object.entries(more)) writeFileSync(join(home, name), text);
     const venv = join(home, '.local/share/julia-keep-sync/venv/bin');
     mkdirSync(venv, { recursive: true });
     writeFileSync(join(venv, 'python'), `#!/bin/sh\nPYTHONPATH='${home}' exec python3 -B "$@"\n`, { mode: 0o755 });
@@ -82,7 +97,8 @@ function ask(stage: string, how: string, op: 'list' | 'clear') {
     const kept = readdirSync(home, { recursive: true, withFileTypes: true })
       .filter(file => file.isFile() && file.name !== 'gkeepapi.py')
       .map(file => readFileSync(join(file.parentPath, file.name), 'utf8'));
-    return { status: ran.status, said: ran.stdout + ran.stderr, answer: JSON.parse(ran.stdout), kept, dumpable: readFileSync(join(home, 'dumpable'), 'utf8') };
+    const left = (name: string) => existsSync(join(home, name)) ? readFileSync(join(home, name), 'utf8') : null;
+    return { status: ran.status, said: ran.stdout + ran.stderr, answer: JSON.parse(ran.stdout), kept, dumpable: left('dumpable'), sent: left('sent') };
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -105,3 +121,15 @@ for (const [stage, op] of STAGES) {
     }
   });
 }
+
+test('a read sends Google nothing, and a clear only the shopping list and its lines', () => {
+  assert.equal(ask('none', 'none', 'list').sent, ';');
+  assert.equal(ask('none', 'none', 'clear').sent, ';shop,item;');
+});
+
+test('when a core dump cannot be ruled out, nothing of Keep is read', () => {
+  // A stand-in for the C library whose prctl refuses.
+  const refusing = 'class CDLL:\n    def __init__(self, name):\n        pass\n    def prctl(self, *args):\n        return -1\n';
+  const { answer, dumpable, sent } = ask('none', 'none', 'list', { 'ctypes.py': refusing });
+  assert.deepEqual({ answer, dumpable, sent }, { answer: 'Google Keep: unguarded', dumpable: null, sent: null });
+});

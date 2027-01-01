@@ -34,7 +34,16 @@ def lists(keep):
     ]
 
 
+def send_only(api, ids):
+    """Google is sent no label, and no node but these, whatever the library takes to be changed."""
+    send = api.changes
+    api.changes = lambda nodes=None, labels=None, **more: send(nodes=[n for n in nodes or [] if n["id"] in ids], **more)
+
+
 def run(request):
+    # PR_SET_DUMPABLE: a crash writes no memory to disk. Without that, no note is read.
+    if ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) != 0:
+        return {"error": "unguarded"}
     if request["op"] == "sign-in":
         answer = gpsoauth.exchange_token(request["email"], request["code"], request["device"])
         if "Token" not in answer:
@@ -42,6 +51,8 @@ def run(request):
         return {"token": answer["Token"], **({"email": answer["Email"]} if answer.get("Email") else {})}
 
     keep = gkeepapi.Keep()
+    ours = set()  # none while reading
+    send_only(keep._keep_api, ours)
     keep.authenticate(request["email"], request["token"], device_id=request["device"])
     found = lists(keep)
     if not found:
@@ -50,6 +61,7 @@ def run(request):
         return {"items": [{"id": i.id, "text": i.text} for note in found for i in note.items if not i.checked]}
     wanted = {item["id"]: item["text"] for item in request["items"]}
     for note in found:
+        ours.update([note.id, *(item.id for item in note.items)])
         for item in list(note.items):
             if wanted.get(item.id) == item.text:
                 item.delete()
@@ -62,7 +74,6 @@ answer, said = os.fdopen(os.dup(1), "w"), os.fdopen(os.dup(2), "w")
 nowhere = os.open(os.devnull, os.O_WRONLY)
 os.dup2(nowhere, 1)
 os.dup2(nowhere, 2)
-ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE: a crash writes no memory to disk
 
 try:
     result = run(json.load(sys.stdin))
