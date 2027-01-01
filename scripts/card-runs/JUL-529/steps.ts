@@ -35,8 +35,8 @@ const CASES: Case[] = [
     step: [/pickled beetroot/i, /\bbowl\b/i],
     made: ['no amount stands on the pickled beetroot, "for the pickled beetroot"', /\bfor the pickled beetroot,/i],
     goesIn: 'the amount stands where the sliced beetroot is added',
-    listed: ['the beetroot and its amount are listed under the step', /\b\d beetroot\b/i],
-    amounts: [/\badd (the )?1 raw sliced beetroot\b/i, /\badd (the )?2 raw sliced beetroot\b/i, /\badd (the )?2 raw sliced beetroot\b/i],
+    listed: ['the beetroot and its amount are listed under the step', /\b\d beetroots?\b/i],
+    amounts: [/\badd (the )?1 raw sliced beetroots?\b/i, /\badd (the )?2 raw sliced beetroots?\b/i, /\badd (the )?2 raw sliced beetroots?\b/i],
   },
 ];
 
