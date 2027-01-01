@@ -6,12 +6,12 @@
 // app/api/recipe-events and leaves no Sentry issue and no Axiom event, so it needs no entry
 // (lib/recipe-events-route.test.ts holds the route to that).
 //
-// A failed `pnpm -s backup` logs nowhere triage reads. The morning check reads its exit code, and
-// none but 0 is handled (scripts/backup.ts lists them).
+// A failed `pnpm -s backup` is a `julia-next.backup` event, and none of its exit codes is handled
+// (scripts/backup.ts lists them).
 
 export type Handled = { reason: string } & (
   /** An Axiom event, as the server logs it. */
-  | { event: string; outcome: string; action?: string }
+  | { event: string; outcome: string; action?: string; code?: string }
   /** A Sentry issue title. */
   | { title: RegExp }
 );
@@ -39,5 +39,7 @@ export const HANDLED: Handled[] = [
   { event: REPORTS, action: 'save', outcome: 'turned-away', reason: 'Save was pressed on an edit with no connection; the report was held until it came back.' },
   { event: REPORTS, action: 'clip', outcome: 'turned-away', reason: 'The browser button’s page or link gave no recipe, or the button was not this browser’s; the screen says so.' },
   { event: REPORTS, action: 'share', outcome: 'turned-away', reason: 'What was shared had no link or gave no recipe, or there was no connection; the screen says so.' },
+  { event: REPORTS, action: 'keep-sync', outcome: 'failed', code: 'never-signed-in', reason: 'Nobody has signed in to Google for voice adding yet, which the screen says.' },
+  { title: /julia-next: recipe keep-sync failed \(never-signed-in\)/, reason: 'The same, as Sentry names it.' },
   { title: /julia-next: controlled application error proof/, reason: 'Thrown on purpose by app/api/observability-proof.' },
 ];

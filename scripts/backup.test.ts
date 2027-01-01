@@ -2,6 +2,7 @@
 // owner's decision test, .agents/skills/verify-julia/tests/decisions/backup.test.ts.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, join } from 'node:path';
@@ -50,10 +51,31 @@ test('the same documents in any order make the same file', () => {
   assert.equal(backupText(buildBackup('demo-julia', AT, [a, b])), backupText(buildBackup('demo-julia', AT, [b, swapped])));
 });
 
+test('a backup an earlier version wrote, which names how it was saved, still reads', () => {
+  const { sha256: _, ...content } = buildBackup('demo-julia', AT, [{ path: 'recipes/a', fields: {} }]);
+  const signed = (savedAs: unknown) => {
+    const all = { ...content, savedAs };
+    return canonical({ ...all, sha256: createHash('sha256').update(canonical(all)).digest('hex') });
+  };
+  assert.equal(parseBackup(signed('daily')).documents.length, 1);
+  assert.throws(() => parseBackup(signed(1)), /something a backup does not/);
+});
+
 test('a changed file and another schema version are refused', () => {
   const written = backupText(buildBackup('demo-julia', AT, [{ path: 'recipes/a', fields: { title: { stringValue: 'Soup' } } }]));
   assert.throws(() => parseBackup(written.replace('Soup', 'Stew')), /SHA-256/);
   assert.throws(() => parseBackup(written.replace('"schemaVersion": 1', '"schemaVersion": 2')), /schema version/);
+});
+
+// Written by this code on 30 Dec 2026. A change to how the checksum is made would refuse every backup already saved.
+const SAVED = '{"capturedAt":"2026-12-27T00:00:00.000Z","count":1,"documents":[{"fields":{"lines":{"arrayValue":{"values":[{"stringValue":"water"},{"integerValue":"2"}]}},"made":{"mapValue":{"fields":{"by":{"nullValue":null}}}},"tags":{"arrayValue":{}},"title":{"stringValue":"Soup"}},"path":"recipes/a"}],"project":"demo-julia","schemaVersion":1,"sha256":"a578f5b8ee25240f2d345a27c4aa5d27780b7e207f63a153108166c366a59c8f"}';
+
+test('a backup saved before still reads', () => {
+  assert.equal(parseBackup(SAVED).documents[0].path, 'recipes/a');
+});
+
+test('a capture time that no calendar has is refused', () => {
+  assert.throws(() => parseBackup(backupText(buildBackup('demo-julia', '2026-02-30T00:00:00.000Z', []))), /capture time/);
 });
 
 test('a reference follows its document into the restored project', () => {
@@ -290,7 +312,7 @@ test('a wrong --emulator is a wrong command', t => {
   const directory = folder(t);
   const file = join(directory, 'b.json');
   writeFileSync(file, backupText(buildBackup('demo-julia', AT, [])));
-  for (const emulator of ['nonsense', 'firestore.googleapis.com:443', '']) {
+  for (const emulator of ['nonsense', 'firestore.googleapis.com:443', 'recipes.example/localhost:1234', 'localhost:1234.example', '']) {
     const backup = command('backup.ts', '--emulator', emulator, '--project', 'demo-julia', '--out', join(directory, 'new.json'));
     assert.equal(backup.status, 1, `${emulator}: ${backup.stderr}`);
     const restore = command('restore.ts', file, '--emulator', emulator, '--project', 'demo-julia');
@@ -373,4 +395,38 @@ test('a later run of a day gets its own file, and replaces nothing', t => {
   save('2026-01-07');
   assert.deepEqual(prune(root, 1, 'demo-julia').length, 0, 'both older days are the newest of their week');
   assert.deepEqual(expired(readdirSync(backups), 1, 0).toSorted(), ['julia-2026-01-05-2.json', 'julia-2026-01-05-3.json', 'julia-2026-01-05.json', 'julia-2026-01-06.json']);
+});
+
+test('a restore that cannot reach the database ends 2 and says it failed, never that it restored', async t => {
+  const file = join(folder(t), 'b.json');
+  writeFileSync(file, backupText(buildBackup('demo-julia', AT, [{ path: 'recipes/a', fields: {} }])));
+  const run = command('restore.ts', file, '--emulator', `127.0.0.1:${await deadPort()}`, '--project', 'demo-julia');
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /RESTORE FAILED/);
+  assert.doesNotMatch(run.stdout, /Restored/);
+});
+
+test('a file is checked against the project it came from and the one it goes into', async t => {
+  const directory = folder(t);
+  const port = await deadPort();
+  const restore = (name: string, from: string, to: string, path: string, fields: Fields) => {
+    const file = join(directory, name);
+    writeFileSync(file, backupText(buildBackup(from, AT, [{ path, fields }])));
+    return command('restore.ts', file, '--emulator', `127.0.0.1:${port}`, '--project', to);
+  };
+  // A reference to another project than the file's own, even to the one being restored into.
+  const stray = restore('stray.json', 'demo-source', 'demo-julia', 'recipes/a', { to: reference('demo-julia') });
+  assert.equal(stray.status, 1, stray.stderr);
+  // A name that just fits under the short project id and not under the longer one.
+  const long = `recipes/${['a', 'b', 'c', 'd'].map(letter => letter.repeat(1500)).join('/')}/${'e'.repeat(82)}`;
+  const over = restore('long.json', 'demo-a', 'demo-much-longer-project', long, {});
+  assert.equal(over.status, 1, over.stderr);
+  assert.match(over.stderr, /no well-formed path/);
+});
+
+test('the household backup signs in as this machine, and says so when it has no sign-in', t => {
+  // An empty HOME: no Firebase session, so nothing here can reach the real project.
+  const run = spawnSync(process.execPath, [join(import.meta.dirname, 'backup.ts')], { encoding: 'utf8', env: { ...process.env, HOME: folder(t), JULIA_BACKUP_TEST: '1' } });
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /No Firebase CLI session/);
 });

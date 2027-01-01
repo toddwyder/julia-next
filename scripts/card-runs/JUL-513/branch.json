@@ -1,0 +1,20 @@
+{
+  "card": "JUL-513",
+  "run": "branch",
+  "site": "https://julia-next-nnt1n3ile-toddwyder-2186s-projects.vercel.app",
+  "commit": "0deffc39aa14d657fb5c3651aefcec471a37f97d",
+  "at": "2026-12-31T14:25:08.484Z",
+  "steps": "62fd6ad7d0c411a891c140496371e14b656f48f84bbc6bce7e5260606e4cf9f6",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "A typed item is listed, and ticking it offers \"Ticked off\" with Undo, as before",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-513/branch-2026-12-31T14-25-06-518Z/01.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-nnt1n3ile-toddwyder-2186s-projects.vercel.app/shopping"
+  ]
+}

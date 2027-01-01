@@ -9,10 +9,11 @@ export const PYTHON = join(KEEP_HOME, 'venv', 'bin', 'python');
 const HELPER = join(import.meta.dirname, 'keep', 'helper.py');
 
 /**
- * What went wrong, as the events name it. Only a person can put two of them right: `not-signed-in`,
- * where there is no sign-in yet, and `rejected`, where Google refused the one there is.
+ * What went wrong, as the events name it. Only a person can put three of them right:
+ * `never-signed-in`, where no sign-in was ever kept, `not-signed-in`, where the one that was kept is
+ * gone, and `rejected`, where Google refused the one there is.
  */
-export type KeepProblem = 'not-signed-in' | 'rejected' | 'list-not-found' | 'failed';
+export type KeepProblem = 'never-signed-in' | 'not-signed-in' | 'rejected' | 'list-not-found' | 'failed';
 export class KeepError extends Error {
   problem: KeepProblem;
   constructor(problem: KeepProblem) {

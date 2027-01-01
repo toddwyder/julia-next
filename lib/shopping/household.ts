@@ -4,14 +4,38 @@
 import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
 import { isStandard, readOrder } from './aisle-order.ts';
+import { freshList } from './fresh-list.ts';
 import { isKeepStatus, type KeepStatus } from './keep.ts';
 import { isShoppingItem, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingFailure, type ShoppingSource } from './source.ts';
+import { secondLook, type Way } from './second-look.ts';
+import { arrivals, onReturned, timeWrite, type Half } from './slow.ts';
 import { forgetChanges, latestChanges, leftovers, refusedChanges, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
 
 const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear' };
 let checking = false;
+const OPENED = 'julia.shopping-opened';
+
+/** What the list's second look is made of (lib/shopping/second-look.ts). */
+export type Guard = {
+  /** The items of `from` added after `since`, read past the listener. */
+  newer: (from: string, since: string) => Promise<unknown[]>;
+  /** A look added what the listener had not brought. */
+  missed: (way: Way, seconds: number) => void;
+};
+
+/** Whether this browser has had the list open before, and notes that it now has. */
+function opening(store: Storage): Way {
+  try {
+    const before = store.getItem(OPENED);
+    store.setItem(OPENED, '1');
+    return before ? 'open' : 'first';
+  } catch {
+    // unreported: a browser that denies storage counts as one that had it open
+    return 'open';
+  }
+}
 
 /**
  * Sends what an earlier page was left too soon to queue, then reports its changes that the
@@ -43,16 +67,41 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
   }
 }
 
-export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles', orderFrom = 'aisleOrder'): ShoppingSource {
+export function householdShopping(db: Firestore, uid: string, report: ShoppingSource['report'], from = 'shopping', staplesFrom = 'staples', aislesFrom = 'aisles', orderFrom = 'aisleOrder', slow: (half: Half, seconds: number) => void = () => {}, guard?: Guard): ShoppingSource {
   /** Only the real household has a Keep list (scripts/keep-sync.ts). */
   const keep = from === 'shopping' ? doc(db, 'keepSync', 'status') : null;
   const at = (id: string) => doc(db, from, id);
   /** The household's one aisle order. No document means the standard order. */
   const walked = doc(db, orderFrom, 'household');
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
-  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem) =>
-    tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item);
+  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem) => {
+    const written = tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item);
+    timeWrite(written, seconds => slow('sending', seconds));
+    return written;
+  };
   const changing = latestChanges();
+  /** What was ticked or removed on this page, and each open list to show again when that changes. */
+  const here = new Map<string, boolean | 'removed'>();
+  const shown = new Set<() => void>();
+  const showAgain = () => shown.forEach(show => show());
+  /** That, and what earlier pages and other tabs have noted and not yet seen settle. */
+  const mine = () => {
+    const done = new Map<string, boolean | 'removed'>();
+    for (const change of leftovers(window.localStorage, uid, '')) {
+      if (change.op !== 'add') done.set(change.id, change.op === 'clear' ? 'removed' : change.op === 'tick');
+    }
+    return new Map([...done, ...here]);
+  };
+  const doing = (id: string, what: boolean | 'removed', written: Promise<void>) => {
+    here.set(id, what);
+    showAgain();
+    // unreported: `told` has reported it
+    written.catch(() => {
+      here.delete(id);
+      showAgain();
+    });
+    return written;
+  };
   /** Reports a refused staple, aisle or aisle order change. A database that has stopped working throws at once. */
   const reported = async (action: ShoppingFailure, write: () => Promise<void>) => {
     try {
@@ -65,28 +114,55 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
   return {
     shared: true,
     report,
-    subscribe: listener => onSnapshot(
-      collection(db, from),
-      { includeMetadataChanges: true },
-      snapshot => listener.items(snapshot.docs.map(stored => stored.data()).filter(isShoppingItem), snapshot.metadata.fromCache),
-      thrown => {
-        report('shopping-sync', thrown);
-        listener.error();
-      },
-    ),
+    subscribe: listener => {
+      const watch = arrivals();
+      const stopWaiting = onReturned(watch.restart);
+      let last: { items: ShoppingItem[]; stale: boolean } | null = null;
+      const show = () => { if (last) listener.items(look ? look.merge(last.items) : last.items, last.stale); };
+      const look = guard && secondLook({
+        way: opening(window.localStorage),
+        read: since => guard.newer(from, since),
+        mine,
+        changed: show,
+        missed: guard.missed,
+        failed: thrown => report('shopping-guard', thrown),
+      });
+      shown.add(show);
+      const stop = onSnapshot(
+        freshList(db, from),
+        { includeMetadataChanges: true },
+        snapshot => {
+          const items = snapshot.docs.map(stored => stored.data()).filter(isShoppingItem);
+          for (const seconds of watch.hear(items)) if (document.visibilityState === 'visible') slow('hearing', seconds);
+          last = { items, stale: snapshot.metadata.fromCache };
+          show();
+        },
+        thrown => {
+          look?.stop();
+          report('shopping-sync', thrown);
+          listener.error();
+        },
+      );
+      return () => {
+        shown.delete(show);
+        look?.stop();
+        stopWaiting();
+        stop();
+      };
+    },
     add: item => told('add', item.id, () => setDoc(at(item.id), item), item),
     setDone: (item, done) => {
       const superseded = changing(item.id);
       // Un-ticking writes the whole item, so one the other phone has cleared meanwhile comes back,
       // even if this page is gone before the write is sent.
-      if (!done) return told('undo', item.id, () => setDoc(at(item.id), { ...item, done }));
-      return told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(thrown =>
-        tickRefused(thrown, superseded, async () => (await getDocFromServer(at(item.id))).exists())));
+      if (!done) return doing(item.id, done, told('undo', item.id, () => setDoc(at(item.id), { ...item, done })));
+      return doing(item.id, done, told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(thrown =>
+        tickRefused(thrown, superseded, async () => (await getDocFromServer(at(item.id))).exists()))));
     },
-    remove: id => told('clear', id, () => deleteDoc(at(id)).catch(async thrown => {
+    remove: id => doing(id, 'removed', told('clear', id, () => deleteDoc(at(id)).catch(async thrown => {
       // Un-ticked on the other phone meanwhile: keeping it is what the rules are for.
       if ((await getDocFromServer(at(id))).data()?.done !== false) throw thrown;
-    })),
+    }))),
     subscribeStaples: listener => onSnapshot(
       collection(db, staplesFrom),
       { includeMetadataChanges: true },

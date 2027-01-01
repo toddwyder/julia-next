@@ -1,5 +1,6 @@
 import { pluralizeName } from '../recipe-reading/pluralize.js';
-import { noEighthCups, scaleAmount } from '../scale.ts';
+import { COUNTING, noEighthCups, numberOf, scaleAmount } from '../scale.ts';
+import { PARTS } from '../shown-reading.ts';
 import { unitOf } from '../units.ts';
 import { STANDARD_ORDER, type AisleOrder } from './aisle-order.ts';
 import { AISLES, aisleFor, type AisleId } from './aisles.ts';
@@ -66,14 +67,34 @@ function combinesAs(item: ShoppingItem): string | null {
   return `${sameName(item.name)}|${fits}`;
 }
 
-/** The amounts of items that combine, said once, in the first one's unit. */
+/** The counting word every one of the items says its amount in, "1 bunch" and "2 bunches"; '' where they differ. */
+function countingWord(items: ShoppingItem[]): string {
+  const said = items.map(item => Object.entries({ ...COUNTING, ...PARTS }).find(forms => forms.includes(item.amount?.split(' ').at(-1) ?? ''))?.[0] ?? '');
+  return said.every(word => word === said[0]) ? said[0] : '';
+}
+
+// An amount that says a weight alone: "85 g", "1.5 kg".
+const WEIGHT = /^(\d[\d,]*(?:\.\d+)?) ?(kg|g)$/;
+
+/** The grams of rows added up by volume, where the amount of every one is a weight the recipe gave; else null. */
+function weighed(items: ShoppingItem[]): number | null {
+  const grams = items.map(item => {
+    const said = WEIGHT.exec(item.amount ?? '');
+    return said && Number(said[1].replaceAll(',', '')) * unitOf(said[2])!.size;
+  });
+  return grams.every(gram => gram !== null) ? grams.reduce((sum, gram) => sum + gram, 0) : null;
+}
+
+/** The amounts of items that combine, said once, in the first one's unit; a weight where every one says a weight. */
 function total(items: ShoppingItem[]): string {
   const [first] = items;
   if (!first.quantity) return '';
   const measure = unitOf(first.unit);
+  const grams = measure?.kind === 'volume' ? weighed(items) : null;
+  if (grams !== null) return `${Math.round(grams).toLocaleString('en')} g`;
   const sum = items.reduce((sum, item) => sum + item.quantity! * (unitOf(item.unit)?.size ?? 1), 0);
   if (measure?.of === 'metric') return `${Math.round(sum).toLocaleString('en')} ${measure.kind === 'volume' ? 'ml' : 'g'}`;
-  return scaleAmount(sum / (measure?.size ?? 1), first.unit!, 1).text;
+  return scaleAmount(sum / (measure?.size ?? 1), first.unit || countingWord(items), 1).text;
 }
 
 function lineOf(key: string, items: ShoppingItem[]): Line {
@@ -81,8 +102,11 @@ function lineOf(key: string, items: ShoppingItem[]): Line {
   const { aisle, done } = first;
   // What was put on the list before may still say an eighth of a cup, in its amount or its name.
   if (items.length === 1) return { key, name: noEighthCups(first.name), aisle, done, amount: noEighthCups(first.amount ?? ''), items };
-  const counted = first.unit === '' && items.reduce((sum, item) => sum + item.quantity!, 0) > 1;
-  return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount: total(items), items };
+  // What was added as "pieces" counts the pieces, so the thing itself keeps its name.
+  const amount = total(items);
+  // The name agrees with the number as it is said: 1.2 lemons is "1 lemon".
+  const counted = first.unit === '' && !countingWord(items) && numberOf(amount) > 1 && !items.some(item => /\bpieces?$/.test(item.amount ?? ''));
+  return { key, name: counted ? pluralizeName(first.name, 2) : first.name, aisle, done, amount, items };
 }
 
 /**

@@ -23,9 +23,10 @@
 // Exit codes: 0 the copy is there and was backed up within 26 hours. 1 refused, nothing sent.
 // 2 failed. 3 the copy is there, but it was backed up over 26 hours ago. The last line is JSON.
 //
-// `pnpm observe` shows `julia-next.backup-copy` with outcome ok, refused, failed or stale (all but
-// ok also go to Sentry), and reads GitHub to say when the newest copy there is over 26 hours old.
-// JULIA_BACKUP_COPY_TEST=1 marks the events as tests.
+// `pnpm observe` shows `julia-next.backup-copy` with outcome ok, refused, failed or stale (`pnpm
+// triage` takes all but ok), and reads GitHub to say when the newest copy there is over 26 hours old.
+// JULIA_BACKUP_COPY_TEST=1 marks the events as tests. After a send, `count` is how many times the
+// branch was read before the copy was seen there, over at most 20 seconds (`looks` in the last line).
 //
 // Getting the recipes back with this server gone: sign in to GitHub as the repository's owner,
 // download a julia-*.json from it, and `pnpm -s restore <file> --project <id>` (scripts/restore.ts).
@@ -34,7 +35,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { captureApplicationError, sendAxiomEvent } from '../lib/delivery-events.ts';
+import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { testTag } from '../lib/test-events.ts';
 import { fetchCopy, githubToken, send, Stopped } from './backup-copy-github.ts';
 import { arrived, BRANCH, DAILY, mayGo, pickBackup, REPOSITORY, reportOf, wholeBackup, type Chosen, type Place, type Result } from './backup-copy-plan.ts';
@@ -61,7 +62,7 @@ function newestLocal(directory: string): Chosen | undefined {
 }
 
 /** Sends one backup and says how it went. Never throws. */
-async function copy(place: Place, choose: () => Chosen | undefined, acceptHandChange: boolean): Promise<Result> {
+async function copy(place: Place, choose: () => Chosen | undefined, acceptHandChange: boolean): Promise<Result & { looks?: number }> {
   try {
     let chosen: Chosen | undefined;
     try {
@@ -74,21 +75,19 @@ async function copy(place: Place, choose: () => Chosen | undefined, acceptHandCh
     if (!mayGo(place, backup.project)) throw new Stopped('refused', 'Only the household\'s backups go where the household\'s copies are');
     // The name says the day, whatever the file was called.
     const name = DAILY.test(chosen.name) ? chosen.name : `julia-${backup.capturedAt.slice(0, 10)}.json`;
-    const file = await send({ token: await githubToken() }, place, { name, content, capturedAt: backup.capturedAt }, acceptHandChange);
-    return arrived(chosen, file, Date.now());
+    const sent = await send({ token: await githubToken() }, place, { name, content, capturedAt: backup.capturedAt }, acceptHandChange);
+    return { ...arrived(chosen, sent.name, Date.now()), looks: sent.looks };
   } catch (thrown) {
-    return thrown instanceof Stopped ? { outcome: thrown.outcome, message: thrown.message } : { outcome: 'failed', message: (thrown as Error).message };
+    return thrown instanceof Stopped ? { outcome: thrown.outcome, message: thrown.message, looks: thrown.looks } : { outcome: 'failed', message: (thrown as Error).message };
   }
 }
 
 type Env = Record<string, string | undefined>;
-/** Every run goes to Axiom; anything but ok also goes to Sentry. Never throws. */
-async function report({ outcome }: Result, env: Env): Promise<string> {
-  const { name, fields, error } = reportOf(outcome);
-  const event = await sendAxiomEvent(name, ['action', 'outcome', 'test'], { ...fields, ...testTag(env) }, { env });
-  if (!error) return `Axiom ${event.status}`;
-  const sentry = await captureApplicationError(new Error(error), { routePath: 'scripts/backup-copy', routeType: 'script' }, { env });
-  return `Axiom ${event.status}, Sentry ${sentry.status}`;
+/** Every run goes to Axiom, where `pnpm triage` reads it. Never throws. */
+async function report({ outcome, looks }: Result & { looks?: number }, env: Env): Promise<string> {
+  const { name, fields } = reportOf(outcome);
+  const event = await sendAxiomEvent(name, ['action', 'outcome', 'count', 'test'], { ...fields, count: looks, ...testTag(env) }, { env });
+  return `Axiom ${event.status}`;
 }
 
 async function eventEnv(test: boolean): Promise<Env> {
@@ -96,7 +95,6 @@ async function eventEnv(test: boolean): Promise<Env> {
   return {
     AXIOM_TOKEN: await optional('Julia Axiom', 'AXIOM_TOKEN'),
     AXIOM_DATASET,
-    NEXT_PUBLIC_SENTRY_DSN: await optional('Julia Sentry', 'NEXT_PUBLIC_SENTRY_DSN'),
     VERCEL_ENV: test ? 'development' : 'production',
   };
 }

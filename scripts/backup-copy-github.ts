@@ -14,9 +14,11 @@ import { commitMessage, heldBy, latestName, listedWhole, nameFor, nextFiles, pri
 /** `refused` is a safety rule saying no; `failed` is something that did not work. */
 export class Stopped extends Error {
   readonly outcome: 'refused' | 'failed';
-  constructor(outcome: 'refused' | 'failed', message: string) {
+  readonly looks?: number;
+  constructor(outcome: 'refused' | 'failed', message: string, looks?: number) {
     super(message);
     this.outcome = outcome;
+    this.looks = looks;
   }
 }
 
@@ -75,8 +77,21 @@ export async function confirmPrivate(github: GitHub, { repository }: Place): Pro
   return id;
 }
 
-/** Puts `content` on the branch as `name`, and returns the name it took. */
-export async function send(github: GitHub, place: Place, { name, content, capturedAt }: { name: string; content: Buffer; capturedAt: string }, acceptHandChange = false): Promise<string> {
+// Straight after a move GitHub can still answer with the old branch, so one look does not decide.
+const WAITS_BETWEEN_LOOKS = [1_000, 2_000, 4_000, 6_000, 7_000];
+
+/** Looks until `there` says yes or the waits run out, and says how many looks that took. */
+export async function lookAgain(there: () => Promise<boolean>, pause = (ms: number) => new Promise<unknown>(done => setTimeout(done, ms))): Promise<{ looks: number; found: boolean }> {
+  for (let looks = 1; ; looks += 1) {
+    const found = await there();
+    const wait = WAITS_BETWEEN_LOOKS[looks - 1];
+    if (found || wait === undefined) return { looks, found };
+    await pause(wait);
+  }
+}
+
+/** Puts `content` on the branch as `name`, and returns the name it took, with the looks a send needed. */
+export async function send(github: GitHub, place: Place, { name, content, capturedAt }: { name: string; content: Buffer; capturedAt: string }, acceptHandChange = false): Promise<{ name: string; looks?: number }> {
   const { repository, branch } = place;
   const held = await readHeld(github, place);
   // The last thing asked before anything is sent, and asked even when nothing has to be.
@@ -85,7 +100,7 @@ export async function send(github: GitHub, place: Place, { name, content, captur
   const sha = blobSha(content);
   const taken = nameFor(held.files, name, sha);
   // Already there: an older file sent again changes nothing.
-  if (!held.byHand && held.files.some(entry => entry.path === taken)) return taken;
+  if (!held.byHand && held.files.some(entry => entry.path === taken)) return { name: taken };
   const blob = await api<{ sha: string }>(github, 'take the copy', `repos/${repository}/git/blobs`, { content: content.toString('base64'), encoding: 'base64' });
   if (blob.sha !== sha) throw new Stopped('failed', 'What GitHub received is not the file that was sent');
   const tree = nextFiles(held.files, taken, sha);
@@ -97,9 +112,9 @@ export async function send(github: GitHub, place: Place, { name, content, captur
     variables: { input: { repositoryId, refUpdates: [{ name: `refs/heads/${branch}`, beforeOid: held.commit, afterOid: commit.sha, force: true }] } },
   });
   if (moved.errors) throw new Stopped('failed', 'GitHub did not move the branch: it may have changed since it was read');
-  const after = await readHeld(github, place);
-  if (!after.files.some(entry => entry.path === taken && entry.sha === sha)) throw new Stopped('failed', 'The copy is not on the branch after it was sent');
-  return taken;
+  const { looks, found } = await lookAgain(async () => (await readHeld(github, place)).files.some(entry => entry.path === taken && entry.sha === sha));
+  if (!found) throw new Stopped('failed', 'The copy is not on the branch after it was sent', looks);
+  return { name: taken, looks };
 }
 
 /** The named copy, or the one backed up last, exactly as GitHub holds it. */

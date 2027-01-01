@@ -1,8 +1,9 @@
 // What a recipe would put on the shopping list at the size chosen, and which of it is a pantry
 // staple. Pure: nothing here writes anything.
-import { CONTAINER } from '../scale.ts';
+import { CONTAINER, isEgg, wholeEggs } from '../scale.ts';
 import { scaledLines, scaledLinked, scaledReading, type Linked } from '../scaled-recipe.ts';
 import { isHeading, type Reading } from '../recipe-reading/shape.js';
+import { shownReading } from '../shown-reading.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from '../units.ts';
 import { aisleFor } from './aisles.ts';
 import { MAX_NAME, sameName, type ShoppingItem } from './list.ts';
@@ -27,6 +28,11 @@ function measured(quantity: number, unit: string, system: System) {
   return { quantity, unit: unit.slice(0, MAX_UNIT) };
 }
 
+/** `quantity` of `name` at `factor` times the recipe; eggs are bought whole, as they are shown. */
+function times(name: string, quantity: number, unit: string, factor: number): number {
+  return factor !== 1 && (unit === '' || unit === 'each') && isEgg(name) ? wholeEggs(quantity * factor) : quantity * factor;
+}
+
 function candidate(recipe: Addable, name: string, amount: string, measure: { quantity: number; unit: string } | null): Candidate {
   const said = name.trim().slice(0, MAX_NAME).trim();
   return {
@@ -45,7 +51,7 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
       const { amount } = ingredient;
       if ('text' in amount) return candidate(recipe, ingredient.name, amount.text, null);
       const { value, unit } = system === 'metric' && amount.metric && unitOf(amount.us.unit) ? amount.metric : amount.us;
-      return candidate(recipe, ingredient.name, rows[index].amount ?? '', measured(value * factor, unit === 'each' ? '' : unit, system));
+      return candidate(recipe, ingredient.name, rows[index].amount ?? '', measured(times(ingredient.name, value, unit, factor), unit === 'each' ? '' : unit, system));
     });
   }
   const { reading } = content;
@@ -54,15 +60,22 @@ export function itemsFromRecipe(recipe: Addable, factor: number, system: System 
     return scaledLines(content.ingredients, factor, system).split('\n').map(line => line.trim())
       .filter(line => line && !line.endsWith(':')).map(line => candidate(recipe, line, '', null));
   }
-  const rows = scaledReading(reading, factor, system).ingredients;
+  const shown = shownReading(reading, content.ingredients);
+  // The list says millilitres where the page estimates a weight, as it did before.
+  const rows = scaledReading(reading, factor, system, content.ingredients, false).ingredients;
   return reading.ingredients.flatMap((ingredient, index) => {
     if (isHeading(ingredient) || !rows[index].name.trim()) return [];
-    const { quantity, unit } = ingredient;
+    // A counting word found in the note is said, and changes nothing about which rows join; fluid
+    // ounces do, since a volume is not added to a weight.
+    const { quantity, unit } = shown.ingredients[index];
     const row = rows[index];
     // Which can or packet it is matters in the shop, so its size stays with the name.
-    const name = CONTAINER.test(unit ?? '') && row.notes ? `${row.name} (${row.notes})` : row.name;
-    const measure = quantity === null ? { quantity: 0, unit: '' } : measured(quantity * factor, unit ?? '', system);
-    return [candidate(recipe, name, row.amount ?? '', measure)];
+    // Where the page counts a part, "8 mint leaves", the list keeps the plant's name, so that the same
+    // rows join, and says the part with the amount.
+    const part = shown.ingredients[index].name !== ingredient.name;
+    const name = part ? ingredient.name : CONTAINER.test(ingredient.unit ?? '') && row.notes ? `${row.name} (${row.notes})` : row.name;
+    const measure = quantity === null ? { quantity: 0, unit: '' } : measured(times(ingredient.name, quantity, unit ?? '', factor), unit ?? '', system);
+    return [candidate(recipe, name, part && row.amount ? `${row.amount} ${row.name.split(' ').at(-1)}` : row.amount ?? '', measure)];
   });
 }
 

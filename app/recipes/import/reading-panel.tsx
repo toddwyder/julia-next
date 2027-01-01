@@ -6,7 +6,7 @@ import { shareWords } from '../../../lib/import-review';
 import { scaledReading } from '../../../lib/scaled-recipe';
 import type { IngredientEdit } from '../../../lib/recipe-edit';
 import { isHeading, linesOf, type Reading } from '../../../lib/recipe-reading/shape';
-import { flagsFor } from '../../../lib/recipe-reading/validate';
+import { readingFlags } from '../../../lib/recipe-reading/whole-amounts';
 import styles from '../recipes.module.css';
 import IngredientFields from './ingredient-fields';
 
@@ -40,7 +40,7 @@ export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdi
 
   const ingredientWords = words(text.ingredients);
   const stepWords = words(text.steps);
-  const flags = flagsFor(edited, text) as Flag[];
+  const flags = readingFlags(edited, text) as Flag[];
   const flagsOn = (list: string, line: number) => flags.filter(flag => flag.list === list && flag.line === line);
   const amounts = scaledReading(edited, 1);
   const names = new Map(edited.ingredients.map(({ id, name }) => [id, name] as const));

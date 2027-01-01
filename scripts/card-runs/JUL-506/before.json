@@ -2,195 +2,255 @@
   "card": "JUL-506",
   "run": "before",
   "site": "https://julia-next-hazel.vercel.app",
-  "commit": "ee0c0d5f3774cf33fd473a73514f45d99a42e79f",
-  "at": "2026-12-30T07:24:57.637Z",
-  "steps": "1a9965c4f2a8e5026c30f1d5346858ebadf93adb57caa7d20260525fc290d706",
+  "commit": "b691bbe25c6419aa2f63407a93545353e12a3fcf",
+  "at": "2026-12-31T12:44:08.297Z",
+  "steps": "5dcfefce64940ad11e53fc083fed7bef1513213f007375ece7b516d588c44262",
   "outcome": "failed",
   "seen": [
     {
       "line": "What an earlier add left on the list reads with no eighth of a cup",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/01.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/01.png"
     },
     {
       "line": "Metric, original: the recipe page says the flour as 266 g",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/02.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/02.png"
     },
     {
       "line": "Metric, original: cook mode says the flour as 266 g, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/03.png"
+    },
+    {
+      "line": "Metric, original: the checklist says the flour as 266 g",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/04.png"
+    },
+    {
+      "line": "Metric, original: the checklist says the unsalted butter as 255 g",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/05.png"
     },
     {
-      "line": "Metric, original: the checklist shows no eighth of a cup",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/04.png"
+      "line": "Metric, original: the checklist says the granulated sugar as 350 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/06.png"
     },
     {
-      "line": "Metric, original: the shopping list shows no eighth of a cup",
+      "line": "Metric, original: the shopping list says the flour as 266 g",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/07.png"
+    },
+    {
+      "line": "Metric, original: the shopping list says the unsalted butter as 255 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/08.png"
+    },
+    {
+      "line": "Metric, original: the shopping list says the granulated sugar as 350 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/09.png"
     },
     {
       "line": "Metric, half: the recipe page says the flour as 133 g",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/06.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/10.png"
     },
     {
       "line": "Metric, half: cook mode says the flour as 133 g, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/11.png"
+    },
+    {
+      "line": "Metric, half: the checklist says the flour as 133 g",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/12.png"
+    },
+    {
+      "line": "Metric, half: the checklist says the unsalted butter as 128 g",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/13.png"
     },
     {
-      "line": "Metric, half: the checklist shows no eighth of a cup",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/08.png"
+      "line": "Metric, half: the checklist says the granulated sugar as 175 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/14.png"
     },
     {
-      "line": "Metric, half: the shopping list shows no eighth of a cup",
+      "line": "Metric, half: the shopping list says the flour as 133 g",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/15.png"
+    },
+    {
+      "line": "Metric, half: the shopping list says the unsalted butter as 128 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/16.png"
+    },
+    {
+      "line": "Metric, half: the shopping list says the granulated sugar as 175 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/17.png"
     },
     {
       "line": "Metric, double: the recipe page says the flour as 532 g",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/10.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/18.png"
     },
     {
       "line": "Metric, double: cook mode says the flour as 532 g, in its step and its ingredient list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/19.png"
+    },
+    {
+      "line": "Metric, double: the checklist says the flour as 532 g",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/20.png"
+    },
+    {
+      "line": "Metric, double: the checklist says the unsalted butter as 510 g",
       "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/11.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/21.png"
     },
     {
-      "line": "Metric, double: the checklist shows no eighth of a cup",
-      "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/12.png"
+      "line": "Metric, double: the checklist says the granulated sugar as 700 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/22.png"
     },
     {
-      "line": "Metric, double: the shopping list shows no eighth of a cup",
+      "line": "Metric, double: the shopping list says the flour as 532 g",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/13.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/23.png"
+    },
+    {
+      "line": "Metric, double: the shopping list says the unsalted butter as 510 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/24.png"
+    },
+    {
+      "line": "Metric, double: the shopping list says the granulated sugar as 700 g",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/25.png"
     },
     {
       "line": "As written, original: the recipe page says the flour as 2 cups + 2 tablespoons",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/14.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/26.png"
     },
     {
       "line": "As written, original: cook mode says the flour as 2 cups + 2 tablespoons, in its step and its ingredient list",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/15.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/27.png"
     },
     {
       "line": "As written, original: the checklist says the flour as 2 cups + 2 tablespoons",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/16.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/28.png"
     },
     {
       "line": "As written, original: the shopping list says the flour as 2 cups + 2 tablespoons",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/17.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/29.png"
     },
     {
       "line": "As written, half: the recipe page says the flour as 1 cup + 1 tablespoon",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/18.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/30.png"
     },
     {
       "line": "As written, half: cook mode says the flour as 1 cup + 1 tablespoon, in its step and its ingredient list",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/19.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/31.png"
     },
     {
       "line": "As written, half: the checklist says the flour as 1 cup + 1 tablespoon",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/20.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/32.png"
     },
     {
       "line": "As written, half: the shopping list says the flour as 1 cup + 1 tablespoon",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/21.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/33.png"
     },
     {
       "line": "As written, double: the recipe page says the flour as 4¼ cups",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/22.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/34.png"
     },
     {
       "line": "As written, double: cook mode says the flour as 4¼ cups, in its step and its ingredient list",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/23.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/35.png"
     },
     {
       "line": "As written, double: the checklist says the flour as 4¼ cups",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/24.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/36.png"
     },
     {
       "line": "As written, double: the shopping list says the flour as 4¼ cups",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/25.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/37.png"
     },
     {
       "line": "Imperial, original: the recipe page says the flour as 2 cups + 2 tablespoons",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/26.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/38.png"
     },
     {
       "line": "Imperial, original: cook mode says the flour as 2 cups + 2 tablespoons, in its step and its ingredient list",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/27.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/39.png"
     },
     {
       "line": "Imperial, original: the checklist says the flour as 2 cups + 2 tablespoons",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/28.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/40.png"
     },
     {
       "line": "Imperial, original: the shopping list says the flour as 2 cups + 2 tablespoons",
-      "ok": false,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/29.png"
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/41.png"
     },
     {
       "line": "Imperial, half: the recipe page says the flour as 1 cup + 1 tablespoon",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/30.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/42.png"
     },
     {
       "line": "Imperial, half: cook mode says the flour as 1 cup + 1 tablespoon, in its step and its ingredient list",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/31.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/43.png"
     },
     {
       "line": "Imperial, half: the checklist says the flour as 1 cup + 1 tablespoon",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/32.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/44.png"
     },
     {
       "line": "Imperial, half: the shopping list says the flour as 1 cup + 1 tablespoon",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/33.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/45.png"
     },
     {
       "line": "Imperial, double: the recipe page says the flour as 4¼ cups",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/34.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/46.png"
     },
     {
       "line": "Imperial, double: cook mode says the flour as 4¼ cups, in its step and its ingredient list",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/35.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/47.png"
     },
     {
       "line": "Imperial, double: the checklist says the flour as 4¼ cups",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/36.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/48.png"
     },
     {
       "line": "Imperial, double: the shopping list says the flour as 4¼ cups",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-30T07-21-39-396Z/37.png"
+      "picture": "~/.local/state/julia-proof/JUL-506/before-2026-12-31T12-40-27-107Z/49.png"
     }
   ],
   "failure": null,
@@ -198,6 +258,6 @@
     "https://julia-next-hazel.vercel.app/api/health",
     "https://julia-next-hazel.vercel.app/shopping",
     "https://julia-next-hazel.vercel.app/recipes/import",
-    "https://julia-next-hazel.vercel.app/recipes/88387120-9ccb-4231-a69f-c1fb13dbd6af"
+    "https://julia-next-hazel.vercel.app/recipes/4ff4b3b1-c27e-4cda-a7b1-659dded33d0a"
   ]
 }

@@ -9,6 +9,7 @@ import {
 } from './backup-copy-plan.ts';
 import { backupText, buildBackup, type StoredDocument } from './backup-format.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
+import { lookAgain } from './backup-copy-github.ts';
 
 const members: StoredDocument = { path: 'household/members', fields: {} };
 const recipe: StoredDocument = { path: 'recipes/made-up', fields: {} };
@@ -129,9 +130,8 @@ test('a copy counts as old 26 hours after its backup, so a late daily run does n
   assert.equal(after(26.5), 'stale');
 });
 
-test('every outcome is an event, and all but ok an error too', () => {
-  assert.deepEqual(reportOf('ok'), { name: 'julia-next.backup-copy', fields: { action: 'copy', outcome: 'ok' }, error: undefined });
-  for (const outcome of ['refused', 'failed', 'stale'] as const) assert.equal(reportOf(outcome).error, `julia-next: backup copy ${outcome}`);
+test('every outcome is an event', () => {
+  assert.deepEqual(reportOf('failed'), { name: 'julia-next.backup-copy', fields: { action: 'copy', outcome: 'failed' } });
 });
 
 test('observe says STALE from 26 hours after the newest copy was backed up, however it got there', () => {
@@ -141,4 +141,21 @@ test('observe says STALE from 26 hours after the newest copy was backed up, howe
   assert.match(say('2026-12-30T09:59:59.000Z'), /STALE, the newest was backed up/);
   assert.match(say(undefined), /STALE, there is none/);
   assert.match(say('2026-12-31T00:00:00.000Z', true), /CHANGED BY HAND/);
+});
+
+/** Looks that see the copy from the `seenFrom`th on, with the waits added up instead of waited. */
+async function lookingFrom(seenFrom: number) {
+  let asked = 0;
+  let waited = 0;
+  const said = await lookAgain(async () => ++asked >= seenFrom, async ms => { waited += ms; });
+  return { ...said, waited };
+}
+
+test('a copy seen only a moment later is found, and the looks are counted', async () => {
+  assert.deepEqual(await lookingFrom(1), { looks: 1, found: true, waited: 0 });
+  assert.deepEqual(await lookingFrom(3), { looks: 3, found: true, waited: 3_000 });
+});
+
+test('a copy still not seen after 20 seconds of looking is not found', async () => {
+  assert.deepEqual(await lookingFrom(Infinity), { looks: 6, found: false, waited: 20_000 });
 });

@@ -16,7 +16,7 @@ const ENDS_NAME = /^(?:\s*$|\s*[,.;:!?()—–]|\s+(?:and|or|but|to|into|in|on|o
 
 // Words whose final "s" is no plural, and singulars the general rule misses.
 const NOT_PLURAL = /(?:ss|us|is)$/i;
-const SINGULAR: [RegExp, string][] = [[/(lea|loa|hal)ves$/i, '$1f'], [/(cook|browni|pi|chill|veggi)es$/i, '$1e']];
+const SINGULAR: [RegExp, string][] = [[/(lea|loa|hal)ves$/i, '$1f']];
 
 function agreed(word: string, quantity: number): string {
   if (NOT_PLURAL.test(word)) return word;

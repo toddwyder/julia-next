@@ -1,0 +1,39 @@
+{
+  "card": "JUL-524",
+  "run": "before",
+  "site": "https://julia-next-hazel.vercel.app",
+  "commit": "e648420f65bb2935efcfb409c0243113aa7b5de6",
+  "at": "2026-12-31T08:53:10.817Z",
+  "steps": "24dbe0ccb6ca465e753b42dc0c6ee0a675f455c3da44d1c3fcb69c48b65c07e1",
+  "outcome": "failed",
+  "seen": [
+    {
+      "line": "The recipe page says \"Serves about 4\"",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-524/before-2026-12-31T08-52-33-735Z/01.png"
+    },
+    {
+      "line": "Beside plus and minus it says \"Servings: about 4\"",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-524/before-2026-12-31T08-52-33-735Z/02.png"
+    },
+    {
+      "line": "Cook mode, doubled, says \"servings about 8\"",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-524/before-2026-12-31T08-52-33-735Z/03.png"
+    },
+    {
+      "line": "The edit screen shows the servings",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-524/before-2026-12-31T08-52-33-735Z/04.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-hazel.vercel.app/api/health",
+    "https://julia-next-hazel.vercel.app/recipes/import",
+    "https://julia-next-hazel.vercel.app/recipes/8bd9905b-ad56-4e22-85c3-81e26d0b2b4d",
+    "https://julia-next-hazel.vercel.app/recipes/8bd9905b-ad56-4e22-85c3-81e26d0b2b4d/edit",
+    "https://julia-next-hazel.vercel.app/recipes"
+  ]
+}
