@@ -79,7 +79,7 @@ worktree of `main` and never the operator checkout. Its settings are in `/etc/ju
 systemctl status julia-dashboard
 systemctl restart julia-dashboard
 journalctl -u julia-dashboard -n 100 --no-pager
-sudo node dashboard/scripts/install-service.mjs --host 100.119.112.9
+sudo node dashboard/scripts/install-service.mjs --host ovh
 ```
 
 Install from the checkout the units should copy from. The installer refuses to run off this server
