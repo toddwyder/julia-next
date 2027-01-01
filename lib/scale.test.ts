@@ -933,6 +933,18 @@ test('a weight said after the shares still stands for the row, on the page and i
       assert.doesNotMatch(`${row.notes} ${rows![0].notes}`, /\), /, `${words} x${factor}`);
     }
   }
+  // Square brackets close the shares as round ones do.
+  const square = '[divided into ¼ cup for dressing and ¾ cup for marinade], 250 ml';
+  for (const [share, one, two] of [[0.25, '63 ml', '125 ml'], [0.75, '188 ml', '375 ml']] as const) {
+    const ingredients = `1 cup thing ${square}`;
+    const reading = noted(1, 'cup', 'thing', square, share);
+    for (const [factor, whole, part] of [[1, '250 ml', one], [2, '500 ml', two]] as const) {
+      const row = scaledReading(reading, factor, 'metric', ingredients).ingredients[0];
+      const { rows } = cookStep({ ingredients, steps: instruction, reading }, { id: 'written-0', instruction }, factor, 'metric');
+      assert.deepEqual([row.amount, rows![0].amount], [whole, part], `share ${share} x${factor}`);
+      assert.doesNotMatch(`${row.notes} ${rows![0].notes}`, /\], /, `share ${share} x${factor}`);
+    }
+  }
   for (const shares of ['divided into ½ cup, ¼ cup and ¼ cup', 'divided into 100 g, 50 g and 50 g', 'divided into 100 g, 50 g, 50 g']) {
     assert.equal(scaledReading(noted(1, 'cup', 'cream', shares), 1, 'metric').ingredients[0].notes!.split(/,| and /).length, 3, shares);
   }
