@@ -34,8 +34,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from 'playwright';
 
+import { asAutomated } from '../lib/automated-browser.ts';
 import {
   addLiveTestGate, AI_KEY, blockers, deploymentRequest, describe, envRequest, GATE_KEY, HEADER, JOB_KEY,
   parseArgs, planCleanup, previewEnvs, PROJECT, redact, TEMP_BRANCH, worktreeOfTempBranch,
@@ -230,7 +231,13 @@ async function letThrough(context: BrowserContext, base: string, gate: string): 
   const { idToken } = await signIn(secret);
   secrets.push(idToken);
   const added = { [HEADER]: gate, authorization: `Bearer ${idToken}` };
-  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...route.request().headers(), ...added } }));
+  // With a display the window is visible, so Julia alone is told that it is automated (JUL-533).
+  const sent = (route: Route) => {
+    const headers = route.request().headers();
+    return process.env.DISPLAY ? { ...headers, 'user-agent': asAutomated(headers['user-agent']) } : headers;
+  };
+  if (process.env.DISPLAY) await context.route(`${base}/**`, route => route.continue({ headers: sent(route) }));
+  await context.route(`${base}/api/recipe-reading`, route => route.continue({ headers: { ...sent(route), ...added } }));
 }
 
 /** What one journey saw, filled in as it goes so that a failed one still has it. */

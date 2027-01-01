@@ -4,3 +4,6 @@
  */
 export const browserMark = (userAgent: unknown): { browser?: 'headless' } =>
   /\bHeadlessChrome\//.test(String(userAgent)) ? { browser: 'headless' } : {};
+
+/** What a visible window of ours tells Julia, and only Julia: other sites see the browser as it is. */
+export const asAutomated = (userAgent: string) => `${userAgent} HeadlessChrome/visible`;

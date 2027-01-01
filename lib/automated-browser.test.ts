@@ -1,8 +1,13 @@
 // Every place a request ends in a log line says when a headless browser caused it (JUL-533).
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { onRequestError } from '../instrumentation.ts';
+import { asAutomated, browserMark } from './automated-browser.ts';
 import { captureApplicationError } from './delivery-events.ts';
 import { recordImport } from './record-import.ts';
 import { handleRecipeReading, logReading } from './recipe-reading/handle-request.ts';
@@ -15,32 +20,32 @@ const MARKS = ['headless', undefined];
 
 type Line = Record<string, unknown>;
 
+type Options = { env: Record<string, string>; fetchImpl: (url: string, init: { body: string }) => Promise<Response> };
+
 /** What one writer sends Axiom and puts in the server's log, with production's settings. */
-async function written(t: TestContext, write: () => unknown) {
+async function written(t: TestContext, write: (options: Options) => unknown) {
   const axiom: Line[] = [];
-  const before = { ...process.env };
-  Object.assign(process.env, { AXIOM_TOKEN: 't', AXIOM_DATASET: 'd', VERCEL_ENV: 'production' });
-  delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-  const fetched = t.mock.method(globalThis, 'fetch', async (_url: unknown, init: { body: string }) => {
-    axiom.push(...JSON.parse(init.body));
-    return Response.json({ ingested: 1, failed: 0 });
-  });
   const logged = t.mock.method(console, 'info', () => {});
   try {
-    await write();
-    return { axiom, server: logged.mock.calls.map(call => JSON.parse(String(call.arguments[0])) as Line) };
+    await write({
+      env: { AXIOM_TOKEN: 't', AXIOM_DATASET: 'd', VERCEL_ENV: 'production' },
+      fetchImpl: async (_url, init) => {
+        axiom.push(...JSON.parse(init.body));
+        return Response.json({ ingested: 1, failed: 0 });
+      },
+    });
+    const server = logged.mock.calls.map(call => JSON.parse(String(call.arguments[0])) as Line);
+    return { axiom, server };
   } finally {
-    fetched.mock.restore();
     logged.mock.restore();
-    process.env = before;
   }
 }
 
 /** The marks on a headless browser's lines and on an ordinary one's. */
-async function marks(t: TestContext, write: (userAgent: string) => unknown) {
+async function marks(t: TestContext, write: (userAgent: string, options: Options) => unknown) {
   const seen = [];
   for (const userAgent of BOTH) {
-    const { axiom, server } = await written(t, () => write(userAgent));
+    const { axiom, server } = await written(t, options => write(userAgent, options));
     assert.ok(!JSON.stringify([axiom, server]).includes('Mozilla'), 'no user agent is logged');
     seen.push({ axiom: axiom.map(line => line.browser), server: server.map(line => line.browser) });
   }
@@ -48,17 +53,17 @@ async function marks(t: TestContext, write: (userAgent: string) => unknown) {
 }
 
 test('a recipe event’s Axiom line is marked', async t => {
-  const seen = await marks(t, userAgent => recordRecipeEvent({ action: 'load', outcome: 'ok' }, { userAgent }));
+  const seen = await marks(t, (userAgent, options) => recordRecipeEvent({ action: 'load', outcome: 'ok' }, { ...options, userAgent }));
   assert.deepEqual(seen.map(one => one.axiom), MARKS.map(mark => [mark]));
 });
 
 test('an import’s Axiom line and server line are marked', async t => {
-  const seen = await marks(t, userAgent => recordImport({ status: 'failed' }, 5, userAgent));
+  const seen = await marks(t, (userAgent, options) => recordImport({ status: 'failed' }, 5, userAgent, options));
   assert.deepEqual(seen, MARKS.map(mark => ({ axiom: [mark], server: [mark] })));
 });
 
 test('a reading’s Axiom line and server line are marked', async t => {
-  const seen = await marks(t, userAgent => logReading({ outcome: 'ok' }, userAgent));
+  const seen = await marks(t, (userAgent, options) => logReading({ outcome: 'ok' }, userAgent, options));
   assert.deepEqual(seen, MARKS.map(mark => ({ axiom: [mark], server: [mark] })));
 });
 
@@ -99,4 +104,16 @@ test('a headless browser’s failure still reaches Sentry, tagged', async () => 
 test('a caught error is tagged with the mark it is given', async () => {
   const handed = await tags(options => captureApplicationError(new Error('fixture'), { routePath: '/x', routeType: 'route', browser: 'headless' }, options));
   assert.deepEqual(handed, [{ route: '/x', routeType: 'route', browser: 'headless' }]);
+});
+
+test('a visible window’s user agent, once said to be automated, is marked', () => {
+  assert.deepEqual(browserMark(CHROME), {});
+  assert.deepEqual(browserMark(asAutomated(CHROME)), { browser: 'headless' });
+});
+
+// A browser opens headless unless a script says otherwise, and one that does not must be marked.
+test('a script that can open a visible window says it is automated', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const opening = execFileSync('git', ['grep', '-lE', 'headless: *[^t ]|headed: *true|--headed', '--', 'scripts', '.agents/skills/verify-julia'], { cwd: root, encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(opening.filter(path => !readFileSync(resolve(root, path), 'utf8').includes('asAutomated(')), []);
 });
