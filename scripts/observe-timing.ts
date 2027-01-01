@@ -28,7 +28,8 @@ function line(sent: Row | undefined, heard: Row | undefined, looked: Row | undef
   const since = number(heard, 'since');
   const marks = [
     text(sent, 'mark') && `changing phone ${text(sent, 'mark')}`,
-    text(heard, 'mark') && `other phone ${text(heard, 'mark')}`,
+    // A second look that put it on the screen in view counts, whatever became of the listener's late copy.
+    (!looked || text(looked, 'mark')) && text(heard, 'mark') && `other phone ${text(heard, 'mark')}`,
     text(looked, 'mark') && `second look’s phone ${text(looked, 'mark')}`,
     bothClocks && taken !== undefined && since !== undefined && taken < since && 'made before the other list was looking',
   ].filter(Boolean);

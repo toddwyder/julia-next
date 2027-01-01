@@ -8,7 +8,7 @@ import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { isCounting, pluralInLine, shownReading, tidyNotes, withUnits, wordOf } from './shown-reading.ts';
-import { agreeWord, CONTAINER, converts, COUNTING, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts } from './scale.ts';
+import { agreeWord, CONTAINER, converts, COUNTING, dividedFrom, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -41,6 +41,9 @@ const SIZE_OF_ONE = new RegExp(String.raw`(?<![\p{L}\d./])(?<!\d )(?<![\d½¼¾�
 // "2 200 g jars", "14 oz (400 g) cans", "14 oz per package": a size before the word is one's, however many there are.
 const SIZED_WORD = new RegExp(String.raw`(${PAIR}(?:\s*\(\s*${PAIR})?)\.?\)?[\s-]*(?:(?:per|each|an?)\s+)?(?:${Object.entries(COUNTING).flat().join('|')})(?![\p{L}])`, 'iu');
 const FIGURED = new RegExp(NUMBER, 'g');
+// "2 small (3 ounces) onions": a weight in brackets right after the size word is the size of one. After the
+// name, "2 large eggplants (2 lb)", it is what they all weigh.
+const SIZE_FIRST = /(?<![\p{L}])(?:large|medium|small)\s*\((?![^()]*total)([^()]*\d[^()]*)\)/iu;
 // "14.5-oz" in the line is "14 1/2 oz" in the note.
 const figures = (size: string) => (size.match(FIGURED) ?? []).map(numberOf);
 
@@ -158,7 +161,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     if (row.heading) return row;
     const { quantity, unit, name, line } = byId.get(row.ingredientId)!;
     if (share === null || quantity !== null && tooBig(quantity * share * factor)) return { ...row, notes: row.notes && sized(row.notes, unit) };
-    if (quantity === null) return { ...row, notes: row.notes && growNote(row.notes, factor * share, system, own => sized(own, unit)!) };
+    if (quantity === null) return { ...row, notes: row.notes && growNote(row.notes, factor * share, system, own => sized(own, unit)!, factor !== 1) };
     const times = quantity && factor * share;
     // Which of two figures the note and the amount give is said in this system.
     const said = restated(row.notes, quantity, unit, system);
@@ -172,13 +175,23 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     // Where the number counts containers, a figure in the note is the size of one, and never multiplied.
     // With one of a thing sold by size, or "each", any size is one's; else only the size given before the word.
     const word = wordOf(byId.get(row.ingredientId)!) ?? '';
-    const holds = unit === null && word !== '';
+    const sized1st = factor !== 1 && SIZE_FIRST.exec(writtenLines?.[line] ?? '')?.[1] || null;
+    // Where the recipe counts one, a bracket after the size word is also what the line amounts to, and follows the servings.
+    const amountsToIt = sized1st !== null && unit === null && quantity === 1 && word === '';
+    const sizeFirst = amountsToIt ? null : sized1st;
+    const holds = unit === null && (word !== '' || sizeFirst !== null);
     const every = HOLDS.test(word) && quantity === 1 || /(?<![\p{L}])each(?![\p{L}])/iu.test(left ?? '');
     const noted = saved.ingredients.find(one => one.id === row.ingredientId)?.notes;
-    const before = figures((SIZED_WORD.exec(writtenLines?.[line] ?? '') ?? SIZED_WORD.exec(noted ?? ''))?.[1] ?? '');
+    const before = figures((SIZED_WORD.exec(writtenLines?.[line] ?? '') ?? SIZED_WORD.exec(noted ?? ''))?.[1] ?? sizeFirst ?? '');
     const ofOne = (size: string) => every || figures(size).some(figure => before.includes(figure));
-    const grow = (rest: string) => growNote(rest, times, system, part => sized(times !== 1 ? noteAmounts(part, times, system, { quantity, unit, name })
-      : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, times, system), unit)!);
+    const growBy = (rest: string, by: number) => growNote(rest, by, system, part => sized(by !== 1 ? noteAmounts(part, by, system, { quantity, unit, name, resized: factor !== 1 })
+      : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, by, system), unit)!, factor !== 1);
+    // Where the note shares the count out, that part of it grows with all of the ingredient.
+    const grow = (rest: string) => {
+      const from = factor !== 1 && share < 1 ? amountsToIt ? 0 : dividedFrom(rest, quantity, !unitOf(unit)) : null;
+      if (from === null) return growBy(rest, times);
+      return `${from ? growBy(rest.slice(0, from), times) : ''}${growBy(rest.slice(from), factor)}`;
+    };
     const grownNote = left && (holds ? keepingSizes(left, ofOne, system, grow) : grow(left));
     // "2 chickens, 3 pound": with no container word, the size of one is still said in the view's units.
     const after = grownNote && unit === null && !holds ? weightsIn(grownNote, system, left!) : grownNote;
