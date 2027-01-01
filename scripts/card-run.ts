@@ -27,8 +27,8 @@
 // one kept (`keepReviewed`).
 //
 // The first two runs are saved beside the steps; commit them, the pull request check requires them
-// (scripts/card-run-plan.ts). A card closes only when the run before the work failed; when the fault stays hidden before the work, ask the supervisor and save
-// their answer: pnpm live-check --card JUL-n --before --answered "<their words>".
+// (scripts/card-run-plan.ts). A card closes only when the run before the work failed
+// (`scripts/close-card.ts` has the one exception); when the fault stays hidden before the work, ask the supervisor and save their answer: pnpm live-check --card JUL-n --before --answered "<their words>".
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -197,7 +197,7 @@ export async function runCard({ card, run, root, base, commit, answered, file: o
   if (run === 'check') say(`\n${plan}`);
   const practice = practicePages(record.pages);
   if (practice.length) say(`REFUSED: it ran on a practice recipe (${practice.join(', ')}). Use real recipes.`);
-  if (run === 'before' && record.outcome === 'passed') say('The fault stayed hidden, so its cause is unknown, and the card cannot close on this run. Ask the supervisor before you fix anything.');
+  if (run === 'before' && record.outcome === 'passed') say('The fault stayed hidden, so its cause is unknown. Ask the supervisor before you fix anything; scripts/close-card.ts says when such a card can close.');
   return record;
 }
 
