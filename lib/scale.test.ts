@@ -919,6 +919,20 @@ test('a weight said after the shares still stands for the row, on the page and i
       assert.doesNotMatch(`${row.notes} ${rows![0].notes}`, /170 g|340 g/, `${words} x${factor}`);
     }
   }
+  // A total of the shares' own kind, said after the bracket that holds them has closed.
+  for (const [quantity, unit, words, row1, cook1, row2, cook2] of [
+    [1, 'cup', '(divided into ¼ cup for the dressing and ¾ cup for the marinade), 250 ml', '250 ml', '63 ml', '500 ml', '125 ml'],
+    [1, 'lb', '(divided into 4 oz for the sauce and 12 oz for the patties), 450 g', '450 g', '113 g', '900 g', '225 g'],
+  ] as const) {
+    const ingredients = `${quantity} ${unit} thing ${words}`;
+    const reading = noted(quantity, unit, 'thing', words, 0.25);
+    for (const [factor, whole, part] of [[1, row1, cook1], [2, row2, cook2]] as const) {
+      const row = scaledReading(reading, factor, 'metric', ingredients).ingredients[0];
+      const { rows } = cookStep({ ingredients, steps: instruction, reading }, { id: 'written-0', instruction }, factor, 'metric');
+      assert.deepEqual([row.amount, rows![0].amount], [whole, part], `${words} x${factor}`);
+      assert.doesNotMatch(`${row.notes} ${rows![0].notes}`, /\), /, `${words} x${factor}`);
+    }
+  }
   for (const shares of ['divided into ½ cup, ¼ cup and ¼ cup', 'divided into 100 g, 50 g and 50 g', 'divided into 100 g, 50 g, 50 g']) {
     assert.equal(scaledReading(noted(1, 'cup', 'cream', shares), 1, 'metric').ingredients[0].notes!.split(/,| and /).length, 3, shares);
   }
