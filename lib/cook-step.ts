@@ -33,7 +33,7 @@ const NO_VERB = String.raw`(?!(?:[\p{L}'’-]+[^\S\n]+){0,3}(?:is|are|was|were|n
 // off as a label: "for the sauce needs it" is a reason, and names nothing being made.
 const MAKES = [
   String.raw`${OPENS}(?:to\s+(?:make|prepare|assemble)|for(?:\s+making)?)\s+${AN}${NAME}`,
-  String.raw`${OPENS}${LEAD}for(?:\s+making)?\s+${AN}${NO_VERB}${NAME}(?=[,:])`,
+  String.raw`${OPENS}${LEAD}for(?:\s+making)?\s+${AN}${NO_VERB}${NAME}(?=(?:[^\S\n]+(?:in|on|over|with|using)\b[^,.!?;:]*)?[,:])`,
   String.raw`${OPENS}start\s+with\s+${AN}${NAME}(?=:)`,
   String.raw`\b(?:(?:make|making|prepare|preparing|assemble)\s+(?:the|a|an|your)|ingredients\s+for(?:\s+(?:the|a|an|your))?)\s+${NAME}`,
 ].map(source => new RegExp(source, 'dgiu'));

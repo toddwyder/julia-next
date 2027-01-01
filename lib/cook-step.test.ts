@@ -56,6 +56,7 @@ const OPENINGS: [string, Line[], string][] = [
   ['Meanwhile, for the garlic yogurt, mix the garlic into the yogurt.', [YOGURT, GARLIC], 'Meanwhile, for the garlic yogurt, mix [4 cloves]garlic into [1 cup]yogurt.'],
   ['When ready, for the toasted almond butter, blend the almonds.', [ALMONDS], 'When ready, for the toasted almond butter, blend [1 cup]almonds.'],
   ['While the squash roasts, for the butter sauce: melt the butter.', [BUTTER], 'While the squash roasts, for the butter sauce: melt [½ cup]butter.'],
+  ['Meanwhile, for the butter sauce in a small pan, melt the butter.', [BUTTER], 'Meanwhile, for the butter sauce in a small pan, melt [½ cup]butter.'],
   ['Start with the tahini sauce: whisk the tahini.', [TAHINI], 'Start with the tahini sauce: whisk [¼ cup]tahini.'],
   ['In the meantime, for the honey glaze, warm the honey.', [HONEY], 'In the meantime, for the honey glaze, warm [3 tablespoons]honey.'],
   ['Meanwhile, make the tahini sauce: whisk the tahini.', [TAHINI], 'Meanwhile, make the tahini sauce: whisk [¼ cup]tahini.'],
