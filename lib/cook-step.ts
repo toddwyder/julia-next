@@ -64,7 +64,7 @@ const STILL = /^(?:unsalted|salted|softened|melted|cold|warm|hot|boiling|lukewar
 const COMPOUND = /\p{L}-(?:\p{L}+(?:ed|en)|ground)\s+$/iu;
 // The hyphenated word before a name. Most only describe it, "semi-sweet chocolate"; one that holds an
 // ingredient is part of the name, and an amount before "paste" would split "tomato-basil paste".
-const HYPHENED = /\S*\p{L}[-‐‑–]\p{L}+(?=\s+$)/u;
+const HYPHENED = /(?<!\S)\S*\p{L}[-‐‑–]\p{L}+(?=\s+$)/u;
 
 type Named = { key: string; id: string | number; words: Set<string> };
 type Span = { from: number; to: number };

@@ -122,6 +122,8 @@ test('an amount stands where its ingredient is named by itself, not inside anoth
   // Named by itself only in a later sentence, or never, it stays.
   assert.equal(beside('Blitz the wild fennel and dill. Serve the fennel.'), 'Blitz the wild fennel{2 cups} and dill. Serve the fennel.');
   assert.equal(beside('Blitz the wild fennel finely.'), 'Blitz the wild fennel{2 cups} finely.');
+  // A mention that only says how things stand is not where it is added.
+  assert.equal(beside('Blitz the wild fennel, stirring until the fennel is smooth.'), 'Blitz the wild fennel{2 cups}, stirring until the fennel is smooth.');
 });
 
 test('a name joined by a hyphen to another word is another thing, and takes no amount there', () => {
