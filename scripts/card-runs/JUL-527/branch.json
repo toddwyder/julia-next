@@ -1,0 +1,33 @@
+{
+  "card": "JUL-527",
+  "run": "branch",
+  "site": "https://julia-next-pcv3y18zo-toddwyder-2186s-projects.vercel.app",
+  "commit": "2c564dc7c3f64cc321179ef88115cc6d9840d4de",
+  "at": "2027-01-01T06:06:21.436Z",
+  "steps": "52aacf60619b0691eb7b43231d73328fa9f6c34559732ad9afaa9b0564174385",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "The recipe just kept and renamed is in the list under its new name",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-527/branch-2027-01-01T06-06-01-926Z/01.png"
+    },
+    {
+      "line": "Searching for it finds that one recipe",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-527/branch-2027-01-01T06-06-01-926Z/02.png"
+    },
+    {
+      "line": "Deleted, it is gone from the list",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-527/branch-2027-01-01T06-06-01-926Z/03.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-pcv3y18zo-toddwyder-2186s-projects.vercel.app/recipes",
+    "https://julia-next-pcv3y18zo-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-pcv3y18zo-toddwyder-2186s-projects.vercel.app/recipes/0ceeab37-b5e8-4292-ae99-a98d042abdc2",
+    "https://julia-next-pcv3y18zo-toddwyder-2186s-projects.vercel.app/recipes/0ceeab37-b5e8-4292-ae99-a98d042abdc2/edit"
+  ]
+}
