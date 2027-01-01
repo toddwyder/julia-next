@@ -21,11 +21,7 @@
 //   2. and so on, one line for each numbered sentence
 // The card is the one the title or branch names. CI's guard has no Linear access, so it and
 // `--revoke` ask only that the yes names the head; the sentences are counted before MAY.
-//
-// Going back to an earlier version waits for no yes: revert a merged pull request and change nothing
-// else (GitHub's "Revert" button, or `git revert <its merge commit>` on a new branch), and keep the
-// line "Reverts #<number>" in the description. It counts only while main still holds what that pull
-// request merged, in every file it changed. The review and the green checks are still asked.
+// It guards against forgetting, not faking: all agents share one GitHub login, CI counts no sentences, and a sentence reworded under its number keeps the yes.
 //
 // The repository is public, so only a comment by an owner, member or collaborator counts.
 //
@@ -51,26 +47,11 @@ export type Pull = {
   files: string[];
   comments: (Comment & { association: string })[];
   checks: { name: string; passed: boolean }[];
-  /** It is exactly the revert of a merged pull request (`isExactRevert`). */
-  revert?: boolean;
 };
 
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
-/** Each path of a commit with what it holds there. */
-export type Tree = Map<string, string>;
-
-/**
- * Whether a change to `files` only undoes one merge: they are the very files the merge changed (from
- * `before` to `after`), `head` has each as it was, and `main` still has each as the merge left it.
- */
-export function isExactRevert(files: string[], { before, after, head, main }: { before: Tree; after: Tree; head: Tree; main: Tree }) {
-  const undone = [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path) !== after.get(path));
-  return undone.length > 0 && new Set(files).size === undone.length
-    && undone.every(path => files.includes(path) && head.get(path) === before.get(path) && main.get(path) === after.get(path));
-}
-
-const needsYes = (pull: Pull) => !pull.revert && pull.files.some(reachesHousehold);
+const needsYes = (pull: Pull) => pull.files.some(reachesHousehold);
 const trusted = (pull: Pull) => pull.comments.filter(comment => TRUSTED.includes(comment.association));
 
 /** What no later check run can change: the kind of change, and the review of this head. */
@@ -187,25 +168,6 @@ async function gh(args: string[]): Promise<string> {
 /** A REST list, all its pages. */
 const list = async <T>(path: string): Promise<T[]> => (JSON.parse(await gh(['api', '--paginate', '--slurp', `repos/{owner}/{repo}/${path}?per_page=100`])) as T[][]).flat();
 
-const api = async <T>(path: string) => JSON.parse(await gh(['api', `repos/{owner}/{repo}/${path}`])) as T;
-
-async function tree(ref: string): Promise<Tree> {
-  const found = await api<{ truncated: boolean; tree: { path: string; type: string; mode: string; sha: string }[] }>(`git/trees/${ref}?recursive=1`);
-  if (found.truncated) throw new Error(`GitHub did not list the whole of ${ref}`);
-  return new Map(found.tree.filter(one => one.type !== 'tree').map(one => [one.path, `${one.mode} ${one.sha}`]));
-}
-
-/** Whether the pull request is exactly the revert its description names. */
-export async function reverts(body: string, head: string, files: string[]): Promise<boolean> {
-  const number = /^Reverts (?:[\w.-]+\/[\w.-]+)?#(\d+)\s*$/m.exec(body)?.[1];
-  if (!number) return false;
-  const undone = await api<{ merged: boolean; merge_commit_sha: string; base: { ref: string } }>(`pulls/${number}`);
-  if (!undone.merged || undone.base.ref !== 'main') return false;
-  const { parents } = await api<{ parents: { sha: string }[] }>(`commits/${undone.merge_commit_sha}`);
-  const [before, after, now, main] = await Promise.all([tree(parents[0].sha), tree(undone.merge_commit_sha), tree(head), tree('main')]);
-  return isExactRevert(files, { before, after, head: now, main });
-}
-
 async function readPull(number: number): Promise<Pull> {
   type Check = { name?: string; context?: string; state?: string; conclusion?: string; status?: string };
   const [view, files, comments] = await Promise.all([
@@ -216,7 +178,6 @@ async function readPull(number: number): Promise<Pull> {
   const paths = files.flatMap(file => [file.filename, ...(file.previous_filename ? [file.previous_filename] : [])]);
   return {
     ...view,
-    revert: paths.some(reachesHousehold) && await reverts(view.body ?? '', view.headRefOid, paths),
     autoMerge: !!view.autoMergeRequest,
     bot: !!view.author?.is_bot,
     files: paths,

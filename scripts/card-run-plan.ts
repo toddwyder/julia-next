@@ -59,9 +59,10 @@ const SERVER_RUNS = new Set(['keep-sync.ts', 'keep-helper.ts', 'keep-firestore.t
 
 /**
  * Whether merging a change to this path reaches the household: the app and firestore.rules
- * (`isProductPath`), and what the server runs for it. `pnpm may-auto-merge` asks this.
+ * (`isProductPath`), what the server runs for it, and all of `package.json`, which holds the app's
+ * build and start commands. `pnpm may-auto-merge` asks this.
  */
-export const reachesHousehold = (path: string) => isProductPath(path) || SERVER_RUNS.has(path)
+export const reachesHousehold = (path: string) => isProductPath(path) || SERVER_RUNS.has(path) || path === 'package.json'
   || (path.startsWith('scripts/keep/') && !path.endsWith('.md'));
 
 export const cardIn = (...names: string[]) => names.map(name => /\bJUL-\d+(?!\d)/i.exec(name)?.[0].toUpperCase()).find(Boolean) ?? null;

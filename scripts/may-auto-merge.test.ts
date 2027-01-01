@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { reachesHousehold } from './card-run-plan.ts';
 import { doneList } from './done-plan.ts';
-import { guard, isExactRevert, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
+import { guard, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
 
 const HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const BODY = '## Proof\n### Failures reported\nNone can fail.\n### Not proven\nNothing else.';
@@ -133,7 +133,7 @@ test('a change that reaches the household needs the Chief of Staff’s yes to it
   saysNo([yes(['1. the preview'])], /no line "2\. .*No other note gets out/);
   assert.match(mergeProblems(household()).join('\n'), /names no card/);
   assert.match(mergeProblems(household(), doneList([])).join('\n'), /no "## Done list"/);
-  for (const files of [['firestore.rules'], ['scripts/keep/helper.py'], ['scripts/keep-sync.ts']]) {
+  for (const files of [['firestore.rules'], ['scripts/keep/helper.py'], ['scripts/keep-sync.ts'], ['package.json']]) {
     assert.match(mergeProblems(household({ files, comments: [review()] }), DONE).join('\n'), /Release yes/, files[0]);
   }
   // A change to the tools alone needs none.
@@ -150,19 +150,6 @@ test('--enable counts the card’s sentences, and --revoke takes auto-merge off 
   const named = deps(household({ autoMerge: true }));
   assert.equal(await run(['7', '--revoke'], named), 0);
   assert.deepEqual(named.calls, []);
-});
-
-test('an exact revert waits for no yes, and nothing else passes for one', () => {
-  const tree = (files: Record<string, string>) => new Map(Object.entries(files));
-  const trees = { before: tree({ 'app/a.ts': '1', 'app/gone.ts': '3' }), after: tree({ 'app/a.ts': '2', 'app/new.ts': '4' }), head: tree({ 'app/a.ts': '1', 'app/gone.ts': '3' }), main: tree({ 'app/a.ts': '2', 'app/new.ts': '4' }) };
-  const files = ['app/a.ts', 'app/gone.ts', 'app/new.ts'];
-  assert.equal(isExactRevert(files, trees), true);
-  assert.equal(isExactRevert([...files, 'app/extra.ts'], trees), false);
-  assert.equal(isExactRevert(files.slice(1), trees), false);
-  assert.equal(isExactRevert(files, { ...trees, head: tree({ 'app/a.ts': '9', 'app/gone.ts': '3' }) }), false);
-  // Main has moved on in one of the files, so this would also take that back.
-  assert.equal(isExactRevert(files, { ...trees, main: tree({ 'app/a.ts': '5', 'app/new.ts': '4' }) }), false);
-  assert.deepEqual(mergeProblems(household({ revert: true, comments: [review()] })), []);
 });
 
 test('everything the voice sync imports counts as reaching the household', () => {
