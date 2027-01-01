@@ -33,7 +33,7 @@ const SHOWN = 'sauce|butter|oil|paste|water|brine|base';
 const HEAD = new RegExp(String.raw`^(?:-[\p{L}]+){0,3}[ -](${MADE}|${SHOWN})s?\b`, 'iu');
 const PLAIN = /^(?:the|a|an|your|fresh|large|small|medium|ripe|whole|chopped|sliced|diced|cooked|raw)$/i;
 
-// A clause that says how things stand, not what the cook adds: "until the nuts are golden".
+// A clause that says how things stand, not what the cook adds: "until the seeds are brown".
 const STATE = /(?<!\b(?:at|such|well)\s)\b(?:until|when|once|as(?!\s+well\b))\b(?:(?!\bthen\b)(?![,;:.!?](?:\s|$))[^])*/gi;
 
 type Named = { key: string; id: string | number; words: Set<string> };

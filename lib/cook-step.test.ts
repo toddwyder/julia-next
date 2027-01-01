@@ -44,28 +44,28 @@ test('sauce, butter and their like make another thing only where the recipe show
   const cheese: Line = ['½ lb cheese', 0.5, 'pound', 'cheese'];
   const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];
   const butter: Line = ['2 tbsp butter', 2, 'tablespoon', 'butter'];
-  assert.equal(words('Scrape cheese sauce into the pasta.', [cheese], ['Make the cheese sauce.']), 'Scrape cheese sauce into the pasta.');
-  assert.equal(words('Add half of the garlic butter.', [garlic, butter]), 'Add half of the garlic butter.');
+  assert.equal(words('Pour cheese sauce over the leeks.', [cheese], ['Make the cheese sauce.']), 'Pour cheese sauce over the leeks.');
+  assert.equal(words('Spread the toast with garlic butter.', [garlic, butter]), 'Spread the toast with garlic butter.');
   const sriracha: Line = ['1 tbsp sriracha', 1, 'tablespoon', 'sriracha'];
   assert.equal(words('Swirl in the Sriracha sauce.', [sriracha]), 'Swirl in [1 tablespoon]Sriracha sauce.');
-  assert.equal(words('Add the soy sauce.', [['2 tbsp soy sauce', 2, 'tablespoon', 'soy sauce']]), 'Add [2 tablespoons]soy sauce.');
+  assert.equal(words('Splash in the soy sauce.', [['2 tbsp soy sauce', 2, 'tablespoon', 'soy sauce']]), 'Splash in [2 tablespoons]soy sauce.');
 });
 
 test('the only mention being in the thing, the amount is listed under the step and not in its words', () => {
-  assert.deepEqual(cooked('Whisk all the ingredients for tahini sauce.', [['⅓ cup tahini', 1 / 3, 'cup', 'tahini']]),
-    { words: 'Whisk all the ingredients for tahini sauce.', listed: ['⅓ cup'] });
+  assert.deepEqual(cooked('Blend every one of the ingredients for tahini sauce.', [['⅓ cup tahini', 1 / 3, 'cup', 'tahini']]),
+    { words: 'Blend every one of the ingredients for tahini sauce.', listed: ['⅓ cup'] });
 });
 
 test('a moved amount does not land where nothing is added, until or when something is so', () => {
-  const nuts: Line = ['1 cup nuts', 1, 'cup', 'nuts'];
+  const seeds: Line = ['1 cup seeds', 1, 'cup', 'seeds'];
   for (const word of ['until', 'when', 'once', 'as']) {
-    const step = `Make the nuts topping and bake ${word} the nuts are golden.`;
-    assert.deepEqual(cooked(step, [nuts]), { words: step, listed: ['1 cup'] });
+    const step = `Make the seeds topping and bake ${word} the seeds are brown.`;
+    assert.deepEqual(cooked(step, [seeds]), { words: step, listed: ['1 cup'] });
   }
-  assert.equal(words('Make the nut topping: bake until the nuts are golden, then chop the nuts.', [['1 cup nut', 1, 'cup', 'nut']]),
-    'Make the nut topping: bake until the nuts are golden, then chop [1 cup]nuts.');
+  assert.equal(words('Make the seed topping: bake until the seeds are brown, then crush the seeds.', [['1 cup seed', 1, 'cup', 'seed']]),
+    'Make the seed topping: bake until the seeds are brown, then crush [1 cup]seeds.');
   // An amount that was never on a thing stays where it is.
-  assert.equal(words('Bake until the nuts are golden.', [nuts]), 'Bake until [1 cup]nuts are golden.');
+  assert.equal(words('Toast until the seeds are brown.', [seeds]), 'Toast until [1 cup]seeds are brown.');
 });
 
 test('an ingredient keeps its amount where the step names it alone', () => {
