@@ -4,6 +4,7 @@ import { useMemo, type ReactNode } from 'react';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
 import { householdShopping } from '../../lib/shopping/household';
 import { newerItems } from '../../lib/shopping/newer';
+import { serverClock, shoppingTiming } from '../../lib/shopping/timing';
 import { libraryFor } from '../../lib/test-household';
 import { useHousehold } from '../recipes/household-gate';
 import { ShoppingContext } from './shopping-provider';
@@ -19,7 +20,11 @@ export default function HouseholdShoppingProvider({ children }: { children: Reac
     }, {
       newer: (from, since) => newerItems(db.app, from, since),
       missed: (way, seconds) => reportRecipeEvent(user, { action: 'shopping-guard', outcome: 'ok', code: way, count: seconds }),
-    });
+    }, shoppingTiming({
+      send: timing => reportRecipeEvent(user, { action: 'shopping-timing', outcome: 'ok', timing }),
+      clock: () => serverClock(),
+      fault: thrown => reportRecipeEvent(user, { action: 'shopping-timing', outcome: 'failed', code: errorCode(thrown) }),
+    }));
   }, [db, user]);
   return <ShoppingContext.Provider value={source}>{children}</ShoppingContext.Provider>;
 }
