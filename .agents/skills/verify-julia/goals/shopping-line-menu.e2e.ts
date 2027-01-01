@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
 
-import { look, madeUpHousehold, openSignedIn, record, stored, watched } from './phone.ts';
+import { look, madeUpHousehold, openSignedIn, record, stored, type, watched } from './phone.ts';
 
 const ITEMS = ['Milk', 'Bananas', 'Apples', 'Eggs', 'Bread'];
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -19,7 +19,7 @@ test('a member uses the shopping line menu by finger', async ({ app, device, scr
       await expect(screen.getByRole('button', `Remove ${name}`)).toBeVisible();
     };
     for (const item of ITEMS) {
-      await field.fill(item);
+      await type(field, item);
       await screen.getByRole('button', 'Add').tap();
       await expect(box(item)).toBeVisible();
     }
@@ -33,8 +33,8 @@ test('a member uses the shopping line menu by finger', async ({ app, device, scr
     await expect(screen.getByRole('button', 'Save')).toBeVisible();
     await look(screen, 'menu-03-change-boxes');
     const count = await boxes.count();
-    await boxes.nth(count - 2).fill('Oat milk');
-    await boxes.nth(count - 1).fill('2 cartons');
+    await type(boxes.nth(count - 2), 'Oat milk');
+    await type(boxes.nth(count - 1), '2 cartons');
     await device.dismissKeyboard();
     await screen.getByRole('button', 'Save').tap();
     await expect(box(/^Oat milk/)).toBeVisible();

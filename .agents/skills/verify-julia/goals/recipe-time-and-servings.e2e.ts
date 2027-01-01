@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
 
-import { look, madeUpHousehold, openSignedIn, record, stored, watched } from './phone.ts';
+import { look, madeUpHousehold, openSignedIn, record, stored, type, watched } from './phone.ts';
 
 const TITLE = 'Pretend Lentil Pot';
 
@@ -9,12 +9,15 @@ test('a member types and changes a recipe time and servings by finger', async ({
   await madeUpHousehold();
   await app.open();
   await watched(screen, 'boxes', async () => {
-    const title = screen.getByPlaceholder('e.g. Classic Margherita Pizza');
+    const title = screen.getByPlaceholder(/^recipe title$/i);
+    // Chrome on Android gives a labelled box its label as the hint.
+    const servings = screen.getByPlaceholder(/^servings$/i);
+    const time = screen.getByPlaceholder(/^total time$/i);
     await openSignedIn({ device, screen }, '/recipes/new', title);
     const typeInto = async (box: any, words: string) => {
       await device.dismissKeyboard();
       await screen.scrollUntilVisible(box);
-      await box.fill(words);
+      await type(box, words);
     };
     const press = async (button: any) => {
       await device.dismissKeyboard();
@@ -22,8 +25,8 @@ test('a member types and changes a recipe time and servings by finger', async ({
       await button.tap();
     };
     await typeInto(title, TITLE);
-    await typeInto(screen.getByPlaceholder('e.g. 4'), '4');
-    await typeInto(screen.getByPlaceholder('45 or 1 h 30'), '1 h 30');
+    await typeInto(servings, '4');
+    await typeInto(time, '1 h 30');
     await device.dismissKeyboard();
     await look(screen, 'boxes-01-typed');
     await press(screen.getByRole('button', 'Save Recipe'));
@@ -41,10 +44,8 @@ test('a member types and changes a recipe time and servings by finger', async ({
     await press(screen.getByRole('link', 'Edit'));
     await expect(screen.getByRole('heading', 'Edit the recipe')).toBeVisible();
     await look(screen, 'boxes-04-edit');
-    const boxes = screen.getByRole('document').getByRole('textbox');
-    await boxes.nth(1).fill('6');
-    await device.dismissKeyboard();
-    await boxes.nth(2).fill('45');
+    await typeInto(servings, '6');
+    await typeInto(time, '45');
     await device.dismissKeyboard();
     await look(screen, 'boxes-05-changed');
     await press(screen.getByRole('button', 'Save'));

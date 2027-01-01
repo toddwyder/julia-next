@@ -54,6 +54,20 @@ export async function look(screen: any, name: string) {
   writeFileSync(`${OUT}/${name}.tree.txt`, await screen.tree());
 }
 
+/**
+ * Types into a box. Chrome on the emulator can redraw over the page while the engine reads
+ * the words back, so a failed read-back is tried once more, and said in the log.
+ */
+export async function type(box: any, words: string) {
+  try {
+    await box.fill(words);
+  } catch (error) {
+    console.log(`typing was tried a second time: ${String(error).slice(0, 200)}`);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    await box.fill(words);
+  }
+}
+
 /** Runs the steps; on a failure keeps what was on the screen at that moment. */
 export async function watched(screen: any, name: string, steps: () => Promise<void>) {
   try {
