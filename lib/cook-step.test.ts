@@ -285,3 +285,29 @@ test('a long unbroken word does not stall the step', { timeout: 5_000 }, () => {
   cooked(`Make the soak for the ${'a'.repeat(400)} 123`, [BUTTER]);
   assert.ok(performance.now() - start < 1_000);
 });
+
+const WATER: Line = ['4 tbsp water', 4, 'tablespoon', 'water'];
+const PASTE: Line = ['2 tbsp miso', 2, 'tablespoon', 'miso'];
+const DRESSING: Line = ['3 tbsp dressing', 3, 'tablespoon', 'dressing'];
+const CHESTNUTS: Line = ['1 cup water chestnuts', 1, 'cup', 'water chestnuts'];
+const VESSELS: [string, Line[], string][] = [
+  ['Bring a pot of water to a boil. Whisk the miso with water.', [WATER, PASTE], 'Bring a pot of water to a boil. Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
+  ['Bring a large pot of lightly salted water to a boil.', [WATER], 'Bring a large pot of lightly salted water to a boil.'],
+  ['Fill a saucepan full of cold water.', [WATER], 'Fill a saucepan full of cold water.'],
+  ['Set out a bowl filled with iced water.', [WATER], 'Set out a bowl filled with iced water.'],
+  ['Bring a pot of water to a boil. Salt the water and add the noodles. Whisk the miso with water.', [WATER, PASTE], 'Bring a pot of water to a boil. Salt the water and add the noodles. Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
+  ['Bring a pot of water to a boil. Salt water well. Whisk the miso with hot water.', [WATER, PASTE], 'Bring a pot of water to a boil. Salt water well. Whisk [2 tablespoons]miso with [4 tablespoons]hot water.'],
+  ['Bring a kettle of water to a boil and pour the boiling water away.', [WATER], 'Bring a kettle of water to a boil and pour the boiling water away.'],
+  // With no vessel of water, "the water" is the measured one.
+  ['Whisk the miso with the water.', [WATER, PASTE], 'Whisk [2 tablespoons]miso with [4 tablespoons]water.'],
+  ['Serve with a bowl of the dressing.', [DRESSING], 'Serve with a bowl of [3 tablespoons]dressing.'],
+  ['Heat a pan of oil.', [['2 tbsp oil', 2, 'tablespoon', 'oil']], 'Heat a pan of [2 tablespoons]oil.'],
+  ['Set a bowl of water chestnuts on the table.', [CHESTNUTS], 'Set a bowl of [1 cup]water chestnuts on the table.'],
+];
+for (const [step, lines, shows] of VESSELS) {
+  test(`a vessel of water takes no amount: ${step}`, () => assert.equal(words(step, lines), shows));
+}
+
+test('water named only as the pot of it is listed under the step', () => {
+  assert.deepEqual(cooked('Bring a pot of water to a boil.', [WATER]).listed, ['4 tablespoons']);
+});

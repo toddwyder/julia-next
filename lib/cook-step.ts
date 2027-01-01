@@ -3,12 +3,19 @@
 // dusting mention is hidden from the matcher that places amounts. So is a mention inside the name
 // of something else, the "tahini" of "tahini dressing". No amount stands on what is not
 // there, "no molasses left". Nor does the whole amount stand on what is left over, "the remaining
-// molasses"; a share of it the reading worked out stays.
+// molasses"; a share of it the reading worked out stays. A vessel of water, "a pot of water", is not
+// the measured water.
 
 import { readingAmounts, writtenCookStep } from './recipe-display.js';
 import { isHeading, linesOf, type Reading } from './recipe-reading/shape.js';
 import { ingredientsFrom, namedIngredients, wordsOf } from './step-amounts.js';
 import { claim, mentions } from './step-links.ts';
+
+// What is said of water: "a pot of lightly salted water". In a step with a vessel of it, "the water"
+// and "salt water" are the vessel's too.
+const OF_WATER = String.raw`(?:(?:cold|cool|warm|hot|lukewarm|tepid|boiling|boiled|just|simmering|iced?|salted|lightly|well|generously|heavily|very|fresh|clean)[\s,-]+)*water\b`;
+const VESSEL = new RegExp(String.raw`\b(?:pot|saucepan|pan|kettle|bowl|basin|tray|dish|bath)\s+(?:of|full\s+of|filled\s+with)\s+${OF_WATER}`, 'gi');
+const ITS_WATER = new RegExp(String.raw`\b(?:the|salt)\s+${OF_WATER}`, 'gi');
 
 type Content = { ingredients: string; steps: string; reading?: Reading };
 type Piece = { text?: string; amount?: string; after?: boolean; key?: string };
@@ -131,7 +138,15 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
   const inState = ({ from }: Span) => states.some(([start, end]) => from >= start && from < end);
   found.sort((a, b) => a.from - b.from);
   const things: Span[] = [];
+  // Where the water of a vessel ends: a name that ends there is no measured thing.
+  const ends = (pattern: RegExp) => [...instruction.matchAll(pattern)].map(match => match.index + match[0].length);
+  const vessel = ends(VESSEL);
+  const unmeasured = new Set(vessel.length ? [...vessel, ...ends(ITS_WATER)] : []);
   for (const mention of found) {
+    if (unmeasured.has(mention.to)) {
+      things.push(mention);
+      continue;
+    }
     // "X-water" names another thing. The names are matched longest first, so an ingredient's own hyphen
     // is inside its mention.
     if (/^[-‐‑–](?=\p{L})/u.test(instruction.slice(mention.to))) {
