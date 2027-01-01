@@ -935,6 +935,7 @@ const SUM_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL})${PLUS}(${SPOONFU
 // "¾ cup to ¾ cup plus 2 tbsp (170g to 213g)", or "(170–213 g)": the same said of a range. The
 // reading may keep only "to ¾ cup plus …" in the note.
 const SUM_RANGE_SAID = new RegExp(String.raw`(?<![\d/.])((?:${SPOONFUL}\s+)?to\s+${SPOONFUL}${PLUS}${SPOONFUL})\s*\(\s*((?:${METRIC}\s+to\s+|(?:${NUMBER})\s*[-–]\s*)${METRIC})\s*\)`, 'giu');
+const LEFT_OVER = new RegExp(String.raw`^\s*\/\s*(${METRIC})\s*$`, 'iu');
 const ALONE = new RegExp(String.raw`^\s*(?:about\s+)?(?:${SUM_SAID.source})\s*$`, 'iu');
 
 /** "150g" or "2 tbsp" in ml, or in grams for a weight. */
@@ -963,20 +964,27 @@ export function oneMeasure(text: string, system: System): string {
 /** A note without a part that only says the row's own amount a second time, in two measures. */
 export function withoutRepeat(notes: string, quantity: number | null, unit: string | null, system: System): string | null {
   const own = unitOf(unit);
-  // Beside a weight in US, the cups and spoons are the second way of saying it, for a cook without a scale.
-  if (system === 'imperial' && own?.kind === 'weight') return notes;
+  const near = (size: number) => Math.abs(size / (quantity! * own!.size) - 1) <= 0.02;
   const repeats = (said: string) => {
+    // Beside a weight in US, the cups and spoons are the second way of saying it, for a cook without a scale.
+    if (system === 'imperial' && own?.kind === 'weight') return false;
     const found = own && quantity !== null && ALONE.exec(said);
     if (!found || !isTotal(found[1], found[2], found[3])) return false;
     // The row says the two parts, or, where it is in the figure's own kind, the figure.
     const metric = sizeOf(found[3]);
-    const near = (size: number) => Math.abs(size / (quantity! * own.size) - 1) <= 0.02;
     return near(sizeOf(found[1]).size + sizeOf(found[2]).size) || metric.kind === own.kind && near(metric.size);
   };
   const parts = notes.split(new RegExp(`(${NOTE_BREAK})`));
   // "…cup plus 2 tablespoons; 140g" is two parts saying one amount: the recipe's own figure stays for the row.
   if (parts.length > 1 && repeats(notes)) return ALONE.exec(notes)![3];
-  const kept = parts.filter((part, index) => index % 2 !== 0 || !repeats(part));
+  // "/160g", left behind where the reading took the grams as the amount.
+  const leftOver = (said: string) => {
+    const found = own && quantity !== null && LEFT_OVER.exec(said);
+    if (!found) return false;
+    const metric = sizeOf(found[1]);
+    return metric.kind === own!.kind && near(metric.size);
+  };
+  const kept = parts.filter((part, index) => index % 2 !== 0 || !repeats(part) && !leftOver(part));
   return kept.join('').replace(/^[\s,;]+|[\s,;]+$/g, '') || null;
 }
 

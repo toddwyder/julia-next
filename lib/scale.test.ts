@@ -865,6 +865,24 @@ test('one amount given in cups and again in grams or ml never reads as a sum', (
   // The reading may take the range's low end as the amount and keep the rest in the note.
   for (const factor of [1, 2]) assert.doesNotMatch(rows(0.5, 'cup', 'to ½ cup plus 2 tablespoons (110g to 140g)', '½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk', factor, 'metric')[0]!, / plus /);
 
+  // The shapes two readings of one pasted recipe gave, in every view, size and place.
+  const shapes = [
+    [0.5, 'cup', 'to ½ cup plus 2 tablespoons (110g to 140g)', '½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk', null],
+    [160, 'gram', '/160g', '1 cup plus 2 tbsp/160g flour', null], [185, 'gram', '/185g, softened', '¾ cup plus 1 tbsp/185g butter, softened', 'softened'],
+  ] as const;
+  for (const [quantity, unit, said, line, left] of shapes) {
+    const instruction = 'Stir in the thing.';
+    const reading = noted(quantity, unit, 'thing', said);
+    for (const factor of [0.5, 1, 2]) for (const system of ['metric', 'imperial'] as const) {
+      const cooked = cookStep({ ingredients: line, steps: instruction, reading }, { id: 'written-0', instruction }, factor, system).rows!;
+      for (const note of [...rows(quantity, unit, said, line, factor, system), cooked[0].notes ?? null]) {
+        assert.doesNotMatch(note ?? '', system === 'metric' ? /plus|\/\s*\d/ : /\/\s*\d/, `${said} ${factor} ${system}`);
+        if (unit === 'gram') assert.equal(note, left, `${said} ${factor} ${system}`);
+      }
+    }
+    assert.deepEqual(rows(quantity, unit, said, line, 1, 'written'), [said, said]);
+  }
+
   // Real sums stay sums: no slash, or a figure that only says the second volume again.
   const sums: [number, string, string][] = [
     [3.33, 'tablespoon', '3 tbsp plus 1 tsp'], [4, 'teaspoon', '1 tablespoon plus 1 teaspoon, strained'], [6.5, 'teaspoon', '2 tablespoons plus ½ teaspoon, divided'],
