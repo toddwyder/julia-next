@@ -15,6 +15,7 @@ Julia's user features. Each file says what the feature is, how a user reaches it
 | Written-recipe Cook mode | [written-cook-mode.md](written-cook-mode.md) | `tests/apothecary.e2e.ts`, `tests/household/library.e2e.ts` | Preview and isolated household |
 | Apothecary Library and Recipe pages | [apothecary.md](apothecary.md) | `tests/apothecary.e2e.ts` | Preview and a local demo server |
 | Recipe total time and servings: typed in, changed, found, left out | [recipes.md](recipes.md) | `goals/recipe-times.e2e.ts` | The test site only, as a made-up household member on a copy of the household's recipes, by hand: `pnpm test:e2e:goals` (the file's config says what it needs). Not in CI |
+| A shopping line's menu (JUL-536): change, move, remove, Undo, seen by a second member | [shopping.md](shopping.md) | `goals/shopping-menu.e2e.ts` | The test site only, as two made-up household members, by hand, and only where the menu is (pull request 924 until it is merged). Not in CI |
 
 `tests/household/contrast.e2e.ts` walks every main screen at phone width in light and dark, saves a screenshot of each and fails on text below WCAG AA. A new screen or message belongs in it.
 
