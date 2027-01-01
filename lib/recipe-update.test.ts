@@ -5,7 +5,8 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { householdEmulator, TODD } from './household-emulator.ts';
 import { draftOf, type Fields } from './recipe-edit.ts';
 import { fromStoredRecipe } from './recipe-display.js';
-import { updateRecipe } from './recipe-update.ts';
+import { updatePracticeRecipe, updateRecipe } from './recipe-update.ts';
+import { PRACTICE_KEY } from './practice-library.js';
 import { TEST_EMAIL } from './test-household.ts';
 
 let household: Awaited<ReturnType<typeof householdEmulator>>;
@@ -143,4 +144,45 @@ test('the test household saves its edit to its own recipes', async () => {
   const draft = draftOf(shown.title, shown.content as Parameters<typeof draftOf>[1]);
   await updateRecipe(db, 'r1', draft, { ...draft, servings: '6' }, 'testRecipes');
   assert.equal((await getDoc(doc(db, 'testRecipes', 'r1'))).data()!.yield, '6 servings');
+});
+
+test('an edit that leaves the time box alone keeps the time, also one another person changed meanwhile', async () => {
+  const db = household.as(TODD);
+  assert.equal((await edit(draft => { draft.title = 'Boiled Egg'; })).totalMinutes, 10);
+  const opened = draftOf('Fish & Egg', { ingredients: '1 egg', steps: 'Boil the egg.', totalMinutes: 10 });
+  await household.admin(admin => setDoc(doc(admin, 'recipes', 'r1'), { ...kept, totalMinutes: 25 }));
+  await updateRecipe(db, 'r1', opened, { ...structuredClone(opened), title: 'Theirs stays' });
+  assert.equal((await getDoc(doc(db, 'recipes', 'r1'))).data()!.totalMinutes, 25);
+});
+
+test('a time typed over one another person changed meanwhile wins, and an emptied box takes the time away', async () => {
+  const db = household.as(TODD);
+  const opened = draftOf('Fish & Egg', { ingredients: '1 egg', steps: 'Boil the egg.', totalMinutes: 10 });
+  const stored = async () => (await getDoc(doc(db, 'recipes', 'r1'))).data()!;
+  for (const [time, minutes] of [['1 h 30', 90], ['', undefined]] as const) {
+    await household.admin(admin => setDoc(doc(admin, 'recipes', 'r1'), { ...kept, totalMinutes: 25 }));
+    await updateRecipe(db, 'r1', opened, { ...structuredClone(opened), time });
+    const after = await stored();
+    assert.equal(after.totalMinutes, minutes);
+    assert.equal('totalMinutes' in after, minutes !== undefined);
+  }
+});
+
+test('a recipe with no time can be given one', async () => {
+  const db = household.as(TODD);
+  const { totalMinutes: _time, ...untimed } = kept;
+  await household.admin(admin => setDoc(doc(admin, 'recipes', 'r1'), untimed));
+  const opened = draftOf('Fish & Egg', { ingredients: '1 egg', steps: 'Boil the egg.' });
+  await updateRecipe(db, 'r1', opened, { ...structuredClone(opened), time: '45 min' });
+  assert.equal((await getDoc(doc(db, 'recipes', 'r1'))).data()!.totalMinutes, 45);
+});
+
+test('a preview\'s own library changes and empties the time the same way', () => {
+  let stored = JSON.stringify({ version: 1, recipes: [kept] });
+  const storage = { getItem: (key: string) => (key === PRACTICE_KEY ? stored : null), setItem: (_key: string, value: string) => { stored = value; } };
+  const opened = draftOf('Fish & Egg', { ingredients: '1 egg', steps: 'Boil the egg.', totalMinutes: 10 });
+  updatePracticeRecipe(storage, 'r1', opened, { ...structuredClone(opened), time: '2 h' });
+  assert.equal(JSON.parse(stored).recipes[0].totalMinutes, 120);
+  updatePracticeRecipe(storage, 'r1', { ...opened, time: '120', totalMinutes: 120 }, { ...structuredClone(opened), time: '', totalMinutes: 120 });
+  assert.ok(!('totalMinutes' in JSON.parse(stored).recipes[0]));
 });

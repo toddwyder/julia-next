@@ -1,7 +1,7 @@
 // What is recorded when an import ends: by the server for every page it is asked for, and by the
 // Import screen for every pasted link that gave no recipe, whether or not the server was reached.
 import type { PageResult } from './fetch-recipe-page.ts';
-import { importProblem } from './import-review.js';
+import { importProblem } from './import-review.ts';
 import type { RecipeEvent } from './recipe-events.ts';
 
 /** What the screen says for an import's answer, naming the site of `link` where it speaks of one. */
