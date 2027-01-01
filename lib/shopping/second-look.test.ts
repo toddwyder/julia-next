@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
 import { newItem, type ShoppingItem } from './list.ts';
-import { GRACE, LOOKS, PATIENCE, secondLook, type Way } from './second-look.ts';
+import { EVERY, FOR, GRACE, PATIENCE, SILENT, secondLook, THEN, type Change, type Way } from './second-look.ts';
 
 // The page as the look asks about it: in view or not, with a signal or not.
 const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
@@ -12,8 +12,7 @@ Object.defineProperty(globalThis, 'window', { value: new EventTarget(), configur
 Object.defineProperty(globalThis, 'navigator', { value: net, configurable: true });
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z');
-const item = (name: string, at = NOW): ShoppingItem => newItem(name.toLowerCase(), name, new Date(at).toISOString())!;
-const names = (items: ShoppingItem[]) => items.map(one => `${one.name}${one.done ? ' (done)' : ''}`);
+const item = (name: string, done = false): ShoppingItem => ({ ...newItem(name.toLowerCase(), name, new Date(NOW).toISOString())!, done });
 
 const stops: (() => void)[] = [];
 beforeEach(() => {
@@ -26,206 +25,196 @@ afterEach(() => {
   mock.timers.reset();
 });
 
-/** A list whose server holds `server`, and whose listener has shown `listed`. */
-function list(listed: ShoppingItem[] = [], way: Way = 'open') {
+const show = (visibility: string) => {
+  page.visibilityState = visibility;
+  page.dispatchEvent(new Event('visibilitychange'));
+};
+
+/** A list whose server holds `server`, and whose listener has brought `heard` from it; none when null. */
+function list(heard: ShoppingItem[] | null = [], way: Way = 'open') {
   const state = {
-    server: [] as ShoppingItem[], listed, shown: listed, mine: new Map<string, boolean | 'removed'>(),
-    asked: [] as string[], told: [] as string[], failed: [] as string[], answer: undefined as undefined | (() => Promise<unknown[]>),
+    server: heard ?? [] as ShoppingItem[], sending: new Set<string>(), mine: new Map<string, boolean | 'removed'>(),
+    counted: 0, read: 0, told: [] as string[], failed: [] as string[], changes: [] as string[],
+    answer: undefined as undefined | (() => Promise<unknown[]>),
   };
   const look = secondLook({
     way,
-    read: since => {
-      state.asked.push(since);
-      return state.answer ? state.answer() : Promise.resolve(state.server.filter(one => one.createdAt > since));
-    },
+    counts: async () => { state.counted += 1; return [state.server.length, state.server.filter(one => one.done).length]; },
+    read: () => { state.read += 1; return state.answer ? state.answer() : Promise.resolve(state.server); },
+    sending: () => state.sending,
     mine: () => state.mine,
-    changed: () => { state.shown = look.merge(state.listed); },
+    changed: () => {},
     missed: (how, seconds) => { state.told.push(`${how} ${seconds}`); },
+    silent: () => { state.told.push('silent'); },
     failed: thrown => { state.failed.push((thrown as Error).name); },
+    found: (changes: Change[]) => { state.changes.push(...changes.map(([change, one]) => `${change} ${one.name}`)); },
   });
   stops.push(look.stop);
-  const hear = (next: ShoppingItem[]) => {
-    state.listed = next;
-    state.shown = look.merge(next);
-  };
-  hear(listed);
-  return { state, hear, look, now: () => names(state.shown) };
+  const hear = (items: ShoppingItem[], stale = false) => look.heard(items, stale);
+  if (heard) hear(heard);
+  const now = () => look.merge().map(one => `${one.name}${one.done ? ' (done)' : ''}`).sort();
+  return { state, hear, look, now };
 }
 
 /** Moves time on, letting each answer be heard as it arrives. */
 async function pass(milliseconds: number) {
   for (let gone = 0; gone < milliseconds; gone += 250) {
     mock.timers.tick(250);
-    for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
   }
 }
 
-test('it looks 5, 10, 17 and 25 seconds after the list starts, and then no more', async () => {
-  const { state } = list();
-  const at: number[] = [];
-  for (let second = 1; second <= 60; second += 1) {
-    const before = state.asked.length;
-    await pass(1000);
-    if (state.asked.length > before) at.push(second);
+test('a quiet opening asks for counts every 1.5 s until 32 s, reads nothing and stops', async () => {
+  const { state } = list([item('Milk')]);
+  await pass(5 * 60_000);
+  assert.deepEqual([state.counted, state.read], [Math.floor(FOR / EVERY), 0]);
+});
+
+test('what the other phone adds, ticks, un-ticks and removes is shown within one look', async () => {
+  const { state, now } = list([item('Milk'), item('Eggs', true), item('Rice')]);
+  for (const [server, shown] of [
+    [[item('Milk'), item('Eggs', true), item('Rice'), item('Bagels')], ['Bagels', 'Eggs (done)', 'Milk', 'Rice']],
+    [[item('Milk', true), item('Eggs', true), item('Rice'), item('Bagels')], ['Bagels', 'Eggs (done)', 'Milk (done)', 'Rice']],
+    [[item('Milk', true), item('Eggs'), item('Rice'), item('Bagels')], ['Bagels', 'Eggs', 'Milk (done)', 'Rice']],
+    [[item('Milk', true), item('Eggs'), item('Bagels')], ['Bagels', 'Eggs', 'Milk (done)']],
+  ]) {
+    state.server = server as ShoppingItem[];
+    await pass(EVERY);
+    assert.deepEqual(now(), shown);
   }
-  assert.deepEqual(at, LOOKS.map(after => after / 1000));
+  assert.deepEqual(state.changes, ['add Bagels', 'tick Milk', 'untick Eggs', 'remove Rice']);
 });
 
-test('what the listener has not brought is added once, and told of once, with how long it waited', async () => {
-  const { state, now } = list([item('Milk')], 'first');
-  state.server = [item('Milk'), item('Eggs', NOW + 1000)];
-  await pass(LOOKS[0] + GRACE);
-  assert.deepEqual(now(), ['Milk', 'Eggs']);
-  state.server.push(item('Rice', NOW + 7000));
-  await pass(LOOKS[3]);
-  assert.deepEqual(now(), ['Milk', 'Eggs', 'Rice']);
-  assert.deepEqual(state.told, ['first 5']);
+test('opening with a listener that has brought nothing from the server, the first look reads the list', async () => {
+  const silent = list(null);
+  silent.state.server = [item('Milk')];
+  const kept = list(null);
+  kept.hear([item('Old')], true);
+  kept.state.server = [item('Milk')];
+  await pass(EVERY);
+  assert.deepEqual([silent.now(), silent.look.shows(), kept.now()], [['Milk'], true, ['Milk']]);
 });
 
-test('what the listener brings in the second a look gives it is neither added nor told of', async () => {
-  const { state, hear, now } = list();
-  state.server = [item('Eggs')];
-  await pass(LOOKS[0]);
-  hear([item('Eggs')]);
-  await pass(60_000);
-  assert.deepEqual([now(), state.told], [['Eggs'], []]);
+test('the first look on coming back reads the whole list, though both counts are as they were', async () => {
+  const { state, now } = list([item('Milk')]);
+  show('hidden');
+  state.server = [item('Oregano')];
+  show('visible');
+  await pass(250);
+  assert.deepEqual([now(), state.counted], [['Oregano'], 0]);
 });
 
-test('when the listener brings an added item there is one row, and the listener\'s word holds', async () => {
-  const { state, hear, now } = list();
-  state.server = [item('Eggs')];
-  await pass(LOOKS[0] + GRACE);
-  hear([{ ...item('Eggs'), done: true }]);
-  assert.deepEqual(now(), ['Eggs (done)']);
-  await pass(60_000);
-  assert.deepEqual(now(), ['Eggs (done)']);
+test('what a read brought goes when it is removed elsewhere, and a tick that was undone', async () => {
+  const added = list([item('Milk')]);
+  added.state.server = [item('Milk'), item('Cumin')];
+  await pass(EVERY);
+  added.state.server = [item('Milk')];
+  await pass(EVERY);
+  const ticked = list([item('Milk')]);
+  ticked.state.server = [item('Milk', true)];
+  await pass(EVERY);
+  ticked.state.server = [item('Milk')];
+  await pass(EVERY);
+  assert.deepEqual([added.now(), ticked.now()], [['Milk'], ['Milk']]);
 });
 
-test('an item removed here never comes back, whether the listener showed it or a look added it', async () => {
-  const { state, hear, now } = list([item('Milk')]);
-  state.server = [item('Milk'), item('Eggs', NOW + 1)];
-  await pass(LOOKS[0] + GRACE);
-  state.mine.set('milk', 'removed').set('eggs', 'removed');
-  hear([]);
-  // The server has not had the removals yet.
-  await pass(60_000);
-  assert.deepEqual(now(), []);
-});
-
-test('an item removed by an earlier page, not yet sent, is not added', async () => {
-  const { state, now } = list();
-  state.mine.set('eggs', 'removed');
-  state.server = [item('Eggs')];
-  await pass(60_000);
-  assert.deepEqual([now(), state.told], [[], []]);
-});
-
-test('an item the listener showed and then dropped is not brought back', async () => {
-  const { state, hear, now } = list([item('Milk')]);
+test('an override goes on past 32 s, is checked, and goes when the server agrees again', async () => {
+  const { state, now } = list([item('Milk')]);
+  state.server = [item('Milk'), item('Cumin')];
+  await pass(FOR);
+  assert.deepEqual(now(), ['Cumin', 'Milk']);
   state.server = [item('Milk')];
+  await pass(11_000);
+  assert.deepEqual(now(), ['Milk']);
+  const read = state.read;
+  await pass(5 * 60_000);
+  assert.equal(state.read, read);
+});
+
+test('a listener silent for 2 minutes is told of once, and the list keeps what was read, read once a minute', async () => {
+  const { state, now } = list([item('Milk')]);
+  state.server = [item('Oregano'), item('Tea')];
+  await pass(SILENT + 5000);
+  assert.deepEqual(state.told, ['open 3', 'silent']);
+  const read = state.read;
+  await pass(5 * THEN);
+  assert.deepEqual([now(), state.read - read, state.told.length], [['Oregano', 'Tea'], 5, 2]);
+});
+
+test('when the listener speaks, its word rules and one fresh read follows', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  state.server = [item('Milk'), item('Cumin')];
+  await pass(FOR + 1000);
+  const read = state.read;
+  state.server = [item('Eggs')];
   hear([]);
-  await pass(60_000);
+  await pass(1000);
+  assert.deepEqual([now(), state.read - read], [['Eggs'], 1]);
+});
+
+test('an answer asked before the listener spoke is dropped, so a removed item does not come back', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  let answer: (items: unknown[]) => void = () => {};
+  state.answer = () => new Promise(done => { answer = done; });
+  state.server = [item('Milk'), item('Eggs')];
+  await pass(EVERY);
+  hear([]);
+  answer([item('Milk'), item('Eggs')]);
+  await pass(250);
   assert.deepEqual(now(), []);
 });
 
-test('a tick made here on an added row, not yet on the server, is kept', async () => {
-  const { state, hear, now } = list();
+test('what this phone has not yet sent is never undone by a read', async () => {
+  const { state, hear, now } = list([item('Milk'), item('Eggs', true)]);
+  // Ticked, removed and added here: the listener shows them, the server does not have them.
+  state.sending = new Set(['milk', 'eggs', 'bagels']);
+  state.mine.set('milk', true).set('eggs', 'removed');
+  hear([item('Milk', true), item('Bagels')]);
+  state.server = [item('Milk'), item('Eggs', true), item('Tea')];
+  await pass(EVERY);
+  assert.deepEqual(now(), ['Bagels', 'Milk (done)', 'Tea']);
+});
+
+test('a tick made here on a row only a read has brought is shown, and an item removed here stays removed', async () => {
+  const { state, now } = list();
   state.server = [item('Eggs')];
-  await pass(LOOKS[0] + GRACE);
+  await pass(EVERY);
+  state.sending = new Set(['eggs']);
   state.mine.set('eggs', true);
-  hear([]);
-  await pass(60_000);
   assert.deepEqual(now(), ['Eggs (done)']);
-  state.mine.set('eggs', false);
-  hear([]);
-  assert.deepEqual(now(), ['Eggs']);
-});
-
-test('a row added and then removed by the other member goes at the next look', async () => {
-  const { state, now } = list();
-  state.server = [item('Eggs')];
-  await pass(LOOKS[0] + GRACE);
-  state.server = [];
-  await pass(LOOKS[1]);
+  state.mine.set('eggs', 'removed');
   assert.deepEqual(now(), []);
 });
 
-test('a tick by the other member on an added row is taken at the next look', async () => {
-  const { state, now } = list();
+test('what the listener brings in the second a look gives it is not told of as missed', async () => {
+  const { state, hear } = list();
   state.server = [item('Eggs')];
-  await pass(LOOKS[0] + GRACE);
-  state.server = [{ ...item('Eggs'), done: true }];
-  await pass(LOOKS[1]);
-  assert.deepEqual(now(), ['Eggs (done)']);
+  await pass(EVERY);
+  hear([item('Eggs')]);
+  await pass(GRACE + 500);
+  assert.deepEqual(state.told, []);
 });
 
-test('it asks from a little before the newest item shown, and for an empty list from before it opened', async () => {
-  const shown = list([item('Milk', NOW - 3_600_000)]);
-  const empty = list();
-  await pass(LOOKS[0]);
-  assert.equal(shown.state.asked[0], new Date(NOW - 3_610_000).toISOString());
-  assert.equal(empty.state.asked[0], new Date(NOW - 60_000).toISOString());
-});
-
-test('a list the listener has not answered is not read', async () => {
-  let asked = 0;
-  stops.push(secondLook({ way: 'open', read: async () => { asked += 1; return []; }, mine: () => new Map(), changed: () => {}, missed: () => {}, failed: () => {} }).stop);
-  await pass(60_000);
-  assert.equal(asked, 0);
-});
-
-test('a hidden or closed page reads nothing, and switching quickly does not pile looks up', async () => {
+test('a hidden, offline or closed page reads nothing', async () => {
   const { state, look } = list();
-  const show = (visibility: string) => {
-    page.visibilityState = visibility;
-    page.dispatchEvent(new Event('visibilitychange'));
-  };
   show('hidden');
   await pass(60_000);
-  assert.equal(state.asked.length, 0);
-  for (let i = 0; i < 20; i += 1) {
-    show('visible');
-    await pass(1000);
-    show('hidden');
-  }
-  assert.equal(state.asked.length, 0);
-  show('visible');
+  net.onLine = false;
   show('visible');
   await pass(60_000);
-  assert.equal(state.asked.length, LOOKS.length);
-  show('visible');
+  net.onLine = true;
   look.stop();
   show('visible');
   await pass(60_000);
-  assert.equal(state.asked.length, LOOKS.length);
+  assert.deepEqual([state.counted, state.read], [0, 0]);
 });
 
-test('a return to view looks again and says it was a return', async () => {
-  const { state } = list();
-  await pass(60_000);
-  page.visibilityState = 'hidden';
-  page.dispatchEvent(new Event('visibilitychange'));
-  state.server = [item('Eggs', Date.now())];
-  page.visibilityState = 'visible';
-  page.dispatchEvent(new Event('visibilitychange'));
-  await pass(LOOKS[0] + GRACE);
-  assert.deepEqual(state.told, ['return 6']);
-});
-
-test('with no signal nothing is read', async () => {
-  const { state } = list();
-  net.onLine = false;
-  await pass(60_000);
-  assert.equal(state.asked.length, 0);
-});
-
-test('a read that fails or is not answered is told of once, leaves the list, and the next still runs', async () => {
-  const failing = list([item('Milk')]);
+test('a look that fails or is not answered is told of once, leaves the list, and the next still runs', async () => {
+  const failing = list(null);
   failing.state.answer = () => Promise.reject(Object.assign(new Error('refused'), { name: 'PermissionError' }));
-  const silent = list();
+  const silent = list(null);
   silent.state.answer = () => new Promise(() => {});
-  await pass(LOOKS[3] + PATIENCE + 1000);
-  assert.deepEqual([failing.state.failed, failing.now(), failing.state.asked.length], [['PermissionError'], ['Milk'], 4]);
-  assert.deepEqual(silent.state.failed, ['TimeoutError']);
-  assert.ok(silent.state.asked.length > 1);
+  await pass(EVERY + 2 * (PATIENCE + EVERY));
+  assert.deepEqual([failing.state.failed, silent.state.failed], [['PermissionError'], ['TimeoutError']]);
+  assert.ok(failing.state.read > 2 && silent.state.read > 1);
 });

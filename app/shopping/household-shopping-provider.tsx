@@ -3,7 +3,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { errorCode, reportRecipeEvent } from '../../lib/report-recipe-event';
 import { householdShopping } from '../../lib/shopping/household';
-import { newerItems } from '../../lib/shopping/newer';
+import { allItems, itemCounts } from '../../lib/shopping/past-listener';
 import { serverClock, shoppingTiming } from '../../lib/shopping/timing';
 import { libraryFor } from '../../lib/test-household';
 import { useHousehold } from '../recipes/household-gate';
@@ -18,7 +18,8 @@ export default function HouseholdShoppingProvider({ children }: { children: Reac
     }, shopping, staples, aisles, aisleOrder, (half, seconds) => {
       reportRecipeEvent(user, { action: 'shopping-slow', outcome: 'ok', code: half, count: seconds });
     }, {
-      newer: (from, since) => newerItems(db.app, from, since),
+      counts: from => itemCounts(db.app, from),
+      read: from => allItems(db.app, from),
       missed: (way, seconds) => reportRecipeEvent(user, { action: 'shopping-guard', outcome: 'ok', code: way, count: seconds }),
     }, shoppingTiming({
       send: timing => reportRecipeEvent(user, { action: 'shopping-timing', outcome: 'ok', timing }),
