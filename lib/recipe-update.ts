@@ -32,7 +32,7 @@ function storedText(edited: string, stored: string): string {
 const sameReading = (one: Fields, other: Fields) =>
   JSON.stringify(parseReading(one.reading, one.ingredients, one.steps)) === JSON.stringify(parseReading(other.reading, other.ingredients, other.steps));
 
-type Changes = Partial<Pick<Recipe, 'title' | 'ingredients' | 'steps' | 'reading' | 'yield'>>;
+type Changes = Partial<Pick<Recipe, 'title' | 'ingredients' | 'steps' | 'reading' | 'yield' | 'totalMinutes'>>;
 
 /**
  * The person's changes, from the recipe they `opened` to what they `edited`,
@@ -42,15 +42,15 @@ type Changes = Partial<Pick<Recipe, 'title' | 'ingredients' | 'steps' | 'reading
 function mergedChanges(stored: Recipe, opened: Draft, edited: Draft): Changes {
   const shown = fromStoredRecipe(stored);
   const content = shown.content as Omit<Fields, 'title'>;
-  const current = draftOf(shown.title, content);
+  const current = draftOf(shown.title, { ...content, totalMinutes: shown.totalMinutes });
   const merged = fieldsToSave(rebase(opened, edited, current));
   if ('problem' in merged) throw new Error(merged.problem);
-  return changesTo(stored, { title: shown.title, ingredients: content.ingredients, steps: content.steps, yield: stored.yield, reading: content.reading }, merged.fields);
+  return changesTo(stored, { title: shown.title, ingredients: content.ingredients, steps: content.steps, yield: stored.yield, totalMinutes: stored.totalMinutes, reading: content.reading }, merged.fields);
 }
 
 /**
  * What to write over `stored`, which shows as `opened`, to make it `edited`. A
- * reading or a yield of undefined is to be removed.
+ * reading, a yield or a total time of undefined is to be removed.
  */
 function changesTo(stored: Recipe, opened: Fields, edited: Fields): Changes {
   // The same checks as for a new recipe, on the words as the person sees them.
@@ -58,6 +58,7 @@ function changesTo(stored: Recipe, opened: Fields, edited: Fields): Changes {
   const changes: Changes = {};
   if (edited.title !== opened.title) changes.title = asStored(edited.title);
   if (edited.yield !== opened.yield) changes.yield = edited.yield;
+  if (edited.totalMinutes !== opened.totalMinutes) changes.totalMinutes = edited.totalMinutes;
   if (edited.ingredients === opened.ingredients && edited.steps === opened.steps && sameReading(opened, edited)) return changes;
   const ingredients = storedText(edited.ingredients, stored.ingredients);
   const steps = storedText(edited.steps, stored.steps);

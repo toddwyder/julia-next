@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { doc, setDoc } from 'firebase/firestore';
 import { householdEmulator, TODD, type Person } from '../household-emulator.ts';
 import { TEST_EMAIL } from '../test-household.ts';
-import { readingAnswer } from '../import-review.js';
+import { readingAnswer } from '../import-review.ts';
 import { REAL_VERCEL_PROJECT_ID } from '../site.ts';
 import { addLiveTestGate, HEADER } from '../../scripts/live-check-plan.ts';
 import { scratchDir } from '../../scripts/scratch-dir.mjs';

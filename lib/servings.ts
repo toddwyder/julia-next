@@ -32,6 +32,8 @@ export function servingsBox(words: string | null | undefined): string {
   return made === null ? '' : String(Math.round(made * 100) / 100);
 }
 
+export const SERVINGS_PROBLEM = 'Servings must be a number from 0.5 to 1000, or empty.';
+
 /**
  * The words to keep when a person enters `typed` for a recipe that said `words`: the number and its
  * "about" are replaced and the rest stays. Null for an emptied box, which keeps no words, and

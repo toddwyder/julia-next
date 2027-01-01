@@ -145,13 +145,14 @@ test('an AI reading is optional, and refused unless it is a version 1 map of two
   await assertFails(setDoc(doc(db, 'recipes', 'wrong'), recipe('wrong', { reading, readBy: 'someone' })));
 });
 
-test('a change cannot touch the source or total time of a kept recipe, with or without new servings', async () => {
+test('a change cannot touch the source of a kept recipe, with or without new servings or a new time', async () => {
   const facts = { yield: '4 servings', totalMinutes: 45, source: 'https://kitchen.example/stew' };
   await household.admin(db => setDoc(doc(db, 'recipes', 'r1'), recipe('r1', facts)));
   const db = household.as(TODD);
-  for (const wrong of [{ totalMinutes: 5 }, { source: 'https://elsewhere.example/x' }, { createdAt: '2027-01-01T00:00:00.000Z' }, { id: 'r2' }, { createdBy: TODD.email }]) {
+  for (const wrong of [{ source: 'https://elsewhere.example/x' }, { createdAt: '2027-01-01T00:00:00.000Z' }, { id: 'r2' }, { createdBy: TODD.email }]) {
     await assertFails(updateDoc(doc(db, 'recipes', 'r1'), wrong));
     await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { ...wrong, yield: '8 servings' }));
+    await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { ...wrong, totalMinutes: 5 }));
   }
   await assertFails(setDoc(doc(db, 'recipes', 'r1'), recipe('r1', { yield: facts.yield, totalMinutes: facts.totalMinutes })));
   await assertSucceeds(updateDoc(doc(db, 'recipes', 'r1'), { title: 'Stew' }));
@@ -171,12 +172,39 @@ test('either member can change, remove and add the servings, to short text only'
   }
 });
 
+test('today\'s edit, which never writes the time, still saves a recipe that has one, in both households', async () => {
+  await testListed();
+  for (const [library, person] of [['recipes', TODD], ['testRecipes', SMOKE]] as const) {
+    await household.admin(db => setDoc(doc(db, library, 'r1'), recipe('r1', { yield: '4 servings', totalMinutes: 45 })));
+    const ref = doc(household.as(person), library, 'r1');
+    await assertSucceeds(updateDoc(ref, { title: 'Stew', ingredients: '2 chickens', steps: 'Roast.', yield: '6 servings' }));
+    await assertSucceeds(updateDoc(ref, { yield: deleteField() }));
+    assert.equal((await getDoc(ref)).data()!.totalMinutes, 45);
+  }
+});
+
+test('either member, and the test account, can change, remove and add the total time, to whole minutes only', async () => {
+  await testListed();
+  for (const [library, person] of [['recipes', TODD], ['recipes', KATINA], ['testRecipes', SMOKE]] as const) {
+    await household.admin(db => setDoc(doc(db, library, 'r1'), recipe('r1', { totalMinutes: 45 })));
+    const ref = doc(household.as(person), library, 'r1');
+    await assertSucceeds(updateDoc(ref, { totalMinutes: 20 }));
+    await assertSucceeds(updateDoc(ref, { totalMinutes: deleteField() }));
+    assert.ok(!('totalMinutes' in (await getDoc(ref)).data()!));
+    await assertSucceeds(updateDoc(ref, { totalMinutes: 90 }));
+    for (const wrong of [null, 0, 1.5, '45', 100_001]) await assertFails(updateDoc(ref, { totalMinutes: wrong }));
+  }
+  for (const db of [household.as(STRANGER), household.as(SMOKE), household.signedOut()]) {
+    await assertFails(updateDoc(doc(db, 'recipes', 'r1'), { totalMinutes: 5 }));
+  }
+});
+
 test('the test account can change the servings of its own recipes and no other field it could not before', async () => {
   await testListed();
   await household.admin(db => setDoc(doc(db, 'testRecipes', 'r1'), recipe('r1', { yield: 'about 4 servings', totalMinutes: 45 })));
   const ref = doc(household.as(SMOKE), 'testRecipes', 'r1');
   await assertSucceeds(updateDoc(ref, { yield: '6 servings' }));
-  await assertFails(updateDoc(ref, { totalMinutes: 5 }));
+  await assertFails(updateDoc(ref, { source: 'https://elsewhere.example/x' }));
 });
 
 const item = (id: string, extra = {}) => ({ id, name: 'Milk', aisle: 'dairy', done: false, createdAt: '2026-12-28T00:00:00.000Z', ...extra });

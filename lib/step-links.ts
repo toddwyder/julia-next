@@ -4,7 +4,7 @@
 // certain gets one: a stated quantity, a named part, the rest, or plain adding.
 // Anything else shows no amount, because a wrong amount is worse than none.
 
-import { parseAmount } from './import-review.js';
+import { parseAmount } from './import-review.ts';
 import { isHeading, type ReadIngredient, type ReadStep } from './recipe-reading/shape.js';
 
 type Use = ReadStep['uses'][number];
