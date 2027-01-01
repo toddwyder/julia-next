@@ -24,8 +24,6 @@ const SAFE = 'Your recipe is safe: Keep saves it as written.';
 type Words = { ingredients: string; steps: string };
 type Read = { reading: Reading; standIn: boolean; text: Words };
 type Problem = { field: string | null; text: string; withReading?: boolean };
-type Kept = { fields: Words & { title: string; source?: string }; ask?: { field: string; text: string }; problem?: undefined };
-type Unkept = { problem: { field: string; text: string }; fields?: undefined; ask?: undefined };
 type Draft = {
   copy?: unknown;
   title?: string; yield?: string; totalMinutes?: number | null; ingredients: string; steps: string; source?: string;
@@ -156,7 +154,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   async function keep(copyIsFine: boolean, wordsOnly = false) {
     if (busy.current) return;
     if (asking) return setProblem({ field: null, text: 'Julia is still reading. Press Keep when it has finished, or press Stop.' });
-    const checked = fieldsToKeep(new FormData(form.current!)) as Kept | Unkept;
+    const checked = fieldsToKeep(new FormData(form.current!));
     const wrong = checked.problem ?? (checked.ask?.field === agreed.current ? null : checked.ask);
     agreed.current = checked.ask?.field ?? null;
     setAlready(null);
@@ -259,9 +257,9 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
             <input {...field('yield')} type="text" autoComplete="off" defaultValue={draft.yield} />
           </div>
           <div className={styles.importField}>
-            <label htmlFor="review-totalMinutes">Total time in minutes</label>
+            <label htmlFor="review-totalMinutes">Total time</label>
           {problemAt('totalMinutes')}
-            <input {...field('totalMinutes')} type="text" inputMode="numeric" autoComplete="off" defaultValue={draft.totalMinutes ?? ''} />
+            <input {...field('totalMinutes')} type="text" placeholder="45 or 1 h 30" autoComplete="off" defaultValue={draft.totalMinutes ?? ''} />
           </div>
         </div>
         <div className={styles.importField}>
