@@ -18,19 +18,20 @@ test('a tap ticks one shopping line and a swipe moves another', async ({ app, de
     for (const item of ['Milk', 'Bananas']) {
       await screen.getByPlaceholder('Add an item').fill(item);
       await screen.getByRole('button', 'Add').tap();
-      await expect(screen.getByText(item)).toBeVisible();
+      await expect(screen.getByRole('checkbox', item)).toBeVisible();
     }
     await device.dismissKeyboard();
     await expect(screen.getByText(/^produce$/i)).toBeVisible();
     await look('two-lines');
 
-    await screen.getByText('Milk').tap();
+    // The line's words, not its box: the checkbox carries the same name.
+    await screen.getByText('Milk').last().tap();
     await expect(screen.getByRole('button', /Undo ticking Milk/)).toBeVisible();
     await look('after-tap');
     await expect(screen.getByText(/^Done \(1\)/)).toBeVisible();
     await look('after-tap-settled');
 
-    const line = (await screen.getByText('Bananas').boundingBox())!;
+    const line = (await screen.getByText('Bananas').last().boundingBox())!;
     const y = line.y + line.height / 2;
     await screen.swipe({ from: { x: line.x + 10, y }, to: { x: line.x + 450, y }, duration: 300 });
     await expect(screen.getByText('Move Bananas to')).toBeVisible();
@@ -39,7 +40,7 @@ test('a tap ticks one shopping line and a swipe moves another', async ({ app, de
     await expect(screen.getByText(/^bakery$/i)).toBeVisible();
     await expect(screen.getByText(/^produce$/i)).toBeHidden();
     const heading = (await screen.getByText(/^bakery$/i).boundingBox())!;
-    const moved = (await screen.getByText('Bananas').boundingBox())!;
+    const moved = (await screen.getByText('Bananas').last().boundingBox())!;
     expect(moved.y).toBeGreaterThan(heading.y);
     await look('after-move');
   } catch (error) {
