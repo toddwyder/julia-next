@@ -13,8 +13,7 @@
 //
 // It reads its tokens from ~/.config/julia-agents/keys.json, or else 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
-import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
-import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { HOUSEHOLD, TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { githubToken, readHeld } from './backup-copy-github.ts';
 import { BRANCH, describeCopy, REPOSITORY } from './backup-copy-plan.ts';
 import { describeReads, readsToday } from './firestore-usage.ts';
@@ -105,7 +104,7 @@ async function main(command: Command): Promise<number> {
   const sources = [
     ...(command.axiomOnly ? [] : [() => sentryListing(command.since)]),
     () => axiomListing(command.since ?? DAY, command.testSite ? 'test-site' : command.tests ? 'all' : 'real'),
-    () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD_WEB_CONFIG.projectId),
+    () => readsListing(command.testSite ? TEST_SITE_FIREBASE_CONFIG.projectId : HOUSEHOLD),
     ...(command.axiomOnly ? [] : [copyListing]),
   ];
   for (const [index, source] of sources.entries()) {

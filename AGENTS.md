@@ -26,7 +26,7 @@ This file holds what is specific to Julia, the household recipe app.
 - The test site (JUL-511) has a Firebase project of its own, set up by `node scripts/provision-test-site.ts`; `pnpm -s restore <file> --test-site` copies a backup into it, `pnpm smoke --test-site --setup` makes the agents' account there, and `lib/site.ts` refuses it any other project. `scripts/setup-test-vercel.ts` makes its Vercel project, and `node scripts/publish-test-site.ts` publishes a pushed `julia-test` branch to it. There agents use saved recipes and make at most 5 AI reads a day between them, of the 20 it has, so the owner has room.
 - `pnpm repeat-e2e` runs browser tests again and again, one run at a time, and counts which fail only sometimes; `scripts/repeat-e2e.ts` says when and how.
 - A change to `firestore.rules` reaches the live site only through `pnpm publish:rules --publish`, never `pnpm provision:firebase`, which also rewrites the household's member list; `scripts/publish-rules.ts` says the rest.
-- The household project has 50,000 free document reads a day, and `pnpm observe` shows how many are used. A script that repeats work runs only on the emulator or the test site, and a live check stops before the allowance is gone; `scripts/repeat-guard.ts` says how, and `docs/audits/household-reads.md` what else reads it.
+- The household project has 50,000 free document reads a day, and `pnpm observe` shows how many are used. A build or script that names nothing is on the emulator or the test site; only the jobs listed in `lib/site.ts` reach the household project, and an agent's run stops before the allowance is gone; `scripts/doorway.ts` says how, and `docs/audits/household-reads.md` what else reads it.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
 - `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
 - `pnpm -s backup-copy`, run after it, sends the newest backup to a private GitHub repository, and `pnpm observe` says when that copy is over 26 hours old; `scripts/backup-copy.ts` says the rest.
@@ -42,7 +42,8 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | This repo keeps its own skills and no copies of others. | `scripts/agent-docs.test.ts` |
 | `docs/adr` stays retired. | `scripts/check-no-adr-folder.mjs` |
 | Agent-facing docs and card briefs name no specific model. | `scripts/check-doc-models.mjs`, `scripts/check-agent-brief.ts` |
-| A script with a rounds, runs or reloads option refuses the household project. | `scripts/repeat-guard.test.ts` |
+| A script with a rounds, runs or reloads option refuses the household project. | `scripts/doorway.test.ts` |
+| Code reaches the database and the AI only through the doorway. | `scripts/check-doorway.ts` |
 | Test runs pick their own emulator ports. | `scripts/check-emulator-ports.test.ts` |
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |

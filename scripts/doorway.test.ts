@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { describeReads, pacificDay, readsToday } from './firestore-usage.ts';
-import { repeatTarget, testSiteBudget, watchReads } from './repeat-guard.ts';
+import { enterHousehold, repeatTarget, testSiteBudget, watchReads } from './doorway.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const HOUSEHOLD = 'julia-home-261225';
@@ -25,7 +25,7 @@ test('repeat work is refused on the household project, however it is named', asy
     [{ base: 'http://localhost:3513', project: TEST }, built(HOUSEHOLD)],
     [{ base: 'http://localhost:3513', config: HOUSEHOLD_WEB_CONFIG }, built(TEST)],
   ] as const) {
-    await assert.rejects(repeatTarget(target, probe), new RegExp(`the household's project ${HOUSEHOLD}\\. Use the emulator, or the test site's own project ${TEST}`), JSON.stringify(target));
+    await assert.rejects(repeatTarget(target, probe, quiet), new RegExp(`the household's project ${HOUSEHOLD}\\. Use the emulator, or the test site's own project ${TEST}`), JSON.stringify(target));
   }
 });
 
@@ -83,6 +83,18 @@ test('a live check in progress stops once, at 30,000 reads', async () => {
   }
 });
 
+// backup and smoke stop by ending the process, so whatever is still to be sent then is lost.
+test('a stop sends its report before it ends the run', async () => {
+  for (const [values, code] of [[[100, 40_000], 'over-limit'], [[100, new Error('answered 403')], 'unread']] as const) {
+    const order: string[] = [];
+    const report = async (sent: string) => { await sleep(5); order.push(sent); };
+    const end = await watchReads({ read: reading([...values]), report, say: () => {}, every: 1, onStop: () => order.push('exit') });
+    await sleep(60);
+    end();
+    assert.deepEqual(order, [code, 'exit']);
+  }
+});
+
 test('a live check in progress stops when the reads stay unreadable, not on one lost answer', async () => {
   const lost = new Error('timed out');
   assert.deepEqual((await watched([100, lost, lost, 100, lost, lost, 100])).stops, []);
@@ -109,6 +121,34 @@ test('on the test site a repeating script stops itself at 20,000 reads a day, ov
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test('a job on the list is let in, and one that reads the database keeps to the day’s reads', async () => {
+  const refusals: string[] = [];
+  const report = async (code: string) => { refusals.push(code); };
+  const inside = { report, say: () => {}, emulated: false };
+  await assert.rejects(enterHousehold('timing' as never, inside), /Refused: timing is not on the list of jobs/);
+  await assert.rejects(enterHousehold('live-check', { ...inside, read: async () => 20_000 }), /does not start once 20,000 are used/);
+  assert.deepEqual(refusals, ['not-allowed', 'over-limit']);
+  (await enterHousehold('keep-sync', { ...inside, read: never }))();
+  (await enterHousehold('live-check', { ...inside, emulated: true, read: never }))();
+});
+
+test('the household’s own jobs are never held back by the agents’ limit', async () => {
+  for (const job of ['live-site', 'backup', 'keep-sync', 'restore'] as const) {
+    (await enterHousehold(job, { report: quiet, say: () => {}, emulated: false, read: never }))();
+  }
+});
+
+// `pnpm smoke --test-site` enters as this job too, to ask the household's project one refusal.
+test('smoke, the test site’s run too, starts when the household’s reads are over the limit', async () => {
+  (await enterHousehold('smoke', { report: quiet, say: () => {}, emulated: false, read: async () => 45_000 }))();
+});
+
+test('a repeating script aimed at the household is reported', async () => {
+  const reports: string[] = [];
+  await assert.rejects(repeatTarget({ base: 'http://localhost:3513' }, built(HOUSEHOLD), async code => { reports.push(code); }));
+  assert.deepEqual(reports, ['not-allowed']);
 });
 
 const answering = (body: unknown, status = 200) => (async () => Response.json(body, { status })) as typeof fetch;
@@ -154,5 +194,5 @@ test('a script with a rounds, runs or reloads option goes through this guard', a
     if (!EXEMPT[name] && !/\brepeatTarget\(\{/.test(source)) unguarded.push(name);
   }
   assert.ok(found.includes('sync-timing.ts'), 'the check no longer finds the script that caused it');
-  assert.deepEqual(unguarded, [], 'call repeatTarget from scripts/repeat-guard.ts before any read, or say in EXEMPT why it cannot reach the household');
+  assert.deepEqual(unguarded, [], 'call repeatTarget from scripts/doorway.ts before any read, or say in EXEMPT why it cannot reach the household');
 });

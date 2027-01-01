@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
-  addLiveTestGate, AI_KEY, blockers, deploymentRequest, envRequest, GATE_KEY, parseArgs,
+  addLiveTestGate, AI_KEY, blockers, deploymentRequest, envRequest, GATE_KEY, JOB_KEY, parseArgs,
   planCleanup, redact, TEMP_BRANCH, worktreeOfTempBranch, writeReport, type Observed, type RunReport,
 } from './live-check-plan.ts';
 
@@ -15,7 +15,7 @@ const root = join(import.meta.dirname, '..');
 const clean: Observed = { envs: [], deployments: [], remoteBranch: false, localBranch: false, worktree: null };
 
 test('both env vars are encrypted, preview only, and for the temporary branch only', () => {
-  for (const key of [AI_KEY, GATE_KEY] as const) {
+  for (const key of [AI_KEY, GATE_KEY, JOB_KEY] as const) {
     assert.deepEqual(envRequest(key, 'v'), { key, value: 'v', type: 'encrypted', target: ['preview'], gitBranch: TEMP_BRANCH });
   }
 });
