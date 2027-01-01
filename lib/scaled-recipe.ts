@@ -175,7 +175,10 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     // Where the number counts containers, a figure in the note is the size of one, and never multiplied.
     // With one of a thing sold by size, or "each", any size is one's; else only the size given before the word.
     const word = wordOf(byId.get(row.ingredientId)!) ?? '';
-    const sizeFirst = factor !== 1 && SIZE_FIRST.exec(writtenLines?.[line] ?? '')?.[1] || null;
+    const sized1st = factor !== 1 && SIZE_FIRST.exec(writtenLines?.[line] ?? '')?.[1] || null;
+    // Where the recipe counts one, a bracket after the size word is also what the line amounts to, and follows the servings.
+    const amountsToIt = sized1st !== null && unit === null && quantity === 1 && word === '';
+    const sizeFirst = amountsToIt ? null : sized1st;
     const holds = unit === null && (word !== '' || sizeFirst !== null);
     const every = HOLDS.test(word) && quantity === 1 || /(?<![\p{L}])each(?![\p{L}])/iu.test(left ?? '');
     const noted = saved.ingredients.find(one => one.id === row.ingredientId)?.notes;
@@ -185,7 +188,7 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
       : range || CONTAINER.test(unit ?? '') ? part : noteEquivalent(part, unit, by, system), unit)!, factor !== 1);
     // Where the note shares the count out, that part of it grows with all of the ingredient.
     const grow = (rest: string) => {
-      const from = factor !== 1 && share < 1 ? dividedFrom(rest, quantity, !unitOf(unit)) : null;
+      const from = factor !== 1 && share < 1 ? amountsToIt ? 0 : dividedFrom(rest, quantity, !unitOf(unit)) : null;
       if (from === null) return growBy(rest, times);
       return `${from ? growBy(rest.slice(0, from), times) : ''}${growBy(rest.slice(from), factor)}`;
     };

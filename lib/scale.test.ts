@@ -794,7 +794,7 @@ test('counts that sum to the line count, labels, per-unit rates, divisions and r
   assert.equal(both(noted(2, 'pound', 'squash', 'cut into 8 rounds'), 2)[0], '4 pounds | cut into 16 rounds');
   assert.equal(both(noted(1, null, 'squash', 'cut into 8 wedges'), 2)[0], '2 | cut into 8 wedges');
   assert.equal(scaledReading(noted(2, null, 'onion', 'small (3 ounces)'), 2, 'written', '2 small (3 ounces) onions').ingredients[0].notes, 'small (3 ounces)');
-  assert.equal(scaledReading(noted(1, null, 'onion', 'medium (8 ounces; 225 g)'), 2, 'written', '1 medium (8-ounce; 225g) yellow onion').ingredients[0].notes, 'medium (8 ounces; 225 g)');
+  assert.equal(scaledReading(noted(1, null, 'onion', 'medium (8 ounces; 225 g)'), 2, 'written', '1 medium (8-ounce; 225g) yellow onion').ingredients[0].notes, 'medium (1 pound; 450 g)');
   // A weight after the name is what they all weigh.
   assert.equal(scaledReading(noted(2, null, 'eggplant', 'large (2 lb)'), 2, 'written', '2 large eggplants (2 lb)').ingredients[0].notes, 'large (4 lb)');
   for (const said of ['enough for one to go on each cookie', 'each cut into 6 wedges']) assert.equal(both(noted(700, 'g', 'apricots', said), 2)[0].split(' | ')[1], said);
@@ -813,4 +813,16 @@ test('a count of things said for a measured row follows the servings, and a hyph
   assert.equal(said(1, 'pound', 'prawns', '26-30 count'), '26-30 count');
   assert.equal(said(1, 'cup', 'flour', '00 type'), '00 type');
   assert.equal(said(2, null, 'sea bass fillets', '5–7-oz. each'), '5–7-oz. each');
+});
+
+test('where the recipe counts one, a bracketed weight after the size word follows the servings', () => {
+  const rows = (quantity: number, name: string, notes: string, factor: number, line: string) => {
+    const shown = scaledReading(noted(quantity, null, name, notes, 0.5), factor, 'written', line);
+    return [shown.ingredients[0].notes, shown.steps.get('written-0')![0].notes];
+  };
+  assert.deepEqual(rows(1, 'leek', 'small (6 ounces)', 0.5, '1 small (6-ounce) leek'), ['small (3 ounces)', 'small (3 ounces)']);
+  assert.deepEqual(rows(1, 'turnip', 'medium (8 ounces)', 2, '1 medium (8-ounce) turnip'), ['medium (1 pound)', 'medium (1 pound)']);
+  assert.deepEqual(rows(2, 'turnip', 'medium (6 ounces)', 2, '2 medium (6-ounce) turnips'), ['medium (6 ounces)', 'medium (6 ounces)']);
+  assert.equal(scaleLine('1 medium (6-ounce) turnip', 2), '2 medium (6-ounce) turnip');
+  assert.equal(scaleLine('1 tbsp butter (or use 1 sheet frozen pastry)', 2), '2 Tbsp butter (or use 2 sheets frozen pastry)');
 });

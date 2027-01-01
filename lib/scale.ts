@@ -603,7 +603,7 @@ function said(text: string, one: Mention, factor: number, system: System, egg: b
 }
 
 // "one batch", "one recipe of", "one strip", "1 slice", "1 stock cube": agree with the number.
-const AMOUNT_WORD = new RegExp(`^(\\s+(?:${ADJ}\\s+)?)(batch|recipe|strip|scoop|slice|cube)(?![\\p{L}])`, 'iu');
+const AMOUNT_WORD = new RegExp(`^(\\s+(?:${ADJ}\\s+)?)(batch|recipe|strip|scoop|slice|cube|sheet(?!\\s+(?:pan|tray)))(?![\\p{L}])`, 'iu');
 
 /** `text` with every further amount of the ingredient at `factor` times the recipe; sizes stay. */
 function growAmounts(text: string, factor: number, system: System, context: LineContext): string {
