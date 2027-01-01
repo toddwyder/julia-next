@@ -213,7 +213,7 @@ test('a passed run before the work closes only a change the household cannot not
   assert.equal(await run(['JUL-507', '--check'], ticked.deps), 0, ticked.text());
   const relative = appCard(undefined, unnoticed, { before: passed('See ./observe.txt.') });
   assert.equal(await run(['JUL-507', '--check'], relative.deps), 1);
-  assert.match(relative.text(), /saved answer naming the full path of pnpm observe output/);
+  assert.match(relative.text(), /saved answer naming the full path, or one from ~, of pnpm observe output/);
 });
 
 test('saved pnpm observe --issue output is observe output, and a note that quotes a line of it is not', async () => {
@@ -225,7 +225,8 @@ test('saved pnpm observe --issue output is observe output, and a note that quote
   };
   const event = formatEvent({ dateCreated: '2026-12-28T01:00:00Z', tags: [{ key: 'route', value: '/api/x' }] });
   assert.equal(await check(`Sentry issue 123\n${event}\n`), 0);
-  for (const note of [`Sentry issue 123\n`, `${event}\n`, `Sentry issue 123\ntags: -\n`, `I read Sentry issue 123, the latest event and its tags: fine.\n`]) {
+  assert.equal(await check('Sentry issue 123\r\nlatest event \r\ntags: -\r\n'), 0);
+  for (const note of [`Sentry issue 123\n`, `${event}\n`, `Sentry issue 123\ntags: -\n`, `I read Sentry issue 123, the latest event and its tags: fine.\n`, 'Sentry issue follow-up\nlatest event to confirm\ntags: check later\n']) {
     assert.equal(await check(note), 1, note);
   }
 });

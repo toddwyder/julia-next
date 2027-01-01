@@ -76,10 +76,10 @@ export type Deps = {
 /** A screenshot or a recording, told by the file's first bytes. */
 const isPicture = (bytes: Buffer) => ['89504e47', 'ffd8ff', '1a45dfa3'].some(start => bytes.toString('hex', 0, 4).startsWith(start))
   || bytes.toString('latin1', 4, 8) === 'ftyp';
-/** The lines `pnpm observe` prints, or together those only its `--issue` prints. */
+/** The heading `pnpm observe` prints, or the first three lines of its `--issue`. */
 const isObserved = (bytes: Buffer) => {
   const text = bytes.toString('utf8');
-  return text.includes(`Axiom ${AXIOM_DATASET}: events in the last `) || [/^Sentry issue \S+$/m, /^latest event /m, /^tags: /m].every(line => line.test(text));
+  return text.includes(`Axiom ${AXIOM_DATASET}: events in the last `) || /^Sentry issue \d+\r?\nlatest event .*\r?\ntags: /m.test(text);
 };
 
 /** What is wrong with the file a line names, and what kind of evidence it is. */
@@ -180,7 +180,7 @@ export async function assess(card: string, deps: Deps, command = `close-card.ts 
     problems.push(`No run of ${card} before the work is on main (${recordFile(card, 'before')}), so nothing shows the fault or the missing feature.`);
   } else if (app && !(ran!.card === card && ran!.run === 'before' && ran!.site === LIVE && !practicePages(ran!.pages ?? []).length
     && (ran!.outcome === 'failed' || (ran!.outcome === 'passed' && seen.unnoticed && await namesObserved(ran!.answered))))) {
-    problems.push(`The run before the work does not show the fault or the missing feature: it must fail, on the live site, on a real recipe (${recordFile(card, 'before')}).${ran!.outcome === 'passed' ? ' A passed run counts only for a change the household cannot notice, with a saved answer naming the full path of pnpm observe output.' : ''}`);
+    problems.push(`The run before the work does not show the fault or the missing feature: it must fail, on the live site, on a real recipe (${recordFile(card, 'before')}).${ran!.outcome === 'passed' ? ' A passed run counts only for a change the household cannot notice, with a saved answer naming the full path, or one from ~, of pnpm observe output.' : ''}`);
   }
   return { old: null, pull, proof: judged && !app ? judged.proof : null, problems, sentences: seen.sentences, cases: seen.cases, linear, found };
 }
