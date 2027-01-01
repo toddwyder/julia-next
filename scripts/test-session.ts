@@ -8,12 +8,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 
-import { EMULATED, EMULATOR, FIREBASE_WEB_CONFIG } from '../lib/firebase-project.ts';
+import { AUTH_ORIGIN, EMULATED, jobConfig } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
 import { Refusal, signedIn } from './safe-error.ts';
-
-export const AUTH = EMULATED ? `http://${EMULATOR.authHost}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
 
 export type Session = { idToken: string; refreshToken: string; localId: string };
 
@@ -49,7 +47,7 @@ export function testSession(config: { apiKey: string; projectId: string }) {
   }
 
   async function signIn(secret: string): Promise<Session> {
-    const { status, answer } = await call(`${AUTH}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true } });
+    const { status, answer } = await call(`${AUTH_ORIGIN}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true } });
     return signedIn<Session>(status, answer);
   }
 
@@ -89,4 +87,5 @@ export function testSession(config: { apiKey: string; projectId: string }) {
   return { call, password, signIn, signInPage };
 }
 
-export const { call, password, signIn, signInPage } = testSession(FIREBASE_WEB_CONFIG!);
+// The test household on the live site and live-check's previews, which are on the household's project.
+export const { call, password, signIn, signInPage } = testSession(jobConfig('live-check'));

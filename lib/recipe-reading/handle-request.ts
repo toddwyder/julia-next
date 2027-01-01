@@ -1,6 +1,7 @@
 import { sendAxiomEvent } from '../delivery-events.ts';
 import { householdMemberStatus } from '../household-member.ts';
 import { recipePreviewEnabled } from '../recipe-preview-mode.js';
+import { isTestSite, vercelJob } from '../site.ts';
 import { testTag } from '../test-events.ts';
 import { countRead, readsPerDay } from './daily-cap.ts';
 import { geminiModel, shownDetail } from './gemini.js';
@@ -18,6 +19,8 @@ const MAX_BODY_BYTES = 120_000;
 const RETRY_WAITS = [2000, 5000];
 // The route may run for 60 seconds; this leaves time to answer.
 const BUDGET_MS = 50_000;
+// Agents' reads stop at this share of the day's cap, so that the rest stays for the household.
+const AGENT_SHARE = 0.8;
 const TRY_MS = 40_000;
 const BUSY_READING = 'Julia is already reading a recipe. Try again in a moment.';
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -48,6 +51,12 @@ export function standInAllowed(env: Env) {
     && env.VERCEL_ENV !== 'production' && env.VERCEL_TARGET_ENV !== 'production'
     && (local || recipePreviewEnabled(env));
 }
+
+/**
+ * Whether this server may use a real AI key: the real Julia, the test site with its own key, or an
+ * emulator run. A local or preview server cannot tell whose key it holds, so it may not.
+ */
+const mayAskAi = (env: Env) => env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1' || isTestSite(env) || vercelJob(env) !== null;
 
 const answer = (status: number, message: string): Answer => ({ response: Response.json({ message }, { status }), event: null });
 
@@ -125,6 +134,13 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
   if (!demo && !env.GEMINI_API_KEY) return answer(503, 'The AI key is not set up on the server (GEMINI_API_KEY is missing).');
   // A preview asks nobody to sign in, so it must never spend the household's key.
   if (preview && !demo) return answer(403, 'The real AI runs only on the live site, signed in as the household.');
+  // A caller that brings its own `fetchImpl` reaches no AI.
+  if (!demo && !fetchImpl && !mayAskAi(env)) {
+    return {
+      response: Response.json({ message: 'Refused: this server is not the real Julia, the test site or an emulator run, so it may not use an AI key.' }, { status: 403 }),
+      event: { action: 'refused', outcome: 'not-allowed', status: 403 },
+    };
+  }
   const sent = await cappedBody(request);
   if (sent === null) return answer(413, 'That is too much text for Julia to read at once.');
   const text = requestedText(sent);
@@ -136,20 +152,28 @@ async function handle(request: Request, { env, standIn = standInModel, fetchImpl
   running = true;
   let uncounted = false;
   try {
-    const limit = readsPerDay(env);
+    // An agent's reading: the test account's, or one on live-check's preview.
+    const agent = member?.test === true || vercelJob(env) === 'live-check';
+    const all = readsPerDay(env);
+    const limit = agent ? Math.ceil(all * AGENT_SHARE) : all;
+    // Stopped short of the day's cap, not at it.
+    const keptBack = limit < all;
     // The stand-in asks no AI, so it is not counted. A limit of 0 stops it too, which
     // is how the message can be looked at on a preview.
     const taken = limit === 0 ? 'reached' : demo ? null : await countRead(request, limit, timing.now?.() ?? started);
     if (taken === 'gone') throw gone();
     if (taken === 'contended') return answer(429, BUSY_READING);
     if (taken === 'reached') {
+      const message = keptBack
+        ? 'Today’s reading limit for agents is reached. The rest is kept for the household.'
+        : 'Today’s reading limit is reached. Try again tomorrow.';
       return {
-        response: Response.json({ message: 'Today’s reading limit is reached. Try again tomorrow.' }, { status: 429 }),
-        event: { outcome: 'daily-limit', ...counted() },
+        response: Response.json({ message }, { status: 429 }),
+        event: { outcome: keptBack ? 'agent-limit' : 'daily-limit', ...counted() },
       };
     }
-    // The household reads on when the day's count cannot be kept. The test account never does.
-    if (taken === 'uncounted' && member?.test) {
+    // The household reads on when the day's count cannot be kept. An agent never does.
+    if (taken === 'uncounted' && agent) {
       return {
         response: Response.json({ message: 'Julia could not count today’s readings, so she did not read this one. Try again in a moment.' }, { status: 503 }),
         event: { outcome: 'uncounted', ...counted() },

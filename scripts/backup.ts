@@ -45,6 +45,7 @@ import { AlreadyRunning, lock } from './backup-lock.ts';
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { keptKey } from './observe-read.ts';
+import { enterHousehold } from './doorway.ts';
 
 const USAGE = 'usage: pnpm -s backup [--keep 7] [--allow-shrink] [--out <path>] [--emulator host:port --project <id> --out <path>]';
 const CHECKOUT = join(import.meta.dirname, '..');
@@ -152,8 +153,10 @@ function refused(why: string): number {
 
 async function backUp(asked: ReturnType<typeof options>, folder: Folder, out: string | undefined, report: Report): Promise<{ exit: number; unrecorded?: string }> {
   const capturedAt = new Date().toISOString();
-  const database = await connect(asked.project, asked.emulator);
-  const documents = await readDatabase(database);
+  const local = asked.emulator !== undefined || asked.project !== HOUSEHOLD_PROJECT;
+  const endWatch = local ? () => {} : await enterHousehold('backup', { say: line => console.error(line) });
+  const database = await connect(asked.project, asked.emulator, 'backup');
+  const documents = await readDatabase(database).finally(endWatch);
   const recipes = recipeCount(documents);
   report.recipes = recipes;
   if (!documents.some(document => document.path === 'household/members')) throw new Error('household/members was not there, so this is not the whole library');
