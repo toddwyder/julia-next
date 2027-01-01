@@ -727,8 +727,8 @@ function side(number: string, unit: string, more?: string, of?: string): Said | 
   return { low: String(numberOf(number) + numberOf(more) * second.size / first.size), gap: ' ', unit };
 }
 
-// "divided into ½ cup, …", not "divided into 4 portions".
-const DIVIDED_AMOUNTS = new RegExp(String.raw`\bdivided\s+into\s+(?:${NUMBER})\s*(?:${UNIT_WORDS})(?![\p{L}])`, 'iu');
+// "divided into ½ cup, …": from there on the note says the shares, not the amount a second way.
+const DIVIDED_AMOUNTS = new RegExp(String.raw`\bdivided\s+into\s+(?:about\s+)?(?:${NUMBER})\s*(${UNIT_WORDS})(?![\p{L}])`, 'iu');
 
 /**
  * A reading's note that restates its amount in another unit: in `system` only one
@@ -738,12 +738,14 @@ const DIVIDED_AMOUNTS = new RegExp(String.raw`\bdivided\s+into\s+(?:${NUMBER})\s
 export function restated(notes: string | null | undefined, quantity: number, unit: string | null, system: System): { quantity: number; unit: string | null; notes: string | null } {
   const own = { quantity, unit, notes: notes ?? null };
   // The shares of a division are no second way of saying the amount.
-  if (system === 'written' || !notes || !unitOf(unit) || DIVIDED_AMOUNTS.test(plain(notes))) return own;
+  if (system === 'written' || !notes || !unitOf(unit)) return own;
   const parts = notes.split(/(;\s*|,\s+)/);
   const others: Said[] = [];
   const rest: string[] = [];
+  // "4 sticks" is no weight or volume, and shares nothing out.
+  const shares = parts.findIndex(part => unitOf(DIVIDED_AMOUNTS.exec(plain(part))?.[1]));
   const without = (part: string, index: number): string => {
-    if (index % 2) return part;
+    if (index % 2 || shares >= 0 && index >= shares) return part;
     const twice = TWICE.exec(plain(part));
     if (twice) {
       const both = [side(twice[1], twice[2], twice[3], twice[4]), side(twice[5], twice[6], twice[7], twice[8])];

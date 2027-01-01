@@ -71,7 +71,7 @@ const OFFERED = /(?:\bor|\bplus|\+)\s*[([]?\s*(?:(?:about|sub|substitute|use)\s+
 const SAME_AMOUNT = /^\.?\s*[)\]]?\s*(?:[/|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
 // What a number counts where that is all that is said of it: "5 stalks", "1 large", "2 medium onions".
 const COUNT_OF = /^\s+(?:(large|medium|small|big)(?![\p{L}]))?\s*([\p{L}-]+)?\s*(?=$|[,;()\]])/iu;
-const PIECE_OF_IT = /^(?:pieces?|stalks?|bunch(?:es)?|heads?|bulbs?|cans?)$/i;
+const PIECE_OF_IT = /^(?:pieces?|stalks?|bunch(?:es)?|heads?|bulbs?|cans?|ribs?|cloves?|sprigs?|ears?|fillets?)$/i;
 // A length, time, temperature, percent, ratio, ordinal, hyphenated compound or rate is never a count.
 const NOT_A_COUNT = /^\s*(?:-?\s*(?:inch(?:es)?|in(?![\p{L}])|["”″]|cm(?![\p{L}])|mm(?![\p{L}])|centimet(?:er|re)s?|millimet(?:er|re)s?|seconds?|secs?|minutes?|mins?(?![\p{L}])|hours?|hrs?|days?|weeks?|months?|years?|degrees?|°|º|%|percent(?![\p{L}])|\/|:(?=\d))|(?:st|nd|rd|th)(?![\p{L}])|-\s*[x×]|-\p{L}|(?:times?|ways?|sides?|at\s+a\s+time|by\s+(?:one|1))(?![\p{L}\d]))/iu;
 const TEMP_LETTER = /^\s*[FC](?![\p{L}])/u;
@@ -126,7 +126,7 @@ export function mentions(text: string, words: Words): Mention[] {
   const one = `${words.number}|(?<![\\p{L}-])(?!${PRONOUN_ONE})(?:${spoken})(?![\\p{L}-])`;
   const unit = `(?:${words.unit})(?![\\p{L}])\\.?`;
   // Inside "divided into ...", "1 cup and 2 tablespoons" is two separate amounts, never one mixed amount.
-  const more = `(?:\\s+(?:(?:plus|(?<!\\bdivided\\s+into\\s[^,;:()]*)and)\\s+)?(?:${words.number})\\s*${unit})`;
+  const more = `(?:\\s+(?:(?:plus|(?<!\\bdivided\\s+into\\s[^;:()]*)and)\\s+)?(?:${words.number})\\s*${unit})`;
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}.,])(?<!\\d\\/)(${one})(?:(\\s*(?:-|–|to(?![\\p{L}])|or(?![\\p{L}]))\\s*)(${one}))?(?:(\\s*-?\\s*(?:${FILLED}\\s+)?)(${words.unit})(?![\\p{L}])\\.?(${more}*))?`, 'giu');
   return [...text.matchAll(pattern)].map(found => {
     const [all, low, join, high, gap = '', measure, added] = found;
@@ -239,7 +239,7 @@ export function grows(text: string, all: Mention[], index: number, words: Words,
   const found = all[index];
   const before = text.slice(0, found.start);
   const after = text.slice(found.end);
-  const amounts = context.resized && Boolean(found.unit) && (POURED.test(before) || SHARED_OUT.test(before) && /^\s*(?:,|and\s)/i.test(after));
+  const amounts = context.resized && Boolean(found.unit) && (POURED.test(before) || SHARED_OUT.test(before) && /^\s*(?:,|(?:and|for)\s)/i.test(after));
   // At the recipe's own size a division is said as written, its later amounts too.
   if (!context.resized && LATER_SHARE.test(before)) return false;
   const perThing = OF_EACH(before, after);
