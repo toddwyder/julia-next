@@ -18,7 +18,7 @@ const LINES = [
   'In B they tick "table salt". A shows it ticked within 5 seconds.',
   'B stays behind another tab for 10 minutes; in A they add "oregano". They go back to B: "oregano" is there within 5 seconds.',
   'B is closed. In A they add "cumin". B is opened on the shopping list: "cumin" is there within 5 seconds of the list appearing. Straight after, A adds "paprika": B shows it within 5 seconds.',
-  'Afterwards `pnpm observe` shows one line for the "table salt" add with a time for each part (tap to server, server to listener, listener to screen), together no more than what the clock in line 1 showed, and without the words "table salt".',
+  'Afterwards `pnpm observe` shows one line for the "table salt" add with a time for each part (tap to server, server to listener, listener to screen), together no more than what the clock in line 1 showed, and without the words "table salt" (or, where the second look brought it, tap to server and server to second look).',
 ];
 const NAMES = ['table salt', 'oregano', 'cumin', 'paprika'];
 const WITHIN = 5_000;
@@ -133,7 +133,10 @@ export default (async ({ page, base, see, say }) => {
       // A part said as "under" is smaller than the doubt of the clocks, and adds nothing to the sum.
       return !found ? null : found[1] ? 0 : Number(found[2]) * (found[3] === 's' ? 1000 : 1);
     };
-    const parts = ['tap→server', 'server→listener', 'listener→screen'].map(part);
+    // What the second look brought, the listener never paints: then its two parts are the whole way.
+    const looked = line[0]?.includes('second look had it') ?? false;
+    say(`  line 5: the ${looked ? 'second look' : 'listener'} brought it`);
+    const parts = (looked ? ['tap→server', 'second look had it'] : ['tap→server', 'server→listener', 'listener→screen']).map(part);
     const sum = parts.every(one => one !== null) ? parts.reduce<number>((total, one) => total + one!, 0) : null;
     say(`  line 5: the parts together ${sum === null ? 'cannot be added' : `${sum} ms`}, line 1's clock ${first === null ? 'none' : `${first} ms`}`);
     await page.setContent(`<pre style="white-space:pre-wrap">${(line.join('\n') || 'pnpm observe shows no line for this add').replaceAll('<', '&lt;')}\n\nparts together: ${sum ?? 'none'} ms; line 1: ${first ?? 'none'} ms</pre>`);
@@ -157,7 +160,7 @@ async function tableSaltLine(pressed: number): Promise<string[]> {
       const added = / add of an item added (\S+):/.exec(one);
       return added !== null && Math.abs(Date.parse(added[1]) - pressed) < 2000;
     });
-    if (found.some(one => one.includes('listener→screen'))) break;
+    if (found.some(one => one.includes('listener→screen') || one.includes('second look had it'))) break;
     await new Promise(done => setTimeout(done, 15_000));
   }
   return found;

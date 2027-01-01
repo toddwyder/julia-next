@@ -91,6 +91,8 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
   /** The disagreement the last read left, as its own counts and the screen's after it: not read for twice. */
   let readFor = '';
   const told = new Set<'missed' | 'silent' | 'failed'>();
+  /** Looks that have failed since the list started or came back. */
+  let failures = 0;
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   const stopLooking = () => {
@@ -126,10 +128,11 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
 
   const editsIn = (items: readonly ShoppingItem[]) => items.reduce((sum, item) => sum + (item.edits ?? 0), 0);
   const totals = (items: readonly ShoppingItem[]) => `${items.length} ${items.filter(item => item.done).length} ${editsIn(items)}`;
-  function tellFailed(thrown: unknown) {
-    if (told.has('failed')) return;
+  /** One failed look means nothing, as a reload cuts one off: the second is told. */
+  function count(lost: { thrown: unknown } | undefined) {
+    if (!lost || ++failures < 2 || told.has('failed')) return;
     told.add('failed');
-    failed(thrown);
+    failed(lost.thrown);
   }
   /** One request, out of time by its own clock: on a weak signal a look makes two slow ones. */
   function one<T>(request: Promise<T>, patience = PATIENCE): Promise<T> {
@@ -147,13 +150,15 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
     // What was being sent when this look was asked, and what had been done here and sent by then.
     busy = new Set(sending());
     const sentThen = new Map([...mine()].filter(([id]) => !busy.has(id)));
+    /** The first request of this look that failed. */
+    let lost: { thrown: unknown } | undefined;
     try {
       // Counts mean nothing while this phone is sending: then the whole list is read.
       if (!full && !whole && !busy.size) {
         const [counted, edited] = await Promise.all([
           one(counts()),
           one(edits()).catch(thrown => {
-            if (asked === round) tellFailed(thrown);
+            lost ??= { thrown };
             return null;
           }),
         ]);
@@ -177,9 +182,10 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
     } catch (thrown) {
       // Counts may go on failing where a read gets through: the next look reads the list.
       if (asked === round) whole = true;
-      if (asked === round) tellFailed(thrown);
+      lost ??= { thrown };
     } finally {
       reading = false;
+      if (asked === round) count(lost);
     }
   }
 
@@ -243,6 +249,7 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
   function start(after: number) {
     stopLooking();
     told.clear();
+    failures = 0;
     whole = true;
     first = true;
     confirm = false;
