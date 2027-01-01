@@ -945,7 +945,7 @@ test('what is ticked, added and cleared here with no signal is not undone by the
   await shows(browser, ['Bagels', 'Milk (done)', 'Tea']);
 });
 
-test('a quiet opening and a quiet return ask for two counts at a time, and stop', { tags: ['household'] }, async ({ app, browser, screen }) => {
+test('a quiet opening and a quiet return ask for two counts and a sum at a time, and stop', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const asked: string[] = [];
   await browser.route(/documents:run(Aggregation)?Query/, async route => {
     // The list's own alone: the recipe library counts too.
@@ -962,8 +962,8 @@ test('a quiet opening and a quiet return ask for two counts at a time, and stop'
   console.log(`quiet opening: ${opening.filter(one => one === 'count').length} counts, ${opening.filter(one => one === 'list').length} lists; quiet return: ${asked.filter(one => one === 'count').length} counts, ${asked.filter(one => one === 'list').length} lists`);
   expect([opening.filter(one => one === 'list').length, asked.filter(one => one === 'list').length]).toEqual([0, 1]);
   expect(opening.length).toBeGreaterThan(30);
-  expect(opening.length).toBeLessThanOrEqual(42);
-  expect(asked.length).toBeLessThanOrEqual(43);
+  expect(opening.length).toBeLessThanOrEqual(63);
+  expect(asked.length).toBeLessThanOrEqual(64);
   // And stopped: nothing more is asked.
   const stopped = asked.length;
   await new Promise(done => setTimeout(done, 5_000));
