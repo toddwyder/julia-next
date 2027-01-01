@@ -8,7 +8,7 @@ import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import type { Reading } from './recipe-reading/shape.js';
 import { isCounting, pluralInLine, shownReading, tidyNotes, withUnits, wordOf } from './shown-reading.ts';
-import { agreeWord, CONTAINER, converts, COUNTING, dividedFrom, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, oneMeasure, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts, withoutRepeat } from './scale.ts';
+import { agreeWord, CONTAINER, converts, COUNTING, dividedFrom, growNote, isEgg, lineWeight, noEighthCups, noteAmounts, noteEquivalent, noteRange, notedPieces, NUMBER, numberOf, restated, scaleAmount, scaleLine, SIZE_UNITS, sizeNote, sizesIn, tooBig, weightsIn, withoutAmounts, withoutRepeat } from './scale.ts';
 import { namedIngredients } from './step-amounts.js';
 import { agreeCounts } from './step-count-words.ts';
 import { unitOf, type System } from './units.ts';
@@ -102,11 +102,12 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
   // One amount the note gives in two measures is said in the view's own, or not at all. The
   // recipe's own metric figure for a row in cups or spoons can stand in the amount's place.
   const stated = new Map<string, string>();
-  const reading = system === 'written' ? read : { ...read, ingredients: read.ingredients.map(one => {
+  const readLines = text?.split('\n');
+  const reading = system === 'written' || !readLines ? read : { ...read, ingredients: read.ingredients.map(one => {
     if (!one.notes) return one;
-    const { notes, figure } = withoutRepeat(one.notes, one.quantity, one.unit, system);
+    const { notes, figure } = withoutRepeat(one.notes, one.quantity, one.unit, system, readLines[one.line] ?? '');
     if (figure && system === 'metric' && unitOf(one.unit)?.kind === 'volume') stated.set(one.id, figure.replace(/([\d½¼¾⅓⅔⅛])(?=[gkml])/g, '$1 '));
-    return { ...one, notes: notes && oneMeasure(notes, system) };
+    return { ...one, notes };
   }) };
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));

@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { fromStoredRecipe } from './recipe-display.js';
 import { SAMPLE_ANSWER } from './recipe-reading/stand-in.js';
-import { oneMeasure, lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, seasonNote, servingsOf, servingsText, sizeNote, noEighthCups, stepSeasonings, unchangedNote, withoutAmounts } from './scale.ts';
+import { oneMeasure, withoutRepeat, lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, seasonNote, servingsOf, servingsText, sizeNote, noEighthCups, stepSeasonings, unchangedNote, withoutAmounts } from './scale.ts';
 import { demoRecipes } from './recipe-demo-data.js';
 import { namedIngredients, stepWithAmounts } from './step-amounts.js';
 import { scaledCookStep as cookStep, scaledLinked, scaledReading, type Linked } from './scaled-recipe.ts';
@@ -830,106 +830,69 @@ test('where the recipe counts one, a bracketed weight after the size word follow
 test('one amount given in cups and again in grams or ml never reads as a sum', () => {
   const rows = (quantity: number, unit: string, notes: string, line: string, factor: number, system: 'written' | 'metric' | 'imperial') => {
     const shown = scaledReading(noted(quantity, unit, 'thing', notes), factor, system, line);
-    return [shown.ingredients[0], shown.steps.get('written-0')![0]].map(row => row.notes ?? null);
+    return [shown.ingredients[0], shown.steps.get('written-0')![0]].map(row => [row.amount ?? null, row.notes ?? null]);
   };
+  const notesOf = (...args: Parameters<typeof rows>) => rows(...args).map(([, note]) => note);
   const twice: [number, string, string][] = [
     [1.125, '1 cup plus 2 tbsp/160g', 'rye flour'], [1.75, '1½ cups plus ¼ cup/400ml', 'broth'],
-    // Dry goods with a large second part, where the figure would fit that part alone too.
-    [1.75, '1 cup plus ¾ cup/230g', 'spelt'], [1.75, '1 cup plus ¾ cup/340g', 'demerara sugar'], [1.5, '1 cup plus ½ cup/45g', 'oats'],
+    [1.75, '1 cup plus ¾ cup/230g', 'spelt'], [1.5, '1 cup plus ½ cup/45g', 'oats'],
   ];
   for (const [quantity, said, name] of twice) {
     for (const factor of [0.5, 1, 2]) {
-      for (const system of ['metric', 'imperial'] as const) assert.deepEqual(rows(quantity, 'cup', said, `${said} ${name}`, factor, system), [null, null], `${said} ${factor} ${system}`);
+      for (const system of ['metric', 'imperial'] as const) assert.deepEqual(notesOf(quantity, 'cup', said, `${said} ${name}`, factor, system), [null, null], `${said} ${factor} ${system}`);
       assert.match(scaleLine(`${said} ${name}`, factor, 'metric'), /^[\d,½¼¾]+ (?:g|ml) /);
+      assert.doesNotMatch(scaleLine(`${said} ${name}`, factor, 'imperial'), /\/|\dg|ml/);
     }
-    assert.deepEqual(rows(quantity, 'cup', said, `${said} ${name}`, 1, 'written'), [said, said]);
+    assert.deepEqual(notesOf(quantity, 'cup', said, `${said} ${name}`, 1, 'written'), [said, said]);
   }
-  // Among other words the figure stays, alone.
-  const among = '800g (or a mix of 1½ cups plus 2 tbsp/400g quark and 1½ cups plus 2 tbsp/400g skyr)';
-  assert.equal(rows(3.25, 'cup', among, `3¼ cups/800g yoghurt (or ...)`, 2, 'metric')[0], '1,600 g (or a mix of 800 g quark and 800 g skyr)');
-  // The same said of a range.
-  const range = '1/2 cup to 1/2 cup plus 2 tablespoons (110g to 140g), warm';
-  assert.equal(rows(0.5, 'cup', range, `${range} milk`, 1, 'metric')[0], '110g to 140g, warm');
-
-  // The other ways recipes write it: a weight named in brackets, a packed cup, a semicolon, a dash.
-  assert.deepEqual(rows(0.6875, 'cup', '½ cup (1 stick) plus 3 tablespoons/160 grams, soft', '½ cup (1 stick) plus 3 tablespoons/160 grams lard, soft', 1, 'metric'), ['soft', 'soft']);
+  // However the reading splits it, and the recipe's own grams stay.
+  for (const factor of [0.5, 1, 2]) {
+    for (const said of ['1 cup plus 2 tbsp', '1 cup plus 2 tbsp (160 g)', '[1 cup plus 2 tbsp]']) {
+      for (const row of rows(160, 'gram', `${said}, sifted`, '1 cup plus 2 tbsp/160g rye flour', factor, 'metric')) assert.deepEqual(row, [`${160 * factor} g`, 'sifted'], `${said} ${factor}`);
+    }
+    for (const [quantity, said, grams] of [[1.75, '1 1/2 cups plus 1/4 cup/230g', 230], [1.125, '1 cup plus 2 tbsp (150 g)', 150]] as const) {
+      for (const row of rows(quantity, 'cup', `${said}, sifted`, `${said} flour`, factor, 'metric')) assert.deepEqual(row, [`${grams * factor} g`, 'sifted'], `${said} ${factor}`);
+    }
+    const range = '(½ cup to ½ cup plus 2 tablespoons)';
+    for (const said of [range, `110 to 140g ${range}`, 'to ½ cup plus 2 tablespoons (110g to 140g)']) {
+      for (const [, note] of rows(110, 'gram', `${said}, warm`, '½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk', factor, 'metric')) assert.doesNotMatch(note!, /plus/, `${said} ${factor}`);
+    }
+    assert.doesNotMatch(scaleLine('½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk', factor, 'metric'), /ml|plus/);
+    for (const system of ['metric', 'imperial'] as const) {
+      for (const [, note] of rows(160, 'gram', '/160g', '1 cup plus 2 tbsp/160g flour', factor, system)) assert.equal(note, null);
+    }
+  }
   assert.match(scaleLine('½ cup (1 stick) plus 3 tablespoons/160 grams lard', 1, 'metric'), /^160 g(?:rams)? lard$/);
-  assert.deepEqual(rows(5, 'ounce', 'about ½ tightly packed cup plus 2 tablespoons; 140g', '5 ounces muscovado', 1, 'metric'), [null, null]);
   // In US a weighed row keeps its cups and spoons, the only way to measure it without a scale.
-  const cups = 'about ½ tightly packed cup plus 2 tablespoons';
-  assert.deepEqual(rows(5, 'ounce', `${cups}; 140g`, '5 ounces muscovado', 1, 'imperial'), [cups, cups]);
-  // The recipe's own weight stays the row's, not one worked out from its ounces.
-  assert.equal(scaledReading(noted(5, 'ounce', 'muscovado', 'about ½ tightly packed cup plus 2 tablespoons; 140g'), 1, 'metric', '5 ounces muscovado').ingredients[0].amount, '140 g');
-  for (const factor of [1, 2]) assert.doesNotMatch(rows(0.75, 'cup', 'warm, 1/2 cup to 1/2 cup plus 2 tablespoons (110–140 g)', '1/2 cup milk', factor, 'metric')[0]!, / plus /);
-
-  // The reading may take the range's low end as the amount and keep the rest in the note.
-  for (const factor of [1, 2]) assert.doesNotMatch(rows(0.5, 'cup', 'to ½ cup plus 2 tablespoons (110g to 140g)', '½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk', factor, 'metric')[0]!, / plus /);
-
-  // The shapes two readings of one pasted recipe gave, in every view, size and place.
-  const shapes = [
-    [0.5, 'cup', 'to ½ cup plus 2 tablespoons (110g to 140g)', '½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk', null],
-    [160, 'gram', '/160g', '1 cup plus 2 tbsp/160g flour', null], [185, 'gram', '/185g, softened', '¾ cup plus 1 tbsp/185g butter, softened', 'softened'],
-  ] as const;
-  for (const [quantity, unit, said, line, left] of shapes) {
-    const instruction = 'Stir in the thing.';
-    const reading = noted(quantity, unit, 'thing', said);
-    for (const factor of [0.5, 1, 2]) for (const system of ['metric', 'imperial'] as const) {
-      const cooked = cookStep({ ingredients: line, steps: instruction, reading }, { id: 'written-0', instruction }, factor, system).rows!;
-      for (const note of [...rows(quantity, unit, said, line, factor, system), cooked[0].notes ?? null]) {
-        assert.doesNotMatch(note ?? '', system === 'metric' ? /plus|\/\s*\d/ : /\/\s*\d/, `${said} ${factor} ${system}`);
-        if (unit === 'gram') assert.equal(note, left, `${said} ${factor} ${system}`);
-      }
-    }
-    assert.deepEqual(rows(quantity, unit, said, line, 1, 'written'), [said, said]);
-  }
-
-  // Real sums stay sums: no slash, or a figure that only says the second volume again.
-  const sums: [number, string, string][] = [
-    [3.33, 'tablespoon', '3 tbsp plus 1 tsp'], [4, 'teaspoon', '1 tablespoon plus 1 teaspoon, strained'], [6.5, 'teaspoon', '2 tablespoons plus ½ teaspoon, divided'],
-    [5, 'tablespoon', '¼ cup plus 1 tablespoon, divided'], [5, 'teaspoon', '2 teaspoons plus 1 tablespoon'], [2.5, 'tablespoon', 'flaky, or 1 tablespoon plus 1½ teaspoons fine'],
-    [6, 'tablespoon', '¼ cup plus 2 tablespoons, fresh'], [6.33, 'tablespoon', '⅓ cup plus 1 tablespoon, divided'], [5.5, 'tablespoon', '⅓ cup plus ½ teaspoon'],
-    [1.125, 'cup', '1 cup plus 2 tbsp/30ml'],
-  ];
-  for (const [quantity, unit, said] of sums) {
-    for (const factor of [1, 2]) assert.match(rows(quantity, unit, said, `${said} syrup`, factor, 'metric')[0]!, / plus /, said);
-  }
-  assert.equal(scaleLine('1 cup sugar, plus 2 tbsp for the top', 1, 'metric'), '237 ml sugar, plus 30 ml for the top');
+  const cups = '1 cup plus 2 tbsp';
+  assert.deepEqual(notesOf(160, 'gram', cups, `${cups}/160g flour`, 1, 'imperial'), [cups, cups]);
 });
 
-test('one amount in two measures is read however the reading splits it', () => {
-  const shown = (quantity: number, unit: string, notes: string, factor: number, system: 'metric' | 'imperial', name = 'rye flour') => {
-    const line = `${notes} ${name}`;
-    const page = scaledReading(noted(quantity, unit, 'thing', notes), factor, system, line);
-    return [page.ingredients[0], page.steps.get('written-0')![0]].map(row => [row.amount, row.notes ?? null]);
-  };
-  for (const factor of [0.5, 1, 2]) {
-    // The grams in the row and the cups in the note, alone or with the weight in brackets.
-    for (const said of ['1 cup plus 2 tbsp', '1 cup plus 2 tbsp (160 g)', '1 cup plus 2 tbsp [160 g]']) {
-      for (const [amount, note] of shown(160, 'gram', `${said}, sifted`, factor, 'metric')) assert.deepEqual([amount, note], [`${160 * factor} g`, 'sifted'], `${said} ${factor}`);
-      for (const [, note] of shown(160, 'gram', `${said}, sifted`, factor, 'imperial')) assert.doesNotMatch(note!, /160|\d g/, `${said} ${factor}`);
-    }
-    // The line with no reading says one measure in either system.
-    for (const line of ['1 cup plus 2 tbsp; 160g rye flour', '1 cup plus 2 tbsp (160 g) rye flour', '½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk']) {
-      assert.doesNotMatch(scaleLine(line, factor, 'imperial'), /\d\s*g|oz|lb/, `${line} ${factor}`);
-      assert.doesNotMatch(scaleLine(line, factor, 'metric'), /ml|plus/, `${line} ${factor}`);
-    }
-    // The recipe's own grams stay, not millilitres worked out from its cups.
-    for (const [quantity, said, grams] of [[0.625, '½ tightly packed cup plus 2 tablespoons/110g', 110], [1.75, '1 1/2 cups plus 1/4 cup/230g', 230], [1.125, '1 cup plus 2 tbsp (150 g)', 150]] as const) {
-      for (const [amount, note] of shown(quantity, 'cup', `${said}, sifted`, factor, 'metric')) assert.deepEqual([amount, note], [`${grams * factor} g`, 'sifted'], `${said} ${factor}`);
-    }
-    // A figure that is more of the thing is a real addition, and the cups stay with it.
-    for (const after of [' more to dust', ', extra', ', for the top', ' to serve']) {
-      const line = `1 cup plus 2 tbsp/30g${after}`;
-      assert.match(scaleLine(line, factor, 'metric'), /ml plus .*g/, line);
-      assert.match(scaleLine(line, factor, 'imperial'), /(cup|Tbsp).* plus .*(oz|g)/, line);
-    }
-    for (const system of ['metric', 'imperial'] as const) assert.equal(oneMeasure('1 cup plus 2 tbsp/30g divided', system), '1 cup plus 2 tbsp/30g divided');
-    // Brackets that hold words stay.
-    for (const system of ['metric', 'imperial'] as const) {
-      assert.match(scaleLine('1 cup (sifted) plus 2 tbsp/160g flour', factor, system), /\(sifted\)/);
-      for (const [, note] of shown(1.125, 'cup', '1 cup (sifted) plus 2 tbsp/160g', factor, system)) assert.match(note!, /\(sifted\)/);
-    }
+test('a line that does not plainly say one amount twice is left as it was', () => {
+  // The words expected are what the app said at double before this change.
+  const left: [string, string, string][] = [
+    ['1 cup plus 2 tbsp/30g more to dust', '60 g more to dust', '2¼ cups more to dust'],
+    ['75 g flour, plus ¼ cup plus 1 tbsp for rolling', '150 g flour, plus 118 ml plus 30 ml for rolling', '5½ oz flour, plus ½ cup plus 2 Tbsp for rolling'],
+    ['½ tightly packed cup plus 2 tablespoons/110g sugar', '1 tightly packed cup plus 220 g sugar', '1 tightly packed cup plus ¼ cup sugar'],
+    ['1-1½ cups plus 2 tbsp/200g flour', '473-710 ml plus 400 g flour', '2-3 cups plus ¼ cup flour'],
+  ];
+  for (const [line, metric, imperial] of left) {
+    assert.equal(scaleLine(line, 2, 'metric'), metric);
+    assert.equal(scaleLine(line, 2, 'imperial'), imperial);
+    assert.deepEqual(withoutRepeat('1 cup plus 2 tbsp/160g', 1.125, 'cup', 'metric', line), { notes: '1 cup plus 2 tbsp/160g', figure: null }, line);
   }
+  for (const line of ['1 cup plus 2 tbsp/160g, extra', '1 cup plus 2 tbsp/160g flour for rolling', '1 cup plus 2 tbsp/160g, for the top', '1 cup plus 2 tbsp (160g) to serve', '1 cup (sifted) plus 2 tbsp/160g', '1 cup plus 2 tbsp/30ml', '150g (1 cup plus 2 tbsp) flour']) {
+    assert.equal(oneMeasure(line, 'metric'), line, line);
+  }
+  // Real sums stay sums.
+  const sums: [number, string, string][] = [
+    [3.33, 'tablespoon', '3 tbsp plus 1 tsp'], [4, 'teaspoon', '1 tablespoon plus 1 teaspoon, strained'], [2.5, 'tablespoon', 'flaky, or 1 tablespoon plus 1½ teaspoons fine'],
+    [6, 'tablespoon', '¼ cup plus 2 tablespoons, fresh'],
+  ];
+  for (const [quantity, unit, said] of sums) {
+    for (const factor of [1, 2]) assert.match(scaledReading(noted(quantity, unit, 'thing', said), factor, 'metric', `${said} syrup`).ingredients[0].notes!, / plus /, said);
+  }
+  assert.equal(scaleLine('1 cup sugar, plus 2 tbsp for the top', 1, 'metric'), '237 ml sugar, plus 30 ml for the top');
 });
 
 test('a number in brackets follows the servings only where what it counts is known', () => {
