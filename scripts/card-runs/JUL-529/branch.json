@@ -1,62 +1,62 @@
 {
   "card": "JUL-529",
   "run": "branch",
-  "site": "https://julia-next-q66ci8bzs-toddwyder-2186s-projects.vercel.app",
-  "commit": "e8de233887a562328b0288204763e172b488f6f9",
-  "at": "2027-01-01T09:46:22.159Z",
+  "site": "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app",
+  "commit": "31e0f5ab8f1c0201f8861983c5d3bc3544ef0418",
+  "at": "2027-01-01T10:09:24.166Z",
   "steps": "48e5803a88c9b402b665d7d973309e9810d1f2ebb8c7d71b2467eac16b7b2838",
   "outcome": "passed",
   "seen": [
     {
       "line": "As written: no amount stands on the sauce, \"Make the tahini sauce\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/01.png"
     },
     {
       "line": "As written: the amount stands where the tahini is combined",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/02.png"
     },
     {
       "line": "As written: the tahini and its amount are listed under the step",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/03.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/03.png"
     },
     {
       "line": "Doubled: no amount stands on the sauce, \"Make the tahini sauce\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/04.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/04.png"
     },
     {
       "line": "Doubled: the amount stands where the tahini is combined",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/05.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/05.png"
     },
     {
       "line": "Doubled: the tahini and its amount are listed under the step",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/06.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/06.png"
     },
     {
       "line": "Doubled, Metric: no amount stands on the sauce, \"Make the tahini sauce\"",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/07.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/07.png"
     },
     {
       "line": "Doubled, Metric: the amount stands where the tahini is combined",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/08.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/08.png"
     },
     {
       "line": "Doubled, Metric: the tahini and its amount are listed under the step",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T09-46-00-974Z/09.png"
+      "picture": "~/.local/state/julia-proof/JUL-529/branch-2027-01-01T10-09-03-217Z/09.png"
     }
   ],
   "failure": null,
   "pages": [
-    "https://julia-next-q66ci8bzs-toddwyder-2186s-projects.vercel.app/recipes/import",
-    "https://julia-next-q66ci8bzs-toddwyder-2186s-projects.vercel.app/recipes/324e31ec-56be-47de-99ea-612ee0382a83",
-    "https://julia-next-q66ci8bzs-toddwyder-2186s-projects.vercel.app/recipes"
+    "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app/recipes/import",
+    "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app/recipes/969e7f07-11ad-4efc-8f7b-a86dcd7b0e1a",
+    "https://julia-next-kcfu6mlfw-toddwyder-2186s-projects.vercel.app/recipes"
   ]
 }
