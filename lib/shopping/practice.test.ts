@@ -53,6 +53,6 @@ test('a change counts up on the practice list, and a removed item comes back wit
   assert.deepEqual(source.read(), []);
   await source.change(changed, { aisle: 'dairy' });
   assert.deepEqual(source.read(), []);
-  await source.setDone(changed, false);
+  await source.restoreItem(changed);
   assert.deepEqual(source.read(), [changed]);
 });

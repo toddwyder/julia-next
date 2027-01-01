@@ -6,9 +6,11 @@
 // one, after the call returns. So an added item is noted whole, to be written again.
 import type { ShoppingItem } from './list.ts';
 
-export type Op = 'add' | 'tick' | 'undo' | 'clear' | 'edit' | 'remove';
-/** `edits` is how many changes by hand the item has once an `edit` has arrived. */
-export type Unsent = { key: string; uid: string; page: string; id: string; op: Op; item?: ShoppingItem; edits?: number };
+export type Op = 'add' | 'tick' | 'undo' | 'clear' | 'edit' | 'remove' | 'restore';
+/** A change by hand, a removal or its Undo: what it writes, and the count of `edits` once it has. */
+export type ByHand = { fields: Partial<ShoppingItem>; edits: number };
+/** `item` is the whole of an added or un-ticked item, or of one a removal's Undo puts back. */
+export type Unsent = { key: string; uid: string; page: string; id: string; op: Op; item?: ShoppingItem; by?: ByHand };
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -42,9 +44,9 @@ export function forgetChanges(store: Store, changes: Pick<Unsent, 'key'>[]) {
 }
 
 /** Notes a change, and returns what to call once its write has settled either way. `unkept` hears at once of a note the browser refused. */
-export function noteChange(store: Store, uid: string, id: string, op: Op, page: string = PAGE, item?: ShoppingItem, unkept?: () => void, edits?: number): () => void {
+export function noteChange(store: Store, uid: string, id: string, op: Op, page: string = PAGE, item?: ShoppingItem, unkept?: () => void, by?: ByHand): () => void {
   const key = crypto.randomUUID();
-  if (!save(store, [...all(store), { key, uid, page, id, op, item, edits }])) unkept?.();
+  if (!save(store, [...all(store), { key, uid, page, id, op, item, by }])) unkept?.();
   return () => forgetChanges(store, [{ key }]);
 }
 
@@ -65,9 +67,9 @@ export function discardUnsent(store: Store): number {
  * store, or has since seen cleared, is left alone: `stored` answers for it. One it never
  * stored was never sent, so writing it cannot bring back an item someone cleared.
  */
-export async function writeLost(changes: Pick<Unsent, 'item'>[], stored: (id: string) => Promise<unknown>, write: (item: ShoppingItem) => void): Promise<void> {
-  await Promise.all(changes.map(async ({ item }) => {
-    if (!item) return;
+export async function writeLost(changes: Pick<Unsent, 'op' | 'item'>[], stored: (id: string) => Promise<unknown>, write: (item: ShoppingItem) => void): Promise<void> {
+  await Promise.all(changes.map(async ({ op, item }) => {
+    if (op !== 'add' || !item) return;
     try {
       await stored(item.id);
     } catch {
@@ -78,23 +80,43 @@ export async function writeLost(changes: Pick<Unsent, 'item'>[], stored: (id: st
 }
 
 /**
- * Which changes the household's list shows were refused: at most one per item. The other phone
- * may since have ticked or cleared an item, which is not a refusal.
+ * The changes by hand, removals and their Undos of an earlier page, once whatever the device had
+ * queued has arrived. One the item does not show never got there: it is sent again, unless somebody
+ * has changed the item since, and then it is reported instead of written over theirs. Answers what
+ * is to be reported. One for an item since deleted lost nothing.
  */
-export function refusedChanges(changes: Pick<Unsent, 'id' | 'op' | 'edits'>[], item: (id: string) => { done: boolean; edits?: number } | null): Op[] {
-  // A change by hand is another field than the tick, so each is judged for itself.
-  const edited = changes.filter(({ id, op, edits = 0 }) => {
-    const held = op === 'edit' ? item(id) : null;
-    return held !== null && (held.edits ?? 0) < edits;
-  }).map(({ op }) => op);
+export async function resendLost(changes: Pick<Unsent, 'id' | 'op' | 'by'>[], held: (id: string) => Partial<ShoppingItem> | undefined, send: (id: string, fields: Partial<ShoppingItem>) => Promise<void>): Promise<Op[]> {
+  // What one page did to one item, in the order it did it.
+  const byItem = new Map<string, ByHand & { op: Op }>();
+  for (const { id, op, by } of changes) if (by) byItem.set(id, { op, edits: by.edits, fields: { ...byItem.get(id)?.fields, ...by.fields } });
+  const lost = await Promise.all([...byItem].map(async ([id, { op, edits, fields }]): Promise<Op[]> => {
+    const item = held(id);
+    // The tick goes with a removal, and another phone may since have ticked or un-ticked.
+    if (!item || Object.entries(fields).every(([key, value]) => key === 'done' || item[key as keyof ShoppingItem] === value)) return [];
+    if ((item.edits ?? 0) >= edits) return [op];
+    try {
+      await send(id, fields);
+      return [];
+    } catch {
+      // unreported: handed back, and reported by the caller
+      return [op];
+    }
+  }));
+  return lost.flat();
+}
+
+/**
+ * Which ticks, adds and clears the household's list shows were refused: at most one per item. The
+ * other phone may since have ticked or cleared an item, which is not a refusal. A change by hand, a
+ * removal and its Undo are `resendLost`'s.
+ */
+export function refusedChanges(changes: Pick<Unsent, 'id' | 'op' | 'by'>[], item: (id: string) => { done: boolean } | null): Op[] {
   const byItem = new Map<string, Op[]>();
-  for (const { id, op } of changes) if (op !== 'edit') byItem.set(id, [...(byItem.get(id) ?? []), op]);
-  return [...edited, ...byItem].flatMap(change => {
-    if (typeof change === 'string') return [change];
-    const [id, ops] = change;
+  for (const { id, op, by } of changes) if (!by) byItem.set(id, [...(byItem.get(id) ?? []), op]);
+  return [...byItem].flatMap(([id, ops]) => {
     const last = ops[ops.length - 1];
     const held = item(id);
-    if (last === 'clear' || last === 'remove') return held?.done ? [last] : [];
+    if (last === 'clear') return held?.done ? [last] : [];
     if (!held) {
       const lost = ops.filter(op => op === 'add' || op === 'undo').pop();
       return lost ? [lost] : [];
@@ -118,12 +140,12 @@ function onceATap(report: () => void) {
  * Runs a write under its note. `refused` hears of a failure, also one thrown at once, as a
  * database that has stopped working does where a refused write would reject.
  *
- * It also hears, before the write is made, of an add whose note the browser would not keep: a cook
- * who leaves at once may lose that item, and no later page would know. The write goes on. Items
- * added in one tap share one such report.
+ * It also hears, before the write is made, of an add, a change by hand, a removal or its Undo whose
+ * note the browser would not keep: a cook who leaves at once may lose it, and no later page would
+ * know. The write goes on. Writes made in one tap share one such report.
  */
-export function tracked(store: Store, uid: string, id: string, op: Op, write: () => Promise<void>, refused: (thrown: unknown) => void, item?: ShoppingItem, edits?: number): Promise<void> {
-  const settled = noteChange(store, uid, id, op, PAGE, item, op === 'add' ? () => onceATap(() => refused({ code: 'not-kept' })) : undefined, edits);
+export function tracked(store: Store, uid: string, id: string, op: Op, write: () => Promise<void>, refused: (thrown: unknown) => void, item?: ShoppingItem, by?: ByHand): Promise<void> {
+  const settled = noteChange(store, uid, id, op, PAGE, item, op === 'add' || by ? () => onceATap(() => refused({ code: 'not-kept' })) : undefined, by);
   let written: Promise<void>;
   try {
     written = write();

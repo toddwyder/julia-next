@@ -55,23 +55,26 @@ test('the record a name is kept under, and which records are believed', () => {
 
 const rows = (items: ShoppingItem[]) => combine(items)[0];
 
-test('a changed amount keeps the line in the aisle it stands in, a corrected one included', () => {
+test('a changed amount writes no aisle, so the line stays put and a move made meanwhile stays', () => {
   const memory = aisleMemory([correction('milk', 'beverages')]);
   const milk = item('Milk');
-  const fields = lineChange(rows([milk]), 'Milk', '2 litres', placeOf(milk, memory), memory)!;
-  assert.deepEqual(fields, { aisle: 'beverages', typed: '2 litres', group: 'Milk' });
-  // The change pins the item to its own aisle, which is the one it was shown in.
-  assert.equal(placeOf({ ...milk, ...fields, edits: 1 }, memory), 'beverages');
+  const fields = lineChange(rows([milk]), 'Milk', '2 litres', memory)!;
+  assert.deepEqual(fields, { typed: '2 litres', group: 'Milk' });
+  assert.equal(placeOf({ ...milk, ...fields }, memory), 'beverages');
+});
+
+test('a swipe on the release before, which only remembers the aisle, moves an item changed by hand', () => {
+  assert.equal(placeOf({ ...item('Milk'), aisle: 'frozen' }, aisleMemory([correction('milk', 'bakery')])), 'bakery');
 });
 
 test('a rename takes the remembered aisle of the new name before the looked-up one', () => {
   const line = rows([item('mlik')]);
-  assert.deepEqual(lineChange(line, ' milk ', '', 'misc', aisleMemory([correction('milk', 'beverages')])), { aisle: 'beverages', name: 'milk' });
-  assert.deepEqual(lineChange(line, 'milk', '', 'misc', new Map()), { aisle: 'dairy', name: 'milk' });
+  assert.deepEqual(lineChange(line, ' milk ', '', aisleMemory([correction('milk', 'beverages')])), { aisle: 'beverages', name: 'milk' });
+  assert.deepEqual(lineChange(line, 'milk', '', new Map()), { aisle: 'dairy', name: 'milk' });
 });
 
 test('saving a line as it was changes nothing, and a blank name does not rename', () => {
   const line = rows([item('Milk')]);
-  assert.equal(lineChange(line, 'Milk', '', 'dairy', new Map()), null);
-  assert.equal(lineChange(line, '  ', '', 'dairy', new Map()), null);
+  assert.equal(lineChange(line, 'Milk', '', new Map()), null);
+  assert.equal(lineChange(line, '  ', '', new Map()), null);
 });

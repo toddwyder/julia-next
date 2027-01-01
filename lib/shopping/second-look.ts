@@ -59,7 +59,7 @@ export type SecondLookOptions = {
 };
 
 /** What a look tells apart. `edits` alone is not enough: a change made here on a row the listener never caught up with counts up from there. */
-const state = (item: ShoppingItem | null | undefined) => (item ? JSON.stringify([item.done, item.edits ?? 0, item.name, item.aisle, item.typed]) : 'gone');
+const state = (item: ShoppingItem | null | undefined) => (item ? JSON.stringify([item.done, item.edits ?? 0, item.name, item.aisle, item.typed, item.removed]) : 'gone');
 /** Whether this is an earlier state of the item than `other`: `edits` only ever goes up. */
 const behind = (item: Partial<ShoppingItem> | undefined, other: ShoppingItem | null | undefined) => !!item && !!other && (item.edits ?? 0) < (other.edits ?? 0);
 const byId = (items: readonly ShoppingItem[]) => new Map(items.map(item => [item.id, item]));
@@ -217,7 +217,9 @@ export function secondLook({ way, counts, edits, read, sending, mine, changed, m
     const changes = [...over.keys()].flatMap((id): Found[] => {
       const [old, now] = [before.get(id), after.get(id)];
       if (state(old) === state(now)) return [];
-      return [[!old ? 'add' : !now ? 'remove' : old.done === now.done ? 'edit' : now.done ? 'tick' : 'untick', (now ?? old)!]];
+      // A removal from a line's menu keeps the item; its Undo, like any change by hand, is not timed.
+      const kind = !old ? 'add' : !now || now.removed && !old.removed ? 'remove' : old.removed || old.done === now.done ? 'edit' : now.done ? 'tick' : 'untick';
+      return [[kind, (now ?? old)!]];
     });
     if (!changes.length) return;
     // A change by hand is not timed (lib/shopping/timing.ts).

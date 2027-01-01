@@ -4,7 +4,7 @@
 // drive one phone, with the other person's changes written past the rules; here both are the app.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { disableNetwork, doc, enableNetwork, setDoc } from 'firebase/firestore';
+import { disableNetwork, doc, enableNetwork, getDoc, setDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, STRANGER, TODD, type Person } from '../household-emulator.ts';
 import { STANDARD_ORDER } from './aisle-order.ts';
@@ -182,4 +182,87 @@ test('a read or a change the database refuses is reported by what it was, never 
   await assert.rejects(refused.source.setAisle('Gizmo', 'bakery'));
   await assert.rejects(refused.source.setAisleOrder(STANDARD_ORDER));
   assert.deepEqual(refused.reports, ['shopping-add', 'shopping-staples', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order']);
+});
+
+/** The whole items one phone shows, as it would hand them back. */
+function held(source: ShoppingSource) {
+  let items: ShoppingItem[] = [];
+  stops.push(source.subscribe({ items: next => { items = next; }, error: () => {} }));
+  return (name: string) => items.find(one => one.name === name)!;
+}
+
+const stored = async (id: string) => {
+  let data: Record<string, unknown> | undefined;
+  await household.admin(async db => { data = (await getDoc(doc(db, 'shopping', id))).data(); });
+  return data;
+};
+
+/** Both phones, one item on both lists. */
+async function bothWith(name: string) {
+  const todd = phone(TODD);
+  const katina = phone(KATINA);
+  const [mine, theirs] = [held(todd.source), held(katina.source)];
+  const seen = [watch(todd.source), watch(katina.source)] as const;
+  await todd.source.add(item(name));
+  await shows(seen[1], [name]);
+  await shows(seen[0], [name]);
+  return { todd, katina, mine, theirs, seen };
+}
+
+const reports = (...phones: { reports: string[] }[]) => phones.flatMap(one => one.reports);
+
+test('an item removed from a line is gone for everyone, and the same name added again is a line of its own', async () => {
+  const { todd, katina, mine, seen } = await bothWith('Milk');
+  await todd.source.removeItem(mine('Milk'));
+  await shows(seen[1], []);
+  await katina.source.add(newItem('again', 'Milk')!);
+  await shows(seen[0], ['Milk']);
+  // Clear completed takes the removed one with it, and nothing else.
+  await todd.source.clearRemoved();
+  assert.equal(await stored('milk'), undefined);
+  assert.ok(await stored('again'));
+  assert.deepEqual(reports(todd, katina), []);
+});
+
+test('the Undo of a removal puts back the newest version, and an ordinary Undo never brings a removed item back', async () => {
+  const { todd, katina, mine, theirs, seen } = await bothWith('Milk');
+  const stale = mine('Milk');
+  await katina.source.change(theirs('Milk'), { name: 'Oat milk' });
+  await shows(seen[0], ['Oat milk']);
+  // Removed from a row that had not yet heard of the rename.
+  await todd.source.removeItem(stale);
+  await shows(seen[1], []);
+  await katina.source.setDone(stale, false);
+  await shows(seen[1], []);
+  assert.equal((await stored('milk'))?.removed, true);
+  await todd.source.restoreItem(stale);
+  await shows(seen[1], ['Oat milk']);
+  await shows(seen[0], ['Oat milk']);
+  assert.deepEqual(reports(todd, katina), []);
+});
+
+test('an un-tick from a row that has not heard of a rename keeps the new name', async () => {
+  const { todd, katina, mine, theirs, seen } = await bothWith('Milk');
+  const stale = mine('Milk');
+  await katina.source.change(theirs('Milk'), { name: 'Oat milk' });
+  await todd.source.setDone(stale, true);
+  await shows(seen[1], ['Oat milk (done)']);
+  await todd.source.setDone(stale, false);
+  await shows(seen[1], ['Oat milk']);
+  assert.deepEqual(reports(todd, katina), []);
+});
+
+test('a removal Undone after the other phone cleared it is put back, and one move goes by id past a rename', async () => {
+  const { todd, katina, mine, theirs, seen } = await bothWith('Milk');
+  const stale = mine('Milk');
+  await katina.source.change(theirs('Milk'), { name: 'Oat milk' });
+  await todd.source.change(stale, { aisle: 'frozen' });
+  await shows(() => [mine('Oat milk')?.aisle, mine('Oat milk')?.name], ['frozen', 'Oat milk']);
+  await todd.source.removeItem(mine('Oat milk'));
+  const removal = { ...mine('Oat milk') ?? { ...stale, name: 'Oat milk', aisle: 'frozen' as const, edits: 2 } };
+  await shows(seen[1], []);
+  await katina.source.clearRemoved();
+  await todd.source.restoreItem(removal);
+  await shows(seen[1], ['Oat milk']);
+  assert.deepEqual(reports(todd, katina), []);
 });

@@ -32,17 +32,29 @@ export default (async ({ page, base, see, say }) => {
     await on.getByRole('button', { name: 'Add', exact: true }).click();
     await line(on, name).first().waitFor();
   };
-  /** Takes the run's names off the list, by ticking them and clearing what is done. */
+  /**
+   * Takes off the list what this run made, which goes by its names: from the line's menu, or before
+   * there is one by ticking. Clear completed takes everything ticked, so it is pressed only when
+   * nothing else is.
+   */
   const clear = async (on: Page) => {
     for (const name of NAMES) {
-      const left = line(on, name).locator('input:not(:checked)');
-      while (await left.filter({ visible: true }).count()) {
-        await left.filter({ visible: true }).first().click();
+      const left = line(on, name).locator('input:not(:checked)').filter({ visible: true });
+      while (await left.count()) {
+        const menu = on.getByRole('button', { name: `Menu for ${name}` }).first();
+        if (await menu.count()) {
+          await menu.click();
+          await on.locator('dialog[open]').getByRole('button', { name: 'Remove', exact: true }).click();
+        } else {
+          await left.first().click();
+        }
         await on.waitForTimeout(500);
       }
     }
     await on.waitForTimeout(3000);
     if (!await on.getByRole('button', { name: 'Clear completed' }).isVisible()) return;
+    const ticked = await on.locator('main li').filter({ has: on.locator('input:checked') }).locator('label span').allTextContents();
+    if (ticked.some(name => !NAMES.includes(name.trim()))) return;
     await on.getByRole('button', { name: 'Clear completed' }).click();
     await on.locator('dialog[open]').getByRole('button', { name: 'Clear', exact: true }).click();
     await on.waitForTimeout(2000);
@@ -114,10 +126,12 @@ export default (async ({ page, base, see, say }) => {
       // 2 and 3: remove, and Undo.
       await menu(page, 'dish soap').click();
       await choose(page, 'Remove').click();
+      const removedAt = Date.now();
       const gone = await goes(line(b, 'dish soap'));
       const offered = await page.getByText('Removed dish soap').isVisible();
       await see(2, gone && await line(page, 'milk').count() === 1, 'Removed "dish soap" from the menu', 'only that line left the list');
-      await page.waitForTimeout(3000);
+      // 3 s after the click, inside the 5 the Undo is offered for.
+      await page.waitForTimeout(Math.max(0, removedAt + 3000 - Date.now()));
       await page.getByRole('button', { name: 'Undo removing dish soap' }).click();
       const back = await appears(line(b, 'dish soap'));
       await see(3, gone && offered && back, 'Removed "dish soap", pressed Undo 3 s later, and watched the other screen', `gone ${gone}, "Removed dish soap" offered ${offered}, back ${back}`);

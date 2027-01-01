@@ -40,6 +40,14 @@ test('once had, a line is not added again after it was ticked and cleared', asyn
   assert.deepEqual(await listed(), []);
 });
 
+test('what was removed from a line\'s menu does not swallow the same thing said again', async () => {
+  await saveToJulia(database, [{ id: 'a', text: 'oregano' }]);
+  const [{ name }] = (await (await fetch(`${base}/shopping`, { headers: owner })).json() as any).documents;
+  // Removed and then un-ticked by a phone that had not heard of the removal.
+  await fetch(`${database.origin}/v1/${name}?updateMask.fieldPaths=removed`, { method: 'PATCH', headers: owner, body: JSON.stringify({ fields: { removed: { booleanValue: true } } }) });
+  assert.equal((await saveToJulia(database, [{ id: 'b', text: 'oregano' }])).added, 1);
+});
+
 test('the same thing said twice is one entry, and both lines may be cleared', async () => {
   const lines = [{ id: 'a', text: 'oregano' }, { id: 'b', text: 'Oregano' }];
   assert.deepEqual(await saveToJulia(database, lines), { had: lines, added: 1 });

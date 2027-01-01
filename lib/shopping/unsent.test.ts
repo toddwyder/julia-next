@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { discardUnsent, forgetChanges, latestChanges, leftovers, noteChange, refusedChanges, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
+import type { ShoppingItem } from './list.ts';
+import { discardUnsent, forgetChanges, latestChanges, leftovers, noteChange, refusedChanges, resendLost, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
 
 function store() {
   const held = new Map<string, string>();
@@ -120,16 +121,40 @@ test('a whole recipe added in one tap makes one such report, and a later tap mak
   assert.equal(told, 2);
 });
 
-test('a change by hand is judged by its count of edits, whatever the tick says, and a removal like a clear', () => {
-  const refused = (changes: { op: Op; edits?: number }[], held: { done: boolean; edits?: number } | null) =>
-    refusedChanges(changes.map(change => ({ id: 'milk', ...change })), () => held);
-  assert.deepEqual(refused([{ op: 'edit', edits: 1 }], { done: false }), ['edit']);
-  assert.deepEqual(refused([{ op: 'edit', edits: 1 }], { done: false, edits: 1 }), []);
-  // Removed by the other phone: nothing was lost.
-  assert.deepEqual(refused([{ op: 'edit', edits: 1 }], null), []);
-  assert.deepEqual(refused([{ op: 'edit', edits: 1 }, { op: 'tick' }], { done: true }), ['edit']);
-  assert.deepEqual(refused([{ op: 'tick' }, { op: 'edit', edits: 1 }], { done: false, edits: 1 }), ['tick']);
-  assert.deepEqual(refused([{ op: 'remove' }], { done: true }), ['remove']);
-  assert.deepEqual(refused([{ op: 'remove' }], null), []);
-  assert.deepEqual(refused([{ op: 'remove' }, { op: 'undo' }], { done: false }), []);
+test('a removal or a change the item does not show is sent again, and reported where somebody has changed it since', async () => {
+  const note = (op: Op, fields: Partial<ShoppingItem>, edits: number) => ({ id: 'milk', op, by: { fields, edits } });
+  const run = async (changes: ReturnType<typeof note>[], held: Partial<ShoppingItem> | undefined, refuse = false) => {
+    const sent: Partial<ShoppingItem>[] = [];
+    const lost = await resendLost(changes, () => held, async (_, fields) => {
+      sent.push(fields);
+      if (refuse) throw new Error('refused');
+    });
+    return [lost, sent];
+  };
+  const rename = note('edit', { name: 'Oat milk' }, 1);
+  assert.deepEqual(await run([rename], { name: 'Milk' }), [[], [{ name: 'Oat milk' }]]);
+  assert.deepEqual(await run([rename], { name: 'Milk' }, true), [['edit'], [{ name: 'Oat milk' }]]);
+  assert.deepEqual(await run([rename], { name: 'Oat milk', edits: 1 }), [[], []]);
+  // The other person's change has reached the same count.
+  assert.deepEqual(await run([rename], { name: 'Soy milk', edits: 1 }), [['edit'], []]);
+  assert.deepEqual(await run([rename], undefined), [[], []]);
+  const removal = note('remove', { removed: true, done: true }, 1);
+  assert.deepEqual(await run([removal], { done: false }), [[], [{ removed: true, done: true }]]);
+  // Removed, and then un-ticked by a phone that had not heard: it is still removed.
+  assert.deepEqual(await run([removal], { removed: true, done: false, edits: 1 }), [[], []]);
+  // Removed and put back on one page: only the Undo counts.
+  assert.deepEqual(await run([removal, note('restore', { removed: false, done: false }, 2)], { done: false }), [[], [{ removed: false, done: false }]]);
+});
+
+test('a change by hand, a removal or its Undo the browser will not note is reported before it is written', async () => {
+  const refused: unknown[] = [];
+  const full = { getItem: () => null, setItem: () => { throw new Error('full'); }, removeItem: () => {} };
+  await tracked(full, 'todd', 'milk', 'remove', async () => {}, thrown => refused.push(thrown), undefined, { fields: { removed: true }, edits: 1 });
+  assert.deepEqual(refused, [{ code: 'not-kept' }]);
+});
+
+test('a tick is judged as before beside a change by hand', () => {
+  const held = () => ({ done: true });
+  assert.deepEqual(refusedChanges([{ id: 'milk', op: 'edit', by: { fields: {}, edits: 1 } }, { id: 'milk', op: 'tick' }], held), []);
+  assert.deepEqual(refusedChanges([{ id: 'milk', op: 'undo' }], held), ['undo']);
 });

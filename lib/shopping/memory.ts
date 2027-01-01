@@ -24,27 +24,25 @@ export const isCorrection = (value: unknown): value is Correction => {
 export const aisleMemory = (kept: readonly unknown[]): AisleMemory => new Map(kept.filter(isCorrection).map(({ name, aisle }) => [name, aisle]));
 
 /**
- * An item changed by hand is where that change left it. Otherwise the household's correction first. Without one, an item kept as Miscellaneous is looked up again,
+ * The household's correction first. Without one, an item kept as Miscellaneous is looked up again,
  * since the word list may have learned it since. Worked out each time and never written to the item.
  */
-export function placeOf(item: Pick<ShoppingItem, 'name' | 'aisle' | 'edits'>, memory: AisleMemory): AisleId {
-  if (item.edits) return item.aisle;
+export function placeOf(item: Pick<ShoppingItem, 'name' | 'aisle'>, memory: AisleMemory): AisleId {
   return memory.get(sameName(item.name)) ?? (item.aisle === 'misc' ? aisleFor(item.name) : item.aisle);
 }
 
 /**
- * What saving a line's name and amount writes to its items, or null when both are as they were.
- * `shown` is the aisle the line stands in on the screen: an unrenamed line stays there.
+ * What saving a line's name and amount writes to its items, or null when both are as they were. Only
+ * what was changed is written, so a move made meanwhile by somebody else stays.
  */
-export function lineChange(line: Line, typedName: string, typedAmount: string, shown: AisleId, memory: AisleMemory): ItemChange | null {
+export function lineChange(line: Line, typedName: string, typedAmount: string, memory: AisleMemory): ItemChange | null {
   const name = typedName.trim().slice(0, MAX_NAME).trim();
   const amount = typedAmount.trim().slice(0, MAX_AMOUNT);
   const renamed = name !== '' && name !== line.name;
   const retyped = amount !== line.amount;
   if (!renamed && !retyped) return null;
   return {
-    aisle: renamed ? memory.get(sameName(name)) ?? aisleFor(name) : shown,
-    ...(renamed ? { name } : {}),
+    ...(renamed ? { name, aisle: memory.get(sameName(name)) ?? aisleFor(name) } : {}),
     ...(retyped ? { typed: amount, group: line.items[0].group ?? line.items[0].id } : {}),
   };
 }

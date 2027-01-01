@@ -13,17 +13,19 @@ import { AISLES, aisleFor, type AisleId } from './aisles.ts';
  * number (0 where the recipe gives none; unit '' for things counted), and only such items are
  * ever combined. Each recipe adds items of its own, so adding never rewrites what is on the list.
  *
- * What a person changes by hand counts up `edits`, and from then on the item shows in its own
- * `aisle`. An amount they typed is `typed`, and `group` holds the items of that line together.
+ * What a person changes by hand counts up `edits`. An amount they typed is `typed`, and `group`
+ * holds the items of that line together. An item removed from a line's menu is `removed` and ticked,
+ * and stays stored until the next Clear completed, so that its Undo finds the newest one. Sources
+ * show it to nobody.
  */
 export type ShoppingItem = {
   id: string; name: string; aisle: AisleId; done: boolean; createdAt: string;
   recipeId?: string; recipe?: string; amount?: string; quantity?: number; unit?: string;
-  edits?: number; typed?: string; group?: string;
+  edits?: number; typed?: string; group?: string; removed?: boolean;
 };
 
 /** What a person's change writes to each item of a line. */
-export type ItemChange = Pick<ShoppingItem, 'aisle'> & Partial<Pick<ShoppingItem, 'name' | 'typed' | 'group'>>;
+export type ItemChange = Partial<Pick<ShoppingItem, 'name' | 'aisle' | 'typed' | 'group'>>;
 
 /** One row of a list: one item, or several that are said as one. */
 export type Line = { key: string; name: string; aisle: AisleId; done: boolean; amount: string; items: ShoppingItem[] };
@@ -49,6 +51,7 @@ export function isShoppingItem(value: unknown): value is ShoppingItem {
     && typeof item.done === 'boolean'
     && typeof item.createdAt === 'string'
     && (item.edits === undefined || Number.isInteger(item.edits))
+    && (item.removed === undefined || typeof item.removed === 'boolean')
     && [item.recipeId, item.recipe, item.amount, item.unit, item.typed, item.group].every(value => value === undefined || typeof value === 'string')
     && (item.quantity === undefined || typeof item.quantity === 'number' && item.quantity >= 0);
 }

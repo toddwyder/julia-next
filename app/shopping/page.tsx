@@ -6,7 +6,7 @@ import { newRecipeId as newId } from '../../lib/recipe-record.js';
 import { STANDARD_ORDER, type AisleOrder } from '../../lib/shopping/aisle-order';
 import { AISLES, type AisleId } from '../../lib/shopping/aisles';
 import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
-import { combine, groupList, MAX_AMOUNT, MAX_NAME, newItem, sameName, type Line, type ShoppingItem } from '../../lib/shopping/list';
+import { combine, groupList, MAX_AMOUNT, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
 import { lineChange, placeOf, type AisleMemory } from '../../lib/shopping/memory';
 import AisleOrderEditor from './aisle-order';
 import Sources from './sources';
@@ -173,18 +173,20 @@ export default function ShoppingPage() {
       // Each on its own: one refused delete does not stop the rest.
       if (source) send(source.remove(item.id));
     }
+    // What was removed from a line's menu goes with it.
+    if (source) send(source.clearRemoved());
     field.current?.focus();
   }
 
-  /** The line's items as they are now, which may have changed since the menu or dialog opened. */
-  const itemsOf = (line: Line) => line.items.map(item => shown.find(held => held.id === item.id) ?? item);
+  /** The items the cook saw on the line, as they are now: one removed meanwhile is left out. */
+  const itemsOf = (line: Line) => line.items.flatMap(item => shown.find(held => held.id === item.id) ?? []);
 
   function move(to: AisleId) {
-    if (source && moving) {
-      const name = sameName(moving.line.items[0].name);
-      send(source.setAisle(moving.line.items[0].name, to));
-      // An item changed by hand shows in its own aisle, so each of the name is told where it is now.
-      for (const item of list) if ((!item.done || item.edits) && sameName(item.name) === name) send(source.change(item, { aisle: to }));
+    const items = moving ? itemsOf(moving.line) : [];
+    if (source && items.length) {
+      // By the name it has now, for the next one added; and each item, which a rename meanwhile keeps.
+      send(source.setAisle(items[0].name, to));
+      for (const item of items) send(source.change(item, { aisle: to }));
     }
     setMoving(null);
   }
@@ -192,7 +194,7 @@ export default function ShoppingPage() {
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const typed = new FormData(event.currentTarget);
-    const fields = chosen && lineChange(chosen.line, String(typed.get('name')), String(typed.get('amount')), chosen.from, memory);
+    const fields = chosen && lineChange(chosen.line, String(typed.get('name')), String(typed.get('amount')), memory);
     if (source && fields) for (const item of itemsOf(chosen.line)) send(source.change(item, fields));
     setChosen(null);
   }
@@ -213,7 +215,7 @@ export default function ShoppingPage() {
   }
 
   function restore(line: Line) {
-    if (source) for (const item of line.items) send(source.setDone(item, false));
+    if (source) for (const item of line.items) send(source.restoreItem(item));
     forget(line.key);
   }
 

@@ -45,10 +45,14 @@ export type ShoppingSource = {
   add: (item: ShoppingItem) => Promise<void>;
   setDone: (item: ShoppingItem, done: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Deletes what was removed from a line's menu, for Clear completed. */
+  clearRemoved: () => Promise<void>;
   /** A person's change to one item. One already gone stays gone. */
   change: (item: ShoppingItem, fields: ItemChange) => Promise<void>;
-  /** Removes one item whether ticked or not. `setDone(item, false)` puts it back. */
+  /** Removes one item whether ticked or not. */
   removeItem: (item: ShoppingItem) => Promise<void>;
+  /** Puts a removed item back, as it was removed. */
+  restoreItem: (item: ShoppingItem) => Promise<void>;
   subscribeStaples: (listener: StaplesListener) => () => void;
   addStaple: (staple: Staple) => Promise<void>;
   removeStaple: (id: string) => Promise<void>;

@@ -297,6 +297,37 @@ test('a change by hand may change name, aisle and typed amount, counting edits u
   }
 });
 
+test('a removal from a line\'s menu and its Undo write removed, done and edits counted up, for members alone', async () => {
+  await testListed();
+  for (const [list, person] of [['shopping', KATINA], ['testShopping', SMOKE]] as const) {
+    await household.admin(db => setDoc(doc(db, list, 's1'), item('s1')));
+    const ref = doc(household.as(person), list, 's1');
+    for (const wrong of [
+      { removed: true, done: true }, { removed: true, done: false, edits: 1 }, { removed: true, edits: 1 }, { removed: 'yes', done: true, edits: 1 },
+      { removed: true, done: true, edits: 1, name: 'Soy milk' },
+    ]) await assertFails(updateDoc(ref, wrong));
+    for (const db of [household.as(STRANGER), household.signedOut()]) await assertFails(updateDoc(doc(db, list, 's1'), { removed: true, done: true, edits: 1 }));
+    await assertSucceeds(updateDoc(ref, { removed: true, done: true, edits: increment(1) }));
+    // A stale tick or un-tick changes the tick alone, and a removed item un-ticked so can still be cleared.
+    await assertSucceeds(updateDoc(ref, { done: false }));
+    await assertSucceeds(updateDoc(ref, { removed: false, done: false, edits: increment(1) }));
+    // The test household may delete anything, to empty its list.
+    if (list === 'shopping') await assertFails(deleteDoc(ref));
+    await assertSucceeds(updateDoc(ref, { removed: true, done: true, edits: increment(1) }));
+    await assertSucceeds(updateDoc(ref, { done: false }));
+    await assertSucceeds(deleteDoc(ref));
+  }
+});
+
+// The release before writes the whole item to un-tick, without what it never saw.
+test('a whole item written un-ticked over a rename or a removal is refused, and the row stays', async () => {
+  const db = household.as(TODD);
+  for (const newer of [{ name: 'Oat milk', edits: 1, done: true }, { removed: true, edits: 1, done: true }]) {
+    await listed('s3', newer);
+    await assertFails(setDoc(doc(db, 'shopping', 's3'), item('s3')));
+  }
+});
+
 // The writes of the app that is live while these rules go out.
 test('ticking, un-ticking, adding and clearing still pass, on items with and without the new fields', async () => {
   const db = household.as(TODD);

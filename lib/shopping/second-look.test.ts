@@ -582,7 +582,7 @@ test('one look that fails is not told of, the second is, once, and coming back s
 /** An item as it is once somebody has changed it by hand. */
 const edited = (one: ShoppingItem, fields: Partial<ShoppingItem>) => ({ ...one, ...fields, edits: (one.edits ?? 0) + 1 });
 
-for (const [change, fields] of [['rename', { name: 'Oat milk' }], ['typed amount', { typed: '2 litres' }], ['move', { aisle: 'frozen' as const }]] as const) {
+for (const [change, fields] of [['rename', { name: 'Oat milk' }], ['typed amount', { typed: '2 litres' }], ['move', { aisle: 'frozen' as const }], ['removal', { removed: true, done: true }], ['removal\'s Undo', { removed: false, done: false }]] as const) {
   test(`a ${change} by the other person is seen within 5 s by a silent listener, though both counts are as they were`, async () => {
     const { state, look } = list([item('Milk'), item('Rice')]);
     await pass(10_000);
