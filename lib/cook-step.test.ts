@@ -56,6 +56,18 @@ test('the only mention being in the thing, the amount is listed under the step a
     { words: 'Whisk all the ingredients for tahini sauce.', listed: ['⅓ cup'] });
 });
 
+test('a moved amount does not land where nothing is added, until or when something is so', () => {
+  const nuts: Line = ['1 cup nuts', 1, 'cup', 'nuts'];
+  for (const word of ['until', 'when', 'once', 'as']) {
+    const step = `Make the nuts topping and bake ${word} the nuts are golden.`;
+    assert.deepEqual(cooked(step, [nuts]), { words: step, listed: ['1 cup'] });
+  }
+  assert.equal(words('Make the nut topping: bake until the nuts are golden, then chop the nuts.', [['1 cup nut', 1, 'cup', 'nut']]),
+    'Make the nut topping: bake until the nuts are golden, then chop [1 cup]nuts.');
+  // An amount that was never on a thing stays where it is.
+  assert.equal(words('Bake until the nuts are golden.', [nuts]), 'Bake until [1 cup]nuts are golden.');
+});
+
 test('an ingredient keeps its amount where the step names it alone', () => {
   assert.equal(words('For the carrots, peel and slice.', [CARROTS]), 'For [4]carrots, peel and slice.');
   assert.equal(words('Beat the cream cheese until soft.', [CREAM_CHEESE]), 'Beat [8 ounces]cream cheese until soft.');

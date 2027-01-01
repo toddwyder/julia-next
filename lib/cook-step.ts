@@ -33,6 +33,9 @@ const SHOWN = 'sauce|butter|oil|paste|water|brine|base';
 const HEAD = new RegExp(String.raw`^(?:-[\p{L}]+){0,3}[ -](${MADE}|${SHOWN})s?\b`, 'iu');
 const PLAIN = /^(?:the|a|an|your|fresh|large|small|medium|ripe|whole|chopped|sliced|diced|cooked|raw)$/i;
 
+// A clause that says how things stand, not what the cook adds: "until the nuts are golden".
+const STATE = /(?<!\b(?:at|such|well)\s)\b(?:until|when|once|as(?!\s+well\b))\b(?:(?!\bthen\b)(?![,;:.!?](?:\s|$))[^])*/gi;
+
 type Named = { key: string; id: string | number; words: Set<string> };
 type Span = { from: number; to: number };
 
@@ -82,6 +85,9 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
     for (const match of instruction.matchAll(again)) if (match.index !== from) spans.push([match.index, match.index + name.length]);
   }
   const inSpan = ({ from }: Span) => spans.find(([start, end]) => from >= start && from < end);
+  const states = [...instruction.matchAll(STATE)].map(match => [match.index, match.index + match[0].length]);
+  const inState = ({ from }: Span) => states.some(([start, end]) => from >= start && from < end);
+  found.sort((a, b) => a.from - b.from);
   const things: Span[] = [];
   for (const mention of found) {
     const after = HEAD.exec(instruction.slice(mention.to));
@@ -97,8 +103,11 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
     const own = new Set(instruction.slice(mention.from, mention.to).split(/[\s-]+/).map(singular));
     const extra = instruction.slice(...span).split(/[\s-]+/).filter(Boolean)
       .some(word => !PLAIN.test(word) && !own.has(singular(word)) && !mention.words.has(plain(word)));
-    if (extra || found.some(other => other.id === mention.id && !inSpan(other))) things.push(mention);
+    if (extra || found.some(other => other.id === mention.id && !inSpan(other) && !inState(other))) things.push(mention);
   }
+  // An amount moved off a thing does not land where nothing is added; it is listed under the step.
+  const moved = new Set(found.filter((mention, i) => things.includes(mention) && found.findIndex(other => other.id === mention.id) === i).map(mention => mention.id));
+  things.push(...found.filter(mention => moved.has(mention.id) && !things.includes(mention) && inState(mention)));
   return things.sort((a, b) => a.from - b.from).filter((one, i, all) => !i || one.from >= all[i - 1].to);
 }
 
