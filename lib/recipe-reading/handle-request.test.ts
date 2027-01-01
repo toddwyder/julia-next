@@ -310,7 +310,7 @@ test('a console that throws does not change the fixed answer to a failure', asyn
 
 test('logging that cannot run or throws does not take the answer with it', async t => {
   t.mock.method(console, 'info', broken);
-  await logReading({ outcome: 'ok' });
+  await logReading({ outcome: 'ok' }, null);
   // Called outside a Next request, `after` itself throws.
   const before = { ...process.env };
   Object.assign(process.env, DEMO);

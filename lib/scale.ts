@@ -744,7 +744,11 @@ export function restated(notes: string | null | undefined, quantity: number, uni
   // "4 sticks" is no weight or volume, and shares nothing out.
   const shares = parts.findIndex(part => unitOf(DIVIDED_AMOUNTS.exec(plain(part))?.[1]));
   const kind = unitOf(DIVIDED_AMOUNTS.exec(plain(parts[shares] ?? ''))?.[1])?.kind;
-  const isShare = (index: number, said: Said[]) => shares >= 0 && index > shares && said.some(one => unitOf(one.unit)!.kind === kind);
+  // A bracket that holds the division ends the shares where it closes.
+  const depth = (text: string) => text.split('(').length - text.split(')').length;
+  const held = depth(parts.slice(0, shares + 1).join('').split(/divided\s+into/i)[0]);
+  const closed = held > 0 ? parts.findIndex((_, index) => index >= shares && depth(parts.slice(0, index + 1).join('')) < held) : -1;
+  const isShare = (index: number, said: Said[]) => shares >= 0 && index > shares && (closed < 0 || index <= closed) && said.some(one => unitOf(one.unit)!.kind === kind);
   const without = (part: string, index: number): string => {
     if (index % 2 || index === shares) return part;
     const twice = TWICE.exec(plain(part));
