@@ -884,6 +884,8 @@ test('a line that does not plainly say one amount twice is left as it was', () =
   for (const line of ['1 cup plus 2 tbsp/160g, extra', '1 cup plus 2 tbsp/160g flour for rolling', '1 cup plus 2 tbsp/160g, for the top', '1 cup plus 2 tbsp (160g) to serve', '1 cup (sifted) plus 2 tbsp/160g', '1 cup plus 2 tbsp/30ml', '150g (1 cup plus 2 tbsp) flour']) {
     assert.equal(oneMeasure(line, 'metric'), line, line);
   }
+  // A part of a note keeps the space before it, or the servings would miss its first number.
+  assert.equal(oneMeasure(' about 1 cup plus 2 tbsp (150g)', 'imperial'), ' about 1 cup plus 2 tbsp');
   // Real sums stay sums.
   const sums: [number, string, string][] = [
     [3.33, 'tablespoon', '3 tbsp plus 1 tsp'], [4, 'teaspoon', '1 tablespoon plus 1 teaspoon, strained'], [2.5, 'tablespoon', 'flaky, or 1 tablespoon plus 1½ teaspoons fine'],

@@ -937,7 +937,7 @@ const METRIC = String.raw`(?:${NUMBER})\s*(?:kg|grams?|g|ml|milliliters?|millili
 const SUMMED = String.raw`((?:to\s+)?${SPOONFUL}(?:(?:${PLUS}|\s+to\s+)${SPOONFUL})+)`;
 // "150g", "110g to 140g", "170–213 g".
 const FIGURE = String.raw`((?:(?:${METRIC}|${NUMBER})(?:\s*[-–]\s*|\s+to\s+))?${METRIC})`;
-const TWICE_SAID = String.raw`^\s*(?:about\s+)?${SUMMED}(?:\s*[/;]\s*${FIGURE}|\s*[(\[]\s*${FIGURE}\s*[)\]])`;
+const TWICE_SAID = String.raw`^(\s*(?:about\s+)?)${SUMMED}(?:\s*[/;]\s*${FIGURE}|\s*[(\[]\s*${FIGURE}\s*[)\]])`;
 const OPENS_TWICE = new RegExp(TWICE_SAID, 'iu');
 const ALONE = new RegExp(String.raw`${TWICE_SAID}\s*$`, 'iu');
 const BARE_SUM = new RegExp(String.raw`^\s*(?:about\s+)?[(\[]?\s*${SUMMED}\s*[)\]]?\s*$`, 'iu');
@@ -962,19 +962,19 @@ function added(spoons: string): number | null {
 function twice(text: string) {
   const found = OPENS_TWICE.exec(text);
   if (!found) return null;
-  const [all, spoons, slashed, bracketed] = found;
+  const [all, lead, spoons, slashed, bracketed] = found;
   const figure = slashed ?? bracketed;
   const sum = added(spoons);
   const rest = text.slice(all.length);
   // Millilitres that are not the sum's are some part of it.
   if (sum === null || SAYS_OTHERWISE.test(rest) || sizeOf(figure).kind === 'volume' && Math.abs(sizeOf(figure).size / sum - 1) > 0.1) return null;
-  return { spoons, figure, sum, rest };
+  return { lead, spoons, figure, sum, rest };
 }
 
 /** `text` that opens with one amount in two measures, said in `system`'s alone, so that nothing reads as added twice. */
 export function oneMeasure(text: string, system: System): string {
   const found = system === 'written' ? null : twice(text);
-  return found ? `${system === 'metric' ? found.figure : found.spoons}${found.rest}` : text;
+  return found ? `${found.lead}${system === 'metric' ? found.figure : found.spoons}${found.rest}` : text;
 }
 
 /**
@@ -998,7 +998,7 @@ export function withoutRepeat(notes: string, quantity: number | null, unit: stri
       const bare = BARE_SUM.exec(said);
       return own.kind === 'weight' && bare && added(bare[1]) !== null ? '' : null;
     }
-    const [, spoons, slashed, bracketed] = found;
+    const [, , spoons, slashed, bracketed] = found;
     const figure = slashed ?? bracketed;
     const sum = added(spoons);
     const metric = sizeOf(figure);
