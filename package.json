@@ -14,6 +14,7 @@
     "live-check": "bun scripts/live-check.ts",
     "daily-check": "bun scripts/daily-check.ts",
     "observe": "bun scripts/observe.ts",
+    "sign-in-address": "bun scripts/sign-in-address.ts",
     "clean-server": "node scripts/clean-server.ts",
     "install-preview-stop": "node scripts/install-preview-stop.ts",
     "install-disk-alert": "node scripts/install-disk-alert.ts",

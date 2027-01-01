@@ -4,17 +4,17 @@ import test from 'node:test';
 import { readImportInput, readRecipePage, readRecipeText, sameSource } from './recipe-import.js';
 
 const PAGE = 'https://kitchen.example/recipes/barley-soup';
-const lines = (...items) => items.join('\n');
-const ld = (data, open = '<script type="application/ld+json">') => `${open}${typeof data === 'string' ? data : JSON.stringify(data)}</script>`;
-const recipe = extra => ({ '@context': 'https://schema.org', '@type': 'Recipe', name: 'Barley Soup', recipeIngredient: ['1 cup barley', '6 cups stock'], recipeInstructions: ['Rinse the barley.', 'Simmer in the stock.'], ...extra });
-const draftOf = html => {
+const lines = (...items: string[]) => items.join('\n');
+const ld = (data: unknown, open = '<script type="application/ld+json">') => `${open}${typeof data === 'string' ? data : JSON.stringify(data)}</script>`;
+const recipe = (extra: object = {}) => ({ '@context': 'https://schema.org', '@type': 'Recipe', name: 'Barley Soup', recipeIngredient: ['1 cup barley', '6 cups stock'], recipeInstructions: ['Rinse the barley.', 'Simmer in the stock.'], ...extra });
+const draftOf = (html: string) => {
   const read = readRecipePage(html, PAGE);
   assert.equal(read.kind, 'recipe');
   return read.draft;
 };
 
 test('an address, alone or inside a share sentence, is a link', () => {
-  const link = url => ({ kind: 'link', url });
+  const link = (url: string) => ({ kind: 'link', url });
   assert.deepEqual(readImportInput('  https://kitchen.example/soup?id=3 \n'), link('https://kitchen.example/soup?id=3'));
   assert.deepEqual(readImportInput('kitchen.example/soup'), link('https://kitchen.example/soup'));
   assert.deepEqual(readImportInput('www.kitchen.example'), link('https://www.kitchen.example/'));
@@ -25,7 +25,7 @@ test('an address, alone or inside a share sentence, is a link', () => {
 });
 
 test('a cook\'s note a page wraps in a second pair of brackets reads as written by hand', () => {
-  const read = line => draftOf(ld(recipe({ recipeIngredient: [line, '1 cup barley'] }))).ingredients.split('\n')[0];
+  const read = (line: string) => draftOf(ld(recipe({ recipeIngredient: [line, '1 cup barley'] }))).ingredients.split('\n')[0];
   assert.equal(read('1 tsp salt (, flaky)'), '1 tsp salt, flaky');
   assert.equal(read('2 cups leeks (~3 stalks) (, sliced thin (white part only))'), '2 cups leeks (~3 stalks), sliced thin (white part only)');
   assert.equal(read('4 trout ((6 oz each), skin on)'), '4 trout (6 oz each), skin on');
@@ -73,12 +73,12 @@ test('script tags are found however they are written, and a broken block does no
     ld(good.replace('Rinse the barley.', 'Rinse\n\tthe barley.')),
     ld(good.replace('"6 cups stock"]', '"6 cups stock",]')),
   ]) assert.equal(draftOf(html).steps, lines('Rinse the barley.', 'Simmer in the stock.'), html.slice(0, 80));
-  for (const html of ['', '<p>Soup</p>', ld({ '@type': 'Article', name: 'Soup' }), ld(recipe({ recipeIngredient: [], recipeInstructions: ' ' })), `<script>${good}</script>`, null]) assert.deepEqual(readRecipePage(html, PAGE), { kind: 'none' });
+  for (const html of ['', '<p>Soup</p>', ld({ '@type': 'Article', name: 'Soup' }), ld(recipe({ recipeIngredient: [], recipeInstructions: ' ' })), `<script>${good}</script>`, null as unknown as string]) assert.deepEqual(readRecipePage(html, PAGE), { kind: 'none' });
 });
 
 test('the main recipe is found inside graphs and lists: page address, then completeness, then order', () => {
-  const other = name => recipe({ name, recipeYield: '2', totalTime: 'PT5M' });
-  const title = data => draftOf(ld(data)).title;
+  const other = (name: string) => recipe({ name, recipeYield: '2', totalTime: 'PT5M' });
+  const title = (data: unknown) => draftOf(ld(data)).title;
   assert.equal(title({ '@graph': [{ '@type': 'WebPage' }, other('Side'), recipe({ '@type': ['Thing', 'https://schema.org/Recipe'], mainEntityOfPage: { '@id': `${PAGE}/#page` } })] }), 'Barley Soup');
   assert.equal(title({ '@type': 'WebPage', mainEntity: recipe() }), 'Barley Soup');
   assert.equal(title({ '@type': 'ItemList', itemListElement: [{ '@type': 'ListItem', item: recipe() }, { '@type': 'ListItem', item: other('Fuller') }] }), 'Fuller');
@@ -87,7 +87,7 @@ test('the main recipe is found inside graphs and lists: page address, then compl
 });
 
 test('instructions keep every word in order: sections, step names, nested directions', () => {
-  const steps = recipeInstructions => draftOf(ld(recipe({ recipeInstructions }))).steps;
+  const steps = (recipeInstructions: unknown) => draftOf(ld(recipe({ recipeInstructions }))).steps;
   assert.equal(steps([
     { '@type': 'HowToSection', name: 'For the sauce', itemListElement: [{ '@type': 'HowToStep', name: 'Warm the oil...', text: 'Warm the oil gently.' }, { '@type': 'HowToStep', name: 'Finish', text: 'Add the lemon.' }] },
     { '@type': 'HowToSection', name: 'To serve:', itemListElement: { '@type': 'HowToStep', name: 'Step 1', itemListElement: [{ '@type': 'HowToDirection', text: 'Slice.' }, { '@type': 'HowToTip', text: 'Use a sharp knife.' }] } },
@@ -99,12 +99,12 @@ test('instructions keep every word in order: sections, step names, nested direct
 });
 
 test('yield and time are what the page states, or blank', () => {
-  const minutes = facts => draftOf(ld(recipe(facts))).totalMinutes;
+  const minutes = (facts: object) => draftOf(ld(recipe(facts))).totalMinutes;
   assert.equal(minutes({ totalTime: 'P1DT2H' }), 1560);
   assert.equal(minutes({ totalTime: 'P0Y0M0DT0H35M0.000S' }), 35);
   assert.equal(minutes({ totalTime: 'PT0M', prepTime: 'PT10M', cookTime: 'PT1H' }), 70);
   for (const facts of [{}, { totalTime: 'soon' }, { totalTime: 'PT' }, { totalTime: 'P' }, { totalTime: '45' }, { prepTime: 'PT10M' }, { totalTime: 'PT999999H' }, { totalTime: null }]) assert.equal(minutes(facts), null, JSON.stringify(facts));
-  const serves = recipeYield => draftOf(ld(recipe({ recipeYield }))).yield;
+  const serves = (recipeYield: unknown) => draftOf(ld(recipe({ recipeYield }))).yield;
   assert.equal(serves(4), '4');
   assert.equal(serves('Makes one 9-inch loaf'), 'Makes one 9-inch loaf');
   assert.equal(serves({ '@type': 'QuantitativeValue', value: 6, unitText: 'bowls' }), '6 bowls');
@@ -133,13 +133,13 @@ test('text that is not a recipe is all left out, unchanged', () => {
 });
 
 // Every page below is invented and laid out the way a different kind of site copies.
-const paste = name => readFileSync(new URL(`./recipe-import-fixtures/${name}.txt`, import.meta.url), 'utf8');
-const squash = text => text.replace(/[\s\u200b]+/g, '');
-const unmarked = text => squash(text.replace(/[▢☐•#*]|^\s*[-–] /gm, ''));
-const withoutStepNumber = text => text.replace(/^(?:step\d{1,2}[.):]?|STEP\d{1,2}|Step\d{1,2}(?:of\d)?[.):]?|\d{1,2}[.):](?!\d)|\d\ufe0f?\u20e3|\d{1,2}(?=\p{Lu}|$))/u, '');
+const paste = (name: string) => readFileSync(new URL(`./recipe-import-fixtures/${name}.txt`, import.meta.url), 'utf8');
+const squash = (text: string) => text.replace(/[\s\u200b]+/g, '');
+const unmarked = (text: string) => squash(text.replace(/[▢☐•#*]|^\s*[-–] /gm, ''));
+const withoutStepNumber = (text: string) => text.replace(/^(?:step\d{1,2}[.):]?|STEP\d{1,2}|Step\d{1,2}(?:of\d)?[.):]?|\d{1,2}[.):](?!\d)|\d\ufe0f?\u20e3|\d{1,2}(?=\p{Lu}|$))/u, '');
 
 /** Every pasted line is in a field or in leftOut, once each, and nothing else is. */
-function assertAccountedFor(text, draft) {
+function assertAccountedFor(text: string, draft: ReturnType<typeof readRecipeText>) {
   const outputs = [draft.title, draft.source, ...draft.ingredients.split('\n'), ...draft.steps.split('\n'), ...draft.leftOut].filter(Boolean).map(unmarked);
   const everything = unmarked(text);
   for (const output of outputs) assert.ok(everything.includes(output), `invented: ${output}`);
@@ -178,7 +178,7 @@ for (const name of names) {
 
 test('nothing is lost or invented however a paste is cut, glued, shuffled or mixed', () => {
   let seed = 7;
-  const random = below => { seed = (seed * 48271) % 2147483647; return seed % below; };
+  const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };
   const all = names.map(name => paste(name).split('\n'));
   for (let round = 0; round < 400; round += 1) {
     const page = all[random(all.length)];
@@ -209,7 +209,7 @@ test('a page without quantities, with the method first, or with steps that carry
 });
 
 test('servings and time in every layout, and blank whenever they are not certain', () => {
-  const facts = (...top) => {
+  const facts = (...top: string[]) => {
     const { yield: serves, totalMinutes } = readRecipeText(lines('Bean Stew', ...top, 'Ingredients', '1 cup beans', '2 onions', 'Method', 'Cook the beans.'));
     return [serves, totalMinutes];
   };
@@ -234,7 +234,7 @@ test('servings and time in every layout, and blank whenever they are not certain
     [['Yields 2 loaves', 'Ready in 45 minutes'], ['2 loaves', 45]],
     [['Total time: 0 minutes', 'Serves everyone'], ['', null]],
     [['This serves 8 and takes 20 minutes if you hurry.'], ['', null]],
-  ]) assert.deepEqual(facts(...stated), expected, stated.join(' / '));
+  ] as [string[], unknown[]][]) assert.deepEqual(facts(...stated), expected, stated.join(' / '));
 });
 
 test('food and cooking words that also open a heading are kept', () => {
@@ -253,7 +253,7 @@ test('a method goes on after whatever a site puts between its steps', () => {
     ['Watch Next', 'Our Favorite Dutch Oven'], ['Related: 30 Cozy Barley Recipes'], ['WATCH', 'The Best Lasagna, Tested', 'Most Popular'], ['Advertisement - Continue Reading Below'],
     ['You May Also Like', 'Pea Soup', '20-Minute Beans'], ['Trending Now', '1', 'Ten Pies', '2', 'Six Tarts'], ['Sponsored', 'Pans for less'],
   ];
-  const marks = { 'Step 1 alone': (step, at) => [`Step ${at + 1}`, step], '1.': (step, at) => [`${at + 1}. ${step}`], '1 alone': (step, at) => [String(at + 1), step], '2)': (step, at) => [`${at + 1}) ${step}`], 'Step 1: ': (step, at) => [`Step ${at + 1}: ${step}`], none: step => [step] };
+  const marks = { 'Step 1 alone': (step: string, at: number) => [`Step ${at + 1}`, step], '1.': (step: string, at: number) => [`${at + 1}. ${step}`], '1 alone': (step: string, at: number) => [String(at + 1), step], '2)': (step: string, at: number) => [`${at + 1}) ${step}`], 'Step 1: ': (step: string, at: number) => [`Step ${at + 1}: ${step}`], none: (step: string) => [step] };
   for (const between of clutter) {
     for (const [name, mark] of Object.entries(marks)) {
       const method = steps.map(mark);
@@ -275,11 +275,11 @@ const BOXES = [
   ['Trending Now', '1', 'Ten Pies', '2', 'Six Tarts'], ['Sponsored', 'Pans for less'], ['Sign up for our newsletter', 'Enter your email'], ['Updated March 3, 2025'], ['I like to use my old blue pan for this.'],
 ];
 /** The paste with `box` put just above each of `kept` but the first, one place at a time. */
-function* withBox(text, kept, box) {
+function* withBox(text: string, kept: string[], box: string[]): Generator<[number, string]> {
   const all = text.split('\n');
   let from = 0;
   for (const [index, line] of kept.entries()) {
-    const at = all.findIndex((one, place) => place >= from && one.includes(line));
+    const at = all.findIndex((one: string, place: number) => place >= from && one.includes(line));
     if (at < 0) return; // a wrapped line
     if (index) yield [index, [...all.slice(0, at), ...box, ...all.slice(at)].join('\n')];
     from = at + 1;
@@ -287,7 +287,7 @@ function* withBox(text, kept, box) {
 }
 
 test('a method without numbers goes on after a box of notes', () => {
-  const read = (ingredients, ...method) => readRecipeText(lines('Print', 'Weeknight Supper', 'Ingredients', ...ingredients, 'Directions', ...method, 'Comments', 'Lovely.'));
+  const read = (ingredients: string[], ...method: string[]) => readRecipeText(lines('Print', 'Weeknight Supper', 'Ingredients', ...ingredients, 'Directions', ...method, 'Comments', 'Lovely.'));
   for (const [ingredients, before, box, after] of [
     [['4 pork chops', '1 cup cider', '6 sage leaves'], ['Heat oil in a large cast iron skillet over medium-high heat until shimmering. Add chops and cook until browned, about 8 minutes total.'], ['Notes', 'Thinner chops will need less time.'],
       ['Transfer chops to a plate. Add cider and sage and simmer until reduced, about 6 minutes.', 'Return chops to the skillet and cook until glazed, 2 minutes; serve immediately.']],
@@ -307,7 +307,7 @@ test('a method without numbers goes on after a box of notes', () => {
 });
 
 test('after the last step, notes stay notes, and what reads like cooking of this recipe is said to be left out', () => {
-  const read = (last, ...notes) => readRecipeText(lines('Print', 'Lamb Stew', 'Ingredients', '1 kg lamb', '2 onions', '200g barley', 'Method', 'Brown the lamb for 5 minutes.', last, 'Notes', ...notes, 'Comments', 'Lovely.'));
+  const read = (last: string, ...notes: string[]) => readRecipeText(lines('Print', 'Lamb Stew', 'Ingredients', '1 kg lamb', '2 onions', '200g barley', 'Method', 'Brown the lamb for 5 minutes.', last, 'Notes', ...notes, 'Comments', 'Lovely.'));
   for (const last of ['Simmer the barley until tender, 1 hour.', 'Ladle into bowls and serve.']) {
     for (const ordinary of [
       ['Store in the fridge.', 'Freeze for up to 3 months.', 'Swap the lamb for beef.', 'To reheat, warm in the oven.'], ['Barley: use pearl barley, not hulled.', 'Lamb shoulder has the most flavour.'], ['Leftovers can be frozen. Thaw overnight and reheat gently.'],
@@ -369,7 +369,7 @@ test('a step that is not read is pointed at, however it is worded', () => {
   ];
   for (const { food, steps, box, after } of pages) {
     const { steps: read, doubts } = readRecipeText(lines('Test Supper', 'Serves 4', 'Ingredients', ...food, 'Method', ...steps.flatMap(step => step ?? box), ...after));
-    for (const step of steps.filter(Boolean)) assert.ok([...read.split('\n'), ...doubts].includes(step), step);
+    for (const step of steps.filter(Boolean)) assert.ok([...read.split('\n'), ...doubts].includes(step!), step!);
   }
   for (const quiet of ['british-card', 'food-science', 'newspaper']) assert.deepEqual(readRecipeText(paste(quiet)).doubts, [], quiet);
   for (const name of names) { const { doubts, leftOut } = readRecipeText(paste(name)); assert.ok(doubts.every(line => leftOut.some(left => left.includes(line))), name); }
@@ -377,7 +377,7 @@ test('a step that is not read is pointed at, however it is worded', () => {
 
 test('on 1,500 random pages with boxes between the steps, every step is read or shown', () => {
   let seed = 11;
-  const pick = list => {
+  const pick = <T>(list: T[]) => {
     seed = (seed * 48271) % 2147483647;
     return list[seed % list.length];
   };
@@ -386,18 +386,18 @@ test('on 1,500 random pages with boxes between the steps, every step is read or 
   const endings = [['Nutrition', 'Calories 400', 'Comments', 'Lovely.'], ['Comments', 'I doubled it.'], ['Related', 'Lamb Pie', 'About Us'], []];
   for (let round = 0; round < 1500; round += 1) {
     const steps = [...new Set([pick(wordings.slice(0, 3)), pick(wordings), pick(wordings), pick(wordings), pick(wordings), pick(['Serve warm', 'Serve with bread.', 'Season to taste.'])])];
-    const mark = pick([step => [step], (step, at) => [`${at + 1}. ${step}`], (step, at) => [`Step ${at + 1}`, step]]);
+    const mark = pick([(step: string) => [step], (step: string, at: number) => [`${at + 1}. ${step}`], (step: string, at: number) => [`Step ${at + 1}`, step]]);
     const boxed = [pick([1, 2]), pick([2, 3, 9])];
     const page = lines('Skip to content', 'Lamb and Barley Stew', 'Serves 4', 'Ingredients', '1 lb lamb', '2 onions, chopped', '1 cup pearl barley', '2 tbsp olive oil', '1 tsp salt', '200g feta', 'Method',
       ...steps.flatMap((step, at) => [...(boxed.includes(at) ? pick(boxes) : []), ...mark(step, at)]), ...pick(endings));
     const { steps: read, doubts } = readRecipeText(page);
     const shown = lines(read, ...doubts);
-    if (read) for (const step of steps) assert.ok(shown.includes(step), `${step}\n---\n${page}\n---\n${shown}`);
+    for (const step of steps) assert.ok(shown.includes(step), `${step}\n---\n${page}\n---\n${shown}`);
   }
 });
 
 test('unsure says when the lines left out may be more of this recipe, and only then', () => {
-  const unsure = (...after) => readRecipeText(lines('Print Recipe', 'Leek Tart', 'Ingredients', '2 leeks', '1 sheet pastry', 'Method', '1. Cook the leeks for 9 minutes.', '2. Fill the pastry.', ...after)).unsure;
+  const unsure = (...after: string[]) => readRecipeText(lines('Print Recipe', 'Leek Tart', 'Ingredients', '2 leeks', '1 sheet pastry', 'Method', '1. Cook the leeks for 9 minutes.', '2. Fill the pastry.', ...after)).unsure;
   for (const doubt of [
     ['More Tart Recipes', 'Onion Tart', '4. Bake the tart for 30 minutes.'], ['Ingredients', '3 eggs', '1 cup cream'], ['Egg Topping', 'Method', 'Whisk the eggs.'],
     ['A word from the shop', 'Bake the pastry for 30 minutes.'], ['Egg Topping', '3 eggs', '2 tbsp cream'],
@@ -410,7 +410,7 @@ test('unsure says when the lines left out may be more of this recipe, and only t
 });
 
 test('a title is the dish, never a value, an invitation, a caption or the name of the site', () => {
-  const recipeUnder = (...top) => readRecipeText(lines(...top, 'Ingredients', '1 can coconut milk', '8 oz noodles', '2 cups mint', 'Method', 'Boil the noodles.', 'Add the coconut milk.')).title;
+  const recipeUnder = (...top: string[]) => readRecipeText(lines(...top, 'Ingredients', '1 can coconut milk', '8 oz noodles', '2 cups mint', 'Method', 'Boil the noodles.', 'Add the coconut milk.')).title;
   for (const [title, ...top] of [
     ['Coconut Pull-Apart Loaf', 'Print', 'Coconut Pull-Apart Loaf', '4.8', '(22)', 'Yield:', '1 9x5-inch loaf', 'Jump to Nutrition Facts'],
     ['Lamb Kofta with Whipped Feta', 'Shop our cookbook', 'Jump to recipe', 'Lamb Kofta with Whipped Feta', 'Serves 4'],
@@ -430,8 +430,8 @@ test('a title is the dish, never a value, an invitation, a caption or the name o
 });
 
 test('200 KB of pasted page is read quickly even on a busy machine, and nothing hostile gets stuck', () => {
-  const big = (piece, size = 200_000) => piece.repeat(Math.ceil(size / piece.length));
-  const timed = (name, read, limit = 3000) => {
+  const big = (piece: string, size = 200_000) => piece.repeat(Math.ceil(size / piece.length));
+  const timed = (name: string, read: () => unknown, limit = 3000) => {
     const began = performance.now();
     const result = read();
     const took = performance.now() - began;
@@ -449,6 +449,6 @@ test('200 KB of pasted page is read quickly even on a busy machine, and nothing 
     timed('as input', () => readImportInput(big(piece)));
   }
   for (const piece of ['<!--', '<script ', '<script "', '<script type="application/ld+json">', '<script type="application/ld+json">{</script>', '<', '&', '&lt;p', '[', '{"a":', '{"@type":"Recipe","name":"a","recipeIngredient":["b"]},']) {
-    for (const wrap of [html => html, html => ld(html), html => ld({ '@type': 'Recipe', name: html, recipeIngredient: [html], recipeInstructions: html })]) timed(`page of ${piece}`, () => readRecipePage(wrap(big(piece, 1_500_000)), PAGE), 3000);
+    for (const wrap of [(html: string) => html, (html: string) => ld(html), (html: string) => ld({ '@type': 'Recipe', name: html, recipeIngredient: [html], recipeInstructions: html })]) timed(`page of ${piece}`, () => readRecipePage(wrap(big(piece, 1_500_000)), PAGE), 3000);
   }
 });

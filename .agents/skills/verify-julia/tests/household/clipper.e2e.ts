@@ -257,7 +257,7 @@ test('A Save of an edit pressed with no connection is reported once the connecti
   await expect.poll(() => saves()[0]).toEqual({ action: 'save', outcome: 'turned-away', code: 'offline' });
 });
 
-/** Opens Julia as the Chrome extension does, with its script in her page holding what it read, or nothing. scripts/extension.spec.ts has the extension itself. */
+/** Opens Julia as the Chrome extension does, with its script in her page holding what it read, or nothing. browser-tests/extension.spec.ts has the extension itself. */
 async function fromExtension(browser, julia: string, sent = true) {
   await browser.goto(`${SITE}/broth`);
   // As the bookmark's press: a script given as text runs from a timer.

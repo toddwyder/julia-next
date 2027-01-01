@@ -59,7 +59,7 @@ test('nothing reads a recipe around the repair', () => {
 });
 
 test('the repaired amount doubles to the right one', () => {
-  assert.equal(scaleLine('1 1/2 cups flour', 2), '3 cups flour');
+  assert.equal(scaleLine(readRecipeText(WORDS).ingredients.split('\n')[0], 2), '3 cups flour');
 });
 
 const draft = (ingredients: string, steps = '') => withLostSpaces({ ...readRecipeText(''), ingredients, steps });

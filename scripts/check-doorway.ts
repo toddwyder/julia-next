@@ -28,6 +28,8 @@ export const RULES: Rule[] = [
       'lib/firebase-project.ts',
       // The provisioning job.
       'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts',
+      // Reads which addresses may sign in, never the database; its test names the same address.
+      'scripts/sign-in-address.ts', 'scripts/sign-in-address.test.ts',
     ],
   },
   {
@@ -43,6 +45,8 @@ export const RULES: Rule[] = [
       'scripts/backup-firestore.ts',
       // The day's read count, which is not the database.
       'scripts/firestore-usage.ts',
+      // Reads which addresses may sign in, never the database.
+      'scripts/sign-in-address.ts',
       'scripts/smoke.ts', 'scripts/publish-rules.ts',
       // The provisioning job.
       'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts', 'scripts/setup-test-vercel.ts',

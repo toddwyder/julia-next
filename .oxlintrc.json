@@ -21,7 +21,7 @@
     },
     {
       // `leftOut` is destructured only to keep it out of `...fields`.
-      "files": ["lib/recipe-import.test.mjs"],
+      "files": ["lib/recipe-import.test.ts"],
       "rules": { "no-unused-vars": "off" }
     },
     {
