@@ -42,6 +42,7 @@ import {
 } from './live-check-plan.ts';
 import { LIVE, type RunKind } from './card-run-plan.ts';
 import { awaitReview, keepReviewed, pasteAndRead, runCard, usable } from './card-run.ts';
+import { removeClosedRuns } from './card-runs-clean.ts';
 import { markDisposable, useJuliaTmp } from './julia-tmp.ts';
 import { previewSignals } from './observe-plan.ts';
 import { enterHousehold } from './doorway.ts';
@@ -357,6 +358,7 @@ async function check(api: Vercel, links: string[], button: string[], from: strin
         prepare: context => letThrough(context, base, gate), redact: text => redact(text, secrets),
       });
       if (!usable(record)) failed.push(card);
+      await removeClosedRuns(root, card, say);
     }
     for (const [index, link] of links.entries()) {
       stopIfAsked();
