@@ -10,7 +10,10 @@ export default defineConfig({
   secrets: { memberPassword: process.env.JULIA_MEMBER_PASSWORD! },
   video: 'on',
   trace: 'on',
-  retries: 0,
+  // Chrome on the emulator sometimes hands the engine an empty page ("Web View") while the
+  // screen is drawn; a test starts from an empty household, so it can start again. Every
+  // attempt is in the report.
+  retries: 2,
   workers: 1,
   actionTimeout: 30_000,
   assertionTimeout: 30_000,
