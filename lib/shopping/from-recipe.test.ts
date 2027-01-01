@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { scaledReading } from '../scaled-recipe.ts';
 import { isStaple, itemsFromRecipe, matchingStaples, stapleName, type Addable } from './from-recipe.ts';
 
 const read: Addable = {
@@ -127,4 +128,12 @@ test('a capital unit is still an amount, and a number that is the name of a read
 
 test('in imperial, counts and US measures go on as they are', () => {
   assert.deepEqual(said(read, 1, 'imperial').map(([, , quantity, unit]) => [quantity, unit]), [[2, 'cups'], [1, 'can'], [0, ''], [2, '']]);
+});
+
+test('the list from a doubled recipe says what the recipe page says, note and all', () => {
+  const reading = { version: 1 as const, ingredients: [{ id: 'a', line: 0, quantity: 2, unit: 'can', name: 'chickpeas', notes: '15 oz each (17 oz total)' }], steps: [] };
+  const recipe: Addable = { id: 'r', title: 'Stew', content: { kind: 'written', ingredients: '2 (15 oz) cans chickpeas (17 oz total)', reading } };
+  const [item] = itemsFromRecipe(recipe, 2);
+  const [row] = scaledReading(reading, 2, 'written', recipe.content.kind === 'written' ? recipe.content.ingredients : '').ingredients;
+  assert.deepEqual([item.name, item.amount], [`${row.name} (${row.notes})`, row.amount]);
 });

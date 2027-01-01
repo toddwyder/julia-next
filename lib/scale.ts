@@ -13,7 +13,7 @@
 
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
-import { grows, mentions, type Context, type Mention, FILLED } from './second-amounts.ts';
+import { grows, mentions, type Context, type Mention, CUT_OFF, FILLED, USED } from './second-amounts.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
@@ -238,7 +238,9 @@ const SIZE = /^\s*(?:-\s*\p{L}|x\s*\d+(?![\d.]|\s*(?:g|kg|ml|l|oz|lb)\b)|×|(?:i
 // A size of two or three lengths, "23 x 36 cm", never scales. "2 x 30 cm bases" counts bases, so a
 // small bare number before one length is left to the rules below.
 const LENGTH = String.raw`(?:cm|mm|inch(?:es)?|in\.|″|")`;
-const DIMENSIONS = new RegExp(`(?<![\\d/.,])(${NUMBER})(\\s*${LENGTH})?(?:\\s*[x×]\\s*${NUMBER}(?:\\s*${LENGTH})?){0,1}\\s*[x×]\\s*${NUMBER}\\s*${LENGTH}(?![\\p{L}])`, 'gu');
+// "1- x 1/4-inch": the hyphen waits for the length at the end.
+const DASH = String.raw`(?:-(?=\s*[x×]))?`;
+const DIMENSIONS = new RegExp(`(?<![\\d/.,])(${NUMBER})${DASH}(\\s*${LENGTH})?(?:\\s*[x×]\\s*${NUMBER}${DASH}(?:\\s*${LENGTH})?){0,1}\\s*[x×]\\s*${NUMBER}[\\s-]*${LENGTH}(?![\\p{L}])`, 'gu');
 function sizesKept(text: string, change: (rest: string) => string): string {
   const kept: string[] = [];
   const masked = text.replace(DIMENSIONS, (size: string, first: string, unit: string | undefined) => {
@@ -513,15 +515,15 @@ const PORTIONS = /\b(?:fillets?|breasts?|thighs?|chops?|portions?)\b/i;
 const PACKAGE_WORD = /^(\s*(?:x\s*)?(?:\d[^\s,;()]*\s?(?:g|kg|ml|l|oz|ounces?|-\p{L}+)\.?\s+|(?:large|small|medium|big)\s+)?)(can|tin|jar|package|packet|pack|bottle|carton|one)(s?)(?![\p{L}])/iu;
 
 // "1 carrots yield" and "1 ordinary oranges": one of them is said as one.
-const PLURAL_NEXT = /^(\s+(?:(?:large|small|smaller|medium|big|ordinary|regular)\s+)?)(\p{L}+s)(?![\p{L}])(\s+yield(?![\p{L}]))?/u;
+const PLURAL_NEXT = /^(\s+(?:(?:large|small|smaller|medium|big|ordinary|regular|standard)\s+)?)(\p{L}+s)(?![\p{L}])(\s+yield(?![\p{L}]))?/u;
 
 // A counting word that ends what is said, "from 1 bunch": not "1 loaf pan".
 const HELD = new RegExp(`^(\\s+)(${Object.keys(COUNTING).join('|')})(?=\\s*(?:[,;)\\]]|$))`, 'iu');
 
 // One counted thing that ends what is said, "from about 1 lime": it takes its plural as a name does.
-const SOURCE = /\b(?:from|about|approx\.?|approximately)\s+$/i;
-const ONE_THING = /^(\s+(?:(?:large|small|smaller|medium|big|ripe)\s+)?)(\p{L}+)(?=\s*(?:[,;)\]]|$))/u;
-const NO_THING = /^(?:large|small|smaller|medium|big|bigger|ripe|ones?|more|total|each)$/i;
+const SOURCE = /(?:\b(?:from|about|approx\.?|approximately|using|zest of|juice of)\s+|\(\s*)$/i;
+const ONE_THING = /^(\s+(?:(?:large|small|smaller|medium|big|ripe|stock)\s+)?)(\p{L}+)(?=\s*(?:[,;)\]]|$)|\s+reserved\b)/u;
+const NO_THING = /^(?:large|small|smaller|medium|big|bigger|ripe|ones?|more|total|each|reserved|stock)$/i;
 
 // Where the words a bare number counts end.
 const COUNTED_END = /[()[\]/.:,;\d½¼¾]|\s-\s|\s(?=(?:yields?|total|each)(?![\p{L}]))/iu;
@@ -547,8 +549,23 @@ const sizeOfOne = (text: string, one: Mention) => /^(?:pound|ounce|gram|kilogram
 
 /** What the line as a whole says about the numbers further along it. */
 function lineContext(quantity: number | null, unit: string | null, words: string, eggs: boolean): LineContext {
+  const measured = (one: Mention) => {
+    const of = unitOf(one.unit ?? null);
+    return of && { kind: of.kind, size: numberOf(one.low) * of.size };
+  };
+  const own = unitOf(unit);
   return {
-    eggs, quantity, packaged: CONTAINER.test(unit ?? ''), counted: !unit, beforeName: false,
+    repeats: one => {
+      const said = measured(one);
+      return Boolean(said && own && quantity !== null && said.kind === own.kind && Math.abs(said.size / (quantity * own.size) - 1) < 0.001);
+    },
+    // Within a few percent, as ounces are rounded to grams.
+    holds: (all, one) => {
+      const total = measured(all);
+      const each = measured(one);
+      return Boolean(total && each && (quantity ?? 0) > 1 && total.kind === each.kind && Math.abs(total.size / (quantity! * each.size) - 1) < 0.03);
+    },
+    resized: true, eggs, quantity, packaged: CONTAINER.test(unit ?? ''), counted: !unit, beforeName: false,
     pieces: (quantity ?? 0) >= 2 && !unitOf(unit) && PORTIONS.test(words),
   };
 }
@@ -587,6 +604,9 @@ function said(text: string, one: Mention, factor: number, system: System, egg: b
   return { text: one.high && !(egg && low.text === high.text) ? `${low.text}${one.join}${high.text}` : high.text, value: high.value };
 }
 
+// "one batch", "one recipe of", "one strip": two of them are said as two.
+const AMOUNT_WORD = /^(\s+)(batch|recipe|strip|scoop)(?![\p{L}])/iu;
+
 /** `text` with every further amount of the ingredient at `factor` times the recipe; sizes stay. */
 function growAmounts(text: string, factor: number, system: System, context: LineContext): string {
   const words = plain(text);
@@ -617,13 +637,13 @@ function growAmounts(text: string, factor: number, system: System, context: Line
       done += counted.phrase.length;
       return;
     }
-    const held = grown.value > 1 && HELD.exec(words.slice(done));
+    const held = grown.value > 1 && (HELD.exec(words.slice(done)) ?? AMOUNT_WORD.exec(words.slice(done)));
     if (held) {
       out += `${held[1]}${agreeWord(held[2], grown.value)}`;
       done += held[0].length;
       return;
     }
-    const thing = grown.value > 1 && SOURCE.test(words.slice(0, one.start)) && ONE_THING.exec(words.slice(done));
+    const thing = grown.value > 1 && (SOURCE.test(words.slice(0, one.start)) || /^\s+\p{L}+\s+reserved\b/u.test(words.slice(done))) && ONE_THING.exec(words.slice(done));
     if (thing && !NO_THING.test(thing[2]) && !unitOf(thing[2])) {
       out += `${thing[1]}${agreeWord(thing[2], grown.value)}`;
       done += thing[0].length;
@@ -639,8 +659,23 @@ function growAmounts(text: string, factor: number, system: System, context: Line
 }
 
 /** A note's own amounts, grown with its line's: "dark (110 grams)", "about 4". */
-export function noteAmounts(notes: string, factor: number, system: System, line: { quantity: number; unit: string | null; name: string }): string {
-  return growAmounts(notes, factor, system, lineContext(line.quantity, line.unit, `${line.name} ${notes}`, isEgg(line.name)));
+export function noteAmounts(notes: string, factor: number, system: System, line: { quantity: number; unit: string | null; name: string; resized?: boolean }): string {
+  const context = lineContext(line.quantity, line.unit, `${line.name} ${notes}`, isEgg(line.name));
+  return growAmounts(notes, factor, system, { ...context, resized: line.resized ?? true });
+}
+
+/**
+ * Whether a note shares the count out, "2 grated … 1 cut into wedges". Such a note is about all of
+ * the ingredient, so a step that takes part of it says it whole.
+ */
+export function divides(notes: string, quantity: number): boolean {
+  const words = plain(notes);
+  return mentions(words, { number: NUMBER, unit: UNIT_WORDS }).some(one => {
+    const before = words.slice(0, one.start);
+    // "or 2 chopped tomatoes" is another way to have it, and shares nothing out.
+    return !one.unit && !/\bor\s+$/i.test(before) && (CUT_OFF.test(before) || USED.test(words.slice(one.end)))
+      && (SPOKEN.indexOf(one.low.toLowerCase()) + 1 || numberOf(one.low)) < quantity;
+  });
 }
 
 // A note's parts, and "+" or "plus" before one the recipe adds: "large + 1 egg yolk".
@@ -658,7 +693,9 @@ export function growNote(notes: string, factor: number, system: System, grow: (o
     for (let index = 0; index < parts.length; index += 2) {
       const before = parts[index - 1] ?? '';
       if (/\+|plus/i.test(before)) {
-        out += `${own && grow(own)}${before}${sizesIn(scaleLine(parts[index], factor, system), system)}`;
+        const added = scaleLine(parts[index], factor, system);
+        // "plus zest of one lime" opens with no number, and is read as the note's own words are.
+        out += `${own && grow(own)}${before}${factor !== 1 && added === parts[index] ? grow(added) : sizesIn(added, system)}`;
         own = '';
       } else if (own) own += before + parts[index];
       else {

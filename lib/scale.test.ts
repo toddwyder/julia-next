@@ -610,3 +610,87 @@ test('a slashed pair that is not about the ingredient’s amount stays in the no
   assert.deepEqual(restated('450g/1lb', 500, 'g', 'imperial'), { quantity: 1, unit: 'lb', notes: null });
   assert.deepEqual(restated('13¼ oz/375 g', 2, 'cup', 'metric'), { quantity: 375, unit: 'g', notes: null });
 });
+
+// JUL-530: an amount in a note follows the servings, on the page and in each cook mode step.
+const noted = (quantity: number, unit: string | null, name: string, notes: string, share = 1) =>
+  ({ version: 1 as const, ingredients: [{ id: 'a', line: 0, quantity, unit, name, notes }], steps: [{ line: 0, uses: [{ ingredientId: 'a', share }] }] });
+const both = (reading: ReturnType<typeof noted>, factor: number) =>
+  [scaledReading(reading, factor).ingredients[0], scaledReading(reading, factor).steps.get('written-0')![0]].map(row => `${row.amount} | ${row.notes}`);
+
+test('a note that divides the ingredient tells the whole story at every size and in every step', () => {
+  const note = '2 finely grated to get 1 tbsp zest, then juiced to get 2 tbsp; 1 cut into wedges';
+  const doubled = '4 finely grated to get 2 Tbsp zest, then juiced to get ¼ cup; 2 cut into wedges';
+  const halved = '1 finely grated to get 1½ tsp zest, then juiced to get 1 Tbsp; ½ cut into wedges';
+  const tripled = '6 finely grated to get 3 Tbsp zest, then juiced to get ¼ cup + 2 Tbsp; 3 cut into wedges';
+  for (const [factor, whole, said] of [[0.5, '1½', halved], [2, '6', doubled], [3, '9', tripled]] as const) {
+    assert.equal(both(noted(3, null, 'lime', note), factor)[0], `${whole} | ${said}`);
+    for (const share of [2 / 3, 1 / 2, 1 / 3]) assert.equal(both(noted(3, null, 'lime', note, share), factor)[1].split(' | ')[1], said, `${share} x ${factor}`);
+  }
+  assert.equal(both(noted(3, null, 'lime', note, 2 / 3), 2)[1], `4 | ${doubled}`);
+  assert.equal(scaleLine(`3 limes, ${note}`, 2), `6 limes, ${doubled}`);
+});
+
+test('both sides of a choice of counts follow the servings', () => {
+  for (const [factor, said] of [[0.5, 'either 1 large or 3 small'], [2, 'either 4 large or 12 small'], [3, 'either 6 large or 18 small']] as const) {
+    assert.ok(both(noted(13, 'oz', 'plums', 'either 2 large or 6 small'), factor).every(shown => shown.endsWith(said)), `${factor}`);
+    assert.ok(scaleLine('13 oz plums (either 2 large or 6 small)', factor).endsWith(`(${said})`));
+  }
+});
+
+test('a count in a note is grown where the note says what is done with it or what it is', () => {
+  const doubled: [number, string | null, string, string, string][] = [
+    [2, null, 'lemon', '1 juiced and 1 cut into wedges for serving', '2 juiced and 2 cut into wedges for serving'],
+    [2, null, 'lime', 'one for juice and one cut into wedges', 'two for juice and two cut into wedges'],
+    [4, null, 'corn', 'kernels cut off 3, 1 cob reserved', 'kernels cut off 6, 2 cobs reserved'],
+    [11, 'clove', 'garlic', '10 left whole and 1 minced', '20 left whole and 2 minced'],
+    [5, 'clove', 'garlic', '4 thinly sliced, 1 crushed', '8 thinly sliced, 2 crushed'],
+    [5, 'oz', 'bacon', '3 slices cut into 1/4-inch pieces', '6 slices cut into 1/4-inch pieces'],
+    [1, 'cup', 'onion', 'diced (1 large)', 'diced (2 large)'],
+    [1, 'tablespoon', 'scallion', 'sliced (1 small scallion)', 'sliced (2 small scallions)'],
+    [2, 'oz', 'greens', '2 big handfuls', '4 big handfuls'],
+    [800, 'g', 'coconut milk', 'two standard cans', 'four standard cans'],
+    [1, 'l', 'stock', 'using 1 stock cube', 'using 2 stock cubes'],
+    [1, null, 'crispy tofu', 'one batch, see below', 'two batches, see below'],
+    [3, null, 'vanilla ice cream', 'three scoops', 'six scoops'],
+    [1, 'tablespoon', 'lime juice', 'plus zest of one lime', 'plus zest of two limes'],
+    [4, null, 'crusty roll', 'or enough bread to serve 4', 'or enough bread to serve 8'],
+    [1, 'can', 'tomatoes', 'or use 1 cup fresh', 'or use 2 cups fresh'],
+  ];
+  for (const [quantity, unit, name, note, said] of doubled) assert.equal(both(noted(quantity, unit, name, note), 2)[0].split(' | ')[1], said, note);
+});
+
+test('a total, a yield and an amount that repeats the row follow the servings', () => {
+  const doubled: [number, string | null, string, string, string][] = [
+    [2, 'can', 'chickpeas', '15 oz each, drained (17 oz total)', '15 oz each, drained (2 lb 2 oz total)'],
+    [1, 'can', 'tomatoes', 'or 5 plum tomatoes (about 1 pound; 450 g total)', 'or 10 plum tomatoes (about 2 pounds; 900 g total)'],
+    [2, null, 'spinach', '10-ounce packages (567 g) or 16-ounce bags (907 g)', '10-ounce packages (1,134 g) or 16-ounce bags (1,814 g)'],
+    [1, 'jar', 'tomato', 'chopped (about 1 packed cup)', 'chopped (about 2 packed cups)'],
+    [1, 'tablespoon', 'seeds', '1 tablespoon each anise and coriander', '2 tablespoons each anise and coriander'],
+    [2, null, 'chicken breast', 'about 6 oz rotisserie chicken will work', 'about 12 oz rotisserie chicken will work'],
+  ];
+  for (const [quantity, unit, name, note, said] of doubled) assert.equal(both(noted(quantity, unit, name, note), 2)[0].split(' | ')[1], said, note);
+});
+
+test('sizes, temperatures, per-piece amounts and pieces cut from one keep their number', () => {
+  const kept: [number, string | null, string, string][] = [
+    [2, null, 'salmon fillet', '6 ounces each'],
+    [2, 'can', 'tomatoes', '14-ounce cans'],
+    [2, null, 'potato', 'cut into 1/4-inch pieces'],
+    [2, 'cup', 'water', 'warm (110°F)'],
+    [1, null, 'onion', 'cut into 4 wedges'],
+    [2, null, 'lettuce', 'each head cut into 6 wedges'],
+    [2, null, 'egg', 'size 7'],
+    [2, 'pound', 'eggplant', 'see Note 1'],
+    [2, 'cup', 'flour', 'can be a 50/50 mix'],
+    [1, 'cup', 'sugar', '1 tablespoon each for two toppings'],
+  ];
+  for (const [quantity, unit, name, note] of kept) assert.equal(both(noted(quantity, unit, name, note), 2)[0].split(' | ')[1], note, note);
+  assert.equal(scaleLine('1 oz feta, cut into 5 (about 1- x 1/4- x 1/4-inch) sticks', 2), '2 oz feta, cut into 5 (about 1- x 1/4- x 1/4-inch) sticks');
+  assert.match(both(noted(800, 'g', 'beans', 'two standard cans'), 0.5)[0], /\| one standard can$/);
+  // A tin's share is said at the recipe's own size as it was.
+  assert.equal(scaledReading(noted(150, 'g', 'beans', 'one tin, drained', 0.5), 1, 'metric').steps.get('written-0')![0].notes, '½ tin, drained');
+  // Eggs stay whole, and nothing changes at the recipe's own size.
+  assert.equal(both(noted(3, null, 'egg', '2 for the top'), 0.5)[0], '2 | 1 for the top');
+  const split = noted(3, null, 'lime', '2 grated to get 1 tbsp zest; 1 cut into wedges', 1 / 3);
+  for (const system of ['written', 'metric', 'imperial'] as const) assert.match(scaledReading(split, 1, system).steps.get('written-0')![0].notes!, /^2 grated to get .*; 1 cut into wedges$/);
+});
