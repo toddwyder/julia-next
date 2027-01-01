@@ -130,6 +130,11 @@ test('a name joined by a hyphen to another word is another thing, and takes no a
   assert.equal(words('Pour in the malt-extract.', [['2 tbsp malt-extract', 2, 'tablespoon', 'malt-extract']]), 'Pour in [2 tablespoons]malt-extract.');
 });
 
+test('a moved amount does not land right after a hyphenated word', () => {
+  const paste: Line = ['2 tbsp sweet plum paste', 2, 'tablespoon', 'sweet plum paste'];
+  assert.equal(words('Add the plum-lime paste, then the plum paste.', [paste]), 'Add the plum-lime paste, then [2 tablespoons]plum paste.');
+});
+
 test('sauce, butter and their like make another thing only where the recipe shows the thing', () => {
   const cheese: Line = ['½ lb cheese', 0.5, 'pound', 'cheese'];
   const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];

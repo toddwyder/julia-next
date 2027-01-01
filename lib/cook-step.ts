@@ -56,8 +56,8 @@ const STATE = /(?<!\b(?:at|such|well)\s)\b(?:until|when|once|as(?!\s+well\b))\b(
 // Words that leave a thing itself: "unsalted butter" is butter, "olive oil" and "soy sauce" are other things.
 const STILL = /^(?:unsalted|salted|softened|melted|cold|warm|hot|boiling|lukewarm|iced|plain|fresh|vegan|plant-based|dairy-free)\s+/i;
 
-// An amount put before "beaten egg" would split "fork-beaten".
-const COMPOUND = /\p{L}-(?:\p{L}+(?:ed|en)|ground)\s+$/iu;
+// An amount put before "beaten egg" would split "fork-beaten", and one before "paste" "tomato-basil paste".
+const COMPOUND = /\p{L}[-‐‑–]\p{L}+\s+$/u;
 
 type Named = { key: string; id: string | number; words: Set<string> };
 type Span = { from: number; to: number };
