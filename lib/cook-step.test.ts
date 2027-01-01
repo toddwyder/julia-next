@@ -41,6 +41,36 @@ for (const [step, lines, shows] of ROWS) {
   test(`an amount stands on the ingredient, not on what is made: ${step}`, () => assert.equal(words(step, lines), shows));
 }
 
+const BUTTER: Line = ['½ cup butter', 0.5, 'cup', 'butter'];
+const YOGURT: Line = ['1 cup yogurt', 1, 'cup', 'yogurt'];
+const GARLIC: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];
+const HONEY: Line = ['3 tbsp honey', 3, 'tablespoon', 'honey'];
+const ALMONDS: Line = ['1 cup almonds', 1, 'cup', 'almond'];
+const TAHINI: Line = ['¼ cup tahini', 0.25, 'cup', 'tahini'];
+
+const OPENINGS: [string, Line[], string][] = [
+  ['Meanwhile, for the butter sauce, melt the butter.', [BUTTER], 'Meanwhile, for the butter sauce, melt [½ cup]butter.'],
+  ['Meanwhile, for the warm butter sauce, melt the butter.', [BUTTER], 'Meanwhile, for the warm butter sauce, melt [½ cup]butter.'],
+  ['Next, for the yogurt sauce, mix the yogurt with the garlic.', [YOGURT, GARLIC], 'Next, for the yogurt sauce, mix [1 cup]yogurt with [4 cloves]garlic.'],
+  ['To serve, for the honey syrup, warm the honey.', [HONEY], 'To serve, for the honey syrup, warm [3 tablespoons]honey.'],
+  ['Meanwhile, for the garlic yogurt, mix the garlic into the yogurt.', [YOGURT, GARLIC], 'Meanwhile, for the garlic yogurt, mix [4 cloves]garlic into [1 cup]yogurt.'],
+  ['When ready, for the toasted almond butter, blend the almonds.', [ALMONDS], 'When ready, for the toasted almond butter, blend [1 cup]almonds.'],
+  ['While the squash roasts, for the butter sauce: melt the butter.', [BUTTER], 'While the squash roasts, for the butter sauce: melt [½ cup]butter.'],
+  ['Start with the tahini sauce: whisk the tahini.', [TAHINI], 'Start with the tahini sauce: whisk [¼ cup]tahini.'],
+  ['In the meantime, for the honey glaze, warm the honey.', [HONEY], 'In the meantime, for the honey glaze, warm [3 tablespoons]honey.'],
+  ['Meanwhile, make the tahini sauce: whisk the tahini.', [TAHINI], 'Meanwhile, make the tahini sauce: whisk [¼ cup]tahini.'],
+  ['For the almonds, toast the almonds.', [ALMONDS], 'For the almonds, toast [1 cup]almonds.'],
+];
+for (const [step, lines, shows] of OPENINGS) {
+  test(`a thing is named after a short opening too: ${step}`, () => assert.equal(words(step, lines), shows));
+}
+
+test('a reason after a comma names nothing being made, and the amount stays where it is', () => {
+  assert.equal(words('Add the garlic, for the butter needs it.', [GARLIC, BUTTER]), 'Add [4 cloves]garlic, for [½ cup]butter needs it.');
+  assert.equal(words('Season, for the almonds are bland, and toast the almonds.', [ALMONDS]), 'Season, for [1 cup]almonds are bland, and toast the almonds.');
+  assert.equal(words('Start with the butter, then melt the rest of the butter.', [BUTTER]), 'Start with [½ cup]butter, then melt the rest of the butter.');
+});
+
 test('sauce, butter and their like make another thing only where the recipe shows the thing', () => {
   const cheese: Line = ['½ lb cheese', 0.5, 'pound', 'cheese'];
   const garlic: Line = ['4 cloves garlic', 4, 'clove', 'garlic'];
@@ -85,7 +115,6 @@ test('another bottled sauce or paste in the recipe takes no amount away', () => 
     'Spread the toast with garlic butter.');
 });
 
-const TAHINI: Line = ['¼ cup tahini', 0.25, 'cup', 'tahini'];
 const JUICE: Line = ['2 tbsp lemon juice', 2, 'tablespoon', 'lemon juice'];
 const AFTER_THE_NAME: [string, Line[], string][] = [
   ['Make the tahini sauce in a small bowl: whisk the tahini and lemon juice.', [TAHINI, JUICE],

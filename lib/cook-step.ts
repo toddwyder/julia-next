@@ -21,10 +21,20 @@ const GONE = /\b((?:(?:no|remaining)\s+|without\s+(?:(?:the|a|an)\s+)?))(?:(?!(?
 // The name of a thing: up to four words, ending at punctuation or where what follows is no part of it:
 // "in a small bowl", "and set aside".
 const NAME = String.raw`((?:(?!(?:the|a|an|together|by|while|in|on|with|from|of|to|into|for)\b)[\p{L}'’-]+[^\S\n]*){1,4}?)(?=[,:.;!?]|$|[^\S\n]+(?:(?:by|while|in|on|with|from|using|for|then|until)|and\s+(?:set|let|keep|leave|put|chill|refrigerate|reserve))\b)`;
+// Where a sentence opens, after its number if it has one.
+const OPENS = String.raw`(?:^\W*(?:\d+[.)]\s*)?|[.!?;:]\s+)`;
+const AN = String.raw`(?:(?:the|a|an|your)\s+)?`;
+// A short word or clause before the comma leaves what follows an opening: "Meanwhile," "To serve,".
+const LEAD = String.raw`(?:[^\s,.!?;:]+[^\S\n]+){0,5}[^\s,.!?;:]+,\s*`;
+// A name with a verb in it is no name: "for the carrots are bland".
+const NO_VERB = String.raw`(?!(?:[\p{L}'’-]+[^\S\n]+){0,3}(?:is|are|was|were|needs?|will|can|has|have)\b)`;
 // What a step says it is making: "For the X," or "To make X:" opening a sentence, "make the X" or
-// "ingredients for X" anywhere.
+// "ingredients for X" anywhere. After a short opening, or after "start with", the name has to be set
+// off as a label: "for the sauce needs it" is a reason, and names nothing being made.
 const MAKES = [
-  String.raw`(?:^\W*(?:\d+[.)]\s*)?|[.!?;:]\s+)(?:to\s+(?:make|prepare|assemble)|for(?:\s+making)?)\s+(?:(?:the|a|an|your)\s+)?${NAME}`,
+  String.raw`${OPENS}(?:to\s+(?:make|prepare|assemble)|for(?:\s+making)?)\s+${AN}${NAME}`,
+  String.raw`${OPENS}${LEAD}for(?:\s+making)?\s+${AN}${NO_VERB}${NAME}(?=[,:])`,
+  String.raw`${OPENS}start\s+with\s+${AN}${NAME}(?=:)`,
   String.raw`\b(?:(?:make|making|prepare|preparing|assemble)\s+(?:the|a|an|your)|ingredients\s+for(?:\s+(?:the|a|an|your))?)\s+${NAME}`,
 ].map(source => new RegExp(source, 'dgiu'));
 // A noun right after a name that makes another thing of it: "horseradish cream". The second list
