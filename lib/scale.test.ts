@@ -826,3 +826,25 @@ test('where the recipe counts one, a bracketed weight after the size word follow
   assert.equal(scaleLine('1 medium (6-ounce) turnip', 2), '2 medium (6-ounce) turnip');
   assert.equal(scaleLine('1 tbsp butter (or use 1 sheet frozen pastry)', 2), '2 Tbsp butter (or use 2 sheets frozen pastry)');
 });
+
+test('a number in brackets follows the servings only where what it counts is known', () => {
+  const notes = (line: string) => /\(.*\)/.exec(scaleLine(line, 2))![0];
+  for (const said of ['16-20 count', '21-25 count', '100 proof', '12 yr', '2020 Pinot', '110 f']) assert.equal(notes(`1 cup thing (${said})`), `(${said})`);
+  assert.equal(notes('1 cup mashed banana (3 bananas)'), '(6 bananas)');
+  assert.equal(notes('6 oz fennel (1 bulb)'), '(2 bulbs)');
+  assert.equal(notes('1 cup diced onion (1 large)'), '(2 large)');
+});
+
+test('one by one, a pronoun, a ratio, a rate and a temperature letter stay', () => {
+  const said = (quantity: number, unit: string | null, words: string) => both(noted(quantity, unit, 'thing', words), 2)[0].split(' | ')[1];
+  assert.equal(said(2, null, 'added 1 by 1'), 'added 1 by 1');
+  assert.equal(said(2, null, 'a small one and a large one'), 'a small one and a large one');
+  assert.equal(said(1, 'lb', 'about 80/20'), 'about 80/20');
+  assert.equal(said(1, 'cup', 'about 30 olives per 1 cup'), 'about 30 olives per 1 cup');
+  assert.equal(said(1, 'cup', 'about 110 F'), 'about 110 F');
+});
+
+test('every share of a divided amount stays in metric', () => {
+  const words = 'divided into 1/2 cup, 1/4 cup, and 1/4 cup';
+  assert.equal(scaledReading(noted(1, 'cup', 'buttermilk', words), 2, 'metric').ingredients[0].notes, 'divided into 237 ml, 118 ml, and 118 ml');
+});

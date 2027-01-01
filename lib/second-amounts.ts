@@ -69,11 +69,11 @@ const BETWEEN = /^\.?\s*[)\]]?\s*(?:[/,;|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
 const OFFERED = /(?:\bor|\bplus|\+)\s*[([]?\s*(?:(?:about|sub|substitute|use)\s+)?$/i;
 // "2 1/2 ounces or 70 g", "1 cup (240 ml)": one amount said twice.
 const SAME_AMOUNT = /^\.?\s*[)\]]?\s*(?:[/|]|or(?![\p{L}]))?\s*[([]?\s*$/iu;
-// A part of a note that is nothing but a count of a thing: "5 stalks", "1 bunch", "2 medium zucchini", "1 large".
-const COUNT_ALONE = /^\s+(?:(large|medium|small|big)(?![\p{L}]))?\s*([\p{L}-]+)?\s*(?=$|[,;(])/iu;
-const THING = /^(?:pieces?|stalks?|bunch(?:es)?|heads?|bulbs?)$/i;
+// What a number counts where that is all that is said of it: "5 stalks", "1 large", "2 medium onions".
+const COUNT_OF = /^\s+(?:(large|medium|small|big)(?![\p{L}]))?\s*([\p{L}-]+)?\s*(?=$|[,;()\]])/iu;
+const PIECE_OF_IT = /^(?:pieces?|stalks?|bunch(?:es)?|heads?|bulbs?)$/i;
 // A length, time, temperature, percent, ratio, ordinal, hyphenated compound or rate is never a count.
-const NOT_A_COUNT = /^\s*(?:-?\s*(?:inch(?:es)?|in(?![\p{L}])|["”″]|cm(?![\p{L}])|mm(?![\p{L}])|centimet(?:er|re)s?|millimet(?:er|re)s?|seconds?|secs?|minutes?|mins?(?![\p{L}])|hours?|hrs?|days?|weeks?|months?|years?|degrees?|°|º|%|percent(?![\p{L}])|\/|:(?=\d))|(?:st|nd|rd|th)(?![\p{L}])|-\s*[x×]|-\p{L}|(?:times?|ways?|sides?|at\s+a\s+time|by\s+one)(?![\p{L}]))/iu;
+const NOT_A_COUNT = /^\s*(?:-?\s*(?:inch(?:es)?|in(?![\p{L}])|["”″]|cm(?![\p{L}])|mm(?![\p{L}])|centimet(?:er|re)s?|millimet(?:er|re)s?|seconds?|secs?|minutes?|mins?(?![\p{L}])|hours?|hrs?|days?|weeks?|months?|years?|degrees?|°|º|%|percent(?![\p{L}])|\/|:(?=\d))|(?:st|nd|rd|th)(?![\p{L}])|-\s*[x×]|-\p{L}|(?:times?|ways?|sides?|at\s+a\s+time|by\s+(?:one|1))(?![\p{L}\d]))/iu;
 const TEMP_LETTER = /^\s*[FC](?![\p{L}])/u;
 // "50/50", "80/20": a ratio written with a slash, never a cooking fraction.
 const RATIO_FRACTION = /^(\d+)\/(\d+)$/;
@@ -99,8 +99,6 @@ const PARTIAL = /^\s+(?:(?:for|to)\s+\p{L}|(?:(?:very|\p{L}+ly)\s+)*(?:\p{L}+ed|
 export const SIZED_ONES = /^(\s+(?:\d+\s+)?[\d./½¼¾]+-(?:inch|cm|ounce|oz|pound|lb|g)\s+)(log|piece)s?(?![\p{L}])/iu;
 // "1 slice", "2 thick slices", "1 big handful", "two standard cans", "2 stock cubes", "one batch".
 const COUNTED_THING = /^\s+(?:(?:big|small|large|thick|thin)\s+)?(?:slices?|handfuls?|standard\s+(?:tins?|cans?)|stock\s+cubes?|batch(?:es)?|recipes?(?=\s+of(?![\p{L}]))|strips?|scoops?)(?![\p{L}])/iu;
-// "(1 large)", "(1 small scallion)", "(1 bulb)", "(2 medium onions)": a restated count in brackets.
-const PAREN_COUNT = /^\s+(?:(?:large|medium|small|big)\s+)?\p{L}+\s*(?=[)\]]|$)/iu;
 // A number that names a note, a size, a step or a way of cutting, "see Note 1", "cut in 4 slices".
 const LABEL = /(?:\b(?:note|size|step|page|in|grade|type|part|stage|option|method|rack|speed|setting|gas\s+mark)|\bno\.|#)\s*$/i;
 // "17 oz total", and "1 1/4 pounds; 565g total".
@@ -181,7 +179,7 @@ function bareBlocked(text: string, one: Mention): boolean {
 const isShare = (text: string, one: Mention) => !one.unit && one.high === undefined && !bareBlocked(text, one) && !/\bor\s+$/i.test(text.slice(0, one.start));
 
 /** Indices of bare counts in `all` that add up to `quantity` (sharing out the ingredient). */
-function summingIndices(text: string, all: Mention[], quantity: number): Set<number> {
+export function summingIndices(text: string, all: Mention[], quantity: number): Set<number> {
   const parts: { index: number; value: number }[] = [];
   all.forEach((one, index) => {
     if (!isShare(text, one)) return;
@@ -223,22 +221,21 @@ export function divisionStart(text: string, words: Words, quantity: number, coun
 }
 
 /**
- * Whether a bare number is the row's amount said again as a count of things, "6 ounces celery,
- * 5 stalks": the count is all that part of the note says, and it names a size, a piece or the
- * ingredient. "16-20 count" and "00 flour" do not.
+ * Whether what a bare number counts is known to be the ingredient: a size alone, a piece of it, or
+ * its own name. "16-20 count", "100 proof" and "00 flour" are not, and stay as written.
  */
-function countsTheRow(before: string, after: string, row: NonNullable<Context['row']>): boolean {
-  if (!row.unit || !/(?:^|[,;])\s*$/.test(before)) return false;
-  const found = COUNT_ALONE.exec(after);
+function countsIt(after: string, name: string): boolean {
+  const found = COUNT_OF.exec(after);
   if (!found) return false;
-  const [, size, thing = ''] = found;
-  if (size || THING.test(thing)) return true;
-  const singular = (word: string) => word.toLowerCase().replace(/(?:es|s)$/, '');
-  return Boolean(thing) && row.name.split(/[^\p{L}]+/u).some(word => word && singular(word) === singular(thing));
+  const [, size, thing] = found;
+  if (!thing) return Boolean(size);
+  const said = thing.toLowerCase();
+  return PIECE_OF_IT.test(said) || name.toLowerCase().split(/[^\p{L}]+/u).some(word =>
+    word && [word, `${word}s`, `${word}es`, word.replace(/y$/, 'ies')].includes(said) || said && [`${said}s`, `${said}es`].includes(word));
 }
 
 /** Whether the number at `index` is an amount of the ingredient, and so follows the servings. */
-export function grows(text: string, all: Mention[], index: number, words: Words, context: Context): boolean {
+export function grows(text: string, all: Mention[], index: number, words: Words, context: Context, summed = summingIndices(text, all, context.quantity ?? 0)): boolean {
   const found = all[index];
   const before = text.slice(0, found.start);
   const after = text.slice(found.end);
@@ -255,13 +252,15 @@ export function grows(text: string, all: Mention[], index: number, words: Words,
   if (found.unit) return !isWeightOrVolume(found.unit) || !isSize(text, all, index, words, context);
   if (weighedCut) return true;
   if (bareBlocked(text, found)) return false;
-  if (context.resized && !perThing && !context.packaged && context.row && countsTheRow(before, after, context.row)) return true;
+  // A row's count of things, as a part of its own: "6 ounces celery, 5 stalks".
+  if (context.resized && !perThing && !context.packaged && context.row?.unit && /(?:^|[,;])\s*$/.test(before) && countsIt(after, context.row.name)) return true;
   if (COUNTS_NEXT.test(before)) return true;
   if (context.resized && !perThing) {
     if (RESIZED_NEXT.test(before) || SIZED_ONES.test(after) || COUNTED_THING.test(after)) return true;
-    if (/\(\s*$/.test(before) && PAREN_COUNT.test(after)) return true;
+    // "(3 bananas)": without a row, the ingredient's name is among the words before.
+    if (/\(\s*$/.test(before) && countsIt(after, context.row?.name ?? before)) return true;
     if (context.counted && context.quantity !== null && context.quantity > 0) {
-      if (summingIndices(text, all, context.quantity).has(index)) return true;
+      if (summed.has(index)) return true;
       const value = mentionValue(found.low);
       if (found.high === undefined && value > 0 && value < context.quantity && PARTIAL.test(after)) return true;
     }

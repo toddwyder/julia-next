@@ -13,7 +13,7 @@
 
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
-import { divisionStart, grows, mentions, mentionValue, SPOKEN, type Context, type Mention, FILLED, SIZED_ONES } from './second-amounts.ts';
+import { divisionStart, grows, mentions, mentionValue, SPOKEN, summingIndices, type Context, type Mention, FILLED, SIZED_ONES } from './second-amounts.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
@@ -612,8 +612,9 @@ function growAmounts(text: string, factor: number, system: System, context: Line
   const all = mentions(words, pattern);
   let out = '';
   let done = 0;
+  const summed = summingIndices(words, all, context.quantity ?? 0);
   all.forEach((one, index) => {
-    if (!grows(words, all, index, pattern, context) || context.bare && sizeOfOne(words, one)) return;
+    if (!grows(words, all, index, pattern, context, summed) || context.bare && sizeOfOne(words, one)) return;
     const counted = countedAfter(words.slice(one.end), context.eggs);
     const grown = said(words, one, factor, system, !one.unit && counted.egg);
     if (!grown) return;
@@ -733,7 +734,8 @@ function side(number: string, unit: string, more?: string, of?: string): Said | 
  */
 export function restated(notes: string | null | undefined, quantity: number, unit: string | null, system: System): { quantity: number; unit: string | null; notes: string | null } {
   const own = { quantity, unit, notes: notes ?? null };
-  if (system === 'written' || !notes || !unitOf(unit)) return own;
+  // The shares of a division are no second way of saying the amount.
+  if (system === 'written' || !notes || !unitOf(unit) || /\bdivided\s+into\b/i.test(notes)) return own;
   const parts = notes.split(/(;\s*|,\s+)/);
   const others: Said[] = [];
   const rest: string[] = [];
