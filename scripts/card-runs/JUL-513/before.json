@@ -2,26 +2,40 @@
   "card": "JUL-513",
   "run": "before",
   "site": "https://julia-next-hazel.vercel.app",
-  "commit": "d44dc58fc8f96fb68e48546d93d18758c1be6b85",
-  "at": "2026-12-31T14:29:07.522Z",
-  "steps": "62fd6ad7d0c411a891c140496371e14b656f48f84bbc6bce7e5260606e4cf9f6",
-  "outcome": "passed",
+  "commit": "14e5d68ec22a118392a9aaa189d742bb9847c638",
+  "at": "2027-01-01T09:17:19.788Z",
+  "steps": "7c533587b9b9b5403de46a10091bc70f7efdc64fda8766c907bd47578399e667",
+  "outcome": "failed",
   "seen": [
     {
-      "line": "An item typed on one phone shows on the other",
+      "line": "In A a person types \"table salt\" and presses Add. B shows \"table salt\" within 5 seconds.",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-513/before-2026-12-31T14-28-36-114Z/01.png"
+      "picture": "~/.local/state/julia-proof/JUL-513/before-2027-01-01T09-04-52-151Z/01.png"
     },
     {
-      "line": "A change over 10 seconds late is reported with its measured seconds",
+      "line": "In B they tick \"table salt\". A shows it ticked within 5 seconds.",
       "ok": true,
-      "picture": "~/.local/state/julia-proof/JUL-513/before-2026-12-31T14-28-36-114Z/02.png"
+      "picture": "~/.local/state/julia-proof/JUL-513/before-2027-01-01T09-04-52-151Z/02.png"
+    },
+    {
+      "line": "B stays behind another tab for 10 minutes; in A they add \"oregano\". They go back to B: \"oregano\" is there within 5 seconds.",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-513/before-2027-01-01T09-04-52-151Z/03.png"
+    },
+    {
+      "line": "B is closed. In A they add \"cumin\". B is opened on the shopping list: \"cumin\" is there within 5 seconds of the list appearing. Straight after, A adds \"paprika\": B shows it within 5 seconds.",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-513/before-2027-01-01T09-04-52-151Z/04.png"
+    },
+    {
+      "line": "Afterwards `pnpm observe` shows one line for the \"table salt\" add with a time for each part (tap to server, server to listener, listener to screen), together no more than what the clock in line 1 showed, and without the words \"table salt\".",
+      "ok": false,
+      "picture": "~/.local/state/julia-proof/JUL-513/before-2027-01-01T09-04-52-151Z/05.png"
     }
   ],
   "failure": null,
   "pages": [
     "https://julia-next-hazel.vercel.app/api/health",
     "https://julia-next-hazel.vercel.app/shopping"
-  ],
-  "answered": "The slow arrival is rare, so one run cannot show it. Build the guard from the test-site evidence: 3 slow rounds of 59 without it. Nothing is called fixed until the remaining rounds after midnight on 1 January are in."
+  ]
 }

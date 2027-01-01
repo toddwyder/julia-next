@@ -1,6 +1,7 @@
 // `pnpm triage` lists only the production errors that need a builder: Sentry errors that are new
 // or have come back, and Axiom failures that keep happening. scripts/triage-handled.ts holds what
-// does not count.
+// does not count. It also lists Julia's real address missing from the sign-in settings
+// (scripts/sign-in-address.ts), which no event would tell of.
 //
 //   pnpm -s triage              hands out at most 3; the list goes to stderr, JSON to stdout
 //   pnpm triage --limit 1       fewer, when builders are already at work
@@ -21,6 +22,7 @@ import { promisify } from 'node:util';
 
 import { redact, seenSince, type Row } from './observe-plan.ts';
 import { axiomReader, issues, request, secrets, sentryToken } from './observe-read.ts';
+import { addressWork } from './sign-in-address.ts';
 import {
   alsoForSentry, axiomWork, FAILURES_APL, formatPlan, handledCounts, newOrReturned, parseArgs, plan, regressedAt,
   sentryErrors, sentryWork, settle, sinceFixes, weeklyNote, windowSeconds, type Command, type Merged, type Pull, type SentrySent,
@@ -106,8 +108,10 @@ async function triage(command: Command, stored: State) {
   const counted = async () => sinceFixes(state, await axiom(window, now), from, new Date(now).toISOString(),
     since => axiom(Math.ceil((now - Date.parse(since)) / 1000), now));
   const fromAxiom = await read(counted(), []);
+  // No event would tell of this: whoever cannot sign in cannot report it.
+  const fromChecks = await read(addressWork(new Date(now).toISOString()), []);
   const run = { started: new Date(now).toISOString(), read: new Date().toISOString(), from };
-  const planned = plan(state, fromSentry.fresh, fromAxiom, run, command.limit, fromSentry.open);
+  const planned = plan(state, fromSentry.fresh, [...fromChecks, ...fromAxiom], run, command.limit, fromSentry.open);
   // After a source that could not be read, nothing is remembered.
   return { ...planned, unread, state: unread.length ? undefined : planned.state };
 }

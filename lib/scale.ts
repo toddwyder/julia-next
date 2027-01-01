@@ -13,7 +13,7 @@
 
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
-import { divisionStart, grows, mentions, mentionValue, SPOKEN, type Context, type Mention, FILLED, SIZED_ONES } from './second-amounts.ts';
+import { divisionStart, grows, mentions, mentionValue, SPOKEN, summingIndices, type Context, type Mention, FILLED, SIZED_ONES } from './second-amounts.ts';
 import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
@@ -612,8 +612,9 @@ function growAmounts(text: string, factor: number, system: System, context: Line
   const all = mentions(words, pattern);
   let out = '';
   let done = 0;
+  const summed = summingIndices(words, all, context.quantity ?? 0);
   all.forEach((one, index) => {
-    if (!grows(words, all, index, pattern, context) || context.bare && sizeOfOne(words, one)) return;
+    if (!grows(words, all, index, pattern, context, summed) || context.bare && sizeOfOne(words, one)) return;
     const counted = countedAfter(words.slice(one.end), context.eggs);
     const grown = said(words, one, factor, system, !one.unit && counted.egg);
     if (!grown) return;
@@ -726,6 +727,9 @@ function side(number: string, unit: string, more?: string, of?: string): Said | 
   return { low: String(numberOf(number) + numberOf(more) * second.size / first.size), gap: ' ', unit };
 }
 
+// "divided into ½ cup, …", not "divided into 4 portions".
+const DIVIDED_AMOUNTS = new RegExp(String.raw`\bdivided\s+into\s+(?:${NUMBER})\s*(?:${UNIT_WORDS})(?![\p{L}])`, 'iu');
+
 /**
  * A reading's note that restates its amount in another unit: in `system` only one
  * of the two is said. Gives the amount to say, when it is not the reading's own,
@@ -733,7 +737,8 @@ function side(number: string, unit: string, more?: string, of?: string): Said | 
  */
 export function restated(notes: string | null | undefined, quantity: number, unit: string | null, system: System): { quantity: number; unit: string | null; notes: string | null } {
   const own = { quantity, unit, notes: notes ?? null };
-  if (system === 'written' || !notes || !unitOf(unit)) return own;
+  // The shares of a division are no second way of saying the amount.
+  if (system === 'written' || !notes || !unitOf(unit) || DIVIDED_AMOUNTS.test(plain(notes))) return own;
   const parts = notes.split(/(;\s*|,\s+)/);
   const others: Said[] = [];
   const rest: string[] = [];
@@ -1085,20 +1090,68 @@ export function unchangedNote(text: string, factor: number): string | null {
 const DOZEN_WORDS: Record<string, number> = { 'half a': 0.5, a: 1, one: 1, two: 2, three: 3 };
 const DOZENS = new RegExp(`(?:(${NUMBER})|\\b(half a|a|one|two|three))\\s*dozen\\b`, 'i');
 
+// A count said in words, "four" or "twenty-four". "a few", "a couple" and "one hundred" are none.
+const UNITS = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+// The longest first, so that "fourteen" is not read as "four".
+// The "one" of "all-in-one" is part of a word, while the "six" of "four-six" ends a range.
+export const SPOKEN_NUMBER = String.raw`(?<![\p{L}])(?<!(?<!\b(?:${[...UNITS, ...TENS].join('|')}))(?<=\p{L})-)(?:(?:${TENS.join('|')})(?:[- ](?:${UNITS.slice(0, 9).join('|')}))?|${[...UNITS].reverse().join('|')})(?![\p{L}])(?!\s+(?:hundred|thousand))(?:\s+and\s+a\s+half(?![\p{L}]))?`;
+const SPOKEN_NUMBERS = new RegExp(SPOKEN_NUMBER, 'giu');
+const spokenValue = (said: string) => said.toLowerCase().split(/\s+and\s+a\s+/)[0].split(/[- ]/).reduce((sum, word) => sum + (TENS.includes(word) ? (TENS.indexOf(word) + 2) * 10 : UNITS.indexOf(word) + 1), /half$/i.test(said) ? 0.5 : 0);
+// "dozen" after a number, or after the range it opens, whose upper end the dozens count.
+const DOZEN_AFTER = new RegExp(String.raw`^(?:\s*(?:-|–|—|to|or)\s*(\d+|${SPOKEN_NUMBER}))?\s*dozen\b`, 'iu');
+// The people it serves, said right after the word for it.
+const SERVES_BEFORE = /\b(?:serves|feeds|serving|servings(?=\s*:))\b\s*:?\s*(?:(?:about|approx\.?|approximately|around|roughly)\s+)?$/i;
+
+/** The number the digits give, with "a dozen" and the like, which were read before other words were. */
+function countedInDigits(words: string): number | null {
+  const found = DOZENS.exec(words) ?? new RegExp(NUMBER).exec(words);
+  if (!found || SIZE.test(words.slice(found.index + found[0].length))) return null;
+  // "-4" is no number of servings, and neither is "1/0".
+  if (/(?<![\d\s])\s*[-−]\s*$|^\s*[-−]\s*$/.test(words.slice(0, found.index))) return null;
+  const [, count, named] = found.length > 1 ? found : [];
+  return found.length > 1 ? (count ? numberOf(count) : DOZEN_WORDS[named.toLowerCase()]) * 12 : numberOf(found[0]);
+}
+
+const inRange = (made: number | null) => made !== null && made >= 0.5 && made <= 1000 ? made : null;
+
+/**
+ * The number said in words that the recipe goes by, and where it stands in `words`; null where it
+ * goes by its digits or gives none. The digits come first, so a number in words counts only where
+ * they give no number, or where it stands right after "serves" with a digit further on.
+ */
+export function spokenYield(words: string): { made: number; index: number; end: number } | null {
+  const said = [...words.matchAll(SPOKEN_NUMBERS)];
+  const digit = words.search(/[\d¼½¾⅓⅔⅛⅜⅝⅞]/);
+  const served = said.find(one => SERVES_BEFORE.test(words.slice(0, one.index)));
+  if (served && served.index < digit) return spokenAt(words, served);
+  const today = inRange(countedInDigits(plain(words)));
+  const first = said[0] ? spokenAt(words, said[0]) : null;
+  // With no digit a number already read, "two to three dozen", is still placed here, as a whole.
+  if (today !== null) return digit < 0 && first?.made === today ? first : null;
+  // A size before it, "a two-layer cake, serves eight", stops neither of these.
+  return first || (served ? spokenAt(words, served) : null);
+}
+
+/** The count that the spoken number at `found` gives. */
+function spokenAt(words: string, found: RegExpExecArray): { made: number; index: number; end: number } | null {
+  const after = words.slice(found.index + found[0].length);
+  const dozen = DOZEN_AFTER.exec(after);
+  const upper = dozen?.[1];
+  // "two-layer" is a size, as "2-layer" is, and "four-six" a range.
+  if (!dozen && SIZE.test(after.replace(SPOKEN_NUMBERS, one => String(spokenValue(one))))) return null;
+  const made = inRange((upper ? Number(upper) || spokenValue(upper) : spokenValue(found[0])) * (dozen ? 12 : 1));
+  return made === null ? null : { made, index: found.index, end: found.index + found[0].length + (dozen?.[0].length ?? 0) };
+}
+
 /**
  * How many the recipe says it makes, as a number; null when it gives none, or
  * only the size of a pan.
  */
 export function servingsOf(content: { kind: 'linked'; baseServings: number } | { kind: 'written'; yield?: string | null }): number | null {
   if (content.kind === 'linked') return content.baseServings;
-  const words = plain(content.yield ?? '');
-  const found = DOZENS.exec(words) ?? new RegExp(NUMBER).exec(words);
-  if (!found || SIZE.test(words.slice(found.index + found[0].length))) return null;
-  // "-4" is no number of servings, and neither is "1/0" or a thousand and more.
-  if (/(?<![\d\s])\s*[-−]\s*$|^\s*[-−]\s*$/.test(words.slice(0, found.index))) return null;
-  const [, count, named] = found.length > 1 ? found : [];
-  const made = found.length > 1 ? (count ? numberOf(count) : DOZEN_WORDS[named.toLowerCase()]) * 12 : numberOf(found[0]);
-  return made >= 0.5 && made <= 1000 ? made : null;
+  const words = content.yield ?? '';
+  return spokenYield(words)?.made ?? inRange(countedInDigits(plain(words)));
 }
 
 // ---- a mixed amount that a reading has to say as one

@@ -431,3 +431,13 @@ test('the household backup signs in as this machine, and says so when it has no 
   assert.equal(run.status, 2, run.stderr);
   assert.match(run.stderr, /No Firebase CLI session/);
 });
+
+test('the event says how many recipes are gone, as a count, and nothing when there was no backup to compare', async () => {
+  const sent: string[] = [];
+  const options = { env: { AXIOM_TOKEN: 'made-up', AXIOM_DATASET: 'julia' }, fetchImpl: async (_: string, init: RequestInit) => { sent.push(String(init.body)); return Response.json({ ingested: 1, failed: 0 }); } };
+  await format.backupEvent(0, 2, options);
+  await format.backupEvent(2, null, options);
+  const [compared, uncompared] = sent.map(body => { const [{ _time: _, ...event }] = JSON.parse(body); return event; });
+  assert.deepEqual(compared, { event: 'julia-next.backup', action: 'backup', outcome: 'ok', code: 'exit-0', gone: 2 });
+  assert.deepEqual(uncompared, { event: 'julia-next.backup', action: 'backup', outcome: 'failed', code: 'exit-2' });
+});
