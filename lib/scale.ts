@@ -927,17 +927,19 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
 // ---- one amount in two measures
 
 // "1 cup plus 2 tbsp/150g": the figure behind the slash is the whole of it, not the spoons alone.
-const SPOONFUL = String.raw`(?:${NUMBER})\s*(?:cups?|tablespoons?|teaspoons?|tbsps?\.?|tsps?\.?)(?![\p{L}])`;
+// "½ cup (1 stick)" and "½ tightly packed cup" are still one measure of cups.
+const SPOONFUL = String.raw`(?:${NUMBER})\s*(?:(?:loosely|lightly|firmly|tightly)\s+packed\s+)?(?:cups?|tablespoons?|teaspoons?|tbsps?\.?|tsps?\.?)(?![\p{L}])(?:\s*\([^()]*\))?`;
 const PLUS = String.raw`(?:\s*\+\s*|\s+plus\s+)`;
-const METRIC = String.raw`(?:${NUMBER})\s*(?:kg|g|ml|l)(?![\p{L}])`;
-const SUM_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL})${PLUS}(${SPOONFUL})\s*\/\s*(${METRIC})`, 'giu');
-// "¾ cup to ¾ cup plus 2 tbsp (170g to 213g)": the same said of a range.
-const SUM_RANGE_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL}\s+to\s+${SPOONFUL}${PLUS}${SPOONFUL})\s*\(\s*(${METRIC}\s+to\s+${METRIC})\s*\)`, 'giu');
+const METRIC = String.raw`(?:${NUMBER})\s*(?:kg|grams?|g|ml|milliliters?|millilitres?|l)(?![\p{L}])`;
+const SUM_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL})${PLUS}(${SPOONFUL})\s*[\/;]\s*(${METRIC})`, 'giu');
+// "¾ cup to ¾ cup plus 2 tbsp (170g to 213g)", or "(170–213 g)": the same said of a range.
+const SUM_RANGE_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL}\s+to\s+${SPOONFUL}${PLUS}${SPOONFUL})\s*\(\s*((?:${METRIC}\s+to\s+|(?:${NUMBER})\s*[-–]\s*)${METRIC})\s*\)`, 'giu');
 const ALONE = new RegExp(String.raw`^\s*(?:about\s+)?(?:${SUM_SAID.source})\s*$`, 'iu');
 
 /** "150g" or "2 tbsp" in ml, or in grams for a weight. */
 function sizeOf(said: string) {
-  const [, number, word] = new RegExp(String.raw`^(${NUMBER})\s*(.+?)\.?$`, 'u').exec(said)!;
+  const bare = said.replace(/\([^()]*\)|(?:loosely|lightly|firmly|tightly)\s+packed/giu, '').trim();
+  const [, number, word] = new RegExp(String.raw`^(${NUMBER})\s*(.+?)\.?$`, 'u').exec(bare)!;
   const unit = unitOf(word)!;
   return { size: numberOf(number) * unit.size, kind: unit.kind };
 }
@@ -960,11 +962,17 @@ export function oneMeasure(text: string, system: System): string {
 /** A note without a part that only says the row's own amount a second time, in two measures. */
 export function withoutRepeat(notes: string, quantity: number | null, unit: string | null): string | null {
   const own = unitOf(unit);
+  const repeats = (said: string) => {
+    const found = own && quantity !== null && ALONE.exec(said);
+    if (!found || !isTotal(found[1], found[2], found[3])) return false;
+    // The row says the two parts, or, where it is in the figure's own kind, the figure.
+    const metric = sizeOf(found[3]);
+    const near = (size: number) => Math.abs(size / (quantity! * own.size) - 1) <= 0.02;
+    return near(sizeOf(found[1]).size + sizeOf(found[2]).size) || metric.kind === own.kind && near(metric.size);
+  };
+  if (repeats(notes)) return null;
   const parts = notes.split(new RegExp(`(${NOTE_BREAK})`));
-  const kept = parts.filter((part, index) => {
-    const found = index % 2 === 0 && own && quantity !== null && ALONE.exec(part);
-    return !found || !isTotal(found[1], found[2], found[3]) || Math.abs((sizeOf(found[1]).size + sizeOf(found[2]).size) / (quantity * own.size) - 1) > 0.02;
-  });
+  const kept = parts.filter((part, index) => index % 2 !== 0 || !repeats(part));
   return kept.join('').replace(/^[\s,;]+|[\s,;]+$/g, '') || null;
 }
 

@@ -851,6 +851,12 @@ test('one amount given in cups and again in grams or ml never reads as a sum', (
   const range = '1/2 cup to 1/2 cup plus 2 tablespoons (110g to 140g), warm';
   assert.equal(rows(0.5, 'cup', range, `${range} milk`, 1, 'metric')[0], '110g to 140g, warm');
 
+  // The other ways recipes write it: a weight named in brackets, a packed cup, a semicolon, a dash.
+  assert.deepEqual(rows(0.6875, 'cup', '½ cup (1 stick) plus 3 tablespoons/160 grams, soft', '½ cup (1 stick) plus 3 tablespoons/160 grams lard, soft', 1, 'metric'), ['soft', 'soft']);
+  assert.match(scaleLine('½ cup (1 stick) plus 3 tablespoons/160 grams lard', 1, 'metric'), /^160 g(?:rams)? lard$/);
+  assert.deepEqual(rows(5, 'ounce', 'about ½ tightly packed cup plus 2 tablespoons; 140g', '5 ounces muscovado', 1, 'metric'), [null, null]);
+  for (const factor of [1, 2]) assert.doesNotMatch(rows(0.75, 'cup', 'warm, 1/2 cup to 1/2 cup plus 2 tablespoons (110–140 g)', '1/2 cup milk', factor, 'metric')[0]!, / plus /);
+
   // Real sums stay sums: no slash, or a figure that only says the second volume again.
   const sums: [number, string, string][] = [
     [3.33, 'tablespoon', '3 tbsp plus 1 tsp'], [4, 'teaspoon', '1 tablespoon plus 1 teaspoon, strained'], [6.5, 'teaspoon', '2 tablespoons plus ½ teaspoon, divided'],
