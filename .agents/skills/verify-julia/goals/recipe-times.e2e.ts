@@ -11,6 +11,7 @@ import { TEST_SITE_FIREBASE_CONFIG } from '../../../../lib/site.ts';
 import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
 import { entryWrite } from '../../../../scripts/backup-format.ts';
 import { testSession } from '../../../../scripts/test-session.ts';
+import { savedImport, savedReading } from './saved-import.ts';
 import { engine, MEMBER, URL_OF_SITE } from './site.ts';
 
 const { call, password, signIn, signInPage } = testSession(TEST_SITE_FIREBASE_CONFIG, MEMBER);
@@ -23,6 +24,8 @@ const QUICK = 'Invented Quick Toast';
 const SLOW = 'Invented Slow Beans';
 const UNTIMED = 'Invented Plain Salad';
 const LINK = 'https://www.recipetineats.com/chicken-fajitas/';
+// Set for a replay: the browser answers the import and the reading itself. A first run uses the real ones.
+const SAVED = Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
 
 // The facts under a recipe's title, one line each, and the recipes the library lists.
 const FACTS = '[data-testid="recipe-title"] ~ div > p';
@@ -108,7 +111,16 @@ test('a household member sees, types, changes and finds total times', async ({ a
       expect((await stored(saved!.id)).changed).toBe(saved!.changed);
     }
 
-    // Sentence 1, a recipe whose time comes with its link. The site's AI reads it once.
+    // Sentence 1, a recipe whose time comes with its link. The site's AI reads it once, unless the answers are saved ones.
+    const answered: string[] = [];
+    if (SAVED) {
+      for (const [path, json] of [['recipe-import', savedImport(LINK)], ['recipe-reading', savedReading]] as const) {
+        await browser.route({ method: 'POST', url: `**/api/${path}` }, async route => {
+          answered.push(path);
+          await route.fulfill({ json });
+        });
+      }
+    }
     await app.open('/recipes/import');
     await agent.act('Paste the link {link} and press Read recipe once.', { params: { link: LINK } });
     // The reading is waited for here: an agent may not wait by a tool of its own.
@@ -118,6 +130,8 @@ test('a household member sees, types, changes and finds total times', async ({ a
     const imported = await stored(await shownId());
     console.log(`imported: time ${imported.minutes} min; the site AI's reading kept with it: ${imported.read}`);
     expect(imported.minutes).toBeGreaterThan(0);
+    // Both came from the saved answers, or the site was asked after all.
+    if (SAVED) expect([answered, imported.minutes, imported.read]).toEqual([['recipe-import', 'recipe-reading'], 25, true]);
     await indexed(imported.id);
     await shows(imported.minutes);
 

@@ -4,6 +4,8 @@
 //
 //   node scripts/test-site-member.ts   first, and again after `restore --test-site`: makes the member
 //   E2E_TELEMETRY_DISABLED=1 flock /tmp/julia-browser.lock pnpm test:e2e:goals
+//   JULIA_GOALS_SAVED_IMPORT=1 in front of that for a replay: the browser answers the import and its
+//   reading from goals/saved-import.ts, so the recipe's site and the site's AI are not asked.
 //
 // The member sees the household's recipes, so the AI that may drive this is Codex and no other, and
 // what a run writes (.e2e, recordings) stays on this server: this repository is public. Set
