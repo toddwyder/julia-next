@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 
 import { run as checkProof } from './check-proof.ts';
 import { LIVE, run, type Card, type Deps, type PullRequest } from './close-card.ts';
-import { AXIOM_DATASET } from './observe-plan.ts';
+import { AXIOM_DATASET, formatEvent } from './observe-plan.ts';
 import { type RunRecord } from './card-run-plan.ts';
 import type { Commit, Push } from './proof-plan.ts';
 import { run as ready } from './ready-for-todd.ts';
@@ -197,6 +197,10 @@ test('a passed run before the work closes only a change the household cannot not
     [unnoticed, passed('It is rare.')],
     [unnoticed, passed(`The fault before the work: ${observed}.gone, line 2.`)],
     [unnoticed, passed(`The fault before the work: ${tests}, line 2.`)],
+    // A relative name is read later from another folder, and its tail is not the file it means.
+    [unnoticed, passed('The fault before the work: observe.txt, line 2.')],
+    [unnoticed, passed(`The fault before the work: .${observed}, line 2.`)],
+    [unnoticed, passed(`The fault before the work: saved${observed}, line 2.`)],
     [`${LIST}\n2. The household cannot notice this change.`, named],
   ] as const) {
     const card = appCard(undefined, list, { before: ran });
@@ -205,6 +209,25 @@ test('a passed run before the work closes only a change the household cannot not
   }
   const closed = appCard(undefined, unnoticed, { before: named });
   assert.equal(await run(['JUL-507', '--check'], closed.deps), 0, closed.text());
+  const ticked = appCard(undefined, unnoticed, { before: passed(`The fault before the work: \`${observed}\`.`) });
+  assert.equal(await run(['JUL-507', '--check'], ticked.deps), 0, ticked.text());
+  const relative = appCard(undefined, unnoticed, { before: passed('See ./observe.txt.') });
+  assert.equal(await run(['JUL-507', '--check'], relative.deps), 1);
+  assert.match(relative.text(), /saved answer naming the full path of pnpm observe output/);
+});
+
+test('saved pnpm observe --issue output is observe output, and a note that quotes a line of it is not', async () => {
+  const saved = join(folder, 'issue.txt');
+  const check = async (text: string) => {
+    await writeFile(saved, text);
+    const card = appCard([plan(line('held', 'a soup from a blog', 'c9eb0511', saved))]);
+    return run(['JUL-507', '--check'], card.deps);
+  };
+  const event = formatEvent({ dateCreated: '2026-12-28T01:00:00Z', tags: [{ key: 'route', value: '/api/x' }] });
+  assert.equal(await check(`Sentry issue 123\n${event}\n`), 0);
+  for (const note of [`Sentry issue 123\n`, `${event}\n`, `Sentry issue 123\ntags: -\n`, `I read Sentry issue 123, the latest event and its tags: fine.\n`]) {
+    assert.equal(await check(note), 1, note);
+  }
 });
 
 test('a card of recipes only closes on its done list and check plan, and can go to Todd', async () => {
