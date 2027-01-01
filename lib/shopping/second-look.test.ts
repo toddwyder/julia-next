@@ -39,13 +39,14 @@ function list(heard: ShoppingItem[] | null = [], way: Way = 'open') {
     server: heard ?? [] as ShoppingItem[], sending: new Set<string>(), mine: new Map<string, boolean | 'removed'>(),
     counted: 0, read: 0, told: [] as string[], failed: [] as string[], changes: [] as string[],
     answer: undefined as undefined | (() => Promise<unknown[]>),
-    /** How long each request takes, counts and list alike. */
+    /** How long each request takes, counts and list alike; a list read its own time where set. */
     takes: 0,
+    readTakes: undefined as number | undefined,
   };
   const look = secondLook({
     way,
     counts: () => { state.counted += 1; return after(state.takes, () => [state.server.length, state.server.filter(one => one.done).length] as [number, number]); },
-    read: () => { state.read += 1; return state.answer ? state.answer() : after(state.takes, () => state.server); },
+    read: () => { state.read += 1; return state.answer ? state.answer() : after(state.readTakes ?? state.takes, () => state.server); },
     sending: () => state.sending,
     mine: () => state.mine,
     changed: () => {},
@@ -396,12 +397,36 @@ test('a list put away while the counts are coming is not read', async () => {
   assert.deepEqual([state.counted, state.read], [1, 0]);
 });
 
-test('a count that is out of time is followed by no read, also when it arrives late', async () => {
+test('a count that is out of time starts no read when it arrives late: the next look reads the list', async () => {
   const { state } = list([item('Milk')]);
   state.takes = PATIENCE + 1000;
   state.server = [item('Milk'), item('Bagels')];
-  await pass(20_000);
-  assert.deepEqual([state.read, state.failed], [0, ['TimeoutError']]);
+  await pass(EVERY + PATIENCE + 1500);
+  assert.deepEqual([state.counted, state.read, state.failed], [1, 1, ['TimeoutError']]);
+});
+
+test('where every count is out of time, the list is read and shows what was added', async () => {
+  const { state, now } = list([item('Milk')]);
+  state.takes = 4500;
+  state.readTakes = 2250;
+  await pass(4000);
+  state.server = [item('Milk'), item('Bagels')];
+  await pass(4250);
+  assert.deepEqual([now(), state.failed], [['Bagels', 'Milk'], ['TimeoutError']]);
+});
+
+test('a read of the whole list gets longer than a count to be answered, and the looks still stop', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  state.takes = 4500;
+  state.server = [item('Milk'), item('Bagels')];
+  await pass(10_500);
+  assert.deepEqual([now(), state.failed], [['Bagels', 'Milk'], ['TimeoutError']]);
+  // The listener catches up: nothing differs, so the looks end with the 32 s.
+  hear(state.server);
+  await pass(FOR);
+  const asked = [state.counted, state.read];
+  await pass(5 * 60_000);
+  assert.deepEqual([state.counted, state.read, state.failed], [...asked, ['TimeoutError']]);
 });
 
 // In the shop: ten items ticked one after another, while the other person adds one and the listener is silent.

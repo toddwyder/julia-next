@@ -22,8 +22,9 @@ export const SILENT = 120_000;
 export const THEN = 60_000;
 /** How long the listener gets to bring what a look found, before it is told of as missed. */
 export const GRACE = 1_000;
-/** How long one request waits for its answer. */
+/** How long a count waits for its answer, and a read of the whole list. */
 export const PATIENCE = 4_000;
+export const READING = 8_000;
 
 /** How this list started: a browser that never had it open, a later open or reload, or a return to view. */
 export type Way = 'first' | 'open' | 'return';
@@ -107,11 +108,11 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
   }
 
   const totals = (items: readonly ShoppingItem[]) => `${items.length} ${items.filter(item => item.done).length}`;
-  /** One request, out of time after `PATIENCE` by its own clock: on a weak signal a look makes two slow ones. */
-  function one<T>(request: Promise<T>): Promise<T> {
+  /** One request, out of time by its own clock: on a weak signal a look makes two slow ones. */
+  function one<T>(request: Promise<T>, patience = PATIENCE): Promise<T> {
     let given: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([request, new Promise<never>((_, reject) => {
-      given = setTimeout(() => reject(Object.assign(new Error('the second look had no answer'), { name: 'TimeoutError' })), PATIENCE);
+      given = setTimeout(() => reject(Object.assign(new Error('the second look had no answer'), { name: 'TimeoutError' })), patience);
     })]).finally(() => clearTimeout(given));
   }
 
@@ -135,13 +136,15 @@ export function secondLook({ way, counts, read, sending, mine, changed, missed, 
           if (there === shown || `${there} ${shown}` === readFor) return;
         }
       }
-      const answer = await one(read());
+      const answer = await one(read(), READING);
       if (asked !== round || heard !== version) return;
       const still = sending();
       take(answer.filter(isShoppingItem), sentThen);
       // Something of this phone's was on its way meanwhile: what the screen counts will change, so read for it again.
       readFor = busy.size || still.size ? '' : `${totals(answer as ShoppingItem[])} ${totals(merge())}`;
     } catch (thrown) {
+      // Counts may go on failing where a read gets through: the next look reads the list.
+      if (asked === round) whole = true;
       if (asked === round && !told.has('failed')) {
         told.add('failed');
         failed(thrown);
