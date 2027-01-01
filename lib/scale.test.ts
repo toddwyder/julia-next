@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { fromStoredRecipe } from './recipe-display.js';
 import { SAMPLE_ANSWER } from './recipe-reading/stand-in.js';
-import { lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, seasonNote, servingsOf, servingsText, sizeNote, noEighthCups, stepSeasonings, unchangedNote, withoutAmounts } from './scale.ts';
+import { oneMeasure, lineWeight, noteEquivalent, noteRange, restated, scaleAmount, scaleLine, seasonNote, servingsOf, servingsText, sizeNote, noEighthCups, stepSeasonings, unchangedNote, withoutAmounts } from './scale.ts';
 import { demoRecipes } from './recipe-demo-data.js';
 import { namedIngredients, stepWithAmounts } from './step-amounts.js';
 import { scaledCookStep as cookStep, scaledLinked, scaledReading, type Linked } from './scaled-recipe.ts';
@@ -894,6 +894,42 @@ test('one amount given in cups and again in grams or ml never reads as a sum', (
     for (const factor of [1, 2]) assert.match(rows(quantity, unit, said, `${said} syrup`, factor, 'metric')[0]!, / plus /, said);
   }
   assert.equal(scaleLine('1 cup sugar, plus 2 tbsp for the top', 1, 'metric'), '237 ml sugar, plus 30 ml for the top');
+});
+
+test('one amount in two measures is read however the reading splits it', () => {
+  const shown = (quantity: number, unit: string, notes: string, factor: number, system: 'metric' | 'imperial', name = 'rye flour') => {
+    const line = `${notes} ${name}`;
+    const page = scaledReading(noted(quantity, unit, 'thing', notes), factor, system, line);
+    return [page.ingredients[0], page.steps.get('written-0')![0]].map(row => [row.amount, row.notes ?? null]);
+  };
+  for (const factor of [0.5, 1, 2]) {
+    // The grams in the row and the cups in the note, alone or with the weight in brackets.
+    for (const said of ['1 cup plus 2 tbsp', '1 cup plus 2 tbsp (160 g)', '1 cup plus 2 tbsp [160 g]']) {
+      for (const [amount, note] of shown(160, 'gram', `${said}, sifted`, factor, 'metric')) assert.deepEqual([amount, note], [`${160 * factor} g`, 'sifted'], `${said} ${factor}`);
+      for (const [, note] of shown(160, 'gram', `${said}, sifted`, factor, 'imperial')) assert.doesNotMatch(note!, /160|\d g/, `${said} ${factor}`);
+    }
+    // The line with no reading says one measure in either system.
+    for (const line of ['1 cup plus 2 tbsp; 160g rye flour', '1 cup plus 2 tbsp (160 g) rye flour', '½ cup to ½ cup plus 2 tablespoons (110g to 140g) milk']) {
+      assert.doesNotMatch(scaleLine(line, factor, 'imperial'), /\d\s*g|oz|lb/, `${line} ${factor}`);
+      assert.doesNotMatch(scaleLine(line, factor, 'metric'), /ml|plus/, `${line} ${factor}`);
+    }
+    // The recipe's own grams stay, not millilitres worked out from its cups.
+    for (const [quantity, said, grams] of [[0.625, '½ tightly packed cup plus 2 tablespoons/110g', 110], [1.75, '1 1/2 cups plus 1/4 cup/230g', 230], [1.125, '1 cup plus 2 tbsp (150 g)', 150]] as const) {
+      for (const [amount, note] of shown(quantity, 'cup', `${said}, sifted`, factor, 'metric')) assert.deepEqual([amount, note], [`${grams * factor} g`, 'sifted'], `${said} ${factor}`);
+    }
+    // A figure that is more of the thing is a real addition, and the cups stay with it.
+    for (const after of [' more to dust', ', extra', ', for the top', ' to serve']) {
+      const line = `1 cup plus 2 tbsp/30g${after}`;
+      assert.match(scaleLine(line, factor, 'metric'), /ml plus .*g/, line);
+      assert.match(scaleLine(line, factor, 'imperial'), /(cup|Tbsp).* plus .*(oz|g)/, line);
+    }
+    for (const system of ['metric', 'imperial'] as const) assert.equal(oneMeasure('1 cup plus 2 tbsp/30g divided', system), '1 cup plus 2 tbsp/30g divided');
+    // Brackets that hold words stay.
+    for (const system of ['metric', 'imperial'] as const) {
+      assert.match(scaleLine('1 cup (sifted) plus 2 tbsp/160g flour', factor, system), /\(sifted\)/);
+      for (const [, note] of shown(1.125, 'cup', '1 cup (sifted) plus 2 tbsp/160g', factor, system)) assert.match(note!, /\(sifted\)/);
+    }
+  }
 });
 
 test('a number in brackets follows the servings only where what it counts is known', () => {

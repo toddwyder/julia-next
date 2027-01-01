@@ -99,10 +99,14 @@ function readWeight(line: string, quantity: number, unit: string | null, times: 
  */
 export function scaledReading(saved: Reading, factor: number, system: System = 'written', text?: string, estimate = true): { ingredients: Row[]; steps: Map<string, Row[]> } {
   const read = shownReading(saved, text);
-  // One amount the note gives in two measures is said in the view's own, or not at all.
+  // One amount the note gives in two measures is said in the view's own, or not at all. The
+  // recipe's own metric figure for a row in cups or spoons stands in the amount's place.
+  const stated = new Map<string, string>();
   const reading = system === 'written' ? read : { ...read, ingredients: read.ingredients.map(one => {
-    const left = one.notes && withoutRepeat(one.notes, one.quantity, one.unit, system);
-    return { ...one, notes: left && oneMeasure(left, system) };
+    if (!one.notes) return one;
+    const { notes, figure } = withoutRepeat(one.notes, one.quantity, one.unit, system);
+    if (figure && system === 'metric' && unitOf(one.unit)?.kind === 'volume') stated.set(one.id, figure.replace(/([\d½¼¾⅓⅔⅛])(?=[gkml])/g, '$1 '));
+    return { ...one, notes: notes && oneMeasure(notes, system) };
   }) };
   const shown: { ingredients: Row[]; steps: Map<string, Row[]> } = readingAmounts(reading);
   const byId = new Map(reading.ingredients.map(ingredient => [ingredient.id, ingredient]));
@@ -207,7 +211,8 @@ export function scaledReading(saved: Reading, factor: number, system: System = '
     const pieces = unit === null && factor !== 1 ? notedPieces(after, amount.value) : null;
     if (pieces) return { ...row, name, amount: `${amount.text} ${pieces.words}`, notes: pieces.rest };
     const named = unit === null ? pluralizeName(name, amount.value) : row.name;
-    const weight = lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share, estimate);
+    const given = stated.get(row.ingredientId);
+    const weight = given ? scaleLine(given, factor * share, 'metric') : lines && readWeight(lines[line] ?? '', said.quantity, said.unit, factor * share, estimate);
     // A note that repeats the amount in another measure would stand unscaled beside the grams.
     return { ...row, name: named, amount: weight || (range?.amount ?? amount.text), notes: weight && after ? withoutAmounts(after) : after };
   };

@@ -926,66 +926,101 @@ function scaleOpening(line: string, factor: number, system: System, weights?: We
 
 // ---- one amount in two measures
 
-// "1 cup plus 2 tbsp/150g": the figure behind the slash is the whole of it, not the spoons alone.
+// One rule: cups and spoons added or ranged together, then a metric figure after a slash, a
+// semicolon or in brackets that is the whole of them said again. `sizeOf` decides whether it is.
 // "½ cup (1 stick)" and "½ tightly packed cup" are still one measure of cups.
 const SPOONFUL = String.raw`(?:${NUMBER})\s*(?:(?:loosely|lightly|firmly|tightly)\s+packed\s+)?(?:cups?|tablespoons?|teaspoons?|tbsps?\.?|tsps?\.?)(?![\p{L}])(?:\s*\([^()]*\))?`;
 const PLUS = String.raw`(?:\s*\+\s*|\s+plus\s+)`;
 const METRIC = String.raw`(?:${NUMBER})\s*(?:kg|grams?|g|ml|milliliters?|millilitres?|l)(?![\p{L}])`;
-const SUM_SAID = new RegExp(String.raw`(?<![\d/.])(${SPOONFUL})${PLUS}(${SPOONFUL})\s*[\/;]\s*(${METRIC})`, 'giu');
-// "¾ cup to ¾ cup plus 2 tbsp (170g to 213g)", or "(170–213 g)": the same said of a range. The
-// reading may keep only "to ¾ cup plus …" in the note.
-const SUM_RANGE_SAID = new RegExp(String.raw`(?<![\d/.])((?:${SPOONFUL}\s+)?to\s+${SPOONFUL}${PLUS}${SPOONFUL})\s*\(\s*((?:${METRIC}\s+to\s+|(?:${NUMBER})\s*[-–]\s*)${METRIC})\s*\)`, 'giu');
+// "150g", or a range of them: "110g to 140g", "170–213 g". The reading may keep only "to ¾ cup plus …".
+const SUMMED = String.raw`(?<![\d/.])((?:to\s+)?${SPOONFUL}(?:(?:${PLUS}|\s+to\s+)${SPOONFUL})+)`;
+const FIGURE = String.raw`(?:(?:${METRIC}|${NUMBER})(?:\s*[-–]\s*|\s+to\s+))?${METRIC}`;
+// "30g more to dust" is more of the thing, not the whole of it. "divided" may follow either.
+const MORE_OF_IT = String.raw`\s*,?\s*(?:more|extra|for\s+the\s+top|to\s+dust|to\s+serve)(?!\p{L})`;
+const SAID_ONCE_MORE = String.raw`(?:\s*[/;]\s*(${FIGURE})|\s*[(\[]\s*(${FIGURE})\s*[)\]])(?!\s*divided(?!\p{L}))(?!${MORE_OF_IT})`;
+// Behind a slash such a figure is read as the cups said again, which would drop them: it is said as added.
+const MORE_BEHIND = new RegExp(String.raw`(${SUMMED})\s*[/;]\s*(?=${FIGURE}${MORE_OF_IT})`, 'giu');
+const SAID = new RegExp(SUMMED + SAID_ONCE_MORE, 'giu');
+const ALONE = new RegExp(String.raw`^\s*(?:about\s+)?${SUMMED}(?:${SAID_ONCE_MORE})?\s*$`, 'iu');
 const LEFT_OVER = new RegExp(String.raw`^\s*\/\s*(${METRIC})\s*$`, 'iu');
-const ALONE = new RegExp(String.raw`^\s*(?:about\s+)?(?:${SUM_SAID.source})\s*$`, 'iu');
+const AMOUNT_ASIDE = new RegExp(String.raw`^\(\s*(?:about\s+)?(?:${NUMBER})[\s-]*\p{L}+\.?\s*\)$`, 'u');
 
-/** "150g" or "2 tbsp" in ml, or in grams for a weight. */
+/** The brackets among cups and spoons that hold words, "(sifted)", which are never dropped. */
+const wordAsides = (spoons: string) => (spoons.match(/\([^()]*\)/g) ?? []).filter(aside => !AMOUNT_ASIDE.test(aside));
+
+/** "150g" or "2 tbsp" in ml, or in grams for a weight; of a range, its last. */
 function sizeOf(said: string) {
-  const bare = said.replace(/\([^()]*\)|(?:loosely|lightly|firmly|tightly)\s+packed/giu, '').trim();
-  const [, number, word] = new RegExp(String.raw`^(${NUMBER})\s*(.+?)\.?$`, 'u').exec(bare)!;
+  const [, number, word] = new RegExp(String.raw`(${NUMBER})\s*(\p{L}+)\.?\s*$`, 'u').exec(said)!;
   const unit = unitOf(word)!;
   return { size: numberOf(number) * unit.size, kind: unit.kind };
 }
 
-// The recipe's sum is only left where the metric figure cannot be all of it: it says the second
-// volume again, or it is too light for the two together. No dry good weighs 0.08 g to the ml.
-function isTotal(first: string, second: string, metric: string): boolean {
-  const [a, b, m] = [first, second, metric].map(sizeOf);
-  return m.kind === 'volume' ? Math.abs(m.size - b.size) > b.size / 10 : m.size >= (a.size + b.size) * 0.08;
+/** The amounts added together in `spoons`, and their sum; of a range, its far end. Null where nothing is added. */
+function added(spoons: string) {
+  const bare = spoons.replace(/\([^()]*\)|(?:loosely|lightly|firmly|tightly)\s+packed/giu, ' ');
+  const terms = bare.split(/(?:^|\s)to\s/i).at(-1)!.split(new RegExp(PLUS, 'iu')).map(term => sizeOf(term).size);
+  return terms.length > 1 ? { last: terms.at(-1)!, sum: terms.reduce((a, b) => a + b) } : null;
+}
+
+// The recipe's sum is only left where the metric figure cannot be all of it: it says the last
+// volume again, or it is too light for all of them. No dry good weighs 0.08 g to the ml.
+function isTotal(spoons: string, figure: string): boolean {
+  const said = added(spoons);
+  if (!said) return false;
+  const again = sizeOf(figure);
+  return again.kind === 'volume' ? Math.abs(again.size - said.last) > said.last / 10 : again.size >= said.sum * 0.08;
 }
 
 /** `text` with one amount given in two measures said in `system`'s alone, so that nothing reads as added twice. */
 export function oneMeasure(text: string, system: System): string {
   if (system === 'written') return text;
-  return text
-    .replace(SUM_SAID, (all, first, second, metric) => !isTotal(first, second, metric) ? all : system === 'metric' ? metric : all.slice(0, -metric.length).replace(/\s*[/;]\s*$/, ''))
-    .replace(SUM_RANGE_SAID, (all, spoons, metric) => system === 'metric' ? metric : spoons);
+  return text.replace(MORE_BEHIND, '$1 plus ').replace(SAID, (all, spoons, slashed, bracketed) => {
+    const figure = slashed ?? bracketed;
+    if (!isTotal(spoons, figure)) return all;
+    return system === 'metric' ? [figure, ...wordAsides(spoons)].join(' ') : spoons;
+  });
 }
 
-/** A note without a part that only says the row's own amount a second time, in two measures. */
-export function withoutRepeat(notes: string, quantity: number | null, unit: string | null, system: System): string | null {
+/**
+ * A note without a part that only says the row's own amount a second time, in two measures, and
+ * the metric figure such a part gave, which is the recipe's own.
+ */
+export function withoutRepeat(notes: string, quantity: number | null, unit: string | null, system: System): { notes: string | null; figure: string | null } {
   const own = unitOf(unit);
-  const near = (size: number) => Math.abs(size / (quantity! * own!.size) - 1) <= 0.02;
-  const repeats = (said: string) => {
+  if (!own || quantity === null) return { notes, figure: null };
+  const amount = quantity * own.size;
+  const near = (size: number) => Math.abs(size / amount - 1) <= 0.02;
+  // The figure a part says with the row's amount, '' where it gives only cups and spoons, null where it is no repeat.
+  const repeated = (said: string): string | null => {
+    const found = ALONE.exec(said);
+    if (!found) {
+      // "/160g", left behind where the reading took the grams as the amount.
+      const over = LEFT_OVER.exec(said);
+      return over && sizeOf(over[1]).kind === own.kind && near(sizeOf(over[1]).size) ? '' : null;
+    }
     // Beside a weight in US, the cups and spoons are the second way of saying it, for a cook without a scale.
-    if (system === 'imperial' && own?.kind === 'weight') return false;
-    const found = own && quantity !== null && ALONE.exec(said);
-    if (!found || !isTotal(found[1], found[2], found[3])) return false;
-    // The row says the two parts, or, where it is in the figure's own kind, the figure.
-    const metric = sizeOf(found[3]);
-    return near(sizeOf(found[1]).size + sizeOf(found[2]).size) || metric.kind === own.kind && near(metric.size);
+    if (system === 'imperial' && own.kind === 'weight') return null;
+    const [, spoons, slashed, bracketed] = found;
+    const sum = added(spoons)?.sum;
+    if (!sum || wordAsides(spoons).length) return null;
+    const figure = slashed ?? bracketed;
+    // Grams in the row and the sum alone beside them: no food is under 0.08 g or over 1.6 g to the ml.
+    if (!figure) return own.kind === 'weight' && amount >= sum * 0.08 && amount <= sum * 1.6 ? '' : null;
+    const metric = sizeOf(figure);
+    // The row says the sum, or, where it is in the figure's own kind, the figure.
+    return isTotal(spoons, figure) && (near(sum) || metric.kind === own.kind && near(metric.size)) ? figure : null;
   };
   const parts = notes.split(new RegExp(`(${NOTE_BREAK})`));
-  // "…cup plus 2 tablespoons; 140g" is two parts saying one amount: the recipe's own figure stays for the row.
-  if (parts.length > 1 && repeats(notes)) return ALONE.exec(notes)![3];
-  // "/160g", left behind where the reading took the grams as the amount.
-  const leftOver = (said: string) => {
-    const found = own && quantity !== null && LEFT_OVER.exec(said);
-    if (!found) return false;
-    const metric = sizeOf(found[1]);
-    return metric.kind === own!.kind && near(metric.size);
-  };
-  const kept = parts.filter((part, index) => index % 2 !== 0 || !repeats(part) && !leftOver(part));
-  return kept.join('').replace(/^[\s,;]+|[\s,;]+$/g, '') || null;
+  // "…cup plus 2 tablespoons; 140g" is two parts saying one amount. A weighed row takes the figure from the note.
+  const whole = parts.length > 1 ? repeated(notes) : null;
+  if (whole) return own.kind === 'weight' ? { notes: whole, figure: null } : { notes: null, figure: whole };
+  let figure: string | null = null;
+  const kept = parts.filter((part, index) => {
+    const found = index % 2 === 0 ? repeated(part) : null;
+    if (found) figure = found;
+    return found === null;
+  });
+  return { notes: kept.join('').replace(/^[\s,;]+|[\s,;]+$/g, '') || null, figure };
 }
 
 /**
@@ -995,9 +1030,10 @@ export function withoutRepeat(notes: string, quantity: number | null, unit: stri
 export function scaleLine(line: string, factor: number, system: System = 'written', estimate = false): string {
   if (factor === 1 && system === 'written') return noEighthCups(line);
   // At the recipe's own size, Imperial leaves such an amount as the recipe wrote it.
-  const words = plain(system === 'metric' ? oneMeasure(line, system) : line, factor !== 1 || system !== 'imperial');
+  const once = oneMeasure(line, system);
+  const words = plain(once, factor !== 1 || system !== 'imperial');
   const said = sizesKept(words, rest => scaleOpening(rest, factor, system, estimate ? [] : undefined));
-  return noEighthCups(said === words && !(system === 'metric' && oneMeasure(line, system) !== line) ? line : pinchSaid(said));
+  return noEighthCups(said === words && once === line ? line : pinchSaid(said));
 }
 
 // "2 1/8 cups", "⅜ cup", "1/8 to 1/4 cup": an amount in cups, or a range of them.
