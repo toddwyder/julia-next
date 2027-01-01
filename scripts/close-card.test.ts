@@ -197,6 +197,9 @@ test('a card of recipes only closes on its done list and check plan, and can go 
   await writeFile(steps, '## UAT steps\n1. Open a recipe.\n');
   assert.equal(await ready(['JUL-507', '--post', steps], handed.deps), 0, handed.text());
   assert.deepEqual(handed.moves, ['uat']);
+  const unready = world(null, { card: { labels: [PRODUCT], comments: [comments[0] as CardComment] } });
+  assert.equal(await ready(['JUL-507', '--post', steps], unready.deps), 1);
+  assert.deepEqual([unready.posted, unready.moves], [[], []]);
   for (const [pull, card, problem] of [
     [null, [said(LIST, 1), said(plan(line()), 2)], /No merged pull request names JUL-507/],
     [{ files: [{ path: 'app/page.tsx' }] }, comments, /says recipes only, but pull request #900/],
