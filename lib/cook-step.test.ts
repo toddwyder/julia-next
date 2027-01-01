@@ -65,6 +65,8 @@ test('a moved amount does not land where nothing is added, until or when somethi
   }
   assert.equal(words('Make the seed topping: bake until the seeds are brown, then crush the seeds.', [['1 cup seed', 1, 'cup', 'seed']]),
     'Make the seed topping: bake until the seeds are brown, then crush [1 cup]seeds.');
+  const egg: Line = ['1 egg', 1, null, 'egg'];
+  assert.equal(words('Make an egg wash with a hand-beaten egg.', [egg]), 'Make an egg wash with a hand-beaten egg.');
   // An amount that was never on a thing stays where it is.
   assert.equal(words('Toast until the seeds are brown.', [seeds]), 'Toast until [1 cup]seeds are brown.');
 });
@@ -78,6 +80,8 @@ test('another bottled sauce or paste in the recipe takes no amount away', () => 
   assert.equal(beside('Whisk in the miso paste until dissolved.', ['2 tbsp miso', 2, 'tablespoon', 'miso'], ['1 tbsp tomato paste', 1, 'tablespoon', 'tomato paste']),
     'Whisk in the miso paste{2 tablespoons} until dissolved.');
   assert.equal(beside('Spread the toast with garlic butter.', ['4 cloves garlic', 4, 'clove', 'garlic'], ['2 tbsp unsalted butter', 2, 'tablespoon', 'unsalted butter']),
+    'Spread the toast with garlic butter.');
+  assert.equal(beside('Spread the toast with garlic butter.', ['4 cloves garlic', 4, 'clove', 'garlic'], ['2 tbsp vegan butter', 2, 'tablespoon', 'vegan butter']),
     'Spread the toast with garlic butter.');
 });
 

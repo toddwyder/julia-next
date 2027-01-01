@@ -38,7 +38,10 @@ const PLAIN = /^(?:the|a|an|your|fresh|large|small|medium|ripe|whole|chopped|sli
 const STATE = /(?<!\b(?:at|such|well)\s)\b(?:until|when|once|as(?!\s+well\b))\b(?:(?!\bthen\b)(?![,;:.!?](?:\s|$))[^])*/gi;
 
 // Words that leave a thing itself: "unsalted butter" is butter, "olive oil" and "soy sauce" are other things.
-const STILL = /^(?:unsalted|salted|softened|melted|cold|warm|hot|boiling|lukewarm|iced|plain|fresh)\s+/i;
+const STILL = /^(?:unsalted|salted|softened|melted|cold|warm|hot|boiling|lukewarm|iced|plain|fresh|vegan|plant-based|dairy-free)\s+/i;
+
+// An amount put before "beaten egg" would split "fork-beaten".
+const COMPOUND = /\p{L}-(?:\p{L}+(?:ed|en)|ground)\s+$/iu;
 
 type Named = { key: string; id: string | number; words: Set<string> };
 type Span = { from: number; to: number };
@@ -111,9 +114,11 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
       .some(word => !PLAIN.test(word) && !own.has(singular(word)) && !mention.words.has(plain(word)));
     if (extra || found.some(other => other.id === mention.id && !inSpan(other) && !inState(other))) things.push(mention);
   }
-  // An amount moved off a thing does not land where nothing is added; it is listed under the step.
+  // An amount moved off a thing does not land where nothing is added or inside a word; it is listed
+  // under the step.
   const moved = new Set(found.filter((mention, i) => things.includes(mention) && found.findIndex(other => other.id === mention.id) === i).map(mention => mention.id));
-  things.push(...found.filter(mention => moved.has(mention.id) && !things.includes(mention) && inState(mention)));
+  things.push(...found.filter(mention => moved.has(mention.id) && !things.includes(mention)
+    && (inState(mention) || COMPOUND.test(instruction.slice(0, mention.from)))));
   return things.sort((a, b) => a.from - b.from).filter((one, i, all) => !i || one.from >= all[i - 1].to);
 }
 
