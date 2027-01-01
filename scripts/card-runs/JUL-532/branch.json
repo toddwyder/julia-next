@@ -1,0 +1,20 @@
+{
+  "card": "JUL-532",
+  "run": "branch",
+  "site": "https://julia-next-892uw7o7j-toddwyder-2186s-projects.vercel.app",
+  "commit": "507a8f21d08ad2a0581e26f344f56f6233c09b1d",
+  "at": "2027-01-01T11:28:27.679Z",
+  "steps": "2555a862a42071d0675471bfce89665a2f739c612a314b35d8cf3995fd9c35a9",
+  "outcome": "passed",
+  "seen": [
+    {
+      "line": "A typed item is listed on the practice list with no complaint, as before",
+      "ok": true,
+      "picture": "~/.local/state/julia-proof/JUL-532/branch-2027-01-01T11-28-25-558Z/01.png"
+    }
+  ],
+  "failure": null,
+  "pages": [
+    "https://julia-next-892uw7o7j-toddwyder-2186s-projects.vercel.app/shopping"
+  ]
+}
