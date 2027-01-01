@@ -1,34 +1,50 @@
-// A public recipe that gives one amount in cups and spoons and again in grams: "¾ cup plus
-// 1 Tbsp/185g unsalted butter". In Metric it must never read as two amounts to add, at any size, on
-// the recipe page and in cook mode.
+// An invented recipe, pasted as text: amounts written in cups and spoons and again in grams
+// ("1 cup plus 2 tbsp/160g"), the same of a range, and amounts that really are added together. In
+// Metric the first two must never read as a sum, at any size, on the recipe page and in cook mode,
+// and the real sums must stay.
 import type { Steps } from '../../card-run.ts';
 
+const RECIPE = `Two Measure Loaf
+Serves 4
+
+Ingredients
+1 cup plus 2 tbsp/160g rye flour
+¾ cup plus 1 tbsp/185g unsalted butter, softened
+½ cup to ½ cup plus 2 tablespoons (110g to 140g) warm milk
+1 cup sugar, plus 2 tbsp for the top
+1 tablespoon plus 1 teaspoon white vinegar
+
+Method
+1. Beat the butter and the sugar, then stir in the rye flour, the milk and the vinegar.
+2. Bake for 40 minutes.`;
+
 export default (async ({ page, keep, see, say }) => {
-  await keep('https://www.itsalwaysbutter.com/recipes-1/2020/5/13/ottolenghis-apricot-walnut-and-lavender-cake');
+  await keep(RECIPE);
   const kept = new URL(page.url()).pathname;
-  const units = page.getByRole('group', { name: 'Units' });
-  const servings = page.getByRole('group', { name: 'Servings' });
-  // "177 ml plus 15 ml", "185 g, 177 ml plus 185 g" and the like.
+  // "237 ml plus 160 g" and "½ cup plus 110g".
   const sum = /(ml|g|cups?|tbsp|tsp|tablespoons?|teaspoons?)\s*(plus|\+)\s*[\d½¼¾⅓⅔⅛]/i;
-  const rows = async () => (await page.getByTestId('recipe-ingredients').first().locator('li').filter({ hasText: /butter|granulated sugar/i }).allInnerTexts()).map(row => row.replace(/\s+/g, ' '));
+  const twice = [/rye flour/i, /butter/i, /milk/i];
+  // `rows` are what a list shows; a line that is not there at all counts against it.
+  const judge = async (where: string, testId: string) => {
+    const rows = (await page.getByTestId(testId).first().locator('li').allInnerTexts()).map(row => row.replace(/\s+/g, ' '));
+    say(`  ${where}: ${rows.join(' | ')}`);
+    const of = (name: RegExp) => rows.find(row => name.test(row)) ?? '';
+    await see(1, twice.every(name => of(name) && !sum.test(of(name))));
+    await see(2, /plus [\d½¼¾]+ ?(ml|g)/i.test(of(/sugar/i)) && /plus|\b(20|40) ?ml/i.test(of(/vinegar/i)));
+  };
   try {
-    await units.getByRole('button', { name: 'Metric' }).click();
-    for (const [size, button] of [['its own size', null], ['doubled', 'Double']] as const) {
-      if (button) await servings.getByRole('button', { name: button }).click();
-      const shown = await rows();
-      say(`  ${size}: ${shown.join(' | ')}`);
-      await see(`In Metric at ${size}, the butter and sugar lines say one amount, not a sum`, shown.length >= 2 && !shown.some(row => sum.test(row)));
-    }
+    await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: 'Metric' }).click();
+    await judge('recipe page, its own size', 'recipe-ingredients');
+    await page.getByRole('group', { name: 'Servings' }).getByRole('button', { name: 'Double' }).click();
+    await judge('recipe page, doubled', 'recipe-ingredients');
 
     await page.getByRole('button', { name: 'Start cooking', exact: true }).click();
     const cook = page.getByRole('group', { name: 'Cook mode' });
     await cook.waitFor();
-    const uses = page.getByTestId('step-ingredients').locator('li').filter({ hasText: /butter/i });
+    const uses = page.getByTestId('step-ingredients').locator('li').filter({ hasText: /rye flour/i });
     const next = cook.getByRole('button', { name: 'Next', exact: true });
     while (!await uses.count() && await next.isEnabled()) await next.click();
-    const step = await uses.count() ? (await uses.first().innerText()).replace(/\s+/g, ' ') : '';
-    say(`  cook mode, doubled: ${step}`);
-    await see('Doubled, the cook mode step that uses the butter says one amount, not a sum', /butter/i.test(step) && !sum.test(step));
+    await judge('cook mode, doubled', 'step-ingredients');
   } finally {
     // The test household is shared, so what this run kept goes again.
     await page.goto(new URL(kept, page.url()).href);
