@@ -26,17 +26,17 @@ const OPENS = String.raw`(?:^\W*(?:\d+[.)]\s*)?|[.!?;:]\s+)`;
 const AN = String.raw`(?:(?:the|a|an|your)\s+)?`;
 // A short word or clause before the comma leaves what follows an opening: "Meanwhile," "To serve,".
 const LEAD = String.raw`(?:[^\s,.!?;:]+[^\S\n]+){0,5}[^\s,.!?;:]+,\s*`;
-// A name with a verb in it is no name: "for the carrots are bland".
-const NO_VERB = String.raw`(?!(?:[\p{L}'’-]+[^\S\n]+){0,3}(?:is|are|was|were|needs?|will|can|has|have)\b)`;
 // What a step says it is making: "For the X," or "To make X:" opening a sentence, "make the X" or
-// "ingredients for X" anywhere. After a short opening, or after "start with", the name has to be set
-// off as a label: "for the sauce needs it" is a reason, and names nothing being made.
+// "ingredients for X" anywhere. "Start with X:" and "Meanwhile, for the X," count only where the name
+// is set off as a label.
+// After a short opening "for the X," may as well be a reason, "for the garlic burns easily", so such
+// a name takes an amount off only where the step names the ingredient again.
+const OPENED = new RegExp(String.raw`${OPENS}${LEAD}for(?:\s+making)?\s+${AN}${NAME}(?=(?:[^\S\n]+(?:in|on|over|with|using)\b[^,.!?;:]*)?[,:])`, 'dgiu');
 const MAKES = [
   String.raw`${OPENS}(?:to\s+(?:make|prepare|assemble)|for(?:\s+making)?)\s+${AN}${NAME}`,
-  String.raw`${OPENS}${LEAD}for(?:\s+making)?\s+${AN}${NO_VERB}${NAME}(?=(?:[^\S\n]+(?:in|on|over|with|using)\b[^,.!?;:]*)?[,:])`,
   String.raw`${OPENS}start\s+with\s+${AN}${NAME}(?=:)`,
   String.raw`\b(?:(?:make|making|prepare|preparing|assemble)\s+(?:the|a|an|your)|ingredients\s+for(?:\s+(?:the|a|an|your))?)\s+${NAME}`,
-].map(source => new RegExp(source, 'dgiu'));
+].map(source => new RegExp(source, 'dgiu')).concat(OPENED);
 // A noun right after a name that makes another thing of it: "horseradish cream". The second list
 // is also part of ingredients' own names, "maple syrup", so the recipe has to show the thing.
 const MADE = 'dressing|mixture|cream|filling|glaze|vinaigrette|drizzle|salad|relish|topping|crumb';
@@ -55,6 +55,7 @@ const COMPOUND = /\p{L}-(?:\p{L}+(?:ed|en)|ground)\s+$/iu;
 
 type Named = { key: string; id: string | number; words: Set<string> };
 type Span = { from: number; to: number };
+type Label = [from: number, to: number, opened: boolean];
 
 const singular = (word: string) => word.toLowerCase().replace(/ies$/, 'y').replace(/(?<=[^s])s$/, '');
 const plain = (word: string) => word.toLowerCase().replace(/[ -]/g, '');
@@ -67,7 +68,8 @@ function matcherFor(content: Content, stepId: string): Named[] {
   return namedIngredients(readingAmounts(content.reading).steps.get(stepId) ?? []).map((item: Omit<Named, 'words'>) => ({ ...item, words: words.get(String(item.id))! }));
 }
 
-const labels = (text: string) => MAKES.flatMap(pattern => [...text.matchAll(pattern)].map(match => match.indices![1]!));
+const labels = (text: string) => MAKES.flatMap(pattern => [...text.matchAll(pattern)]
+  .map((match): Label => [...match.indices![1]!, pattern === OPENED]));
 
 /** Whether the recipe shows `head` as a thing of its own: made in a step, a heading, or an ingredient that is that thing by itself. */
 function shown(content: Content, head: string, id: string | number): boolean {
@@ -97,11 +99,11 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
   }
   const spans = labels(instruction);
   // A thing of several words keeps its name wherever the step says it again.
-  for (const [from, to] of spans.slice()) {
+  for (const [from, to, opened] of spans.slice()) {
     const name = instruction.slice(from, to).trim();
     if (!/[\s-]/.test(name)) continue;
     const again = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-    for (const match of instruction.matchAll(again)) if (match.index !== from) spans.push([match.index, match.index + name.length]);
+    for (const match of instruction.matchAll(again)) if (match.index !== from) spans.push([match.index, match.index + name.length, opened]);
   }
   const inSpan = ({ from }: Span) => spans.find(([start, end]) => from >= start && from < end);
   const states = [...instruction.matchAll(STATE)].map(match => [match.index, match.index + match[0].length]);
@@ -120,9 +122,10 @@ function partsOfThings(content: Content, stepId: string, instruction: string): S
     const span = inSpan(mention);
     if (!span) continue;
     const own = new Set(instruction.slice(mention.from, mention.to).split(/[\s-]+/).map(singular));
-    const extra = instruction.slice(...span).split(/[\s-]+/).filter(Boolean)
+    const extra = instruction.slice(span[0], span[1]).split(/[\s-]+/).filter(Boolean)
       .some(word => !PLAIN.test(word) && !own.has(singular(word)) && !mention.words.has(plain(word)));
-    if (extra || found.some(other => other.id === mention.id && !inSpan(other) && !inState(other))) things.push(mention);
+    if ((extra && spans.some(([start, end, opened]) => !opened && mention.from >= start && mention.from < end))
+      || found.some(other => other.id === mention.id && !inSpan(other) && !inState(other))) things.push(mention);
   }
   // An amount moved off a thing does not land where nothing is added or inside a word; it is listed
   // under the step.

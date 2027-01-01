@@ -66,9 +66,16 @@ for (const [step, lines, shows] of OPENINGS) {
   test(`a thing is named after a short opening too: ${step}`, () => assert.equal(words(step, lines), shows));
 }
 
-test('a reason after a comma names nothing being made, and the amount stays where it is', () => {
+test('a reason after a comma takes no amount off an ingredient the step names once', () => {
+  const beef: Line = ['1 lb beef', 1, 'pound', 'beef'];
+  assert.equal(words('After browning, for the roasted carrots, drizzle with honey.', [CARROTS, HONEY]),
+    'After browning, for the roasted carrots{4}, drizzle with [3 tablespoons]honey.');
+  assert.equal(words('Heat a wide skillet, for the ground beef, over medium-high heat.', [beef]),
+    'Heat a wide skillet, for [1 pound]ground beef, over medium-high heat.');
+  assert.equal(words('Turn down the heat, for the garlic burns easily, and stir.', [GARLIC]),
+    'Turn down the heat, for [4 cloves]garlic burns easily, and stir.');
   assert.equal(words('Add the garlic, for the butter needs it.', [GARLIC, BUTTER]), 'Add [4 cloves]garlic, for [½ cup]butter needs it.');
-  assert.equal(words('Season, for the almonds are bland, and toast the almonds.', [ALMONDS]), 'Season, for [1 cup]almonds are bland, and toast the almonds.');
+  assert.equal(words('Season, for the almonds are bland, and toast the almonds.', [ALMONDS]), 'Season, for the almonds are bland, and toast [1 cup]almonds.');
   assert.equal(words('Start with the butter, then melt the rest of the butter.', [BUTTER]), 'Start with [½ cup]butter, then melt the rest of the butter.');
 });
 
