@@ -1,5 +1,5 @@
 // Two phones with the real second look, on a made-up server and mocked time (JUL-513). Both change
-// one list in random ordinary ways while their listeners are silent or late. The seed is fixed, so a
+// one list in random ordinary ways, renaming, moving and removing single items too (JUL-536), while their listeners are silent or late. The seed is fixed, so a
 // failing sequence fails again: its number is in the message. One in four goes on past 32 s, ticking and
 // adding while a read still differs from the listener; the looks end by design, so from there only what
 // leaves a screen is checked.
@@ -16,12 +16,13 @@ Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, config
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z');
 const STEP = 100;
-const SEQUENCES = 600;
+const SEQUENCES = Number(process.env.JULIA_SEQUENCES) || 600;
 
 type Rows = Map<string, ShoppingItem>;
 const copy = (rows: Rows): Rows => new Map([...rows].map(([id, row]) => [id, { ...row }]));
-const said = (row: ShoppingItem | undefined) => (row ? (row.done ? 'done' : 'open') : 'gone');
-const totals = (rows: Iterable<ShoppingItem>) => { const all = [...rows]; return `${all.length} ${all.filter(row => row.done).length}`; };
+const said = (row: ShoppingItem | undefined) => (row ? `${row.done ? 'done' : 'open'} ${row.name} in ${row.aisle}` : 'gone');
+const editsIn = (rows: ShoppingItem[]) => rows.reduce((sum, row) => sum + (row.edits ?? 0), 0);
+const totals = (rows: Iterable<ShoppingItem>) => { const all = [...rows]; return `${all.length} ${all.filter(row => row.done).length} ${editsIn(all)}`; };
 
 /** One sequence. Says what went wrong, or that only two changes that leave both counts equal hid something. */
 async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean }> {
@@ -47,6 +48,9 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
   /** The server's changes, for the check of what the other phone shows. */
   const changes: { at: number; by: number; id: string }[] = [];
   let sendingLeft = 0;
+  /** Each name the server has held, by the order it arrived there. */
+  const arrived = new Map<string, number>();
+  let renames = 0;
   /** What somebody has removed: only these may leave a screen. */
   const removed = new Set<string>();
 
@@ -56,14 +60,20 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     const wakes = random() < 0.3 ? Date.now() + between(2_000, 20_000) : Infinity;
     let brought = brings;
     let cached: Rows = brings ? copy(server) : new Map();
-    const leftovers = new Map<string, { what: boolean | 'removed' | 'add'; count: number }>();
-    const here = new Map<string, boolean | 'removed'>();
+    const leftovers = new Map<string, { what: Partial<ShoppingItem> | 'removed' | 'add'; count: number }>();
+    const here = new Map<string, Partial<ShoppingItem> | 'removed'>();
     const touched = new Set<string>();
+    /**
+     * Items a write of this phone's was refused for: an un-tick over a change, a change to a removed item.
+     * Taking it back shows the listener's own stale row, or none, until the next read.
+     */
+    const turnedAway = new Set<string>();
     let applied = 0;
     let settled = 0;
     const look = secondLook({
       way: 'open',
       counts: () => answer(() => { const [all, done] = totals(server.values()).split(' ').map(Number); return [all, done] as [number, number]; }),
+      edits: () => answer(() => editsIn([...server.values()])),
       read: () => answer(() => [...copy(server).values()]),
       sending: () => new Set(leftovers.keys()),
       mine: (): Mine => new Map([...[...leftovers].flatMap(([id, { what }]) => (what === 'add' ? [] : [[id, what] as const])), ...here]),
@@ -73,12 +83,13 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     if (brings) hear();
 
     /** Shows the change here at once, takes it to the server, and later hears that it is there. */
-    const write = (id: string, what: boolean | 'removed' | 'add', local: () => boolean, remote: () => boolean) => {
+    const write = (id: string, what: Partial<ShoppingItem> | 'removed' | 'add', local: () => boolean, remote: () => boolean) => {
       touched.add(id);
       const before = cached.get(id);
       let refused = false;
       leftovers.set(id, { what, count: (leftovers.get(id)?.count ?? 0) + 1 });
-      if (what !== 'add') here.set(id, what);
+      const prior = here.get(id);
+      if (what !== 'add') here.set(id, what === 'removed' || prior === 'removed' || what.edits !== undefined ? what : { ...prior, ...what });
       const shown = local();
       if (shown) hear();
       const send = between(1, 30) * STEP;
@@ -86,7 +97,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
       applied = Math.max(applied + STEP, Date.now() + Math.ceil(send / 2));
       settled = Math.max(settled + STEP, applied, Date.now() + send);
       sendingLeft += 1;
-      after(applied - Date.now(), () => { refused = !remote(); });
+      after(applied - Date.now(), () => { refused = !remote(); if (refused) turnedAway.add(id); });
       after(settled - Date.now(), () => {
         sendingLeft -= 1;
         const saidFirst = send % 200 === 0;
@@ -106,11 +117,27 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
       });
     };
     const store = (row: ShoppingItem) => { server.set(row.id, row); changes.push({ at: Date.now(), by: number, id: row.id }); return true; };
-    const drop = (id: string) => {
+    const drop = (id: string, ticked = false) => {
       // The rules let only a ticked item be removed.
-      if (server.get(id)?.done === false) return false;
+      if (!ticked && server.get(id)?.done === false) return false;
       if (server.delete(id)) changes.push({ at: Date.now(), by: number, id });
       return true;
+    };
+    /** A person's change of name or aisle, which counts up `edits` where it arrives. One already gone stays gone. */
+    const change = (row: ShoppingItem, fields: Partial<ShoppingItem>) => {
+      const over = (held: ShoppingItem) => ({ ...held, ...fields, edits: (held.edits ?? 0) + 1 });
+      const { done: _, ...seen } = row;
+      write(row.id, { ...seen, ...fields, edits: (row.edits ?? 0) + 1 }, () => { const held = cached.get(row.id); if (held) cached.set(row.id, over(held)); return !!held; },
+        () => {
+          const there = server.get(row.id);
+          if (there && fields.name) arrived.set(fields.name, arrived.size + 1);
+          return !!there && store(over(there));
+        });
+    };
+    /** One item, ticked or not: ticked and then deleted. */
+    const removeItem = (row: ShoppingItem) => {
+      removed.add(row.id);
+      write(row.id, 'removed', () => cached.delete(row.id), () => { drop(row.id, true); return true; });
     };
     const remove = (row: ShoppingItem) => {
       removed.add(row.id);
@@ -118,7 +145,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     };
 
     return {
-      look, touched,
+      look, touched, turnedAway,
       wake() {
         if (Date.now() < wakes) return false;
         const next = copy(server);
@@ -135,7 +162,7 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
         return news;
       },
       /** One thing a person does with what is on their screen. */
-      act(kinds = 9) {
+      act(kinds = 13) {
         const rows = look.merge();
         const ticked = rows.filter(row => row.done);
         const open = rows.filter(row => !row.done);
@@ -147,15 +174,26 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
         } else if (kind < 6 && open.length) {
           const row = pick(open);
           // A tick is written over what is there; the phone shows it at once only for an item its listener has.
-          write(row.id, true, () => { const held = cached.get(row.id); if (held) cached.set(row.id, { ...held, done: true }); return !!held; },
+          write(row.id, { done: true }, () => { const held = cached.get(row.id); if (held) cached.set(row.id, { ...held, done: true }); return !!held; },
             () => { const there = server.get(row.id); return !!there && store({ ...there, done: true }); });
         } else if (kind < 8 && ticked.length) {
           const row = { ...pick(ticked), done: false };
-          // An un-tick writes the whole item, so a cleared one comes back.
-          write(row.id, false, () => { cached.set(row.id, row); return true; }, () => store({ ...row }));
-        } else if (ticked.length) {
+          // An un-tick writes the whole item, so a cleared one comes back. Over one changed since, the
+          // rules refuse it (lib/firestore-rules.test.ts): it would change more than `done`.
+          write(row.id, { done: false }, () => { cached.set(row.id, row); return true; }, () => {
+            const there = server.get(row.id);
+            return (!there || there.name === row.name && there.aisle === row.aisle && there.edits === row.edits) && store({ ...row });
+          });
+        } else if (kind < 10 && ticked.length) {
           if (kind === 8) remove(pick(ticked));
           else ticked.forEach(remove);
+        } else if (kind === 10 || kind === 11) {
+          const row = pick(rows);
+          change(row, { name: `${row.id} named ${renames += 1}` });
+        } else if (kind === 12) {
+          change(pick(rows), { aisle: random() < 0.5 ? 'dairy' : 'frozen' });
+        } else if (kind === 13) {
+          removeItem(pick(rows));
         }
       },
     };
@@ -183,6 +221,8 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     }
   };
   const shown = phones.map(phone => new Set(phone.look.merge().map(row => row.id)));
+  /** The newest of the server's names each phone has shown, by item. */
+  const newest = [new Map<string, number>(), new Map<string, number>()];
   /** The part after 32 s, in one sequence of four. */
   let late = false;
   for (;;) {
@@ -194,15 +234,23 @@ async function sequence(seed: number): Promise<{ wrong?: string; hidden: boolean
     if (actions && Date.now() >= nextAction) {
       actions -= 1;
       // Late on, only adds and ticks.
-      phones[between(0, 1)].act(late ? 5 : 9);
+      phones[between(0, 1)].act(late ? 5 : 13);
       nextAction = Date.now() + between(300, 3_000);
     }
     phones.forEach((phone, number) => {
       const now = new Set(phone.look.merge().map(row => row.id));
       for (const id of shown[number]) {
-        if (!now.has(id) && !removed.has(id)) wrong ??= `${id}, which nobody removed, left phone ${number}'s screen at ${(Date.now() - NOW) / 1000} s`;
+        if (!now.has(id) && !removed.has(id) && !phone.turnedAway.has(id)) wrong ??= `${id}, which nobody removed, left phone ${number}'s screen at ${(Date.now() - NOW) / 1000} s`;
       }
       shown[number] = now;
+      for (const row of phone.look.merge()) {
+        const order = arrived.get(row.name) ?? (row.name === row.id ? 0 : undefined);
+        const before = newest[number].get(row.id) ?? 0;
+        // A change made to an item the other has removed shows the listener's row until it is refused.
+        if (order === undefined || !server.has(row.id) || phone.turnedAway.has(row.id)) continue;
+        if (order < before) wrong ??= `phone ${number} shows an older name of ${row.id} at ${(Date.now() - NOW) / 1000} s`;
+        else newest[number].set(row.id, order);
+      }
     });
     // The other person's change to an item this phone did not touch shows within 5 s.
     for (const change of late ? [] : changes) {

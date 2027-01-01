@@ -1,7 +1,7 @@
 // A preview's shopping list, kept in this browser and nowhere else.
 import { isStandard, readOrder, type AisleOrder } from './aisle-order.ts';
 import type { AisleId } from './aisles.ts';
-import { isShoppingItem, type ShoppingItem } from './list.ts';
+import { isShoppingItem, type ItemChange, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction, isCorrection, type AisleMemory, type Correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingListener, type ShoppingSource, type Staple, type StaplesListener } from './source.ts';
 
@@ -116,6 +116,8 @@ export function practiceShopping(storage: Kept) {
       return done ? items : [...items, { ...item, done }];
     }),
     remove: (id: string) => write(items => items.filter(item => item.id !== id)),
+    change: (item: ShoppingItem, fields: ItemChange) => write(items => items.map(held => (held.id === item.id ? { ...held, ...fields, edits: (held.edits ?? 0) + 1 } : held))),
+    removeItem: (item: ShoppingItem) => write(items => items.filter(held => held.id !== item.id)),
     subscribeStaples(listener: StaplesListener) {
       stapleListeners.add(listener);
       tellStaples(listener);

@@ -6,8 +6,8 @@ import { newRecipeId as newId } from '../../lib/recipe-record.js';
 import { STANDARD_ORDER, type AisleOrder } from '../../lib/shopping/aisle-order';
 import { AISLES, type AisleId } from '../../lib/shopping/aisles';
 import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
-import { combine, groupList, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
-import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
+import { combine, groupList, MAX_AMOUNT, MAX_NAME, newItem, sameName, type Line, type ShoppingItem } from '../../lib/shopping/list';
+import { lineChange, placeOf, type AisleMemory } from '../../lib/shopping/memory';
 import AisleOrderEditor from './aisle-order';
 import Sources from './sources';
 import { useSwipe } from './swipe';
@@ -16,6 +16,8 @@ import type { ShoppingSource } from '../../lib/shopping/source';
 import styles from './shopping.module.css';
 
 const UNDO_MILLISECONDS = 2500;
+// A removal takes the line off the screen, so its Undo waits longer.
+const REMOVED_MILLISECONDS = 5000;
 // A fresh page is unconfirmed for a moment even with a good signal, so only a lasting wait is said.
 const PATIENCE = 4000;
 
@@ -83,6 +85,11 @@ export default function ShoppingPage() {
   // Just ticked here: each stays in its aisle, with its own Undo, until its time is up, even if
   // the other phone clears it meanwhile.
   const [lingering, setLingering] = useState<ReadonlyMap<string, ShoppingItem>>(new Map());
+  // The line whose menu is open, the aisle it stands in, and whether its name and amount are being changed.
+  const [chosen, setChosen] = useState<{ line: Line; from: AisleId; changing?: boolean } | null>(null);
+  // Just removed here, each with its own Undo.
+  const [removed, setRemoved] = useState<ReadonlyMap<string, Line>>(new Map());
+  const menu = useRef<HTMLDialogElement>(null);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const field = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -105,6 +112,11 @@ export default function ShoppingPage() {
     if (moving) mover.current?.showModal();
     else mover.current?.close();
   }, [moving]);
+
+  useEffect(() => {
+    if (!chosen) menu.current?.close();
+    else if (!menu.current?.open) menu.current?.showModal();
+  }, [chosen]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -164,14 +176,50 @@ export default function ShoppingPage() {
     field.current?.focus();
   }
 
+  /** The line's items as they are now, which may have changed since the menu or dialog opened. */
+  const itemsOf = (line: Line) => line.items.map(item => shown.find(held => held.id === item.id) ?? item);
+
   function move(to: AisleId) {
-    if (source && moving) send(source.setAisle(moving.line.items[0].name, to));
+    if (source && moving) {
+      const name = sameName(moving.line.items[0].name);
+      send(source.setAisle(moving.line.items[0].name, to));
+      // An item changed by hand shows in its own aisle, so each of the name is told where it is now.
+      for (const item of list) if ((!item.done || item.edits) && sameName(item.name) === name) send(source.change(item, { aisle: to }));
+    }
     setMoving(null);
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const typed = new FormData(event.currentTarget);
+    const fields = chosen && lineChange(chosen.line, String(typed.get('name')), String(typed.get('amount')), chosen.from, memory);
+    if (source && fields) for (const item of itemsOf(chosen.line)) send(source.change(item, fields));
+    setChosen(null);
+  }
+
+  const forget = useCallback((key: string) => {
+    clearTimeout(timers.current.get(`removed ${key}`));
+    setRemoved(current => new Map([...current].filter(([other]) => other !== key)));
+  }, []);
+
+  function remove(line: Line) {
+    setChosen(null);
+    if (!source) return;
+    const items = itemsOf(line);
+    for (const item of items) send(source.removeItem(item));
+    setRemoved(current => new Map(current).set(line.key, { ...line, items }));
+    timers.current.set(`removed ${line.key}`, setTimeout(() => forget(line.key), REMOVED_MILLISECONDS));
+    field.current?.focus();
+  }
+
+  function restore(line: Line) {
+    if (source) for (const item of line.items) send(source.setDone(item, false));
+    forget(line.key);
   }
 
   /** `aisle` is where the row stands, or absent in the done list, which has no aisles to move between. */
   const row = (line: Line, aisle?: AisleId) => (
-    <li key={line.key}>
+    <li key={line.key} className={styles.line}>
       <label
         className={[styles.row, line.done ? styles.ticked : '', aisle ? styles.swipes : ''].filter(Boolean).join(' ')}
         {...(aisle ? swipe(() => setMoving({ line, from: aisle })) : {})}
@@ -180,6 +228,9 @@ export default function ShoppingPage() {
         <span>{line.name}</span>
         {line.amount ? <strong className={styles.amount}>{line.amount}</strong> : null}
       </label>
+      {aisle && !line.done ? (
+        <button type="button" className={styles.more} aria-label={`Menu for ${line.name}`} aria-haspopup="dialog" onClick={() => setChosen({ line, from: aisle })}>⋮</button>
+      ) : null}
       <Sources items={line.items} name={line.name} />
     </li>
   );
@@ -247,7 +298,37 @@ export default function ShoppingPage() {
           <button type="button" onClick={() => setMoving(null)} autoFocus>Cancel</button>
         </div>
       </dialog>
+      <dialog ref={menu} className={styles.dialog} aria-labelledby="line-title" onClose={() => setChosen(null)}>
+        <h2 id="line-title">{chosen?.line.name}</h2>
+        {chosen?.changing ? (
+          <form className={styles.change} onSubmit={save}>
+            <label>Name<input name="name" defaultValue={chosen.line.name} maxLength={MAX_NAME} required autoComplete="off" autoFocus /></label>
+            <label>Amount<input name="amount" defaultValue={chosen.line.amount} maxLength={MAX_AMOUNT} autoComplete="off" /></label>
+            <div className={styles.choices}>
+              <button type="button" onClick={() => setChosen(null)}>Cancel</button>
+              <button type="submit" className={styles.confirm}>Save</button>
+            </div>
+          </form>
+        ) : chosen ? (
+          <>
+            <div className={styles.menuChoices}>
+              <button type="button" onClick={() => setChosen({ ...chosen, changing: true })} autoFocus>Change name or amount</button>
+              <button type="button" onClick={() => { setChosen(null); setMoving(chosen); }}>Move to another aisle</button>
+              <button type="button" onClick={() => remove(chosen.line)}>Remove</button>
+            </div>
+            <div className={styles.choices}>
+              <button type="button" onClick={() => setChosen(null)}>Cancel</button>
+            </div>
+          </>
+        ) : null}
+      </dialog>
       <div className={styles.toasts} role="status">
+        {[...removed.values()].map(line => (
+          <div key={line.key} className={styles.toast}>
+            <span>Removed {line.name}</span>
+            <button type="button" aria-label={`Undo removing ${line.name}`} onClick={() => restore(line)}>Undo</button>
+          </div>
+        ))}
         {undoable.map(line => (
           <div key={line.key} className={styles.toast}>
             <span>Ticked off {line.name}</span>

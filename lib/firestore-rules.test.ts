@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { deleteDoc, deleteField, doc, getDoc, getDocs, collection, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, deleteField, doc, getDoc, getDocs, collection, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, STRANGER, TODD } from './household-emulator.ts';
 import { deleteRecipe } from './recipe-delete.ts';
@@ -248,6 +248,43 @@ test('a change to a shopping item may change only whether it is done', async () 
   await assertFails(updateDoc(doc(db, 'shopping', 's1'), { name: 'Beer' }));
   await assertFails(updateDoc(doc(db, 'shopping', 's1'), { done: true, aisle: 'misc' }));
   await assertFails(updateDoc(doc(db, 'shopping', 's1'), { done: 'yes' }));
+});
+
+test('a change by hand may change name, aisle and typed amount, counting edits up, in both households', async () => {
+  await testListed();
+  const from = { recipeId: 'r1', recipe: 'Stew', amount: '200 g', quantity: 200, unit: 'g' };
+  for (const [list, person] of [['shopping', KATINA], ['testShopping', SMOKE]] as const) {
+    await household.admin(db => setDoc(doc(db, list, 's1'), item('s1', from)));
+    const ref = doc(household.as(person), list, 's1');
+    await assertSucceeds(updateDoc(ref, { name: 'Oat milk', aisle: 'frozen', edits: 1 }));
+    await assertSucceeds(updateDoc(ref, { typed: '', group: 's1', aisle: 'frozen', edits: increment(1) }));
+    // Not counted up, not counted at all, or counted down.
+    for (const edits of [2, 1]) await assertFails(updateDoc(ref, { name: 'Soy milk', edits }));
+    await assertFails(updateDoc(ref, { name: 'Soy milk' }));
+    for (const wrong of [
+      { done: true }, { id: 's2' }, { createdAt: '2027-01-01T00:00:00.000Z' }, { recipeId: 'r2' }, { recipe: 'Soup' },
+      { amount: '1 kg' }, { quantity: 1 }, { unit: 'kg' }, { name: ' ' }, { name: 'x'.repeat(201) }, { aisle: 'garage' },
+      { typed: 'x'.repeat(201) }, { typed: 2 }, { group: 7 },
+    ]) await assertFails(updateDoc(ref, { ...wrong, edits: 3 }));
+  }
+});
+
+// The writes of the app that is live while these rules go out.
+test('ticking, un-ticking, adding and clearing still pass, on items with and without the new fields', async () => {
+  const db = household.as(TODD);
+  for (const extra of [{}, { edits: 2, typed: '2 litres', group: 's1' }]) {
+    await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1', extra)));
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: true }));
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: false }));
+    // An un-tick writes the whole item, over one still there.
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: true }));
+    await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1', extra)));
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: true }));
+    await assertSucceeds(deleteDoc(doc(db, 'shopping', 's1')));
+  }
+  // An Undo from a screen that has not seen a change is refused, and the change stays.
+  await listed('s2', { done: true, name: 'Oat milk', edits: 1 });
+  await assertFails(setDoc(doc(db, 'shopping', 's2'), item('s2')));
 });
 
 test('only a ticked shopping item can be deleted, and deleting one already gone is not an error', async () => {

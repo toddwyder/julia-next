@@ -109,3 +109,22 @@ test('a ticked recipe item is not added to an open one, and only recipes are nam
 test('a row of one item says that item\'s own amount', () => {
   assert.deepEqual(said([item('1', 'salt', { recipeId: 'r', recipe: 'Soup', amount: 'a pinch' })]), [['salt', 'a pinch']]);
 });
+
+const pasta = (id: string, name: string, amount: string, quantity: number, extra: Partial<ShoppingItem> = {}) =>
+  item(id, name, { recipeId: `r${id}`, recipe: `Recipe ${id}`, amount, quantity, unit: 'g', ...extra });
+
+test('a line renamed to a name already on the list joins it, and one with a typed amount never does', () => {
+  const spaghetti = pasta('1', 'spaghetti', '200 g', 200);
+  assert.deepEqual(combine([spaghetti, pasta('2', 'spagetti', '100 g', 100)]).map(line => line.amount), ['200 g', '100 g']);
+  assert.deepEqual(combine([spaghetti, pasta('2', 'spaghetti', '100 g', 100, { edits: 1 })]).map(line => line.amount), ['300 g']);
+  const typed = { typed: 'one packet', group: '2', edits: 1 };
+  const lines = combine([spaghetti, pasta('2', 'spaghetti', '100 g', 100, typed), pasta('3', 'spaghetti', '50 g', 50, typed), pasta('4', 'spaghetti', '5 g', 5)]);
+  assert.deepEqual(lines.map(line => [line.name, line.amount, line.items.length]), [['spaghetti', '205 g', 2], ['spaghetti', 'one packet', 2]]);
+  // Each recipe still says its own amount.
+  assert.deepEqual(sourcesOf(lines[1].items).map(source => source.amount), ['100 g', '50 g']);
+});
+
+test('a typed amount shows as typed, an empty one as nothing, and a hand-typed line keeps to itself', () => {
+  assert.equal(combine([item('1', 'Eggs', { typed: '', group: '1', amount: '6', edits: 1 })])[0].amount, '');
+  assert.equal(combine([item('1', 'lemon', { typed: '3', group: '1', edits: 1 })])[0].name, 'lemon');
+});

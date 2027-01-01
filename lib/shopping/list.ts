@@ -11,17 +11,25 @@ import { AISLES, aisleFor, type AisleId } from './aisles.ts';
  * An item from a recipe says which one (`recipeId`, `recipe`) and the `amount` the recipe screen
  * showed at the chosen size. `quantity` and `unit` are there when Julia knows the amount as a
  * number (0 where the recipe gives none; unit '' for things counted), and only such items are
- * ever combined. Each recipe adds items of its own, so nothing already on the list is rewritten.
+ * ever combined. Each recipe adds items of its own, so adding never rewrites what is on the list.
+ *
+ * What a person changes by hand counts up `edits`, and from then on the item shows in its own
+ * `aisle`. An amount they typed is `typed`, and `group` holds the items of that line together.
  */
 export type ShoppingItem = {
   id: string; name: string; aisle: AisleId; done: boolean; createdAt: string;
   recipeId?: string; recipe?: string; amount?: string; quantity?: number; unit?: string;
+  edits?: number; typed?: string; group?: string;
 };
+
+/** What a person's change writes to each item of a line. */
+export type ItemChange = Pick<ShoppingItem, 'aisle'> & Partial<Pick<ShoppingItem, 'name' | 'typed' | 'group'>>;
 
 /** One row of a list: one item, or several that are said as one. */
 export type Line = { key: string; name: string; aisle: AisleId; done: boolean; amount: string; items: ShoppingItem[] };
 
 export const MAX_NAME = 200;
+export const MAX_AMOUNT = 200;
 
 const AISLE_IDS = new Set<string>(AISLES.map(aisle => aisle.id));
 const LABELS = new Map<AisleId, string>(AISLES.map(aisle => [aisle.id, aisle.label]));
@@ -40,7 +48,8 @@ export function isShoppingItem(value: unknown): value is ShoppingItem {
     && AISLE_IDS.has(item.aisle as string)
     && typeof item.done === 'boolean'
     && typeof item.createdAt === 'string'
-    && [item.recipeId, item.recipe, item.amount, item.unit].every(value => value === undefined || typeof value === 'string')
+    && (item.edits === undefined || Number.isInteger(item.edits))
+    && [item.recipeId, item.recipe, item.amount, item.unit, item.typed, item.group].every(value => value === undefined || typeof value === 'string')
     && (item.quantity === undefined || typeof item.quantity === 'number' && item.quantity >= 0);
 }
 
@@ -61,6 +70,8 @@ export function sameName(name: string): string {
 /** What an item can be added up with, or null when it stays on its own. */
 function combinesAs(item: ShoppingItem): string | null {
   const { recipeId, quantity, unit } = item;
+  // An amount a person typed is never added to.
+  if (item.group !== undefined) return `group ${item.group}`;
   if (recipeId === undefined || quantity === undefined || unit === undefined) return null;
   const measure = unitOf(unit);
   const fits = quantity === 0 ? 'no amount' : measure ? measure.kind : `count ${singular(unit.toLowerCase())}`;
@@ -100,6 +111,8 @@ function total(items: ShoppingItem[]): string {
 function lineOf(key: string, items: ShoppingItem[]): Line {
   const [first] = items;
   const { aisle, done } = first;
+  const typed = items.find(item => item.typed !== undefined)?.typed;
+  if (typed !== undefined) return { key, name: noEighthCups(first.name), aisle, done, amount: typed, items };
   // What was put on the list before may still say an eighth of a cup, in its amount or its name.
   if (items.length === 1) return { key, name: noEighthCups(first.name), aisle, done, amount: noEighthCups(first.amount ?? ''), items };
   // What was added as "pieces" counts the pieces, so the thing itself keeps its name.

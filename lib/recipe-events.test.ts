@@ -48,7 +48,7 @@ test('a failed save goes to Axiom and Sentry; a good one goes only to Axiom', as
 });
 
 test('each way the shopping list can fail has its own action', () => {
-  for (const action of ['shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-sync', 'shopping-offline', 'sign-out']) {
+  for (const action of ['shopping-add', 'shopping-tick', 'shopping-undo', 'shopping-clear', 'shopping-edit', 'shopping-remove', 'shopping-sync', 'shopping-offline', 'sign-out']) {
     assert.deepEqual(parseRecipeEvent({ action, outcome: 'failed', code: 'permission-denied', name: 'Milk' }), { action, outcome: 'failed', code: 'permission-denied' });
   }
 });

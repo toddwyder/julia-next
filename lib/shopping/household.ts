@@ -1,7 +1,7 @@
 // The household's shopping list: one Firestore document per item at shopping/{id} (the test
 // household's at testShopping/{id}). Plain writes,
 // never transactions, which fail offline; Firestore queues these and sends them later.
-import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocFromCache, getDocFromServer, increment, onSnapshot, setDoc, updateDoc, waitForPendingWrites, type Firestore } from 'firebase/firestore';
 
 import { isStandard, readOrder } from './aisle-order.ts';
 import { freshList } from './fresh-list.ts';
@@ -9,13 +9,13 @@ import { isKeepStatus, type KeepStatus } from './keep.ts';
 import { isShoppingItem, type ShoppingItem } from './list.ts';
 import { aisleMemory, correction } from './memory.ts';
 import { isStapleRecord, oldestStapleFirst, type ShoppingFailure, type ShoppingSource } from './source.ts';
-import { secondLook, type Way } from './second-look.ts';
+import { secondLook, type Mine, type Way } from './second-look.ts';
 import { arrivals, onReturned, timeWrite, type Half } from './slow.ts';
 import type { ShoppingTiming } from './timing.ts';
 import { forgetChanges, latestChanges, leftovers, refusedChanges, tickRefused, tracked, writeLost, type Op } from './unsent.ts';
 
-const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear' };
-const TIMED = { add: 'add', tick: 'tick', undo: 'untick', clear: 'remove' } as const;
+const REPORTED: Record<Op, ShoppingFailure> = { add: 'shopping-add', tick: 'shopping-tick', undo: 'shopping-undo', clear: 'shopping-clear', edit: 'shopping-edit', remove: 'shopping-remove' };
+const TIMED = { add: 'add', tick: 'tick', undo: 'untick', clear: 'remove', remove: 'remove' } as const;
 let checking = false;
 const OPENED = 'julia.shopping-opened';
 
@@ -23,6 +23,7 @@ const OPENED = 'julia.shopping-opened';
 export type Guard = {
   /** The items of `from` on the server, counted and read past the listener. */
   counts: (from: string) => Promise<[number, number]>;
+  edits: (from: string) => Promise<number>;
   read: (from: string) => Promise<unknown[]>;
   /** A look showed what the listener had not brought. */
   missed: (way: Way, seconds: number) => void;
@@ -56,7 +57,7 @@ export async function checkUnsent(db: Firestore, store: Storage, uid: string, re
     const changes = leftovers(store, uid);
     const held = new Map(await Promise.all([...new Set(changes.map(change => change.id))].map(async id => {
       const stored = (await getDocFromServer(doc(db, from, id))).data();
-      return [id, stored ? { done: Boolean(stored.done) } : null] as const;
+      return [id, stored ? { done: Boolean(stored.done), edits: Number(stored.edits ?? 0) } : null] as const;
     })));
     forgetChanges(store, changes);
     for (const op of new Set(refusedChanges(changes, id => held.get(id) ?? null))) report(REPORTED[op], { code: 'not-applied' });
@@ -77,27 +78,33 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
   /** The household's one aisle order. No document means the standard order. */
   const walked = doc(db, orderFrom, 'household');
   /** Notes the change until it settles. Reports a refused write, and leaves it refused for the screen to say. */
-  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem, createdAt = item?.createdAt) => {
-    const written = tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item);
+  const told = (op: Op, id: string, write: () => Promise<void>, item?: ShoppingItem, createdAt = item?.createdAt, edits?: number) => {
+    const written = tracked(window.localStorage, uid, id, op, write, thrown => report(REPORTED[op], thrown), item, edits);
     timeWrite(written, seconds => slow('sending', seconds));
-    timing?.wrote(TIMED[op], id, written, createdAt);
+    // A change by hand is not timed.
+    if (op !== 'edit') timing?.wrote(TIMED[op], id, written, createdAt);
     return written;
   };
   const changing = latestChanges();
-  /** What was ticked or removed on this page, and each open list to show again when that changes. */
-  const here = new Map<string, boolean | 'removed'>();
+  const there = async (id: string) => (await getDocFromServer(at(id))).exists();
+  /** What was ticked, changed or removed on this page, and each open list to show again when that changes. */
+  const here = new Map<string, Partial<ShoppingItem> | 'removed'>();
   const shown = new Set<() => void>();
   const showAgain = () => shown.forEach(show => show());
   /** That, and what earlier pages and other tabs have noted and not yet seen settle. */
-  const mine = () => {
-    const done = new Map<string, boolean | 'removed'>();
-    for (const change of leftovers(window.localStorage, uid, '')) {
-      if (change.op !== 'add') done.set(change.id, change.op === 'clear' ? 'removed' : change.op === 'tick');
+  const mine = (): Mine => {
+    const done = new Map<string, Partial<ShoppingItem> | 'removed'>();
+    for (const { id, op } of leftovers(window.localStorage, uid, '')) {
+      if (op === 'clear' || op === 'remove') done.set(id, 'removed');
+      else if (op === 'tick' || op === 'undo') done.set(id, { done: op === 'tick' });
     }
     return new Map([...done, ...here]);
   };
-  const doing = (id: string, what: boolean | 'removed', written: Promise<void>) => {
-    here.set(id, what);
+  const doing = (id: string, what: Partial<ShoppingItem> | 'removed', written: Promise<void>) => {
+    const before = here.get(id);
+    // A new object each time, which tells the second look that it is news. A change by hand says the
+    // whole item as the person saw it, so nothing an earlier one here said lies over it.
+    here.set(id, what === 'removed' || before === 'removed' || what.edits !== undefined ? what : { ...before, ...what });
     showAgain();
     // unreported: `told` has reported it
     written.catch(() => {
@@ -133,6 +140,7 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
         way,
         found: timed?.looked,
         counts: () => guard.counts(from),
+        edits: () => guard.edits(from),
         read: () => guard.read(from),
         sending: () => new Set([...pending, ...leftovers(window.localStorage, uid, '').map(change => change.id)]),
         mine,
@@ -174,14 +182,32 @@ export function householdShopping(db: Firestore, uid: string, report: ShoppingSo
       const superseded = changing(item.id);
       // Un-ticking writes the whole item, so one the other phone has cleared meanwhile comes back,
       // even if this page is gone before the write is sent.
-      if (!done) return doing(item.id, done, told('undo', item.id, () => setDoc(at(item.id), { ...item, done }), undefined, item.createdAt));
-      return doing(item.id, done, told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(thrown =>
-        tickRefused(thrown, superseded, async () => (await getDocFromServer(at(item.id))).exists())), undefined, item.createdAt));
+      if (!done) return doing(item.id, { done }, told('undo', item.id, () => setDoc(at(item.id), { ...item, done }), undefined, item.createdAt));
+      return doing(item.id, { done }, told('tick', item.id, () => updateDoc(at(item.id), { done }).catch(thrown =>
+        tickRefused(thrown, superseded, () => there(item.id))), undefined, item.createdAt));
     },
     remove: id => doing(id, 'removed', told('clear', id, () => deleteDoc(at(id)).catch(async thrown => {
       // Un-ticked on the other phone meanwhile: keeping it is what the rules are for.
       if ((await getDocFromServer(at(id))).data()?.done !== false) throw thrown;
     }))),
+    change: (item, fields) => {
+      const edits = (item.edits ?? 0) + 1;
+      const { done: _, ...seen } = item;
+      // Gone on the other phone meanwhile: the removal wins, and nothing was lost.
+      return doing(item.id, { ...seen, ...fields, edits }, told('edit', item.id, () => updateDoc(at(item.id), { ...fields, edits: increment(1) })
+        .catch(thrown => tickRefused(thrown, () => false, () => there(item.id))), undefined, item.createdAt, edits));
+    },
+    // Ticked and then deleted, in that order, since the rules let only a ticked item go.
+    removeItem: item => {
+      const superseded = changing(item.id);
+      return doing(item.id, 'removed', told('remove', item.id, () => Promise.all([
+        updateDoc(at(item.id), { done: true }).catch(thrown => tickRefused(thrown, superseded, () => there(item.id))),
+        deleteDoc(at(item.id)).catch(async thrown => {
+          // Still ticked, so nothing un-ticked it meanwhile: the delete itself was refused.
+          if ((await getDocFromServer(at(item.id))).data()?.done === true) throw thrown;
+        }),
+      ]).then(() => {}), undefined, item.createdAt));
+    },
     subscribeStaples: listener => onSnapshot(
       collection(db, staplesFrom),
       { includeMetadataChanges: true },

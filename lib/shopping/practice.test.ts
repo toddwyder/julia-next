@@ -42,3 +42,17 @@ test('un-ticking an item another tab has cleared puts it back, and ticking it do
   await source.setDone({ ...milk, done: true }, false);
   assert.deepEqual(source.read(), [milk]);
 });
+
+test('a change counts up on the practice list, and a removed item comes back with Undo', async () => {
+  const source = practiceShopping(storage());
+  await source.add(milk);
+  await source.change(milk, { aisle: 'frozen', name: 'Oat milk' });
+  const changed = { ...milk, aisle: 'frozen' as const, name: 'Oat milk', edits: 1 };
+  assert.deepEqual(source.read(), [changed]);
+  await source.removeItem(changed);
+  assert.deepEqual(source.read(), []);
+  await source.change(changed, { aisle: 'dairy' });
+  assert.deepEqual(source.read(), []);
+  await source.setDone(changed, false);
+  assert.deepEqual(source.read(), [changed]);
+});

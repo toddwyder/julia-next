@@ -119,3 +119,17 @@ test('a whole recipe added in one tap makes one such report, and a later tap mak
   add('oregano');
   assert.equal(told, 2);
 });
+
+test('a change by hand is judged by its count of edits, whatever the tick says, and a removal like a clear', () => {
+  const refused = (changes: { op: Op; edits?: number }[], held: { done: boolean; edits?: number } | null) =>
+    refusedChanges(changes.map(change => ({ id: 'milk', ...change })), () => held);
+  assert.deepEqual(refused([{ op: 'edit', edits: 1 }], { done: false }), ['edit']);
+  assert.deepEqual(refused([{ op: 'edit', edits: 1 }], { done: false, edits: 1 }), []);
+  // Removed by the other phone: nothing was lost.
+  assert.deepEqual(refused([{ op: 'edit', edits: 1 }], null), []);
+  assert.deepEqual(refused([{ op: 'edit', edits: 1 }, { op: 'tick' }], { done: true }), ['edit']);
+  assert.deepEqual(refused([{ op: 'tick' }, { op: 'edit', edits: 1 }], { done: false, edits: 1 }), ['tick']);
+  assert.deepEqual(refused([{ op: 'remove' }], { done: true }), ['remove']);
+  assert.deepEqual(refused([{ op: 'remove' }], null), []);
+  assert.deepEqual(refused([{ op: 'remove' }, { op: 'undo' }], { done: false }), []);
+});

@@ -138,22 +138,33 @@ service cloud.firestore {
     // One item of a shopping list.
     function isItem(id) {
       let item = request.resource.data;
-      return item.keys().hasOnly(['id', 'name', 'aisle', 'done', 'createdAt', 'recipeId', 'recipe', 'amount', 'quantity', 'unit'])
+      return item.keys().hasOnly(['id', 'name', 'aisle', 'done', 'createdAt', 'recipeId', 'recipe', 'amount', 'quantity', 'unit', 'edits', 'typed', 'group'])
         && item.keys().hasAll(['id', 'name', 'aisle', 'done', 'createdAt'])
         && hasValidOrigin(item)
         && item.id == id
         && isText(item.name, 200) && item.name.trim().size() > 0
         && isAisle(item.aisle)
         && item.done is bool
-        && isText(item.createdAt, 40);
+        && isText(item.createdAt, 40)
+        && (!('edits' in item) || item.edits is int && item.edits >= 0)
+        && (!('typed' in item) || isText(item.typed, 200))
+        && (!('group' in item) || isText(item.group, 200));
+    }
+
+    // A tick or un-tick, or a person's change of name, amount or aisle, which counts up `edits`.
+    function isItemUpdate(id) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['done']) && request.resource.data.done is bool
+        || changed.hasOnly(['name', 'aisle', 'typed', 'group', 'edits'])
+          && request.resource.data.get('edits', 0) > resource.data.get('edits', 0)
+          && isItem(id);
     }
 
     // One item of the shared shopping list.
     match /shopping/{id} {
       allow read: if isHousehold();
       allow create: if isHousehold() && isItem(id);
-      allow update: if isHousehold() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
-        && request.resource.data.done is bool;
+      allow update: if isHousehold() && isItemUpdate(id);
       // Only what is ticked. Deleting an item already gone passes, so two phones can clear at once.
       allow delete: if isHousehold() && (resource == null || resource.data.done == true);
     }
@@ -201,8 +212,7 @@ service cloud.firestore {
     match /testShopping/{id} {
       allow read, delete: if isTestHousehold();
       allow create: if isTestHousehold() && isItem(id);
-      allow update: if isTestHousehold() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
-        && request.resource.data.done is bool;
+      allow update: if isTestHousehold() && isItemUpdate(id);
     }
 
     match /testStaples/{id} {

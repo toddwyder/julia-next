@@ -30,3 +30,10 @@ export async function allItems(app: FirebaseApp, from: string): Promise<unknown[
   const { collection, db, getDocs } = await past(app);
   return (await getDocs(collection(db, from))).docs.map(stored => stored.data());
 }
+
+/** How many changes by hand the items have had between them. Both counts stay equal through one. */
+export async function editCount(app: FirebaseApp, from: string): Promise<number> {
+  const { collection, db, getAggregate, sum } = await past(app);
+  // On its own: summed in one query with a count, only items that have the field would be counted.
+  return (await getAggregate(collection(db, from), { edits: sum('edits') })).data().edits;
+}

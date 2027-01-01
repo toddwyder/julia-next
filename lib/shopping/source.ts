@@ -1,7 +1,7 @@
 import type { AisleOrder } from './aisle-order.ts';
 import type { AisleId } from './aisles.ts';
 import type { KeepStatus } from './keep.ts';
-import type { ShoppingItem } from './list.ts';
+import type { ItemChange, ShoppingItem } from './list.ts';
 import type { AisleMemory } from './memory.ts';
 
 export type ShoppingListener = {
@@ -28,7 +28,7 @@ export const isStapleRecord = (value: unknown): value is Staple => {
 export const oldestStapleFirst = (staples: Staple[]) => [...staples].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 
 /** What of the list can fail, as /api/recipe-events names it. */
-export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle' | 'shopping-aisle-order' | 'shopping-guard' | 'keep-sync' | 'screen';
+export type ShoppingFailure = 'shopping-add' | 'shopping-tick' | 'shopping-undo' | 'shopping-clear' | 'shopping-edit' | 'shopping-remove' | 'shopping-sync' | 'shopping-offline' | 'shopping-staples' | 'shopping-aisle' | 'shopping-aisle-order' | 'shopping-guard' | 'keep-sync' | 'screen';
 
 /**
  * Where the list is kept: the household's Firestore, or this browser in a preview. A write shows
@@ -45,6 +45,10 @@ export type ShoppingSource = {
   add: (item: ShoppingItem) => Promise<void>;
   setDone: (item: ShoppingItem, done: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** A person's change to one item. One already gone stays gone. */
+  change: (item: ShoppingItem, fields: ItemChange) => Promise<void>;
+  /** Removes one item whether ticked or not. `setDone(item, false)` puts it back. */
+  removeItem: (item: ShoppingItem) => Promise<void>;
   subscribeStaples: (listener: StaplesListener) => () => void;
   addStaple: (staple: Staple) => Promise<void>;
   removeStaple: (id: string) => Promise<void>;

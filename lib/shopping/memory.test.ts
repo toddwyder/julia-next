@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { groupList, newItem } from './list.ts';
-import { aisleMemory, correction, isCorrection, placeOf } from './memory.ts';
+import { combine, groupList, newItem, type ShoppingItem } from './list.ts';
+import { aisleMemory, correction, isCorrection, lineChange, placeOf } from './memory.ts';
 import { practiceShopping } from './practice.ts';
 
 const item = (name: string) => newItem(name, name, '2026-12-28T00:00:00.000Z')!;
@@ -51,4 +51,27 @@ test('the record a name is kept under, and which records are believed', () => {
   for (const wrong of [null, 'gizmo', { ...whole, id: 1 }, { ...whole, name: 1 }, { ...whole, aisle: 'garage' }]) assert.equal(isCorrection(wrong), false, JSON.stringify(wrong));
   assert.equal(aisleMemory([null, whole]).get('gizmo'), 'bakery');
   assert.equal(placeOf({ name: 'Milk', aisle: 'bakery' }, new Map()), 'bakery');
+});
+
+const rows = (items: ShoppingItem[]) => combine(items)[0];
+
+test('a changed amount keeps the line in the aisle it stands in, a corrected one included', () => {
+  const memory = aisleMemory([correction('milk', 'beverages')]);
+  const milk = item('Milk');
+  const fields = lineChange(rows([milk]), 'Milk', '2 litres', placeOf(milk, memory), memory)!;
+  assert.deepEqual(fields, { aisle: 'beverages', typed: '2 litres', group: 'Milk' });
+  // The change pins the item to its own aisle, which is the one it was shown in.
+  assert.equal(placeOf({ ...milk, ...fields, edits: 1 }, memory), 'beverages');
+});
+
+test('a rename takes the remembered aisle of the new name before the looked-up one', () => {
+  const line = rows([item('mlik')]);
+  assert.deepEqual(lineChange(line, ' milk ', '', 'misc', aisleMemory([correction('milk', 'beverages')])), { aisle: 'beverages', name: 'milk' });
+  assert.deepEqual(lineChange(line, 'milk', '', 'misc', new Map()), { aisle: 'dairy', name: 'milk' });
+});
+
+test('saving a line as it was changes nothing, and a blank name does not rename', () => {
+  const line = rows([item('Milk')]);
+  assert.equal(lineChange(line, 'Milk', '', 'dairy', new Map()), null);
+  assert.equal(lineChange(line, '  ', '', 'dairy', new Map()), null);
 });

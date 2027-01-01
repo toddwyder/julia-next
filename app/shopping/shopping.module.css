@@ -5,7 +5,7 @@
 .add { display: flex; gap: 10px; }
 .add input { flex: 1; min-width: 0; min-height: 52px; padding: 10px 14px; border: 2px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); color: var(--ap-ink); font: 19px var(--ap-reading); }
 .add input::placeholder { color: var(--ap-umber); opacity: 1; }
-.add button, .choices button, .aisleChoices button, .clear { min-height: 48px; padding: 8px 20px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
+.add button, .choices button, .aisleChoices button, .menuChoices button, .clear { min-height: 48px; padding: 8px 20px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
 .add button, .choices .confirm { border-color: var(--ap-madder); background: var(--ap-madder); color: #fffdf8; }
 .problem { padding: 12px 16px; border-left: 5px solid var(--ap-madder); border-radius: 4px; background: #f3ddd2; font-size: 17px; }
 .quiet { margin: 28px 0; text-align: center; font-style: italic; color: var(--ap-umber); }
@@ -49,7 +49,8 @@
 .aisleChoices button[aria-current] { border-width: 3px; background: #efe2cf; }
 
 /* An amount sits at the end of its row. */
-.amount { margin-left: auto; text-align: right; }
+/* It breaks between words, and inside one only when the word alone is too wide. */
+.amount { flex-shrink: 0; max-width: 45%; margin-left: auto;text-align: right; overflow-wrap: break-word; }
 
 /* Which recipes a row came from, opened by its own button so that the row still ticks. */
 .sources { margin: 0 0 0.4rem 2.4rem; font-size: 0.9rem; }
@@ -74,3 +75,12 @@
 .order span { flex: 1; min-width: 0; }
 .order button { width: 48px; min-height: 48px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font-size: 22px; cursor: pointer; }
 .order button:disabled, .choices button:disabled { opacity: 0.4; cursor: default; }
+
+/* A line: its tick, its menu beside it, and under both the recipes it came from. */
+.line { display: flex; flex-wrap: wrap; align-items: center; }
+.line > label { flex: 1; min-width: 0; }
+.line > .sources { flex-basis: 100%; }
+.more { flex-shrink: 0; width: 44px; height: 44px; margin-left: 8px; padding: 0; border: 0; background: none; color: var(--ap-umber); font-size: 24px; cursor: pointer; }
+.menuChoices { display: grid; gap: 10px; margin: 0 0 16px; }
+.change label { display: block; margin: 0 0 12px; }
+.change input { box-sizing: border-box; display: block; width: 100%; min-height: 48px; margin-top: 4px; padding: 8px 12px; border: 2px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); color: var(--ap-ink); font: 19px var(--ap-reading); }
