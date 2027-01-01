@@ -6,7 +6,8 @@
 // Whether the app changed is told by the files of the card's merged pull requests (`isProductPath`),
 // never by a label. An app change, and a card of recipes only, needs the card's done list and check
 // plan (`scripts/done-plan.ts` says both); an app change also needs on main the run from before the
-// work showing the fault or the missing feature (`scripts/card-run.ts`).
+// work showing the fault or the missing feature (`scripts/card-run.ts`). A passed one counts only when
+// the done list says the household cannot notice the change and its saved answer names `pnpm observe` output.
 //
 // A tools change needs the evidence its pull request's Proof lists: screenshots or recordings of the
 // deployed site, each with the address it shows and the commit that was live, and saved `pnpm observe`
@@ -86,6 +87,14 @@ async function evidenceKind(file: string): Promise<{ kind: 'picture' | 'observe'
   return { kind: null, problem: `${file} is not a screenshot, a recording or pnpm observe output. Test output and green CI are not evidence.` };
 }
 
+/** Whether a saved answer names a file of `pnpm observe` output. */
+async function namesObserved(answer = '') {
+  for (const file of answer.match(/[~/][^\s,;:()"']*[^\s,;:()"'.]/g) ?? []) {
+    if ((await evidenceKind(file)).kind === 'observe') return true;
+  }
+  return false;
+}
+
 /** A tools change: the Proof's own list of evidence. */
 async function listedEvidence(proof: Proof, merge: string, deps: Deps): Promise<string[]> {
   const problems: string[] = [];
@@ -133,7 +142,7 @@ async function checked(card: Card, plan: ReturnType<typeof checkPlan>, merge: st
     }
     problems.push(...practicePages(one.tried.split(/\s+/)).map(page => `A practice recipe is not a real case: ${page}`));
   }
-  return { sentences: list.sentences, cases, problems };
+  return { sentences: list.sentences, unnoticed: list.unnoticed, cases, problems };
 }
 
 /** Everything a card needs to close but Todd's own part, which `scripts/uat-plan.ts` judges. */
@@ -161,11 +170,12 @@ export async function assess(card: string, deps: Deps, command = `close-card.ts 
   const problems = judged ? judged.problems
     : recipes ? [] : [`No merged pull request names ${card} in its title or branch. A card of recipes only says so in its check plan: "Recipes only; Julia unchanged."`];
   if (pull && plan.recipesOnly) problems.push(`The check plan says recipes only, but pull request #${pull.number} names ${card}.`);
-  const seen = app || recipes ? await checked(found, plan, pull?.mergeCommit!.oid, deps) : { sentences: [], cases: [], problems: [] };
+  const seen = app || recipes ? await checked(found, plan, pull?.mergeCommit!.oid, deps) : { sentences: [], unnoticed: false, cases: [], problems: [] };
   problems.push(...seen.problems);
   if (app && !ran) {
     problems.push(`No run of ${card} before the work is on main (${recordFile(card, 'before')}), so nothing shows the fault or the missing feature.`);
-  } else if (app && !(ran!.card === card && ran!.run === 'before' && ran!.site === LIVE && ran!.outcome === 'failed' && !practicePages(ran!.pages ?? []).length)) {
+  } else if (app && !(ran!.card === card && ran!.run === 'before' && ran!.site === LIVE && !practicePages(ran!.pages ?? []).length
+    && (ran!.outcome === 'failed' || (ran!.outcome === 'passed' && seen.unnoticed && await namesObserved(ran!.answered))))) {
     problems.push(`The run before the work does not show the fault or the missing feature: it must fail, on the live site, on a real recipe (${recordFile(card, 'before')}).`);
   }
   return { old: null, pull, proof: judged && !app ? judged.proof : null, problems, sentences: seen.sentences, cases: seen.cases, linear, found };

@@ -76,10 +76,13 @@ test('a headless browser’s lines and Sentry issues show it, and its failure st
   const marked = issue('1', 'error');
   assert.deepEqual(classify([marked]).errors, [marked]);
   assert.match(formatIssue(marked, 'abc', 'headless'), /latest event from a headless browser/);
+  // The tag of a live event from our own browser, which Sentry wrote over ours.
+  assert.match(formatIssue(marked, 'abc', 'HeadlessChrome 159'), /latest event from a headless browser/);
   // Sentry gives every other event a browser tag of its own, from the user agent.
   for (const browser of [undefined, 'Chrome 159.0']) assert.doesNotMatch(formatIssue(marked, 'abc', browser), /browser/);
   const tagged = (value: string) => formatEvent({ tags: [{ key: 'browser', value }] });
   assert.match(tagged('headless'), /tags: browser=headless/);
+  assert.match(tagged('HeadlessChrome 159'), /tags: browser=HeadlessChrome 159/);
   assert.match(tagged('Chrome 159.0'), /tags: -/);
 });
 

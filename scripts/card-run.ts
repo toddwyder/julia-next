@@ -27,8 +27,8 @@
 // one kept (`keepReviewed`).
 //
 // The first two runs are saved beside the steps; commit them, the pull request check requires them
-// (scripts/card-run-plan.ts). A card closes only when the run before the work failed; when the fault stays hidden before the work, ask the supervisor and save
-// their answer: pnpm live-check --card JUL-n --before --answered "<their words>".
+// (scripts/card-run-plan.ts). A card closes only when the run before the work failed
+// (`scripts/close-card.ts` has the one exception); when the fault stays hidden before the work, ask the supervisor and save their answer: pnpm live-check --card JUL-n --before --answered "<their words>".
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';

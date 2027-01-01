@@ -187,6 +187,26 @@ test('an app change stays open until the run before the work shows the fault', a
   }
 });
 
+test('a passed run before the work closes only a change the household cannot notice, with its saved observe output', async () => {
+  const unnoticed = `${LIST}\n\nThe household cannot notice this change.`;
+  const passed = (answered?: string): RunRecord => ({ ...BEFORE, outcome: 'passed', answered });
+  const named = passed(`The fault before the work: ${observed}, line 2: no mark.`);
+  for (const [list, ran] of [
+    [LIST, named],
+    [unnoticed, passed()],
+    [unnoticed, passed('It is rare.')],
+    [unnoticed, passed(`The fault before the work: ${observed}.gone, line 2.`)],
+    [unnoticed, passed(`The fault before the work: ${tests}, line 2.`)],
+    [`${LIST}\n2. The household cannot notice this change.`, named],
+  ] as const) {
+    const card = appCard(undefined, list, { before: ran });
+    assert.equal(await run(['JUL-507', '--check'], card.deps), 1, card.text());
+    assert.match(card.text(), /(does not show the fault|Nobody has checked sentence 2)/);
+  }
+  const closed = appCard(undefined, unnoticed, { before: named });
+  assert.equal(await run(['JUL-507', '--check'], closed.deps), 0, closed.text());
+});
+
 test('a card of recipes only closes on its done list and check plan, and can go to Todd', async () => {
   const only = plan(line()).replace('\n\n', '\nRecipes only; Julia unchanged.\n');
   const comments = [said(LIST, 1), said(only, 2)];
