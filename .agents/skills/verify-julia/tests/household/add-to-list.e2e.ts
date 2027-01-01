@@ -144,6 +144,26 @@ test('with no signal an add is kept without a problem, even if the cook leaves a
   await expect.poll(async () => (await stored()).filter(item => item.endsWith('(Soup)')).length).toBe(4);
 });
 
+test('a browser that will not keep the note of an add reports it, even when the cook leaves at once', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  await browser.setViewport(PHONE);
+  await signIn(browser, TODD);
+  await seed();
+  const events = await recordRecipeEvents(browser);
+  await app.open('/recipes/cake');
+  await screen.getByRole('button', { name: 'Add to shopping list' }).click();
+  await expect(screen.getByRole('button', { name: 'Add 2 items' })).toBeEnabled();
+  await browser.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'julia.unsent-shopping.v1') throw new DOMException('full', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  });
+  await addAndLeave(browser);
+  await expect.poll(() => events.filter(event => event.action === 'shopping-add').map(event => `${event.outcome} ${event.code}`)).toEqual(['failed not-kept', 'failed not-kept']);
+  console.log('posted to /api/recipe-events:', JSON.stringify(events.filter(event => event.action === 'shopping-add')));
+});
+
 test('a refused add is said on the screen and reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await browser.setViewport(PHONE);
   await signIn(browser, TODD);

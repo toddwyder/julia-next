@@ -89,3 +89,19 @@ test('the notes a phone already holds are still read, and unreadable ones are dr
     assert.deepEqual(leftovers(kept, 'todd'), []);
   }
 });
+
+test('an add the browser will not note is reported at once, while its write is still to come, and is written all the same', () => {
+  const full = { ...store(), setItem: () => { throw new DOMException('full', 'QuotaExceededError'); } };
+  const told: unknown[] = [];
+  let writes = 0;
+  // Never settles, as with no signal, or a cook who has left the page.
+  const write = () => { writes += 1; return new Promise<void>(() => {}); };
+  void tracked(full, 'todd', 'milk', 'add', write, thrown => told.push(thrown));
+  assert.deepEqual([...told], [{ code: 'not-kept' }]);
+  assert.equal(writes, 1);
+  // Only an add can be lost this way, and only a refused note says so.
+  void tracked(full, 'todd', 'milk', 'tick', write, thrown => told.push(thrown));
+  void tracked(store(), 'todd', 'eggs', 'add', write, thrown => told.push(thrown));
+  assert.equal(told.length, 1);
+  assert.equal(writes, 3);
+});

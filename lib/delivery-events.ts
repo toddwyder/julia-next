@@ -22,10 +22,6 @@ export const SENTRY_OPTIONS = Object.freeze({
   integrations: (defaults: { name: string }[]) => defaults.filter(integration => integration.name !== 'Dedupe'),
 });
 
-export function emitOperationalEvent(fields: Record<string, unknown>, options?: Options) {
-  return sendAxiomEvent('julia-next.delivery', ['issueId', 'stage', 'outcome', 'round', 'commit', 'problemId', 'deploymentId'], fields, options);
-}
-
 // Sends only the named `keys` of `fields`, and only string or number values.
 export async function sendAxiomEvent(name: string, keys: string[], fields: Record<string, unknown>, { env = process.env, fetchImpl = fetch }: Options = {}): Promise<Delivery> {
   if (!env.AXIOM_TOKEN || !env.AXIOM_DATASET) return { status: 'unconfigured' };
