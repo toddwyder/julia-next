@@ -37,8 +37,11 @@ test('a personal path in a nested folder is caught and reported by the scan', ()
     const testPath = path.join(nestedDir, 'fixture.test.mjs');
     writeFileSync(testPath, "export const ignoredTest = 'C:\\\\Users\\\\name\\\\test.mjs';\n");
 
+    writeFileSync(path.join(nestedDir, 'typed.ts'), "export const typed = 'C:\\\\Users\\\\name\\\\typed.ts';\n");
+    writeFileSync(path.join(nestedDir, 'typed.test.ts'), "export const ignored = 'C:\\\\Users\\\\name\\\\test.ts';\n");
+
     const offenders = scanPersonalPaths(dir);
-    assert.deepEqual(offenders, ['nested/worker-scripts/fixture.mjs']);
+    assert.deepEqual(offenders.sort(), ['nested/worker-scripts/fixture.mjs', 'nested/worker-scripts/typed.ts']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -20,8 +20,10 @@ export function findPersonalPaths(text: unknown): string[] {
   return matches ? Array.from(matches) : [];
 }
 
+const isScanned = (name: string) => /(?<!\.test)\.(?:mjs|ts)$/.test(name);
+
 /**
- * Recursively scans directories or files for non-test .mjs files that
+ * Recursively scans directories or files for non-test .mjs and .ts files that
  * hardcode personal-machine paths.
  *
  * `baseDir` is what the returned paths are relative to.
@@ -56,7 +58,7 @@ export function scanPersonalPaths(target: string | string[], { baseDir }: { base
       }
       if (isDir) {
         walk(fullPath, base);
-      } else if (isFile && entry.name.endsWith('.mjs') && !entry.name.endsWith('.test.mjs')) {
+      } else if (isFile && isScanned(entry.name)) {
         const contents = readFileSync(fullPath, 'utf8');
         if (findPersonalPaths(contents).length > 0) {
           offenders.push(path.relative(base, fullPath).replaceAll('\\', '/'));
@@ -76,7 +78,7 @@ export function scanPersonalPaths(target: string | string[], { baseDir }: { base
     }
     if (stat.isDirectory()) {
       walk(resolvedTarget, resolvedBase);
-    } else if (stat.isFile() && resolvedTarget.endsWith('.mjs') && !resolvedTarget.endsWith('.test.mjs')) {
+    } else if (stat.isFile() && isScanned(resolvedTarget)) {
       const contents = readFileSync(resolvedTarget, 'utf8');
       if (findPersonalPaths(contents).length > 0) {
         offenders.push(path.relative(resolvedBase, resolvedTarget).replaceAll('\\', '/'));
