@@ -1003,11 +1003,14 @@ const DOZENS = new RegExp(`(?:(${NUMBER})|\\b(half a|a|one|two|three))\\s*dozen\
 const UNITS = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
 const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 // The longest first, so that "fourteen" is not read as "four".
-export const SPOKEN_NUMBER = String.raw`(?<![\p{L}])(?:(?:${TENS.join('|')})(?:[- ](?:${UNITS.slice(0, 9).join('|')}))?|${[...UNITS].reverse().join('|')})(?![\p{L}])(?!\s+(?:hundred|thousand))`;
+// The "one" of "all-in-one" is part of a word, while the "six" of "four-six" ends a range.
+export const SPOKEN_NUMBER = String.raw`(?<![\p{L}])(?<!(?<!\b(?:${[...UNITS, ...TENS].join('|')}))(?<=\p{L})-)(?:(?:${TENS.join('|')})(?:[- ](?:${UNITS.slice(0, 9).join('|')}))?|${[...UNITS].reverse().join('|')})(?![\p{L}])(?!\s+(?:hundred|thousand))(?:\s+and\s+a\s+half(?![\p{L}]))?`;
 const SPOKEN_NUMBERS = new RegExp(SPOKEN_NUMBER, 'giu');
-const spokenValue = (said: string) => said.toLowerCase().split(/[- ]/).reduce((sum, word) => sum + (TENS.includes(word) ? (TENS.indexOf(word) + 2) * 10 : UNITS.indexOf(word) + 1), 0);
+const spokenValue = (said: string) => said.toLowerCase().split(/\s+and\s+a\s+/)[0].split(/[- ]/).reduce((sum, word) => sum + (TENS.includes(word) ? (TENS.indexOf(word) + 2) * 10 : UNITS.indexOf(word) + 1), /half$/i.test(said) ? 0.5 : 0);
+// "dozen" after a number, or after the range it opens, whose upper end the dozens count.
+const DOZEN_AFTER = new RegExp(String.raw`^(?:\s*(?:-|–|—|to|or)\s*(\d+|${SPOKEN_NUMBER}))?\s*dozen\b`, 'iu');
 // The people it serves, said right after the word for it.
-const SERVES_BEFORE = /\b(?:serves|feeds|serving)\b\s*:?\s*(?:(?:about|approx\.?|approximately|around|roughly)\s+)?$/i;
+const SERVES_BEFORE = /\b(?:serves|feeds|serving|servings(?=\s*:))\b\s*:?\s*(?:(?:about|approx\.?|approximately|around|roughly)\s+)?$/i;
 
 /** The number the digits give, with "a dozen" and the like, which were read before other words were. */
 function countedInDigits(words: string): number | null {
@@ -1029,15 +1032,25 @@ const inRange = (made: number | null) => made !== null && made >= 0.5 && made <=
 export function spokenYield(words: string): { made: number; index: number; end: number } | null {
   const said = [...words.matchAll(SPOKEN_NUMBERS)];
   const digit = words.search(/[\d¼½¾⅓⅔⅛⅜⅝⅞]/);
-  const served = said.find(one => SERVES_BEFORE.test(words.slice(0, one.index)) && one.index < digit);
-  const found = served ?? (inRange(countedInDigits(plain(words))) === null ? said[0] : undefined);
-  if (!found) return null;
+  const served = said.find(one => SERVES_BEFORE.test(words.slice(0, one.index)));
+  if (served && served.index < digit) return spokenAt(words, served);
+  const today = inRange(countedInDigits(plain(words)));
+  const first = said[0] ? spokenAt(words, said[0]) : null;
+  // With no digit a number already read, "two to three dozen", is still placed here, as a whole.
+  if (today !== null) return digit < 0 && first?.made === today ? first : null;
+  // A size before it, "a two-layer cake, serves eight", stops neither of these.
+  return first || (served ? spokenAt(words, served) : null);
+}
+
+/** The count that the spoken number at `found` gives. */
+function spokenAt(words: string, found: RegExpExecArray): { made: number; index: number; end: number } | null {
   const after = words.slice(found.index + found[0].length);
-  const dozen = /^\s*dozen\b/i.exec(after)?.[0] ?? '';
+  const dozen = DOZEN_AFTER.exec(after);
+  const upper = dozen?.[1];
   // "two-layer" is a size, as "2-layer" is, and "four-six" a range.
   if (!dozen && SIZE.test(after.replace(SPOKEN_NUMBERS, one => String(spokenValue(one))))) return null;
-  const made = inRange(spokenValue(found[0]) * (dozen ? 12 : 1));
-  return made === null ? null : { made, index: found.index, end: found.index + found[0].length + dozen.length };
+  const made = inRange((upper ? Number(upper) || spokenValue(upper) : spokenValue(found[0])) * (dozen ? 12 : 1));
+  return made === null ? null : { made, index: found.index, end: found.index + found[0].length + (dozen?.[0].length ?? 0) };
 }
 
 /**

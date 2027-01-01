@@ -59,3 +59,21 @@ test('what is made is said at another size for a number in words as for a digit'
   assert.equal(madeSaid('Makes one loaf', 2), 'Makes 2 loaves');
   assert.equal(madeSaid('Serves four', 2), null);
 });
+
+test('a whole phrase in words is replaced, and said at another size as its number is', () => {
+  const cases: [string, string, string][] = [
+    ['Makes four to six dozen cookies', '5', 'Makes 5 cookies'],
+    ['Makes two to three dozen cookies', '5', 'Makes 5 cookies'],
+    ['Servings: four, about 1 cup each', '5', 'Servings: 5, about 1 cup each'],
+    ['A two-layer cake, serves eight', '5', 'A two-layer cake, serves 5'],
+    ['One-pot meal, serves four', '5', 'One-pot meal, serves 5'],
+    ['Makes one and a half loaves', '5', 'Makes 5 loaves'],
+    ['Makes two and a half cups of sauce', '5', 'Makes 5 cups of sauce'],
+    ['Makes all-in-one supper', '5', '5'],
+  ];
+  for (const [words, typed, want] of cases) assert.equal(enteredYield(words, typed), want, `${words} → ${typed}`);
+  assert.equal(madeSaid('Makes one and a half loaves', 2), 'Makes 3 loaves');
+  assert.equal(madeSaid('Makes two and a half cups of sauce', 2), 'Makes 5 cups of sauce');
+  assert.equal(madeSaid('Makes four cups of five-spice mix', 2), 'Makes 8 cups of five-spice mix');
+  assert.deepEqual(['Makes two dozen cookies', 'Makes four to six dozen cookies'].map(words => madeSaid(words, 2)), [null, null]);
+});

@@ -57,6 +57,8 @@ const SERVED = /\b(?:servings?|serves|people|persons?|portions?|dozen|to|or|as)\
 export function madeSaid(words: string | null | undefined, factor: number): string | null {
   // A number said in words is put in digits, so that both are said the same at another size.
   const spoken = words ? spokenYield(words) : null;
+  // Dozens are servings, said in words as in digits.
+  if (spoken && /dozen/i.test(words!.slice(spoken.index, spoken.end))) return null;
   const said = spoken ? `${words!.slice(0, spoken.index)}${spoken.made}${words!.slice(spoken.end)}` : words;
   const found = MADE.exec(said?.trim() ?? '');
   if (!found || SERVED.test(found[3])) return null;
