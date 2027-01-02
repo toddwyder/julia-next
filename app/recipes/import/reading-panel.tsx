@@ -53,7 +53,8 @@ export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdi
 
     <h3>Ingredients</h3>
     <ul className={styles.readingLines}>
-      {edited.ingredients.map(ingredient => {
+      {reading.ingredients.map((read, index) => {
+        const ingredient = edited.ingredients[index];
         const flagged = flagsOn('ingredients', ingredient.line);
         const written = ingredientWords.get(ingredient.line);
         if (isHeading(ingredient)) return <li key={ingredient.id} data-flagged={flagged.length ? '' : undefined}>
@@ -64,8 +65,7 @@ export default function ReadingPanel({ reading, edited, edits, badAmounts, onEdi
         const bad = badAmounts.includes(ingredient.id);
         return <li key={ingredient.id} data-flagged={flagged.length || bad ? '' : undefined}>
           <p className={styles.readingWritten}>{written}</p>
-          <IngredientFields label={written!} ingredient={ingredient} edit={edit} icon={ingredient.icon} bad={bad} disabled={locked} onChange={changes => onEdit(ingredient.id, changes)} />
-          {ingredient.notes ? <p className={styles.readingNotes}>Note: {ingredient.notes}</p> : null}
+          <IngredientFields label={written!} ingredient={read} line={written!} edit={edit} icon={ingredient.icon} bad={bad} disabled={locked} onChange={changes => onEdit(ingredient.id, changes)} />
           {bad ? <p className={styles.readingFlag}>Write the amount as a number, such as 2 or 1/2, or leave it empty.</p> : null}
           <Flags flags={flagged} />
         </li>;

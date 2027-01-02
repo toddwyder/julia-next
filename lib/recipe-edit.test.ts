@@ -152,3 +152,14 @@ test('changing only the title keeps servings said in words, and entering another
   assert.equal(saved(draft).yield, 'Serves four');
   assert.equal(saved({ ...draft, servings: '6' }).yield, 'Serves 6');
 });
+
+test('a corrected amount and note are written as typed, and an untouched neighbour keeps its words and note (JUL-549)', () => {
+  const draft = draftOf('Cake', { ingredients: '1 cup/200g golden sugar\n2 heaped cups/250g flour', steps: 'Mix.', reading: { version: 1, ingredients: [
+    { id: 'i1', line: 0, quantity: 1, unit: 'cup', name: 'sugar', notes: '200g' },
+    { id: 'i2', line: 1, quantity: 2, unit: 'cup', name: 'flour', notes: '250g' },
+  ], steps: [{ line: 0, uses: [] }] } });
+  draft.edits = { i1: { quantity: '2', notes: '400g' } };
+  const fields = saved(draft);
+  assert.equal(fields.ingredients, '2 cups sugar, 400g\n2 heaped cups/250g flour');
+  assert.deepEqual(fields.reading!.ingredients.map(one => one.notes), ['400g', '250g']);
+});

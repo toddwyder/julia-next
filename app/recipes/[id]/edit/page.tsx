@@ -106,8 +106,7 @@ export default function EditRecipePage({ params }: { params: Promise<{ id: strin
       const edit = draft.edits[row.read.id] ?? {};
       return <li key={row.key}>
         {row.added ? null : <p className={styles.readingWritten}>{row.words}</p>}
-        <IngredientFields label={label} ingredient={row.read} edit={edit} icon={shownIcon(row, edit)} disabled={saving} onChange={changes => editIngredient(row.read!.id, changes)} />
-        {row.read.notes ? <p className={styles.readingNotes}>Note: {row.read.notes}</p> : null}
+        <IngredientFields label={label} ingredient={row.read} line={row.words} edit={edit} icon={shownIcon(row, edit)} disabled={saving} onChange={changes => editIngredient(row.read!.id, changes)} />
         {remove(label, without)}
       </li>;
     }

@@ -1,9 +1,12 @@
-import { formatAmount } from './recipe-display.js';
+import { formatAmount, readingAmounts } from './recipe-display.js';
+import type { IngredientEdit } from './recipe-edit.ts';
+import { pluralizeName } from './recipe-reading/pluralize.js';
 import { isWebAddress, MAX_TITLE_LENGTH, MAX_YIELD_LENGTH } from './recipe-record.js';
 import { parseReading } from './recipe-reading/shape.js';
 import { flagsFor } from './recipe-reading/validate.js';
-import type { Reading } from './recipe-reading/shape.js';
+import type { Reading, ReadIngredient } from './recipe-reading/shape.js';
 import { parseTotalTime, TOTAL_TIME_PROBLEM } from './total-time.ts';
+import { unitOf } from './units.ts';
 
 // The words and the checks of the import screens, kept apart from the screens
 // so they can be read and tested in one place.
@@ -86,29 +89,94 @@ export function parseAmount(typed: string): number | null | undefined {
   return number !== undefined && Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
+const WORD = /\p{L}+(?:['’]\p{L}+)*/gu;
+// Words that only join others, and the short units `unitOf` does not know. Neither is ever kept as a note.
+const JOINING = /^(?:of|a|an|the|and|or|to|plus|about|x)$/;
+const SHORT_UNIT = /^(?:t|c|tbs|tbl|gms?)$/;
+
+const folded = (word: string) => word.toLowerCase().replaceAll('’', "'");
+const sameWord = (one: string, other: string) => one === other || pluralizeName(one, 2) === other || pluralizeName(other, 2) === one;
+
 /**
- * The reading with the owner's changes laid over it. `edits` holds only what was
- * touched, by ingredient id, so everything else stays exactly as it was read.
- * `badAmounts` names the ingredients whose amount box holds no number; they keep
- * the amount that was read and must not be saved.
+ * The note as the Edit and review screens open it: the one Julia read, then the words of the line
+ * that neither the name, the unit nor that note holds, so that a rewritten line loses none of them.
+ * It compares words and never looks for an amount.
  */
-export function editedReading(reading: Reading, edits: Record<string, { quantity?: string; unit?: string; name?: string; icon?: string | null }>) {
+export function openedNote({ name, unit, notes }: ReadIngredient, line: string): string | null {
+  const held = [name, unit, notes].join(' ').match(WORD)?.map(folded) ?? [];
+  const runs: { start: number; end: number }[] = [];
+  for (const found of line.matchAll(WORD)) {
+    const word = folded(found[0]);
+    const at = held.findIndex(other => sameWord(word, other));
+    if (at >= 0) held.splice(at, 1);
+    if (at >= 0 || JOINING.test(word) || SHORT_UNIT.test(word) || unitOf(word)) continue;
+    const run = { start: found.index, end: found.index + found[0].length };
+    const last = runs.at(-1);
+    // Words that stood together stay together.
+    if (last && /^[\s-]+$/.test(line.slice(last.end, run.start))) last.end = run.end;
+    else runs.push(run);
+  }
+  return [notes, ...runs.map(({ start, end }) => line.slice(start, end))].filter(Boolean).join(', ') || null;
+}
+
+/** A note with a figure has a box of its own: any other is only shown. */
+export const holdsFigure = (note: string | null) => /[\d¼-¾⅐-⅞]/.test(note ?? '');
+
+/** An ingredient as a line of the recipe, for one whose boxes were changed. */
+export function writtenLine(ingredient: ReadIngredient): string {
+  const [row] = readingAmounts({ version: 1, ingredients: [ingredient], steps: [] }).ingredients;
+  const { amount = '', name, notes } = row as { amount?: string; name: string; notes?: string | null };
+  const aside = notes ? `${/^or\b/i.test(notes) ? ' ' : ', '}${notes}` : '';
+  // With no amount the screens show no unit, but the line keeps the one typed.
+  return `${[amount || ingredient.unit, name].filter(Boolean).join(' ')}${aside}`;
+}
+
+/**
+ * One ingredient with what was typed in its boxes. `line` is its words, '' for a new one. Where a box
+ * was `reworded` the note is the one on screen; otherwise the ingredient's note is left as it was.
+ * With `badAmount` the amount box holds no number, and the result must not be saved.
+ */
+export function editedIngredient(ingredient: ReadIngredient, edit: IngredientEdit, line: string) {
+  const read = { ...ingredient };
+  let badAmount = false;
+  if (edit.quantity !== undefined && edit.quantity !== amountText(ingredient.quantity)) {
+    const quantity = parseAmount(edit.quantity);
+    if (quantity === undefined) badAmount = true;
+    else read.quantity = quantity;
+  }
+  if (edit.unit !== undefined) read.unit = edit.unit.trim() || null;
+  if (edit.name !== undefined) read.name = edit.name.trim();
+  if (edit.icon !== undefined) read.icon = edit.icon;
+  const opened = openedNote(ingredient, line);
+  const note = edit.notes === undefined ? opened : edit.notes.trim() || null;
+  const reworded = read.quantity !== ingredient.quantity || read.unit !== ingredient.unit || read.name !== ingredient.name || note !== opened;
+  // The one note that would turn the line into a heading.
+  if (reworded) read.notes = note === 'heading' ? 'Heading' : note;
+  return { read, reworded, badAmount };
+}
+
+/**
+ * The reading and the ingredient lines with the owner's changes laid over them. `edits` holds only what
+ * was touched, by ingredient id, so everything else stays exactly as it was read and written.
+ * `badAmounts` and `unnamed` name the ingredients that must not be saved as they are.
+ */
+export function editedReading(reading: Reading, edits: Record<string, IngredientEdit>, text: string) {
+  const lines = text.split('\n');
   const badAmounts: string[] = [];
+  const unnamed: string[] = [];
   const ingredients = reading.ingredients.map(ingredient => {
     const edit = edits[ingredient.id];
     if (!edit) return ingredient;
-    const changed = { ...ingredient };
-    if (edit.quantity !== undefined && edit.quantity !== amountText(ingredient.quantity)) {
-      const quantity = parseAmount(edit.quantity);
-      if (quantity === undefined) badAmounts.push(ingredient.id);
-      else changed.quantity = quantity;
+    const { read, reworded, badAmount } = editedIngredient(ingredient, edit, lines[ingredient.line]);
+    if (badAmount) badAmounts.push(ingredient.id);
+    if (reworded) {
+      // A line with no name is not written: it could come out empty, and the reading would not fit.
+      if (read.name) lines[ingredient.line] = writtenLine(read);
+      else unnamed.push(ingredient.id);
     }
-    if (edit.unit !== undefined) changed.unit = edit.unit.trim() || null;
-    if (edit.name !== undefined) changed.name = edit.name.trim();
-    if (edit.icon !== undefined) changed.icon = edit.icon;
-    return changed;
+    return read;
   });
-  return { reading: { ...reading, ingredients }, badAmounts };
+  return { reading: { ...reading, ingredients }, ingredients: lines.join('\n'), badAmounts, unnamed };
 }
 
 const either = new Intl.ListFormat('en-GB', { type: 'disjunction' });
