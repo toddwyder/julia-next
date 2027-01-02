@@ -144,17 +144,30 @@ test('a backup costs a query a page of documents, and asks nothing about each on
 test('an answer that is not whole, or a document with no place, fails the read', async t => {
   const document = (name: string) => ({ document: { name, fields: {} } });
   const inside = `${documentsRoot(project)}/recipes/r0`;
-  let pages: unknown[] = [];
-  t.mock.method(globalThis, 'fetch', async () => Response.json(pages.shift()));
+  const end = { readTime: '2026-12-01T00:00:00Z' };
+  let pages: [unknown, number?][] = [];
+  t.mock.method(globalThis, 'fetch', async () => {
+    const [body, status = 200] = pages.shift()!;
+    return Response.json(body, { status });
+  });
   for (const [second, why] of [
     [[{ error: { status: 'UNAVAILABLE' } }], /not whole/],
     [{}, /not whole/],
+    [[], /not whole/],
+    [[{}], /not whole/],
+    [[{ done: true }], /not whole/],
+    [[end, {}], /not whole/],
     [[document(`${documentsRoot('demo-other')}/recipes/r1`)], /cannot place/],
     [[document(`${documentsRoot(project)}/recipes`)], /cannot place/],
   ] as const) {
-    pages = [[document(inside)], second];
+    pages = [[[document(inside)]], [second], [[end]]];
     await assert.rejects(readDatabase(database), why);
   }
+  pages = [[[document(inside)]], [{}, 503]];
+  await assert.rejects(readDatabase(database), /answered 503/);
+  // Firestore's own empty answer is the one that ends it.
+  pages = [[[document(inside)]], [[end]]];
+  assert.equal((await readDatabase(database)).length, 1);
 });
 
 test('any other collection Julia does not know still stops the backup, one that only looks like a test one too', async () => {

@@ -7,8 +7,11 @@ import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = HOUSEHOLD;
 /**
- * Never read: the recipe index, which restoring writes again, the daily counts, which start again each day, the Keep sync's own records, and the test household's collections
- * (`pnpm smoke`), which are not the household's data.
+ * Read, as the query gives every collection, and left out of the file: the recipe index
+ * (`recipeIndex`), which restoring writes again; the daily AI read counts (`usage`), which start
+ * again each day; the Keep sync's own records and the sign-in waiting for it (`keepSync`,
+ * `keepImported`, `keepSignIn`); and the test household's collections (`pnpm smoke`), which are not
+ * the household's data.
  */
 const NOT_KEPT = new Set(['usage', 'keepSync', 'keepImported', 'keepSignIn', indexFor('recipes'), ...Object.values(libraryFor(TEST_EMAIL))]);
 const PAGE = 300;
@@ -61,19 +64,20 @@ async function call<Answer>(database: Database, path: string, body?: unknown): P
   }
 }
 
-type Row = { document?: { name: string; fields?: Fields }; error?: unknown };
+type Row = { document?: { name: string; fields?: Fields }; readTime?: string; error?: unknown };
 
 /**
  * Everything the database holds but what is not kept, as one query over every collection at every
  * depth, ordered by name. It costs a read a document, those not kept among them. A sub-collection's
  * documents come with the rest, under a document that is not there too. Any failed request, answer
- * that is not whole or document that cannot be placed fails the whole read.
+ * that is not whole or document that cannot be placed fails the whole read. Firestore answers a
+ * query with nothing left by a row that has a `readTime` and no document, and only that ends it.
  */
 export async function readDatabase(database: Database, pageSize = PAGE): Promise<StoredDocument[]> {
   const root = documentsRoot(database.project);
   const documents: StoredDocument[] = [];
   let after: string | undefined;
-  // Only an empty page ends it: a page cut short must not read as the last one.
+  // A page cut short must not read as the last one.
   for (;;) {
     const rows = await call<Row[]>(database, `${root}:runQuery`, {
       structuredQuery: {
@@ -83,7 +87,7 @@ export async function readDatabase(database: Database, pageSize = PAGE): Promise
         ...(after && { startAt: { values: [{ referenceValue: after }], before: false } }),
       },
     });
-    if (!Array.isArray(rows) || rows.some(row => row.error)) throw new Error(`Firestore's answer for ${database.project} was not whole`);
+    if (!Array.isArray(rows) || !rows.length || rows.some(row => row.error || !(row.document || row.readTime))) throw new Error(`Firestore's answer for ${database.project} was not whole`);
     const page = rows.flatMap(row => row.document ?? []);
     if (!page.length) return documents;
     for (const { name, fields = {} } of page) {
