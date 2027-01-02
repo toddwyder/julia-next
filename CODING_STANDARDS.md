@@ -11,7 +11,7 @@ For the builder and the one reviewer. The plan the owner approved on 1 January 2
 **Each change that reaches the household, and each import into their data** (a tools change shows its tool working)
 1. The done list, by the Chief of Staff; the owner approves a feature's.
 2. A test written from the list, not from the code, with the likeliest failure of that feature in it.
-3. Built on the test site. A bug fix's test fails on the old version first.
+3. Written, mended and repeated on the emulators until it passes there; a bug fix's test fails on the old version first. Then the test site, only for the recording that counts and its replay. If that fails, mend it on the emulators before the next run there.
 4. The run is saved in the map of tests, the `goals` folder of `verify-julia`, as they come.
 5. The whole map is replayed before a merge: on this server until GitHub runs it.
 6. One reviewer who did not build it reads the code and the test: does it follow the done list, and would it fail if Julia were wrong?
