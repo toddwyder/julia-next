@@ -103,9 +103,10 @@ function itemsOf(code: Code, id: string, content: any, times: number, units: Uni
 function combined(code: Code, line: any, aisle?: string): Shown {
   const by: Record<string, string> = {};
   for (const item of line.items) by[item.from ?? item.id] = joined(by[item.from ?? item.id], item.amount);
-  const sources = code.sourcesOf(line.items).map((source: any) => source.amount);
+  // Each source amount with its source, so that two recipes trading amounts is seen.
+  const sources = code.sourcesOf(line.items).map(({ id, amount }: any) => ({ id, amount })).sort((a: any, b: any) => a.id.localeCompare(b.id));
   const lines = line.items.flatMap((item: any) => item.from ? [item.from] : []);
-  return shown(Object.keys(by).sort().join(), { aisle, name: line.name, amount: line.amount, sources: sources.sort() }, joined(line.amount, line.name), lines, by);
+  return shown(Object.keys(by).sort().join(), { aisle, name: line.name, amount: line.amount, sources }, joined(line.amount, line.name), lines, by);
 }
 
 const checklist = (code: Code, items: any[]) => code.combine(items).map((line: any) => combined(code, line));
@@ -269,8 +270,10 @@ async function compare({ times, units, against, recipes }: View): Promise<Compar
     try {
       const [was, is] = sides.map(read);
       for (const one of differences(was, is)) found.push({ ...one, place, view: `x${times} ${units} | ${id}` });
+      return true;
     } catch {
       unread.push(place);
+      return false;
     }
   };
   for (const [order, stored] of recipes.entries()) {
@@ -285,12 +288,9 @@ async function compare({ times, units, against, recipes }: View): Promise<Compar
     }
     both('cook', id, code => cook(code, id, decode(code, stored), times, units));
     const own: any[][] = [];
-    both('checklist', id, (code, side) => {
-      own[side] = itemsOf(code, id, decode(code, stored), times, units, order);
-      return checklist(code, own[side]);
-    });
-    // A recipe one side could not list is left off both lists: it is counted above.
-    if (own[0] && own[1]) for (const side of [0, 1]) items[side].push(...own[side]);
+    const listed = both('checklist', id, (code, side) => checklist(code, own[side] = itemsOf(code, id, decode(code, stored), times, units, order)));
+    // A recipe whose checklist failed on either side feeds neither list: it is counted above.
+    if (listed) for (const side of [0, 1]) items[side].push(...own[side]);
   }
   both('list', 'all recipes', (code, side) => list(code, items[side]));
   return { found, unread };
