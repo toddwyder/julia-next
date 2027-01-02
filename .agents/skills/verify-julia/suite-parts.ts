@@ -67,10 +67,18 @@ export type Report = {
   };
 };
 
-/** Nothing but a reporter was asked for, of the emulators' household library. */
-export function wholeSuite(args: string[], env: Record<string, string | undefined>): boolean {
-  if (env.JULIA_VERIFY_URL || env.JULIA_VERIFY_DEMO === '1') return false;
-  return args.every((arg, at) => arg.startsWith('--reporter') || args[at - 1] === '--reporter');
+/** The files only the demonstration library can run: the household suite leaves them out. */
+export const DEMO_ONLY = ['tests/apothecary.e2e.ts', 'tests/vintage.e2e.ts', 'tests/import.e2e.ts'];
+
+/**
+ * Which whole suite a run with no address is, when nothing but a reporter was asked for; null for a
+ * run that names a file or a flag. The whole demonstration suite is DEMO_ONLY: every other test the
+ * demonstration library can run is one the whole household suite has already driven (JUL-546).
+ */
+export function wholeSuite(args: string[], env: Record<string, string | undefined>): 'household' | 'demo' | null {
+  if (env.JULIA_VERIFY_URL) return null;
+  if (!args.every((arg, at) => arg.startsWith('--reporter') || args[at - 1] === '--reporter')) return null;
+  return env.JULIA_VERIFY_DEMO === '1' ? 'demo' : 'household';
 }
 
 /** Whether a part ran nothing at all: its server or emulators never came up, or it selected nothing. */

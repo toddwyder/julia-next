@@ -4,6 +4,7 @@ import { defineConfig, defineService } from 'e2e';
 import { web } from '@e2e-dev/web';
 import { emulatorEnv, pickStack, startEmulators, type Stack } from '../../../lib/firebase-emulators.ts';
 import { useJuliaTmp } from '../../../scripts/julia-tmp.ts';
+import { DEMO_ONLY } from './suite-parts.ts';
 
 // Browser profiles go where the server's cleaner knows them for Julia's.
 useJuliaTmp();
@@ -60,9 +61,10 @@ const emulators = defineService({
 // the synthetic demonstration library. So a household run takes every file
 // except the three that drive the demonstration library, and a demonstration run
 // (JULIA_VERIFY_DEMO=1, or any URL) takes the top level, which never reaches
-// the household files; with no URL it takes tests/decisions too.
-const tests = household ? ['tests/**/*.e2e.ts', '!tests/apothecary.e2e.ts', '!tests/vintage.e2e.ts', '!tests/import.e2e.ts']
-  // The decisions are driven on both libraries. A deployed address has no stand-in AI.
+// the household files; with no URL it takes tests/decisions too, though a whole
+// demonstration run is only given DEMO_ONLY (run-e2e.ts).
+const tests = household ? ['tests/**/*.e2e.ts', ...DEMO_ONLY.map(file => `!${file}`)]
+  // A decision can be driven on both libraries. A deployed address has no stand-in AI.
   : url ? ['tests/*.e2e.ts'] : ['tests/*.e2e.ts', 'tests/decisions/*.e2e.ts'];
 
 export default defineConfig({

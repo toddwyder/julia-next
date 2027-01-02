@@ -8,14 +8,15 @@ const report = (executed: number, failed = 0): Report => ({ run: {
   results: failed ? [{ file: 'tests/a.e2e.ts', titlePath: ['it breaks'], status: 'failed' }] : [],
 } });
 
-test('only a run that asks for nothing but a reporter is split into parts', () => {
-  assert.equal(wholeSuite([], {}), true);
-  assert.equal(wholeSuite(['--reporter=line'], {}), true);
-  assert.equal(wholeSuite(['--reporter', 'line'], {}), true);
-  assert.equal(wholeSuite(['tests/home.e2e.ts', '--reporter=line'], {}), false);
-  assert.equal(wholeSuite(['--repeat-each', '3'], {}), false);
-  assert.equal(wholeSuite([], { JULIA_VERIFY_DEMO: '1' }), false);
-  assert.equal(wholeSuite([], { JULIA_VERIFY_URL: 'http://127.0.0.1:1/' }), false);
+test('a run that asks for nothing but a reporter is a whole suite, of one library', () => {
+  assert.equal(wholeSuite([], {}), 'household');
+  assert.equal(wholeSuite(['--reporter=line'], {}), 'household');
+  assert.equal(wholeSuite(['--reporter', 'line'], {}), 'household');
+  assert.equal(wholeSuite(['--reporter=line'], { JULIA_VERIFY_DEMO: '1' }), 'demo');
+  assert.equal(wholeSuite(['tests/home.e2e.ts', '--reporter=line'], {}), null);
+  assert.equal(wholeSuite(['tests/home.e2e.ts'], { JULIA_VERIFY_DEMO: '1' }), null);
+  assert.equal(wholeSuite(['--repeat-each', '3'], {}), null);
+  assert.equal(wholeSuite([], { JULIA_VERIFY_URL: 'http://127.0.0.1:1/' }), null);
 });
 
 test('a part that crashes, runs nothing, writes no report or fails a test fails, by name', () => {

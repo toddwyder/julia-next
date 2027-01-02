@@ -1,6 +1,6 @@
 // `pnpm test:e2e`. The whole household suite runs in parts side by side (JUL-546); a run that
-// names a file or a flag, drives an address or drives the demonstration library is one plain
-// `e2e run` with what it was given. A part that runs nothing stops the others.
+// names a file or a flag or drives an address is one plain `e2e run` with what it was given, and
+// the whole demonstration suite is one such run of the files only it can run. A part that runs nothing stops the others.
 //
 // Each part is a run of its own: its files (suite-parts.ts), its emulators on free ports, its
 // server with its own `.next` folder and its results in `.e2e/part-<n>`. The parts share this tree, so a test that writes into
@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-import { diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
+import { DEMO_ONLY, diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
 
 const skill = import.meta.dirname;
 const root = join(skill, '../../..');
@@ -79,8 +79,9 @@ function listed(): { file: string }[] {
   return process.exit(1);
 }
 
-if (!wholeSuite(args, process.env)) {
-  process.exit(await run([], process.env));
+const whole = wholeSuite(args, process.env);
+if (whole !== 'household') {
+  process.exit(await run(whole === 'demo' ? DEMO_ONLY : [], process.env));
 }
 const parts = divide(listed(), Number(process.env.JULIA_E2E_PARTS ?? 3));
 const names = parts.map((_, at) => `part ${at + 1}`);
