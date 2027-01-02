@@ -41,7 +41,7 @@ export const SEED_RECIPES = [
 export const SEED_STAPLES = [{ id: 'smoke-seed-salt', name: 'salt', createdAt: '2026-01-01T00:00:00.000Z' }];
 
 /** A value as Firestore's REST interface writes it. */
-export function firestoreValue(value: unknown): object {
+function firestoreValue(value: unknown): object {
   if (value === null) return { nullValue: null };
   if (typeof value === 'string') return { stringValue: value };
   if (typeof value === 'number') return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };

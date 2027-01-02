@@ -29,17 +29,14 @@ export type Card = {
 
 export type Pr = { number: number; title: string; head: string; job: 'review' | 'fix' };
 
-/** A finished builder whose report did not reach this coordinator. */
-export type Report = { task: string; thread: string; title: string };
-
 export type Snapshot = {
-  now: number; freeMemoryGb: number; tasks: Task[]; reports: Report[]; prs: Pr[]; cards: Card[];
+  now: number; freeMemoryGb: number; tasks: Task[]; prs: Pr[]; cards: Card[];
 };
 
 export type Reason = { why: string; mark: string; at: number };
-export type State = { reasons: Record<string, Reason>; lastStop: string | null; forwarded: string[] };
+export type State = { reasons: Record<string, Reason>; lastStop: string | null };
 
-export const emptyState = (): State => ({ reasons: {}, lastStop: null, forwarded: [] });
+export const emptyState = (): State => ({ reasons: {}, lastStop: null });
 
 /** One thing to do. `key` is what a reason is saved under; `mark` changes when the thing does. */
 export type Item = { key: string; mark: string; line: string };
@@ -59,17 +56,13 @@ export function builders(snapshot: Pick<Snapshot, 'now' | 'tasks'>): { working: 
   return { working, stalled: open.filter(task => !working.includes(task)) };
 }
 
-/** Everything there is to do, in the order it is named: reports, then reviews and fixes, then cards. */
-export function items(snapshot: Snapshot): { reports: Item[]; prs: Item[]; cards: Item[] } {
+/** Everything there is to do, in the order it is named: reviews and fixes, then cards. */
+export function items(snapshot: Snapshot): { prs: Item[]; cards: Item[] } {
   const busy = new Set(snapshot.tasks.filter(task => task.open).flatMap(task => [
     ...cardsNamed(`${task.title}\n${task.prompt}`),
     ...[...`${task.title}\n${task.prompt}`.matchAll(/(?:#|\bPR )(\d+)/g)].map(match => `PR-${match[1]}`),
   ]));
   return {
-    reports: snapshot.reports.map(report => ({
-      key: cardsNamed(report.title)[0] ?? report.task, mark: report.task,
-      line: `Act on the finished report "${report.title}" (thread ${report.thread}); it has not reached you.`,
-    })),
     prs: snapshot.prs.filter(pr => !busy.has(cardKey(pr.title, pr.number)) && !busy.has(`PR-${pr.number}`)).map(pr => ({
       key: cardKey(pr.title, pr.number), mark: pr.head,
       line: `${pr.job === 'review' ? 'Start the review of' : 'Start the fixes on'} pull request #${pr.number}: ${pr.title}`,
@@ -98,7 +91,7 @@ export function decide(snapshot: Snapshot, state: State, reasonCommand: string):
   const open = (list: Item[]) => list.filter(item => !held(item, state));
   const cards = open(all.cards);
   if (!cards.length) return { stop: false, why: 'no approved card is ready without a saved reason' };
-  const todo = [...open(all.reports), ...open(all.prs), ...cards.slice(0, free)];
+  const todo = [...open(all.prs), ...cards.slice(0, free)];
   const signature = JSON.stringify([
     todo.map(item => `${item.key}@${item.mark}`), working.map(task => task.thread).sort(), stalled.map(task => task.thread).sort(),
   ]);

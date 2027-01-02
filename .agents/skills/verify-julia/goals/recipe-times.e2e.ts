@@ -3,41 +3,37 @@
 // words, and no AI judges the checks: a recipe's time and servings on its page after a reload and in
 // the documents the server holds; the under-30 list against those documents, without a reload.
 //
-// The run starts from smoke's seed and the invented recipes below, and fails if any document of the
-// test household but its own is not, at the end, as it was.
+// The run starts from smoke's seed and the copies of real recipes (goals/real.ts), and fails if any
+// document of the test household but its own is not, at the end, as it was.
+import { isDeepStrictEqual } from 'node:util';
+
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
-import { EMULATED } from '../../../../lib/firebase-project.ts';
 import { indexFor } from '../../../../lib/test-household.ts';
 import { SEED, testHousehold } from '../../../../scripts/smoke-household.ts';
-import { recipe } from '../../../../scripts/smoke-seed.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
-import { database, type Document, writtenAt } from './reads.ts';
+import { database, type Document, same, writtenAt } from './reads.ts';
+import { real } from './real.ts';
 import { savedImport, savedReading } from './saved-import.ts';
 import { CONFIG, DOCUMENTS, engine } from './site.ts';
 
 const { call, password, signIn, signInPage } = testSession(CONFIG);
-const { keep, empty } = testHousehold(call, CONFIG.projectId);
+const { keepRecipe, empty } = testHousehold(call, CONFIG.projectId);
 // Named outright and not asked of libraryFor, as the app is: the test says where they must land.
 const RECIPES = 'testRecipes';
 const EVERY = ['testRecipes', 'testShopping', 'testStaples', 'testAisles', 'testAisleOrder'];
 
-// What this run types in, and one public page that it imports.
+// What this run types in, and the link it pastes: one public page, whose answer is saved-import.ts.
 const QUICK = 'Invented Quick Toast';
 const SLOW = 'Invented Slow Beans';
 const UNTIMED = 'Invented Plain Salad';
 const LINK = 'https://www.recipetineats.com/chicken-fajitas/';
-// The library it starts with, beside smoke's seed: a time under 30 minutes, one over, and neither.
-const planted = (id: string, title: string) => recipe(id, title, '2026-01-03T00:00:00.000Z', [[1, 'cup', 'milk', 'whole-milk', '1 cup milk']], 'Warm the milk.');
-const READY = { ...planted('goals-ready', 'Invented Ready Soup'), totalMinutes: 25, yield: '4' };
-const LONG = { ...planted('goals-long', 'Invented Long Stew'), totalMinutes: 150, yield: '6' };
-const BARE = { ...planted('goals-bare', 'Invented Bare Rice'), totalMinutes: undefined, yield: undefined };
-const OWN = [READY.title, LONG.title, BARE.title, QUICK, SLOW, UNTIMED];
-const own = ({ fields }: Document) => OWN.includes(fields.title?.stringValue) || fields.source?.stringValue === LINK;
-// The browser answers the import and the reading itself on emulators, and on the test site for a replay.
-const SAVED = EMULATED || Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
-
+// The library it starts with, beside smoke's seed: real recipes (goals/real.ts) with a time under
+// 30 minutes, with one over, and with neither time nor servings.
+const READY = real('under-30-minutes-with-servings');
+const LONG = real('over-30-minutes-with-servings');
+const BARE = real('no-time-and-no-servings');
 // The facts under a recipe's title, one line each, and the recipes the library lists.
 const FACTS = '[data-testid="recipe-title"] ~ div > p';
 const LISTED = 'ul[aria-label="Recipes"] li';
@@ -63,6 +59,9 @@ test('a household member sees, types, changes and finds total times', async ({ a
   const stored = async (id: string) => held(await db.get(`${RECIPES}/${id}`));
   const indexed = async (id: string) => expect(Object.hasOwn(writtenAt(await db.get(`${indexFor(RECIPES)}/all`)), id)).toBe(true);
 
+  // The recipes this run put in or made, by id: a copy's title may be anything.
+  const made = new Set([READY.id, LONG.id, BARE.id]);
+
   const title = screen.getByTestId('recipe-title');
   const facts = browser.locator(FACTS);
   const fact = (words: RegExp) => facts.filter({ hasText: words });
@@ -70,9 +69,12 @@ test('a household member sees, types, changes and finds total times', async ({ a
   const shownId = async (name?: string) => {
     await expect(screen.getByText(/Julia could not (save|keep)/), 'the Save was refused').toHaveCount(0);
     await expect(browser).toHaveURL(/\/recipes\/(?!new$|import$)[^/]+$/, { timeout: 60_000 });
-    if (name !== undefined) await expect(title).toHaveText(name);
+    // A copy's title and id are private, so a failure here says neither.
+    if (name !== undefined) await same(() => surfaceOf(engine).page().locator('[data-testid="recipe-title"]').allTextContents(), [name], 'the page does not show the recipe that was asked for');
     else await expect(title).toBeVisible();
-    return new URL(await browser.url()).pathname.split('/').at(-1)!;
+    const id = new URL(await browser.url()).pathname.split('/').at(-1)!;
+    made.add(id);
+    return id;
   };
   /** The time and servings the screen shows after a reload. */
   const shows = async (minutes?: number, servings?: string) => {
@@ -92,30 +94,29 @@ test('a household member sees, types, changes and finds total times', async ({ a
   await empty(token);
   const before = await everything();
   expect(before.map(one => one.name.split('/').at(-1))).toEqual(expect.arrayContaining(Object.values(SEED).flat().map(one => one.id)));
-  await keep(token, RECIPES, JSON.parse(JSON.stringify([READY, LONG, BARE])));
-
   try {
+    for (const copy of [READY, LONG, BARE]) await keepRecipe(token, copy.document);
+
     // Sentences 1 and 4, on recipes the library already holds.
     for (const saved of [READY, BARE]) {
       const { changed } = await stored(saved.id);
       await app.open('/recipes');
       await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved.title } });
-      expect(await shownId(saved.title)).toBe(saved.id);
-      await shows(saved.totalMinutes, saved.yield);
+      expect(await shownId(saved.title) === saved.id, 'another recipe of that title was opened').toBe(true);
+      await shows(saved.minutes, saved.servings);
       expect((await stored(saved.id)).changed).toBe(changed);
     }
 
-    // Sentence 1, a recipe whose time comes with its link. The site's AI reads it once, unless the answers are saved ones.
+    // Sentence 1, a recipe whose time comes with its link. The browser answers the import and its reading
+    // itself (saved-import.ts): the real ones are `pnpm live-check`'s, and a busy AI would stop this goal.
     const answered: string[] = [];
-    if (SAVED) {
-      for (const [path, json] of [['recipe-import', savedImport(LINK)], ['recipe-reading', savedReading]] as const) {
-        await browser.route({ method: 'POST', url: `**/api/${path}` }, async route => {
-          answered.push(path);
-          // The recorded step ends on "Julia is reading it…", so the reading takes a moment, as a real one does.
-          if (path === 'recipe-reading') await new Promise(done => setTimeout(done, 5_000));
-          await route.fulfill({ json });
-        });
-      }
+    for (const [path, json] of [['recipe-import', savedImport(LINK)], ['recipe-reading', savedReading]] as const) {
+      await browser.route({ method: 'POST', url: `**/api/${path}` }, async route => {
+        answered.push(path);
+        // The recorded step ends on "Julia is reading it…", so the reading takes a moment, as a real one does.
+        if (path === 'recipe-reading') await new Promise(done => setTimeout(done, 5_000));
+        await route.fulfill({ json });
+      });
     }
     await app.open('/recipes/import');
     await agent.act('Paste the link {link} and press Read recipe once.', { params: { link: LINK } });
@@ -124,11 +125,8 @@ test('a household member sees, types, changes and finds total times', async ({ a
     await expect(screen.getByText(/Julia is reading it/)).toHaveCount(0, { timeout: 180_000 });
     await agent.act('Press Keep once.');
     const imported = await stored(await shownId());
-    console.log(`imported: time ${imported.minutes} min; the site AI's reading kept with it: ${imported.read}`);
-    expect(imported.minutes).toBeGreaterThan(0);
-    expect(imported.read, "kept without the site AI's reading").toBe(true);
-    // Both came from the saved answers, or the site was asked after all.
-    if (SAVED) expect([answered, imported.minutes]).toEqual([['recipe-import', 'recipe-reading'], 30]);
+    // Both came from the saved answers, and the reading was kept with the recipe.
+    expect([answered, imported.minutes, imported.read]).toEqual([['recipe-import', 'recipe-reading'], 30, true]);
     await indexed(imported.id);
     await shows(imported.minutes);
 
@@ -178,14 +176,14 @@ test('a household member sees, types, changes and finds total times', async ({ a
     const listed = await browser.evaluate(() => [...document.querySelectorAll('ul[aria-label="Recipes"] li')]
       .map(item => item.querySelector('a[href^="/recipes/"]')!.getAttribute('href')!.split('/').at(-1)!));
     console.log(`under 30 minutes: ${quickOnes.length} stored, ${listed.length} listed`);
-    expect([...new Set(listed)].sort()).toEqual(quickOnes);
+    expect(isDeepStrictEqual([...new Set(listed)].sort(), quickOnes), 'the recipes listed are not those stored as under 30 minutes').toBe(true);
   } finally {
     // Never refused for reads: what this run made is taken away again whatever the count.
     await testSite.cleaningUp(async () => {
-      const others = (await everything()).filter(one => !own(one));
+      const others = (await everything()).filter(one => !made.has(one.name.split('/').at(-1)!));
       await empty(token);
       console.log(`READS this test made: ${db.reads()}`);
-      expect(others).toEqual(before);
+      expect(isDeepStrictEqual(others, before), 'the test household is not as it was').toBe(true);
     });
   }
 });

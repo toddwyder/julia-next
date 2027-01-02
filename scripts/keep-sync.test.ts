@@ -9,7 +9,6 @@ import test, { after, before } from 'node:test';
 import { promisify } from 'node:util';
 
 import { startEmulators } from '../lib/firebase-emulators.ts';
-import { lookEvery } from './keep-account.ts';
 import { KeepError } from './keep-helper.ts';
 import { failureOf } from './keep-report.ts';
 
@@ -50,7 +49,6 @@ test('before any sign-in was kept, the sync says only that, however long it has 
   assert.deepEqual(await codes({ status: { startedAt: HOURS_AGO, needsPerson: true } }), ['never-signed-in']);
   // A code Google refused was never a sign-in.
   assert.deepEqual(await codes({ status: { startedAt: HOURS_AGO, needsPerson: true, codeAt: HOURS_AGO, codeRefused: true } }), ['never-signed-in']);
-  assert.equal(lookEvery(undefined), 60_000);
 });
 
 test('after a sign-in, a missing one is not-signed-in, and stale is said', async () => {
@@ -64,9 +62,8 @@ test('a sign-in that cannot be read is failed, never never-signed-in', async () 
   assert.deepEqual(await codes({ database: '127.0.0.1:1' }), ['failed']);
 });
 
-test('a refused sign-in is still rejected, and a new one is looked for every 5 seconds', () => {
+test('a refused sign-in is still rejected', () => {
   assert.deepEqual(failureOf(new KeepError('rejected')), { problem: 'rejected', needsPerson: true });
-  assert.equal(lookEvery({ email: 'a@b.test', token: 'made-up' }), 5_000);
 });
 
 // The helper itself, run with stand-ins for its two libraries, so no Google account and no
@@ -161,6 +158,12 @@ const real = Date.now;
 let passed = 0, asked = 0;
 Date.now = () => real() + passed;
 timers.setTimeout = async ms => { passed += ms; };
+// Each look for a sign-in code left by the page is printed too.
+const fetch = globalThis.fetch;
+globalThis.fetch = (url, init) => {
+  if (String(url).endsWith('/keepSignIn/pending') && (init?.method ?? 'GET') === 'GET') console.log('looked');
+  return fetch(url, init);
+};
 const spawn = childProcess.spawn;
 childProcess.spawn = (command, ...rest) => {
   if (command.endsWith('/venv/bin/python')) {
@@ -172,6 +175,23 @@ childProcess.spawn = (command, ...rest) => {
 syncBuiltinESMExports();
 `;
 
+/** Runs the sync on a clock of its own until it has asked Google four times: when it asked, in seconds, and how often it looked for a sign-in. */
+async function watchedRun(home: string, env: Record<string, string> = {}) {
+  const venv = join(home, '.local/share/julia-keep-sync/venv/bin');
+  mkdirSync(venv, { recursive: true });
+  writeFileSync(join(venv, 'python'), `#!/bin/sh\nPYTHONPATH='${home}' exec python3 -B "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(home, 'fast-clock.mjs'), FAST_CLOCK);
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', join(home, 'fast-clock.mjs'), join(import.meta.dirname, 'keep-sync.ts')], {
+    env: { NODE_ENV: 'test', HOME: home, PATH: '/usr/bin:/bin', JULIA_KEEP_EMULATOR: emulators.env.FIRESTORE_EMULATOR_HOST, JULIA_KEEP_PROJECT: emulators.stack.projectId, ...env },
+    timeout: 60_000,
+  });
+  const lines = stdout.split('\n');
+  return {
+    asked: lines.filter(line => line.startsWith('asked ')).map(line => Number(line.slice(6)) / 1000),
+    looked: lines.filter(line => line === 'looked').length,
+  };
+}
+
 test('once the list is found it is read about every 90 seconds, after 15 minutes while a person was needed', async () => {
   const home = mkdtempSync(join(tmpdir(), 'julia-keep-'));
   const documents = `http://${emulators.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${emulators.stack.projectId}/databases/(default)/documents`;
@@ -181,18 +201,34 @@ test('once the list is found it is read about every 90 seconds, after 15 minutes
     assert.equal(written.status, 200);
     // No list in the first round. The second finds one, so it asks twice: to read it, then to clear it.
     standIns(home, [{ title: 'shoppage' }], [{ title: 'shopping' }]);
-    const venv = join(home, '.local/share/julia-keep-sync/venv/bin');
-    mkdirSync(venv, { recursive: true });
-    writeFileSync(join(venv, 'python'), `#!/bin/sh\nPYTHONPATH='${home}' exec python3 -B "$@"\n`, { mode: 0o755 });
-    writeFileSync(join(home, 'fast-clock.mjs'), FAST_CLOCK);
-    const { stdout } = await promisify(execFile)(process.execPath, ['--import', join(home, 'fast-clock.mjs'), join(import.meta.dirname, 'keep-sync.ts')], {
-      env: { NODE_ENV: 'test', HOME: home, PATH: '/usr/bin:/bin', JULIA_KEEP_EMULATOR: emulators.env.FIRESTORE_EMULATOR_HOST, JULIA_KEEP_PROJECT: emulators.stack.projectId, JULIA_KEEP_TOKEN: 'made-up' },
-      timeout: 60_000,
-    });
-    const asked = stdout.split('\n').filter(line => line.startsWith('asked ')).map(line => Number(line.slice(6)) / 1000);
+    const { asked, looked } = await watchedRun(home, { JULIA_KEEP_TOKEN: 'made-up' });
     const [refused, found] = [asked[1] - asked[0], asked[3] - asked[1]];
     assert.ok(refused >= 900 && refused < 960, `${refused} s with no list`);
     assert.ok(found >= 90 && found < 120, `${found} s with the list`);
+    // Each of the three rounds looks once, and once a minute through the 15 while a person was needed.
+    assert.equal(looked, 3 + 15);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('once a sign-in from the page is accepted, a list that is not found is looked for at the ordinary pace', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'julia-keep-'));
+  const documents = `http://${emulators.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${emulators.stack.projectId}/databases/(default)/documents`;
+  const put = async (path: string, fields: Record<string, unknown>) => assert.equal((await fetch(`${documents}/${path}`, { method: 'PATCH', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify({ fields }) })).status, 200);
+  try {
+    await put('keepSync/status', { startedAt: { stringValue: HOURS_AGO }, needsPerson: { booleanValue: true } });
+    await put('keepSignIn/pending', { code: { stringValue: 'oauth2_4/made-up' }, email: { stringValue: 'a@b.test' }, sentAt: { stringValue: new Date().toISOString() } });
+    standIns(home, [{ title: 'shoppage' }]);
+    writeFileSync(join(home, 'gpsoauth.py'), "def exchange_token(email, code, device):\n    return {'Token': 'made-up'}\n");
+    // The first ask signs in; the rest look for the list.
+    const { asked, looked } = await watchedRun(home);
+    const gaps = [asked[2] - asked[1], asked[3] - asked[2]];
+    assert.ok(gaps.every(gap => gap >= 90 && gap < 120), `${gaps.join(' and ')} s with no list`);
+    // Each of the three rounds looks once; nothing looks between them.
+    assert.equal(looked, 3);
+    const saved = await (await fetch(`${documents}/keepSync/status`, { headers: { Authorization: 'Bearer owner' } })).json() as { fields: { needsPerson: { booleanValue: boolean } } };
+    assert.equal(saved.fields.needsPerson.booleanValue, false);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

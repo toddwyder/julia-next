@@ -1,12 +1,10 @@
-// What T3's database says about the coordinator and its builders. It is opened read only.
+// What T3's database says about the coordinator and the running tasks. It is opened read only.
 import { DatabaseSync } from 'node:sqlite';
 
-import { isBuilder, type Report, type Task } from './free-slot-plan.ts';
+import type { Task } from './free-slot-plan.ts';
 
 /** The schedule whose thread is the coordinator. */
 const SCHEDULE = 'Julia error loop: daily check';
-/** The titles a coordinator's thread has had (.agents/skills/julia-handoff). */
-const COORDINATOR = /^Julia(: continue from handoff| supervisor)/i;
 const ENDED = `('completed', 'failed', 'interrupted', 'cancelled')`;
 
 type Row = Record<string, string | number | null>;
@@ -27,9 +25,8 @@ export function openT3(file: string) {
   /** The newest delegated task of every thread that was ever delegated to. */
   const newest = () => all(`
     SELECT s.subagent_id, s.child_thread_id, s.thread_id, s.status, s.driver, s.started_at, s.completed_at, s.payload_json,
-      p.title AS parent_title, c.title AS child_title
+      c.title AS child_title
     FROM orchestration_v2_projection_subagents s
-    JOIN orchestration_v2_projection_threads p ON p.thread_id = s.thread_id
     LEFT JOIN orchestration_v2_projection_threads c ON c.thread_id = s.child_thread_id
     WHERE s.origin = 'app_owned' AND s.child_thread_id IS NOT NULL AND s.started_at = (
       SELECT MAX(o.started_at) FROM orchestration_v2_projection_subagents o WHERE o.child_thread_id = s.child_thread_id)`);
@@ -65,32 +62,9 @@ export function openT3(file: string) {
 
   return {
     coordinator,
-    /** Open tasks, and the reports that did not reach `current`. */
-    snapshot(current: string): { tasks: Task[]; reports: Report[] } {
-      const since = millis(all('SELECT created_at FROM orchestration_v2_projection_threads WHERE thread_id = ?', current)[0]?.created_at);
-      const rows = newest();
-      const tasks: Task[] = [];
-      const reports: Report[] = [];
-      for (const row of rows) {
-        const thread = text(row.child_thread_id);
-        const finished = millis(row.completed_at);
-        if (row.status === 'running' || liveRun(thread)) tasks.push(task(row));
-        if (row.status === 'running' || !isBuilder({ driver: text(row.driver), title: text(row.child_title) })) continue;
-        if (!COORDINATOR.test(text(row.parent_title))) continue;
-        // T3 tells the thread that started a builder. A report finished since this coordinator began,
-        // under an older one, reaches it only if the builder sent it on.
-        if (row.thread_id !== current && finished >= since && !liveRun(thread)
-          && !all('SELECT 1 FROM orchestration_v2_projection_messages WHERE thread_id = ? AND instr(payload_json, ?) > 0 LIMIT 1', current, thread).length) {
-          reports.push({ task: text(row.subagent_id), thread, title: text(row.child_title) });
-        }
-      }
-      return { tasks, reports };
-    },
-    /** The newest task of `thread`, when an older coordinator started it and it is a builder's. */
-    orphan(thread: string, current: string): { task: string; title: string } | null {
-      const row = newest().find(found => found.child_thread_id === thread);
-      if (!row || row.thread_id === current || !COORDINATOR.test(text(row.parent_title))) return null;
-      return isBuilder({ driver: text(row.driver), title: text(row.child_title) }) ? { task: text(row.subagent_id), title: text(row.child_title) } : null;
+    /** The open tasks. */
+    snapshot(): { tasks: Task[] } {
+      return { tasks: newest().filter(row => row.status === 'running' || liveRun(text(row.child_thread_id))).map(task) };
     },
     close: () => db.close(),
   };

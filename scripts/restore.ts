@@ -1,4 +1,5 @@
-// `pnpm -s restore` puts a backup file back. Always run it with `-s`.
+// `pnpm -s restore` puts a backup file back, plain or packed with gzip as its copy on GitHub is. Always
+// run it with `-s`.
 //
 //   pnpm -s restore <file> --project <id>                         into a project you name
 //   pnpm -s restore <file> --project <id> --emulator host:port    into a local Firestore emulator
@@ -16,6 +17,7 @@
 // message says how far it got.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 
 import { checkDocuments, countByCollection, parseBackup, retarget } from './backup-format.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
@@ -41,8 +43,10 @@ function prepare(args: string[]) {
   }
   const emulator = localEmulator(values.emulator);
   const [file] = positionals;
-  const text = readFileSync(file, 'utf8');
+  const read = readFileSync(file);
   try {
+    // A gzip file's first two bytes.
+    const text = (read.subarray(0, 2).equals(Buffer.from([0x1f, 0x8b])) ? gunzipSync(read) : read).toString('utf8');
     const backup = parseBackup(text);
     const documents = backup.documents.map(({ path, fields }) => ({ path, fields }));
     checkDocuments(documents, backup.project);

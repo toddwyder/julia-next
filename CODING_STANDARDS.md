@@ -1,35 +1,35 @@
 # Coding standards
 
-Post-build reviewer guidance. The reviewer checks the completed change and records evidence tied
-to the change, or explains why a check does not apply; missing evidence is not a pass.
+For the builder and the one reviewer. The plan the owner approved on 1 January 2027:
 
-For a Julia user-facing change, independently inspect the behavior artifacts from the applicable
-`.agents/skills/verify-julia/SKILL.md` recipe. The launch and Doctor records must identify the
-reviewed candidate (commit and dirty-tree SHA-256), and the artifacts must show the actions,
-observed results, command exit codes, console outcome, and post-cleanup readback. A source change
-after proof makes it stale. Missing, failed, unavailable, stale, or candidate-mismatched proof
-fails the review closed; do not infer success from a builder summary or label unavailable evidence
-not applicable. Mark not applicable only when the change has no relevant user-facing behavior, and
-give the reason.
+**Proof**
+- e2e: one test per feature, as a made-up household member, on the test site: the screen, again after a reload, and the stored document.
+- Integration: one test per connection between services, with the real other side. Call a real outside service when that connection changes and in the daily check; elsewhere it answers from saved answers.
+- Amounts only: examples worked out by hand, and every saved recipe compared before and after, at every change to amounts code, on this server.
+- Other unit tests are never proof.
 
-## Build
+**Each change that reaches the household, and each import into their data** (a tools change shows its tool working)
+1. The done list, by the Chief of Staff; the owner approves a feature's.
+2. A test written from the list, not from the code, with the likeliest failure of that feature in it.
+3. Written, mended and repeated on the emulators until it passes there; a bug fix's test fails on the old version first. Then the test site, only for the recording that counts and its replay. If that fails, mend it on the emulators before the next run there.
+4. The run is saved in the map of tests, the `goals` folder of `verify-julia`, as they come.
+5. The whole map is replayed before a merge: on this server until GitHub runs it.
+6. One reviewer who did not build it reads the code and the test: does it follow the done list, and would it fail if Julia were wrong?
+7. A change to what is stored: the version now live reads what the new one stores.
+8. The Chief of Staff's release yes names that commit.
+9. The owner tries a feature.
+10. Live, then smoke and observe. A fault: go back to the previous version.
 
-Build test-first with the tdd skill in `/home/ubuntu/home`.
+Phone: finger and screen on GitHub's emulated phone with a throwaway database; saving for real is the desktop test; both together is the owner's own try. Two people: ordinary use only. An old browser test goes only when each thing it checks is covered elsewhere.
+
+Each thing is checked once: the builder runs the test files it touched and the card's own case, GitHub runs the suites, type check and lint, the reviewer reads the proof and runs cases of its own. Nobody repeats another's check.
 
 ## Reviewer checks
 
-1. **unit tests** — meaningful behavior and regression coverage for affected code through appropriate interfaces. Check the assertions actually detect the relevant failure; mocked provider responses alone cannot prove provider behavior.
-2. **integration tests at affected boundaries** — when a connection between two services is built or changed, test it against the real service; do not substitute a fake or stand-in for that test. Proof decides done; tests guard; live alarms catch the rest.
-   - A change is done only when an agent has driven the journeys it touches on the real app and saved evidence of actions, results and side effects. Passing tests alone never count.
-   - The every-change CI gate has a 10-minute limit: logic checks, real-service seam checks against the free Firebase test project, and deterministic checks on sample inputs. Over 10 minutes, cut or move checks; don’t add machines.
-   - Paid AI-model checks run only when the code that calls the model changes.
-   - Physical-phone and browser-extension checks run on Todd’s laptop as builder proof, only when that code changes.
-   - Every preview gets a two-minute smoke check of the core journeys.
-   - Prove only the journeys a change touches. No permanent all-journey browser suite.
-   - Every test must be able to fail and must catch something no other test catches. Delete the rest.
-3. **end-to-end for the changed journey** — when the change has a user-facing surface, inspect the actual behavior evidence for the affected journey end to end, including relevant failure paths, tied to the reviewed candidate identity. Confirm the launch/Doctor commit and dirty-tree digest match the reviewed tree and that the saved commands and results passed. Missing, failed, unavailable, stale, or mismatched proof fails closed; Todd's live UAT and a builder's unverified “tests pass” statement do not substitute. A change with no user-facing surface is marked not applicable with a reason.
-4. **a clean browser console** — during the affected journey, no unexpected console errors or unhandled failures. Changes with no browser surface may be marked not applicable with a reason.
-5. **logging good enough to find a root cause** — lasting logs/measurements identify the failing operation and useful context, connect related events, and expose no secrets. Inspect failure-path evidence; temporary debugging or a silent non-zero exit is insufficient. Each connection between services records its own trace; a connection whose trace shows errors or calls to the wrong account fails.
+The reviewer records evidence, or why a check does not apply; missing evidence is not a pass.
+
+1. **a clean browser console** — during the affected journey, no unexpected console errors or unhandled failures. Changes with no browser surface may be marked not applicable with a reason.
+2. **logging good enough to find a root cause** — lasting logs/measurements identify the failing operation and useful context, connect related events, and expose no secrets. Inspect failure-path evidence; temporary debugging or a silent non-zero exit is insufficient. Each connection between services records its own trace; a connection whose trace shows errors or calls to the wrong account fails.
 
 ## Tool and design documentation (reviewer checks)
 
@@ -42,7 +42,5 @@ Build test-first with the tdd skill in `/home/ubuntu/home`.
 
 - A classification or verdict reads the whole record, never a filtered view built for display. A review verdict accounts for every changed file; a skipped reviewable file fails the verdict closed.
 - A verdict or approval over a mutable revision re-reads the revision after the deciding agent finishes, so a change landed mid-decision cannot be approved under a stale result.
-- A bounded prompt batch checks each individual item against the batch budget; an oversized item fails the verdict closed with evidence.
 - A production check measures the real artifact, never an injected fake; an unknown measurement is not reported as zero.
 - A scheduled operational action runs the real supported feature, not a read-only check behind a flag that claims the feature is configured.
-- The install file list carries every app source module the entry point imports, and a clean-install check proves no unresolved local import before `check`/`build`.
