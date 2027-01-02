@@ -1,6 +1,7 @@
 // A recipe's total time and servings (JUL-538), seen by a household member on the test site,
-// whose library there is a copy of the household's. Each sentence is a goal in plain words; what is
-// checked after it, on the screen after a reload and in the documents the server holds, no AI judges.
+// whose library there is a copy of the household's. Each sentence is a goal in plain words, and no AI
+// judges the checks: a recipe's time and servings on its page after a reload and in the documents the
+// server holds; the under-30 list against those documents, without a reload.
 //
 // No recipe of the household is named here: one is picked by what its document holds. The run changes
 // and deletes only the recipes it made itself, and fails if any other is not as it was: the library's
@@ -121,6 +122,9 @@ test('a household member sees, types, changes and finds total times', async ({ a
       await app.open('/recipes');
       await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved!.title } });
       expect(await shownId()).toBe(saved!.id);
+      // Only yes or no reaches a report, never a title of the household's.
+      const headed = await browser.evaluate((wanted: string) => document.querySelector('[data-testid="recipe-title"]')?.textContent?.trim() === wanted, saved!.title.trim());
+      expect(headed, 'the page is headed with another title').toBe(true);
       await shows(saved!.minutes);
       expect((await stored(saved!.id)).changed).toBe(saved!.changed);
     }

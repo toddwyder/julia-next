@@ -45,9 +45,9 @@ import { MARKS } from '../lib/shopping/fresh-list.ts';
 import { recordFirestore, type Asked } from './firestore-traffic.ts';
 import { readsToday } from './firestore-usage.ts';
 import { useJuliaTmp } from './julia-tmp.ts';
-import { repeatTarget, TEST_SITE, testSiteBudget } from './doorway.ts';
+import { repeatTarget, TEST_SITE } from './doorway.ts';
 import { Refusal } from './safe-error.ts';
-import { testSession, type Session } from './test-session.ts';
+import { testSession, testSite, type Session } from './test-session.ts';
 
 /** Counted against the day's budget, and set high: opening a page, and a change reaching both phones. */
 const OPEN_READS = 50;
@@ -105,7 +105,7 @@ const project = await repeatTarget({ base: BASE }).catch(error => {
   process.exit(2);
 });
 if ((project === TEST_SITE) === EMULATED) throw new Refusal(`NEXT_PUBLIC_FIREBASE_EMULATOR=1 and its emulator settings are for an emulator build, and ${BASE} is ${EMULATED ? 'the test site\'s' : 'one'}.`);
-const budget = await testSiteBudget(project);
+const spend = async (reads: number) => { if (!EMULATED) { await testSite.start(reads); await testSite.appReads(reads); } };
 const config = project === TEST_SITE ? TEST_SITE_FIREBASE_CONFIG : FIREBASE_WEB_CONFIG!;
 const { call, password, signIn, signInPage } = testSession(config);
 const DOCUMENTS = `${FIRESTORE_ORIGIN}/v1/projects/${EMULATED ? EMULATOR.projectId : project}/databases/(default)/documents`;
@@ -131,7 +131,6 @@ async function token() {
 }
 
 async function stored(): Promise<{ path: string; name: string; done: boolean; updated: number }[]> {
-  // `call` counts what this reads on the test site.
   const { status, answer } = await call(`${LIST}?pageSize=300`, { token: await token() });
   if (status !== 200) throw new Error(`reading the test list answered ${status}`);
   return (answer.documents ?? []).map((document: any) => ({
@@ -217,7 +216,7 @@ async function open(name: string, profile?: string): Promise<Device> {
 
 /** A page that reads, counted before it is opened. */
 async function load(page: Page, path?: string, reads = OPEN_READS) {
-  await budget.spend(reads);
+  await spend(reads);
   await (path ? page.goto(`${BASE}${path}`) : page.reload());
 }
 
@@ -240,7 +239,7 @@ async function when(page: Page, condition: { row?: string; ticked?: boolean; row
 
 /** One change: `act` taps on the sender, then both sides are timed until `condition` holds. */
 async function sample(kind: string, pattern: string, from: Device, to: Device, item: string, condition: Parameters<typeof when>[1], act: () => Promise<void>, timeStored = true, fresh?: { wait: number; asked: Asked[]; started: string; load: number }) {
-  await budget.spend(fresh ? NEW_CHANGE_READS : CHANGE_READS);
+  await spend(fresh ? NEW_CHANGE_READS : CHANGE_READS);
   const n = samples.length + 1;
   // The tap's own time, taken in the sender's page as it lands.
   await from.page.evaluate(() => {
@@ -435,7 +434,7 @@ async function openings(way: Way, rounds: number, counted: number | null, before
         await load(kept!.device.page);
         await list(kept!.device);
       } else {
-        await budget.spend(NEW_OPEN_READS);
+        await spend(NEW_OPEN_READS);
         await awayAndBack(kept!.device);
       }
       const { device, reports } = kept!;
@@ -501,7 +500,7 @@ try {
       await openings(way, Number(values[way]), counted, before);
       before += Number(values[way]);
     }
-    if (counted !== null) await say(`== Google counts ${await readsToday(project) - counted} reads for this run so far (it runs minutes behind); this script counted ${budget.spent()} for the day`);
+    if (counted !== null) await say(`== Google counts ${await readsToday(project) - counted} reads for this run so far (it runs minutes behind)`);
   }
   if (values.reloads) {
     await empty();
@@ -550,7 +549,7 @@ try {
       const rows = Number(/\d+/.exec(await confirm.innerText())![0]);
       const [tapped, arrived] = await (async () => {
         await a.page.evaluate(() => window.addEventListener('click', () => { (window as any).tapped = Date.now(); }, { capture: true, once: true }));
-        await budget.spend(rows * 3);
+        await spend(rows * 3);
         const waiting = when(b.page, { rows });
         await confirm.click();
         return [await a.page.evaluate(() => (window as any).tapped as number), await waiting.catch(() => null)] as const; // unreported: recorded as never arriving
