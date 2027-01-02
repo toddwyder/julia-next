@@ -62,8 +62,7 @@ export function divide(tests: { file: string }[], count: number): { files: strin
 
 export type Report = {
   run: {
-    status: string;
-    summary: { selected: number; executed: number; passed: number; failed: number; interrupted: number };
+    summary: { selected: number; executed: number; failed: number; interrupted: number };
     results: { file: string; titlePath: string[]; status: string }[];
   };
 };
@@ -94,27 +93,4 @@ export function partProblem(code: number, report: Report | null): string | null 
   if (failed || interrupted) return `${failed} failed, ${interrupted} interrupted${bad}`;
   if (code !== 0) return `exit ${code}${bad}`;
   return executed > 0 ? null : 'ran no test';
-}
-
-/** What names one GitHub run, its attempt and the commit it tests. Null anywhere but on GitHub. */
-export function githubRun(env: Record<string, string | undefined>): { run: string; attempt: string; commit: string } | null {
-  const { GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt, GITHUB_SHA: commit } = env;
-  return run && attempt && commit ? { run, attempt, commit } : null;
-}
-
-/** Written beside the demonstration part's report when it passed next to the household parts. */
-export type Beside = NonNullable<ReturnType<typeof githubRun>> & { tests: number };
-
-/**
- * How many demonstration tests already passed beside the household parts, when that was in this
- * GitHub run, attempt and commit, and every test listed for the part passed. Null otherwise, and
- * then the demonstration suite is run.
- */
-export function passedBeside(beside: Beside | null, report: Report | null, env: Record<string, string | undefined>): number | null {
-  const now = githubRun(env);
-  if (!now || !beside || !report) return null;
-  if (beside.run !== now.run || beside.attempt !== now.attempt || beside.commit !== now.commit) return null;
-  const { selected, passed, failed, interrupted } = report.run.summary;
-  const complete = beside.tests > 0 && selected === beside.tests && passed === beside.tests;
-  return report.run.status === 'passed' && complete && !failed && !interrupted ? passed : null;
 }
