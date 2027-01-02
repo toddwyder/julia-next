@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The five writing-for-agents rules for a card brief, as one check, the three lines every brief needs,
-// asking for the card's real case before the work and on the change, for failures to be reported
+// saying how a change is proven and released, for failures to be reported
 // (JUL-508) and for the full suites to run on GitHub, and for an app change the card's done list
 // (`scripts/done-plan.ts`), which then stands in place of acceptance criteria:
 //   1. no text copied from repository docs
@@ -112,11 +112,11 @@ export function parseCriteria(text: string) {
 }
 
 // Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
-const PROOF_SENTENCE = /Run the card[’']s real case with `?pnpm live-check --card`? on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request \(a change the household cannot notice shows its tool working instead\)\.?/i;
+const SENTENCE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working.';
+const PROOF_SENTENCE = new RegExp(SENTENCE.replaceAll('.', '\\.').replaceAll('’', '[’\']'), 'i');
 const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
-const SENTENCE = 'Run the card’s real case with `pnpm live-check --card` on the live site before the work and on your own change before the pull request, and fill in the Proof section before the pull request (a change the household cannot notice shows its tool working instead).';
 // Full suites on this server kept the one browser lock for half an hour each, while GitHub ran the same ones.
-const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the suites the change needs, and run here only the test files you touch and the card’s own case; mark it ready when its card run and Proof section are in.';
+const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the suites the change needs, and run here only the test files you touch; mark it ready when its Proof section is in.';
 const SUITES_SENTENCE = new RegExp(SUITES.replaceAll('.', '\\.').replace('’', '[’\']'), 'g');
 const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
 
@@ -245,7 +245,7 @@ export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { 
   const findings = [];
   const app = (pathsIn(lineAfter(String(text ?? ''), 'Files it will touch:') ?? '') ?? []).some(isProductPath);
   if (!app && !criteria.length) findings.push('no acceptance criteria found; a brief needs testable criteria');
-  if (!PROOF_SENTENCE.test(String(text ?? ''))) findings.push(`the brief does not require the card’s real case before, during and after the work; add: "${SENTENCE}"`);
+  if (!PROOF_SENTENCE.test(String(text ?? ''))) findings.push(`the brief does not say how the change is proven and released; add: "${SENTENCE}"`);
   // `search` ignores the global flag, which `test` would carry from one brief to the next.
   if (String(text ?? '').search(REPORTS_SENTENCE) < 0) findings.push('the brief does not require failures to be reported; add: "It reports its failures, proven in `pnpm observe`."');
   if (String(text ?? '').search(SUITES_SENTENCE) < 0) findings.push(`the brief does not say where the full suites run; add: "${SUITES}"`);
