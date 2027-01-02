@@ -2,6 +2,8 @@
 
 This file holds what is specific to Julia, the household recipe app.
 
+Fix any problem in the order of `docs/principles/inverse-pyramid.md`.
+
 ## Work
 - Run `pnpm decisions` first: it prints the owner's product decisions, which are tests in `.agents/skills/verify-julia/tests/decisions/`. Ask the owner before changing a decision test.
 - Which tool runs what is written in `package.json`.

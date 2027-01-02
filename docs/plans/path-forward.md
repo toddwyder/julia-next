@@ -11,7 +11,7 @@ Working document. Each line is a decision Todd agreed in conversation.
 - The dashboard is being built: it went through the requirements process on 27 Oct 2026 (Todd). The Linear board flow stands as written, without the Code review column change.
 
 ## Standing rule
-- Every correction is fixed as high in poteto's inverse pyramid as it will go ([inverse-pyramid.md](../principles/inverse-pyramid.md)). Writing it into a file and hoping the agent follows it is not a fix.
+- Every problem is fixed in the order of [inverse-pyramid.md](../principles/inverse-pyramid.md).
 
 ## Roles (named by job, not by model)
 - **Todd**: ideas, settling cards, UAT, approving retro lessons.
@@ -37,8 +37,8 @@ Revised 30 Oct 2026; the details are in [30 October decisions](#30-october-decis
 ## Pre-plan retired (11:17)
 - Retired as a skill: its parts are covered by `wayfinder` / `grill-with-docs` / `triage` at the Idea step, by pstack at build (`how`, `architect`, prototype, prove-it-works, formal verification), and by learning tests in CI.
 - Kept: `triage` writes cards; Start's admission check refuses a card that doesn't qualify (structure, not prose); Todd's "settled" gate.
-- Two Todd rules lose their only text home and need a pyramid home: (1) no fake outside services in tests → CI check (built in the 24 Oct clean-up); (2) acceptance criteria describe what Todd needs → triage's "behavioral, not procedural" brief rule, enforced by `scripts/check-agent-brief.mjs` in the 24 Oct clean-up, rest judged at settle.
-- If problems appear that pre-plan used to catch, the fix goes higher in the pyramid, not back into a procedure.
+- Two Todd rules lose their only text home and need another home: (1) no fake outside services in tests → CI check (built in the 24 Oct clean-up); (2) acceptance criteria describe what Todd needs → triage's "behavioral, not procedural" brief rule, enforced by `scripts/check-agent-brief.mjs` in the 24 Oct clean-up, rest judged at settle.
+- If problems appear that pre-plan used to catch, the fix follows the same order, not back into a procedure.
 
 ## Staging and smoke test (11:19–11:38)
 - **Julia app cards:** on every PR, CI runs the regression suite against that PR's Vercel preview: every saved automated test, including the new card's. A failure sends the card back to the build. Todd never sees a broken preview.
@@ -87,7 +87,7 @@ Revised 30 Oct 2026; the details are in [30 October decisions](#30-october-decis
 - **Board:** the Linear board flow stands as written: Triage, Backlog → Ready → Implementation → Evidence review → Staging/smoke test → (UAT) → Complete; Canceled, Duplicate. **Remediation** is kept for sent-back cards so retries show at a glance. The Code review column stays (its removal is cut, 24 Oct). The dashboard is being built (Todd, 27 Oct 2026).
 
 ## Retro and learning (12:18–12:21)
-- **Automatic retro:** after every merge the machine starts a retro run (same trigger as the verification upkeep). It runs pstack's `/correct` on the card's history: evidence-review findings, failed checks, UAT send-backs, and Todd's corrections from the advisor's retro notes. Output: a PR of checks and code fixes, each as high in the pyramid as it will go, each shown failing on the real past mistake.
+- **Automatic retro:** after every merge the machine starts a retro run (same trigger as the verification upkeep). It runs pstack's `/correct` on the card's history: evidence-review findings, failed checks, UAT send-backs, and Todd's corrections from the advisor's retro notes. Output: a PR of fixes in the order of inverse-pyramid.md, each shown failing on the real past mistake.
 - **Our own retro:** findings from Todd + advisor retros (like the 23 Oct JUL-231 retro) go into the same process and the same approval.
 - **Approval (Todd, 12:18):** a retro PR waits for Todd's approval before it goes through. It changes the environment every future card runs in, which is where human review has the most leverage (poteto). The PR carries a plain-English list per fix: the mistake it came from, what the check does, what it would now block. The advisor checks the code side (each check really shown failing on the past mistake). Todd approves the lessons; the PR merges only after his yes.
 - **Other learning pieces:** `/recall` at the start of the Idea step (planner agent catches up, including failed and reverted attempts); `/eval` when a skill changes (blind test that the change helps); `/reflect` not used routinely (produces mostly prose edits); pstack's decision log stays automatic.
@@ -150,7 +150,7 @@ These override earlier lines in this file where they differ. Every step below st
 - **Merge.** Shipping merges only after Todd's yes, and only while its PASS still covers the current code (the Shipping playbook's patch-id rule); changed code goes back through Shipping.
 - **Live check.** The live address serves the merged commit and the regression suite passes there. Pass: the card moves to Complete. Fail: the card stops and Todd is notified; nothing rolls back by itself.
 - **After merge.** The retro skill runs on every card; `/correct` runs whenever the card went through Remediation, a stop, a rubber stamp or a correction from Todd. `/reflect` is retired. The card's cost, tokens, time, rounds and stops are recorded for Decision support. Clean-up stops the preview copy, deletes the branch and clears the trace detail after the retro; cost rows stay.
-- **Every stop is diagnosed.** Each stop, failure, blocker or rubber stamp gets its cause: why it happened, what the process got wrong, and what keeps it from returning. The fix goes through pstack as high in [the inverse pyramid](../principles/inverse-pyramid.md) as it will go.
+- **Every stop is diagnosed.** Each stop, failure, blocker or rubber stamp gets its cause: why it happened, what the process got wrong, and what keeps it from returning. The fix goes through pstack in the order of [inverse-pyramid.md](../principles/inverse-pyramid.md).
 - **Advisor.** The advisor sees a card only with a PASS and its evidence, after a second FAIL, or when the builder is blocked. It checks each PASS for a rubber stamp; a rubber stamp counts as a FAIL. A blocker's fix goes through pstack as a card.
 - **Every change has a card**, corrections included.
 - **The path runs as a Mastra workflow**, the way Factory ran. Mastra keeps each step's state, the FAIL count and the pause for Todd's yes; the workflow starts every session, Shipping included, and nothing is launched by hand. A homemade runner script is the wrong shape: PR #387's runner is closed unmerged (Todd, 30 Oct 2026).
