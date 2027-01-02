@@ -90,7 +90,7 @@ async function addressListing() {
 
 async function readsListing(project: string) {
   say(describeReads(project, await readsToday(project)));
-  if (project === TEST_SITE_FIREBASE_CONFIG.projectId) say(`Agents' runs there stop at ${TEST_SITE_DAILY_READS.toLocaleString('en-US')}; plain \`pnpm observe\` shows a refused or stopped one as stage=read-guard.`);
+  if (project === TEST_SITE_FIREBASE_CONFIG.projectId) say(`Goals and smoke stop at ${TEST_SITE_DAILY_READS.toLocaleString('en-US')} there; plain \`pnpm observe\` shows it as stage=read-guard.`);
 }
 
 function span(seconds: number): string {

@@ -22,7 +22,7 @@ export type Session = { idToken: string; refreshToken: string; localId: string }
  */
 export const testSiteMember = (name: 'one' | 'two') => `julia-member-${name}@julia-test.invalid`;
 
-/** Every read of the test site by this process, held to the day's budget (scripts/doorway.ts). */
+/** What `call` reads of the test site, held to the day's budget (scripts/doorway.ts). */
 export const testSite = testSiteDoor();
 
 /** The calls, the kept password and the sign-in of the test account, or of `email`, on that project. */
@@ -30,6 +30,10 @@ export function testSession(config: { apiKey: string; projectId: string }, email
   if (email !== TEST_EMAIL && config.projectId !== TEST_SITE_FIREBASE_CONFIG.projectId) {
     throw new Refusal(`refused: only the test account signs in to ${config.projectId}`);
   }
+  /** The command that puts this account, on this project, right again. */
+  const fix = email !== TEST_EMAIL ? `node scripts/test-site-member.ts ${email.split('@')[0].split('-').at(-1)}`
+    : config.projectId === TEST_SITE_FIREBASE_CONFIG.projectId ? 'pnpm smoke --test-site --setup' : 'pnpm smoke --setup';
+
   async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}) {
     const metered = !EMULATED && url.startsWith(`${FIRESTORE_ORIGIN}/v1/projects/${TEST_SITE_FIREBASE_CONFIG.projectId}/`)
       && (method === 'GET' || /:run(Query|AggregationQuery)$/.test(url));
@@ -55,7 +59,7 @@ export function testSession(config: { apiKey: string; projectId: string }, email
       if (error.code === 'ENOENT') return '';
       throw error;
     });
-    if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: ${email === TEST_EMAIL ? 'pnpm smoke --setup' : 'node scripts/test-site-member.ts'}`);
+    if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: ${fix}`);
     const secret = kept || randomBytes(24).toString('base64url');
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await chmod(folder, 0o700);
@@ -67,7 +71,7 @@ export function testSession(config: { apiKey: string; projectId: string }, email
 
   async function signIn(secret: string): Promise<Session> {
     const { status, answer } = await call(`${AUTH_ORIGIN}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email, password: secret, returnSecureToken: true } });
-    return signedIn<Session>(status, answer);
+    return signedIn<Session>(status, answer, fix);
   }
 
   /**

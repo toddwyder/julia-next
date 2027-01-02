@@ -40,6 +40,8 @@ test('a household member sees, types, changes and finds total times', async ({ a
   // About 750 recipes read once by the app and a hundred more by the checks below. Refused here
   // if that is more than the day has left for agents (scripts/doorway.ts).
   await testSite.start(1_000);
+  const commit = process.env.JULIA_GOALS_COMMIT;
+  expect(commit, 'set JULIA_GOALS_COMMIT to the commit the site serves').toBeTruthy();
   const session = await signIn(await password(false));
   const token = session.idToken;
 
@@ -92,7 +94,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
   await app.open('/');
   const health = JSON.parse(await signInPage(surfaceOf(engine).page(), URL_OF_SITE, session));
   console.log(`/api/health commit: ${health.commit}`);
-  if (process.env.JULIA_GOALS_COMMIT) expect(health.commit).toBe(process.env.JULIA_GOALS_COMMIT);
+  expect(health.commit).toBe(commit);
 
   const before = { index: await index(), count: await db.count(RECIPES) };
   // The app's browser reads the whole library once, which only this line counts.
@@ -118,7 +120,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
     for (const saved of [picked.timed, picked.untimed]) {
       await app.open('/recipes');
       await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved!.title } });
-      expect(await shownId(saved!.title)).toBe(saved!.id);
+      expect(await shownId()).toBe(saved!.id);
       await shows(saved!.minutes);
       expect((await stored(saved!.id)).changed).toBe(saved!.changed);
     }
@@ -190,6 +192,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
     // Sentence 3: exactly the recipes whose stored documents say under 30 minutes.
     const quickOnes = (await db.query(RECIPES, { where: [['totalMinutes', 'LESS_THAN', 30]] })).map(one => held(one).id).sort();
     await app.open('/recipes');
+    await expect.poll(() => browser.locator(LISTED).count()).toBeGreaterThan(quickOnes.length);
     await agent.act('Show only the recipes that take under 30 minutes.');
     await expect(browser.locator(LISTED)).toHaveCount(quickOnes.length);
     const listed = await browser.evaluate(() => [...document.querySelectorAll('ul[aria-label="Recipes"] li')]

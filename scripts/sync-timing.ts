@@ -130,15 +130,10 @@ async function token() {
   return session.idToken;
 }
 
-/** How many items the last read of the list found, which is what the next one is likely to cost. */
-let held = 0;
 async function stored(): Promise<{ path: string; name: string; done: boolean; updated: number }[]> {
-  const expected = Math.max(1, held);
-  await budget.spend(expected);
+  // `call` counts what this reads on the test site.
   const { status, answer } = await call(`${LIST}?pageSize=300`, { token: await token() });
   if (status !== 200) throw new Error(`reading the test list answered ${status}`);
-  held = answer.documents?.length ?? 0;
-  if (held > expected) await budget.spend(held - expected);
   return (answer.documents ?? []).map((document: any) => ({
     path: document.name.split('/').pop(), name: document.fields.name?.stringValue ?? '',
     done: Boolean(document.fields.done?.booleanValue), updated: Date.parse(document.updateTime),

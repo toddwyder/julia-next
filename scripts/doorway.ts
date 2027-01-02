@@ -12,9 +12,8 @@
 //   on the test site it counts its reads with `testSiteBudget` and stops at TEST_SITE_DAILY_READS.
 //   scripts/doorway.test.ts fails on a repeat script that does not.
 //
-//   Every read of the test site by our scripts and tests goes through `testSiteDoor`
-//   (scripts/test-session.ts), which keeps the same budget, so that half the day's reads stay for a
-//   person using the site. A run says what it needs with `start` and does not begin without room for
+//   The goals, smoke and what else uses scripts/test-session.ts read the test site through
+//   `testSiteDoor`, on the same budget, so that half the day's reads stay for a person. A run says what it needs with `start` and does not begin without room for
 //   it; `appReads` counts what the app itself will read in its browser; `cleaningUp` is never refused.
 //
 // Where the reads cannot be read, both refuse. A run stopped or refused, for its reads or because
