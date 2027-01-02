@@ -1,7 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, RULES, TODD, firestoreDocuments, publishRules, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipes, signInThroughPopup } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, publishRules, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipes } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -35,7 +35,7 @@ const deletes = events => events.filter(event => event.action === 'delete');
 
 test('Delete asks by name, Cancel keeps the recipe, and confirming removes it for the household while its shopping items stay', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await browser.setViewport(PHONE);
-  await signInThroughPopup(browser, TODD);
+  await signIn(browser, TODD);
   await seed();
   const events = await recordRecipeEvents(browser);
 
@@ -79,7 +79,7 @@ test('Delete asks by name, Cancel keeps the recipe, and confirming removes it fo
 
   await app.open('/recipes');
   await signOut(browser);
-  await signInThroughPopup(browser, KATINA);
+  await signIn(browser, KATINA);
   await expect(rows(browser)).toHaveCount(1);
   await expect(rows(browser).first()).toContainText('Plain Cake');
 });

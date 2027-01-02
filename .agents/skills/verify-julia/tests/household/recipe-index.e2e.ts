@@ -5,7 +5,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { chromium } from 'playwright';
 
-import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, resetHousehold, rows, signIn, signInThroughPopup } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, resetHousehold, rows, signIn } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const SEEDS = [['cake', 'Plain Cake'], ['soup', 'Leek Soup'], ['tea', 'Mint Tea']];
@@ -55,7 +55,7 @@ test('a reload asks for what changed and never the whole library, and the other 
     await route.fallback();
   });
   const events = await recordRecipeEvents(browser);
-  await signInThroughPopup(browser, TODD);
+  await signIn(browser, TODD);
   await expect.poll(listed(browser)).toEqual(['Leek Soup', 'Mint Tea', 'Plain Cake']);
   // The first opening on this device reads everything, which also shows the count above sees it.
   expect(whole).toBeGreaterThan(0);

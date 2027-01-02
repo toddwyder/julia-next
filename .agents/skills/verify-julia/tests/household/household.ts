@@ -118,42 +118,8 @@ export async function openSignInPopup(browser) {
   await browser.locator('#email-input').waitFor();
 }
 
-/**
- * Signs in without drawing the popup: the emulator is asked for a Google sign-in of this address,
- * and what Firebase keeps of one is put where the app looks for it. Every call makes its own, so no
- * test rests on another, and the device holds nothing else. A test of signing in or out, or with a
- * second member, goes through the popup (signInThroughPopup).
- */
-export async function signIn(browser, email) {
-  const response = await fetch(`http://${named('FIREBASE_AUTH_EMULATOR_HOST')}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-key`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requestUri: 'http://localhost', returnSecureToken: true, postBody: `providerId=google.com&id_token=${encodeURIComponent(JSON.stringify({ sub: email, email, email_verified: true }))}` }),
-  });
-  await ok(response);
-  const { localId: uid, idToken, refreshToken } = await response.json();
-  // Any page of the app's origin will do, and this one runs none of the app.
-  await browser.goto('/api/health');
-  await browser.evaluate(user => new Promise((resolve, reject) => {
-    const opening = indexedDB.open('firebaseLocalStorageDb', 1);
-    opening.onupgradeneeded = () => opening.result.createObjectStore('firebaseLocalStorage', { keyPath: 'fbase_key' });
-    opening.onerror = () => reject(opening.error);
-    opening.onsuccess = () => {
-      const writing = opening.result.transaction('firebaseLocalStorage', 'readwrite');
-      writing.objectStore('firebaseLocalStorage').put({ fbase_key: `firebase:authUser:${user.apiKey}:[DEFAULT]`, value: user });
-      writing.oncomplete = () => { opening.result.close(); resolve('kept'); };
-      writing.onerror = () => reject(writing.error);
-    };
-  }), {
-    uid, email, emailVerified: true, isAnonymous: false, apiKey: 'demo-key', appName: '[DEFAULT]',
-    providerData: [{ providerId: 'google.com', uid: email, email, displayName: null, phoneNumber: null, photoURL: null }],
-    stsTokenManager: { accessToken: idToken, refreshToken, expirationTime: Date.now() + 3_600_000 },
-  });
-  await browser.goto('/recipes');
-  await expect(browser.locator('body')).toContainText(`Signed in as ${email}`);
-}
-
 /** Signs in through the app's own sign-in button, popup and account form. */
-export async function signInThroughPopup(browser, email) {
+export async function signIn(browser, email) {
   await browser.goto('/recipes');
   await openSignInPopup(browser);
   await browser.locator('#email-input').fill(email);

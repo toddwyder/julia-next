@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, RULES, TODD, firestoreOrigin, publishRules, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount, signInThroughPopup } from './household';
+import { KATINA, RULES, TODD, firestoreOrigin, publishRules, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
 
 const BOX = 'Paste a link, or the recipe’s text';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -44,7 +44,7 @@ async function read(app, screen, pasted) {
 }
 
 test('a link is read, kept and seen by the other member, and the same link opens the recipe already there', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await signInThroughPopup(browser, TODD);
+  await signIn(browser, TODD);
   const events = await recordRecipeEvents(browser);
   await read(app, screen, `${site}/stew`);
   await expect(screen.getByRole('heading', { name: 'Check the recipe' })).toBeVisible();
@@ -58,7 +58,7 @@ test('a link is read, kept and seen by the other member, and the same link opens
   await expect(screen.getByTestId('recipe-title')).toHaveText('Moonbean Stew');
 
   await signOut(browser);
-  await signInThroughPopup(browser, KATINA);
+  await signIn(browser, KATINA);
   await expect(rows(browser)).toHaveCount(1);
   await expect(rows(browser).first()).toContainText('25 min · serves 4');
   await expect(rows(browser).first()).toContainText('127.0.0.1');
