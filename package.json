@@ -24,6 +24,7 @@
     "smoke": "node scripts/smoke.ts",
     "backup": "bun scripts/backup.ts",
     "restore": "bun scripts/restore.ts",
+    "amounts-proof": "node scripts/amounts-proof.ts",
     "backup-copy": "node scripts/backup-copy.ts",
     "keep-sync": "node scripts/keep-sync.ts",
     "install-keep-sync": "node scripts/install-keep-sync.ts",
