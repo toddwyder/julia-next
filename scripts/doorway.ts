@@ -33,10 +33,11 @@ export { HOUSEHOLD };
 export const TEST_SITE = TEST_SITE_FIREBASE_CONFIG.projectId;
 /**
  * The day's reads of a project, out of 50,000, that agents' work may reach, on either project. It is
- * this high while Todd is not using Julia and goes down again when he starts. The rest lets a run
- * that is going end cleanly and keeps Julia answering.
+ * this high while Todd is not using Julia and goes down again when he starts. The 5,000 left are for
+ * the minutes Google's number is late, in which a run goes on reading, and for a run that is going
+ * to end cleanly and Julia to keep answering.
  */
-export const AGENT_DAILY_READS = 48_000;
+export const AGENT_DAILY_READS = 45_000;
 const INSTEAD = `Use the emulator, or the test site's own project ${TEST_SITE} (JUL-511).`;
 
 /** The sign-in keys a build can carry, which say whose it is. `demo-key` is every emulator build's. */
