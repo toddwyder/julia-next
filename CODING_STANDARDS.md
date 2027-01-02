@@ -42,7 +42,5 @@ The reviewer records evidence, or why a check does not apply; missing evidence i
 
 - A classification or verdict reads the whole record, never a filtered view built for display. A review verdict accounts for every changed file; a skipped reviewable file fails the verdict closed.
 - A verdict or approval over a mutable revision re-reads the revision after the deciding agent finishes, so a change landed mid-decision cannot be approved under a stale result.
-- A bounded prompt batch checks each individual item against the batch budget; an oversized item fails the verdict closed with evidence.
 - A production check measures the real artifact, never an injected fake; an unknown measurement is not reported as zero.
 - A scheduled operational action runs the real supported feature, not a read-only check behind a flag that claims the feature is configured.
-- The install file list carries every app source module the entry point imports, and a clean-install check proves no unresolved local import before `check`/`build`.

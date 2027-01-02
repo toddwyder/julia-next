@@ -35,8 +35,8 @@ const LIST = '## Done list\n\nWritten by the Chief of Staff, 1 January.\n\n1. Pr
 const HEAD = 'c9eb0511'.repeat(5);
 const yes = (commit = HEAD, authorAssociation = 'COLLABORATOR', lines = '1. The e2e run on the test site.') =>
   ({ ...comment(`## Release yes\nWritten by the Chief of Staff, 1 January.\nCommit: ${commit}\n${lines}`, 6), authorAssociation });
-type World = { card?: Partial<Card>; completed?: string[]; pushed?: { pushes: Push[]; commits: Commit[] }; app?: boolean; release?: PullRequest['comments'] };
-function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = [], pushed = { pushes: [], commits: [] }, app = false, release = [yes()] }: World = {}) {
+type World = { card?: Partial<Card>; completed?: string[]; pushed?: { pushes: Push[]; commits: Commit[] }; app?: boolean; release?: PullRequest['comments']; same?: boolean };
+function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = [], pushed = { pushes: [], commits: [] }, app = false, release = [yes()], same = false }: World = {}) {
   const heard: string[] = [];
   const posted: string[] = [];
   const moves: string[] = [];
@@ -45,6 +45,7 @@ function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = 
   const deps: Deps = {
     pulls: async () => over ? [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, headRefOid: HEAD, body: body(), comments: [{ ...review(), authorAssociation: 'OWNER' }, ...(app ? release : [])], files: [{ path: app ? 'app/page.tsx' : 'scripts/gate.ts' }], ...over }] : [],
     pushes: async () => pushed,
+    shipsSame: async () => same,
     // A commit beginning "0ld" is one from before the merge.
     deployed: async commit => !commit.startsWith('01d'),
     broke: async () => { broken += 1; },
@@ -77,6 +78,7 @@ test('item 2: only the deployed site and pnpm observe close a card, which then g
   assert.equal(await run(['JUL-507'], closed.deps), 0, closed.text());
   assert.deepEqual(closed.moves, ['done']);
   assert.match(closed.posted[0], /recipes c9eb0511/);
+  assert.equal(await run(['JUL-507'], world({ files: [{ path: 'package.json' }] }, { same: true }).deps), 0);
   assert.ok(closed.text().includes(closed.posted[0]));
 });
 

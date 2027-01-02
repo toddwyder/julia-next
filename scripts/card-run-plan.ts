@@ -27,11 +27,10 @@ const SERVER_RUNS = new Set(['keep-sync.ts', 'keep-helper.ts', 'keep-firestore.t
 export const reachesHousehold = (path: string) => isProductPath(path) || SERVER_RUNS.has(path) || path === 'package.json'
   || (path.startsWith('scripts/keep/') && !path.endsWith('.md'));
 
-/** The two files that can change without changing what ships. */
 export const PACKAGE_FILES = ['package.json', 'pnpm-lock.yaml'];
 
 /**
- * What of those two files reaches the household: everything in `package.json` but its development
+ * What of `PACKAGE_FILES` reaches the household: everything in `package.json` but its development
  * packages and the scripts no build or start runs, and every version the app's own dependencies
  * bring with them. Equal before and after a change means it needs no release yes.
  */
@@ -52,8 +51,21 @@ export function ships(manifest: string, lock: string): string {
     versions.add(key);
     for (const match of block.matchAll(/^      '?([^':\n]+)'?: (.+)$/gm)) wanted.push([match[1], match[2].replaceAll("'", '')]);
   }
-  // Without the peer suffix, which names development tools the app does not ship.
-  return JSON.stringify([rest, run, [...new Set([...versions].map(key => key.replace(/\(.*$/, '')))].sort()]);
+  return JSON.stringify([rest, run, [...new Set([...versions].map(key => key.replace(/\(.*$/, '')))].sort()]); // peer suffixes name tools
 }
 
 export const cardIn = (...names: string[]) => names.map(name => /\bJUL-\d+(?!\d)/i.exec(name)?.[0].toUpperCase()).find(Boolean) ?? null;
+
+/** Whether the two package files ship the same at `head` as where its branch left main. */
+export async function shipsSame(gh: (args: string[]) => Promise<string>, head: string): Promise<boolean> {
+  const base = (await gh(['api', `repos/{owner}/{repo}/compare/main...${head}`, '-q', '.merge_base_commit.sha'])).trim();
+  if (base === head) return false; // already in main (a merge commit): nothing to compare with
+  const at = async (ref: string) => {
+    const [manifest, lock] = await Promise.all(PACKAGE_FILES.map(path => gh(['api', '-H', 'Accept: application/vnd.github.raw+json', `repos/{owner}/{repo}/contents/${path}?ref=${ref}`])));
+    return ships(manifest, lock);
+  };
+  return await at(base) === await at(head);
+}
+
+/** Whether these changed files need the release yes; `same` is what `shipsSame` found. Merging and closing both ask this. */
+export const needsYes = (files: string[], same = false) => files.some(path => reachesHousehold(path) && !(same && PACKAGE_FILES.includes(path)));

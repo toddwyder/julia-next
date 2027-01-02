@@ -12,8 +12,7 @@
 // is filled in and every check is green. It never may for a change to firestore.rules (those are
 // published by hand before the merge) or for JUL-511 step 4 (the release check itself).
 //
-// A change that reaches the household (`reachesHousehold` in scripts/card-run-plan.ts; not
-// `package.json` or the lockfile where what ships is the same, `ships` there) also needs the
+// A change that reaches the household (`needsYes` in scripts/card-run-plan.ts) also needs the
 // Chief of Staff's yes to that very commit, as a comment on the pull request:
 //   ## Release yes
 //   Written by the Chief of Staff, 1 January.
@@ -35,11 +34,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
-import { cardIn, PACKAGE_FILES, reachesHousehold, ships } from './card-run-plan.ts';
+import { cardIn, needsYes, PACKAGE_FILES, shipsSame } from './card-run-plan.ts';
 import { doneList, releaseProblems } from './done-plan.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
-import { commented, parseProof, reviewProblems, type Comment } from './proof-plan.ts';
+import { commented, parseProof, reviewProblems, TRUSTED, type Comment } from './proof-plan.ts';
 
 export type Pull = {
   state: string; isDraft: boolean; baseRefName: string; headRefOid: string; headRefName: string;
@@ -52,9 +51,6 @@ export type Pull = {
   shipsSame?: boolean;
 };
 
-export const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-
-const needsYes = (pull: Pull) => pull.files.some(path => reachesHousehold(path) && !(pull.shipsSame && PACKAGE_FILES.includes(path)));
 const trusted = (pull: Pull) => pull.comments.filter(comment => TRUSTED.includes(comment.association));
 
 /** What no later check run can change: the kind of change, and the review of this head. */
@@ -63,7 +59,7 @@ export function headProblems(pull: Pull, sentences?: Parameters<typeof releasePr
   if (pull.files.includes('firestore.rules')) problems.push('It changes firestore.rules.');
   if (/jul-511\D*step[ -]?4(?!\d)/i.test(`${pull.title} ${pull.headRefName}`)) problems.push('It is JUL-511 step 4.');
   const comments = trusted(pull);
-  if (needsYes(pull)) problems.push(...releaseProblems(comments, pull.headRefOid, sentences));
+  if (needsYes(pull.files, pull.shipsSame)) problems.push(...releaseProblems(comments, pull.headRefOid, sentences));
   const review = reviewProblems(comments);
   problems.push(...review);
   const newest = commented(comments, 'proof review').at(-1);
@@ -82,7 +78,7 @@ export function mergeProblems(pull: Pull, done?: ReturnType<typeof doneList>): s
     ...(pull.baseRefName === 'main' ? [] : [`It merges into ${pull.baseRefName}, not main.`]),
     ...headProblems(pull, done?.sentences),
     // With no done list read, nothing says which sentences the yes has to answer for.
-    ...(needsYes(pull) ? done?.problems ?? ['No done list was read: the title or branch names no card (JUL-n).'] : []),
+    ...(needsYes(pull.files, pull.shipsSame) ? done?.problems ?? ['No done list was read: the title or branch names no card (JUL-n).'] : []),
     ...parseProof(pull.body).problems,
   ];
   if (!pull.checks.some(check => check.name === 'checks')) problems.push('The required check "checks" has not reported.');
@@ -137,7 +133,7 @@ export async function run(args: string[], deps: Deps): Promise<number> {
       deps.say(`Auto-merge switched OFF on #${number}:\n  ${problems.join('\n  ')}`);
       return 0;
     }
-    const card = needsYes(pull) ? cardIn(pull.title, pull.headRefName) : null;
+    const card = needsYes(pull.files, pull.shipsSame) ? cardIn(pull.title, pull.headRefName) : null;
     const problems = mergeProblems(pull, card ? await deps.doneList(card) : undefined);
     if (problems.length) {
       deps.say(`MAY NOT  #${number} at ${pull.headRefOid.slice(0, 8)}\n  ${problems.join('\n  ')}`);
@@ -171,17 +167,6 @@ async function gh(args: string[]): Promise<string> {
 /** A REST list, all its pages. */
 const list = async <T>(path: string): Promise<T[]> => (JSON.parse(await gh(['api', '--paginate', '--slurp', `repos/{owner}/{repo}/${path}?per_page=100`])) as T[][]).flat();
 
-/** Whether the two package files ship the same at `head` as where its branch left main. */
-async function shipsSame(head: string): Promise<boolean> {
-  const base = (await gh(['api', `repos/{owner}/{repo}/compare/main...${head}`, '-q', '.merge_base_commit.sha'])).trim();
-  const at = async (ref: string) => {
-    const [manifest, lock] = await Promise.all(PACKAGE_FILES.map(path => gh(['api', '-H', 'Accept: application/vnd.github.raw+json', `repos/{owner}/{repo}/contents/${path}?ref=${ref}`])));
-    return ships(manifest, lock);
-  };
-  const [was, is] = await Promise.all([at(base), at(head)]);
-  return was === is;
-}
-
 async function readPull(number: number): Promise<Pull> {
   type Check = { name?: string; context?: string; state?: string; conclusion?: string; status?: string };
   const [view, files, comments] = await Promise.all([
@@ -195,7 +180,7 @@ async function readPull(number: number): Promise<Pull> {
     autoMerge: !!view.autoMergeRequest,
     bot: !!view.author?.is_bot,
     files: paths,
-    shipsSame: paths.some(path => PACKAGE_FILES.includes(path)) && await shipsSame(view.headRefOid),
+    shipsSame: paths.some(path => PACKAGE_FILES.includes(path)) && await shipsSame(gh, view.headRefOid),
     comments: comments.map(comment => ({ body: comment.body ?? '', createdAt: comment.created_at, association: comment.author_association })),
     checks: (view.statusCheckRollup as Check[]).map(check => ({
       name: check.name ?? check.context!,
