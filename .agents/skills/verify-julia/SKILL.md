@@ -56,20 +56,20 @@ Find elements by role and text from the snapshot (`main`, the `Julia <version>` 
 e2e is the engine here. `.agents/skills/verify-julia/e2e.config.ts` is the config, and every feature in [features/README.md](features/README.md) names the e2e file under `tests/` that drives it. GitHub runs the whole suite; here, from the repository root, name the files you touched (`pnpm run test:e2e tests/home.e2e.ts`):
 
 ```bash
-pnpm run test:e2e                                        # local build: emulators, one Next dev server, household suite
+pnpm run test:e2e                                        # local build: the household suite, in parts side by side
 JULIA_VERIFY_DEMO=1 pnpm run test:e2e                    # local server on the demonstration dataset a preview serves
 JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e     # a deployed address: nothing is started
 ```
 
 | Setting | What it does |
 | --- | --- |
-| no `JULIA_VERIFY_URL` | Starts its own Auth and Firestore emulators and one `next dev`, all on free ports, and runs the top level plus `tests/household/**` and `tests/decisions/`, skipping `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts`, which need the demonstration dataset. One worker, because the tests of one run share its household library. |
+| no `JULIA_VERIFY_URL` | Each run starts its own Auth and Firestore emulators and one `next dev`, all on free ports, and takes the top level plus `tests/household/**` and `tests/decisions/`, skipping `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts`, which need the demonstration dataset. One worker, because the tests of one run share its household library. Naming no file and no flag but `--reporter` takes the whole suite in three parts, each a run of its own side by side, on the app built for its emulators (`next build`, then `next start`; a run that names a file or a flag stays on `next dev`) (`run-e2e.ts`; `suite-parts.ts` divides the files by their measured seconds), and then the tests tagged `alone`, which write into the tree. Tag a test `alone` if it does. |
 | `JULIA_VERIFY_URL=<address>` | Drives that address and starts nothing, not even the emulators. It runs `tests/*.e2e.ts` only, so a preview can never reach Firebase. |
-| `JULIA_VERIFY_DEMO=1` | No address, but a local server started with the demonstration dataset, which is what a preview serves. It runs `tests/*.e2e.ts` and `tests/decisions/*.e2e.ts` and starts no emulators, so `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts` run here. |
+| `JULIA_VERIFY_DEMO=1` | No address, but a local server started with the demonstration dataset, which is what a preview serves. It starts no emulators. Naming no file and no flag but `--reporter` runs only `tests/apothecary.e2e.ts`, `tests/vintage.e2e.ts` and `tests/import.e2e.ts`, which nothing else runs; the home, install and decision tests can be run here by name, and the household suite drives them. |
 | `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the specs also need that run's emulator variables, which `verify-julia.mjs test` passes, so never set it for a preview. |
 | `JULIA_SMOKE_COMMIT=<sha>` | The commit `/api/health` must name, asserted with the home page loading without browser errors. A `JULIA_VERIFY_URL` run takes it from the checkout that runs the suite, so the report always says which build the address served; set it to name a different commit. A local run leaves it unset and the assertion skips. |
 
-The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `.e2e/report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed run.
+The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `.e2e/report.json` for the run (a whole household suite writes `.e2e/part-<n>/` and `.e2e/alone/` instead), and a folder per test with its trace, video and screenshots (GitHub, which keeps none of the files, records no trace or video). To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed run.
 
 This command records a run on its card: the address, the commit its `/api/health` names at the upload if it names one, the command, and each feature with its pictures, as the card's Linear document. Upload only a run that meets the plan.
 

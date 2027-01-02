@@ -79,6 +79,17 @@ test('a quiet opening asks for counts every 1.5 s until 32 s, reads nothing and 
   assert.deepEqual([state.counted, state.read], [Math.floor(FOR / EVERY), 0]);
 });
 
+test('after coming back the looks stop too, and each asks for its counts once', async () => {
+  const { state } = list([item('Milk')]);
+  await pass(5 * 60_000);
+  const { counted, read } = state;
+  show('hidden');
+  show('visible');
+  await pass(5 * 60_000);
+  // The look on coming back reads the list; every later one counts.
+  assert.deepEqual([state.counted - counted, state.read - read], [Math.floor(FOR / EVERY), 1]);
+});
+
 test('what the other phone adds, ticks, un-ticks and removes is shown within one look', async () => {
   const { state, now } = list([item('Milk'), item('Eggs', true), item('Rice')]);
   for (const [server, shown] of [

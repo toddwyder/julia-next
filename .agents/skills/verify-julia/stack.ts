@@ -26,17 +26,27 @@ export const emulators = (stack: Stack, seed: () => void = () => {}) => defineSe
 });
 
 /**
- * One Next dev server at the repository root, wired to the run's emulators. With none (a
- * demonstration run) the emulator flag still keeps it off any real project. With no AI key, a recipe
- * is read by the hand-written stand-in.
+ * One Next server at the repository root, wired to the run's emulators. With none (a demonstration
+ * run) the emulator flag still keeps it off any real project. With no AI key, a recipe is read by
+ * the hand-written stand-in. A part of the whole suite has its app built already (run-e2e.ts); any
+ * other run compiles as it goes.
  */
-export const devServer = (stack: Stack | undefined, env: Record<string, string>) => ({
+export const appServer = (stack: Stack | undefined, env: Record<string, string>) => ({
   url: 'http://127.0.0.1:0',
   command: {
     executable: 'npm',
-    args: ['run', 'dev', '--', '--hostname', '127.0.0.1', '--port', '{port}'],
+    args: ['run', process.env.JULIA_VERIFY_BUILT === '1' ? 'start' : 'dev', '--', '--hostname', '127.0.0.1', '--port', '{port}'],
     cwd: '../..',
-    env: { ...(stack ? emulatorEnv(stack) : { NEXT_PUBLIC_FIREBASE_EMULATOR: '1' }), ...env, JULIA_AI_READ_FAKE: '1' },
+    // Kept, so that a server that dies while starting says why in the run's output.
+    log: process.env.JULIA_E2E_LOG ?? '.e2e/next-dev.log',
+    env: {
+      ...(stack ? emulatorEnv(stack) : { NEXT_PUBLIC_FIREBASE_EMULATOR: '1' }),
+      ...env,
+      JULIA_AI_READ_FAKE: '1',
+      // e2e passes the server only what is named here, so a part's own `.next` folder must be:
+      // without it two parts share one, and Next lets only one server in.
+      ...(process.env.JULIA_VERIFY_DIST_DIR ? { JULIA_VERIFY_DIST_DIR: process.env.JULIA_VERIFY_DIST_DIR } : {}),
+    },
     startupTimeout: 120_000,
   },
 });

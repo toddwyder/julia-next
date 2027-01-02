@@ -15,9 +15,9 @@ async function waiting() {
   return response.ok ? (await response.json()).fields : null;
 }
 
-/** Writes what the sync (scripts/keep-sync.ts) would once it has taken the code. */
-async function synced(codeAt: string) {
-  const fields = { startedAt: { stringValue: codeAt }, lastSyncAt: { stringValue: new Date().toISOString() }, needsPerson: { booleanValue: false }, codeAt: { stringValue: codeAt } };
+/** Writes what the sync (scripts/keep-sync.ts) would once it has taken the code, its last good check then. */
+async function synced(codeAt: string, lastSynced = new Date().toISOString(), needsPerson = false) {
+  const fields = { startedAt: { stringValue: codeAt }, lastSyncAt: { stringValue: lastSynced }, needsPerson: { booleanValue: needsPerson }, codeAt: { stringValue: codeAt } };
   const response = await fetch(`${firestoreDocuments()}/keepSync/status`, { method: 'PATCH', headers: OWNER, body: JSON.stringify({ fields }) });
   if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
 }
@@ -42,6 +42,12 @@ test('the sign-in the downloaded file brings back is left for the sync, and no o
   expect(await browser.evaluate(() => window.location.hash)).toBe('');
   const { email, sentAt } = await waiting();
   expect(email.stringValue).toBe(TODD);
+  // The sign-in is taken, and the check after it fails: the page must not go on saying it is checking.
+  const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
+  await synced(sentAt.stringValue, ago(1), true);
+  await expect(screen.getByText('Voice adding has stopped: Julia needs a new sign-in.', { exact: false })).toBeVisible();
+  await synced(sentAt.stringValue, ago(4));
+  await expect(screen.getByText('Voice adding has stopped: Julia has not checked Google Keep since', { exact: false })).toBeVisible();
   await synced(sentAt.stringValue);
   await expect(screen.getByText('Voice adding is working.', { exact: false })).toBeVisible();
   await app.screenshot('voice-working');

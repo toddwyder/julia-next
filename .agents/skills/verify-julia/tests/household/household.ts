@@ -119,8 +119,8 @@ export async function openSignInPopup(browser) {
 }
 
 /** Signs in through the app's own sign-in button, popup and account form. */
-export async function signIn(browser, email) {
-  await browser.goto('/recipes');
+export async function signIn(browser, email, path = '/recipes') {
+  await browser.goto(path);
   await openSignInPopup(browser);
   await browser.locator('#email-input').fill(email);
   await browser.locator('#sign-in').tap();

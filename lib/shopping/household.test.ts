@@ -78,6 +78,25 @@ test('what one person adds, ticks and clears shows on the other\'s list', async 
   assert.deepEqual([todd.reports, katina.reports], [[], []]);
 });
 
+test('clearing an item the other phone has un-ticked meanwhile keeps it and reports no problem', async () => {
+  const todd = phone(TODD);
+  const katina = phone(KATINA);
+  const bagels = item('Bagels');
+  await todd.source.add(bagels);
+  await todd.source.setDone(bagels, true);
+  const [mine, theirs] = [watch(todd.source), watch(katina.source)];
+  await shows(mine, ['Bagels (done)']);
+  await shows(theirs, ['Bagels (done)']);
+  await disableNetwork(todd.db);
+  const cleared = todd.source.remove('bagels');
+  await katina.source.setDone({ ...bagels, done: true }, false);
+  await enableNetwork(todd.db);
+  await cleared;
+  await shows(mine, ['Bagels']);
+  await shows(theirs, ['Bagels']);
+  assert.deepEqual([todd.reports, katina.reports], [[], []]);
+});
+
 test('changes both people make before either hears of the other all survive', async () => {
   const todd = phone(TODD);
   const katina = phone(KATINA);
