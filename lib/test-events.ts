@@ -11,8 +11,8 @@ export const sendsToSentry = (env: Env) => inProduction(env) && !isTestSite(env)
 
 // An event from anything but the production deployment is a test: a local server or a preview that
 // holds production's Axiom token writes into the dataset `pnpm observe` and `pnpm triage` read. One
-// sent while the app runs on emulators says so, wherever it runs. The test site is a production
-// deployment of its own, so its events name it.
+// sent while the app runs on emulators says so, wherever it runs. The test site's events
+// name it.
 export const testTag = (env: Env = process.env): { test?: 'emulator' | 'julia-test' | 'yes' } => {
   if (env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1') return { test: 'emulator' };
   if (isTestSite(env)) return { test: 'julia-test' };

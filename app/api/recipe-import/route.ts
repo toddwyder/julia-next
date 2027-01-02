@@ -7,7 +7,7 @@ import { householdMemberStatus } from '../../../lib/household-member.ts';
 import { importDeadline } from '../../../lib/import-deadline.ts';
 import { importFromRequest } from '../../../lib/import-request.ts';
 import { recordImport } from '../../../lib/record-import.ts';
-import { recipePreviewEnabled } from '../../../lib/recipe-preview-mode.js';
+import { demoMode } from '../../../lib/demo-mode.ts';
 
 // Far above `IMPORT_MS`, so the platform never cuts an import off before Julia has answered it.
 export const maxDuration = 60;
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   const started = Date.now();
   const userAgent = request.headers.get('user-agent');
   const deadline = importDeadline(started);
-  if (!recipePreviewEnabled(process.env)) {
+  if (!demoMode(process.env)) {
     const { status } = await householdMemberStatus(request, deadline.within(5000));
     if (status !== 200) return new Response(null, { status });
   }

@@ -36,7 +36,8 @@ test('the real site and a local build are left alone', () => {
 test('the real settings with neither identity variable are refused', () => {
   assert.throws(() => refuseWrongSettings(settings(HOUSEHOLD_WEB_CONFIG)), /Refused: NEXT_PUBLIC_FIREBASE_API_KEY, .* name the real household/);
   assert.throws(() => refuseWrongSettings({ NEXT_PUBLIC_FIREBASE_PROJECT_ID: HOUSEHOLD_WEB_CONFIG.projectId }), /Refused/);
-  assert.doesNotThrow(() => refuseWrongSettings({ VERCEL_PROJECT_ID: REAL_VERCEL_PROJECT_ID, ...settings(HOUSEHOLD_WEB_CONFIG) }));
+  assert.doesNotThrow(() => refuseWrongSettings({ ...real, VERCEL_ENV: 'production', ...settings(HOUSEHOLD_WEB_CONFIG) }));
+  assert.throws(() => refuseWrongSettings({ ...real, VERCEL_ENV: 'preview', ...settings(HOUSEHOLD_WEB_CONFIG) }), /Refused/);
 });
 
 test('a server built as the test site is judged as one, however it is started', () => {
