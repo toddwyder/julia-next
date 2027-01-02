@@ -1,6 +1,6 @@
 ---
 name: verify-julia
-description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, or to check a candidate build or preview address."
+description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser. Use to check a candidate build or preview address. What counts as proof is the plan in CODING_STANDARDS.md."
 ---
 
 # Verify Julia
@@ -80,13 +80,7 @@ node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<prev
 
 ## Evidence
 
-Everything goes in `$EVIDENCE` in the scratch folder (`scripts/scratch-dir.mjs`) by default. A proof includes:
-
-- `$EVIDENCE/launch.json` and `$EVIDENCE/doctor.json`, which say which build was checked.
-- For each step, the action and what changed: the snapshot or text saved before and after, and a screenshot of the result.
-- Real responses for anything that is not on screen. For example, save the manifest body and icon headers as files.
-- `$EVIDENCE/console-errors.txt` from `pw console error`. It must be empty, or explain each line.
-- `$EVIDENCE/e2e-run.txt` when you ran the suite, the `.e2e/report.json` it wrote, and `$EVIDENCE/server.log` for a local run.
+What counts as proof is the plan in [CODING_STANDARDS.md](../../../CODING_STANDARDS.md). This tool's files go in `$EVIDENCE`, in the scratch folder (`scripts/scratch-dir.mjs`).
 
 Drive the real user path: open the URL and read what renders. Do not call internal functions or add test-only routes. Manifest and icon checks prove the browser can read them. They do not prove that installing on a phone works; say so when you report.
 

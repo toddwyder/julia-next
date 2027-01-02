@@ -47,7 +47,7 @@ export type Pull = {
   files: string[];
   comments: (Comment & { association: string })[];
   checks: { name: string; passed: boolean }[];
-  /** `package.json` and the lockfile ship what they shipped before. */
+  /** `package.json` and the lockfile are only added to (`onlyAdds`). */
   shipsSame?: boolean;
 };
 
@@ -79,7 +79,7 @@ export function mergeProblems(pull: Pull, done?: ReturnType<typeof doneList>): s
     ...headProblems(pull, done?.sentences),
     // With no done list read, nothing says which sentences the yes has to answer for.
     ...(needsYes(pull.files, pull.shipsSame) ? done?.problems ?? ['No done list was read: the title or branch names no card (JUL-n).'] : []),
-    ...parseProof(pull.body).problems,
+    ...parseProof(pull.body),
   ];
   if (!pull.checks.some(check => check.name === 'checks')) problems.push('The required check "checks" has not reported.');
   const failing = pull.checks.filter(check => !check.passed).map(check => check.name);

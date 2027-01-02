@@ -12,7 +12,4 @@
 ### Not proven
 <!-- What this does not show. -->
 
-<!-- A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working.
-     A tools change the household cannot notice: add "### Evidence" above, one per line:
-     - /full/path/shot.png https://julia-next-hazel.vercel.app/page <commit the live site was serving>
-     - /full/path/observe.txt   (saved `pnpm observe` output) -->
+<!-- A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working. -->

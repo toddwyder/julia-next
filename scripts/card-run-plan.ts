@@ -1,5 +1,7 @@
 // Which paths reach the household, the live site's address and the card a name says.
 // Imports nothing that needs installing: a CI job that reads it installs nothing.
+import { isDeepStrictEqual } from 'node:util';
+
 export const LIVE = 'https://julia-next-hazel.vercel.app';
 
 /**
@@ -22,49 +24,45 @@ const SERVER_RUNS = new Set(['keep-sync.ts', 'keep-helper.ts', 'keep-firestore.t
 /**
  * Whether merging a change to this path reaches the household: the app and firestore.rules
  * (`isProductPath`), what the server runs for it, and `package.json`, which holds the app's build and
- * start commands (`ships` says when it does not). `pnpm may-auto-merge` asks this.
+ * start commands (`onlyAdds` says when it does not). `pnpm may-auto-merge` asks this.
  */
 export const reachesHousehold = (path: string) => isProductPath(path) || SERVER_RUNS.has(path) || path === 'package.json'
   || (path.startsWith('scripts/keep/') && !path.endsWith('.md'));
 
 export const PACKAGE_FILES = ['package.json', 'pnpm-lock.yaml'];
 
+/** The lockfile's entries: its paragraphs, with each package the app itself lists by itself. */
+const entries = (lock: string) => lock.trim().split('\n\n')
+  .flatMap(part => part.startsWith('  .:\n') ? part.split(/\n(?= {4}(?:  )?\S)/) : [part]);
+
 /**
- * What of `PACKAGE_FILES` reaches the household: everything in `package.json` but its development
- * packages and the scripts no build or start runs, and every version the app's own dependencies
- * bring with them. Equal before and after a change means it needs no release yes.
+ * Whether a change to `PACKAGE_FILES` only adds: development packages, scripts pnpm and Vercel run
+ * only when asked, and lockfile entries. Then it ships what was shipped and needs no release yes.
  */
-export function ships(manifest: string, lock: string): string {
-  const { devDependencies: _, scripts = {}, ...rest } = JSON.parse(manifest);
-  const run = Object.entries(scripts).filter(([name]) => /^((pre|post)?(build|start|install)|prepare|vercel-build)$/.test(name));
-  const blocks = new Map((lock.split(/^snapshots:$/m)[1] ?? '').split(/\n(?=  \S)/)
-    .map(block => [block.trim().split('\n')[0].replace(/:( \{\})?$/, '').replaceAll("'", ''), block]));
-  const own = /^  \.:\n    dependencies:\n((?:      .*\n)+)/m.exec(lock)?.[1] ?? '';
-  const wanted = [...own.matchAll(/^      '?([^':\n]+)'?:\n        specifier: .*\n        version: (.+)$/gm)].map(match => [match[1], match[2]]);
-  if (!wanted.length) throw new Error('pnpm-lock.yaml lists no dependency of the app');
-  const versions = new Set<string>();
-  for (const [name, version] of wanted) {
-    const key = blocks.has(`${name}@${version}`) ? `${name}@${version}` : version;
-    if (versions.has(key)) continue;
-    const block = blocks.get(key);
-    if (block === undefined) throw new Error(`pnpm-lock.yaml holds no snapshot of ${key}`);
-    versions.add(key);
-    for (const match of block.matchAll(/^      '?([^':\n]+)'?: (.+)$/gm)) wanted.push([match[1], match[2].replaceAll("'", '')]);
+export function onlyAdds([manifest, lock]: string[], [newManifest, newLock]: string[]): boolean {
+  const was = { scripts: {}, devDependencies: {}, ...JSON.parse(manifest) };
+  const now = { scripts: {}, devDependencies: {}, ...JSON.parse(newManifest) };
+  for (const group of ['scripts', 'devDependencies']) {
+    for (const name of Object.keys(now[group])) {
+      if (name in was[group] || (group === 'scripts' && /^(pre|post)|^(install|prepare|vercel-build)$/.test(name))) continue;
+      delete now[group][name];
+    }
   }
-  return JSON.stringify([rest, run, [...new Set([...versions].map(key => key.replace(/\(.*$/, '')))].sort()]); // peer suffixes name tools
+  const kept = new Set(entries(newLock));
+  return isDeepStrictEqual(now, was) && entries(lock).every(entry => kept.has(entry));
 }
 
 export const cardIn = (...names: string[]) => names.map(name => /\bJUL-\d+(?!\d)/i.exec(name)?.[0].toUpperCase()).find(Boolean) ?? null;
 
-/** Whether the two package files ship the same at `head` as where its branch left main. */
+/** Whether `head` only adds to the two package files, against where its branch left main. */
 export async function shipsSame(gh: (args: string[]) => Promise<string>, head: string): Promise<boolean> {
   const base = (await gh(['api', `repos/{owner}/{repo}/compare/main...${head}`, '-q', '.merge_base_commit.sha'])).trim();
   if (base === head) return false; // already in main (a merge commit): nothing to compare with
   const at = async (ref: string) => {
     const [manifest, lock] = await Promise.all(PACKAGE_FILES.map(path => gh(['api', '-H', 'Accept: application/vnd.github.raw+json', `repos/{owner}/{repo}/contents/${path}?ref=${ref}`])));
-    return ships(manifest, lock);
+    return [manifest, lock];
   };
-  return await at(base) === await at(head);
+  return onlyAdds(await at(base), await at(head));
 }
 
 /** Whether these changed files need the release yes; `same` is what `shipsSame` found. Merging and closing both ask this. */

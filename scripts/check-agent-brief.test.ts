@@ -156,7 +156,7 @@ test('refuses a brief that leaves the full suites to this server', t => {
   assert.deepEqual(checkBrief({ text: `${PROOF.replaceAll('’', "'")}\n\n${rest}`, file: 'brief.md', root: directory }), []);
 });
 
-test('a review brief needs only the question about the test', t => {
+test('a review brief needs only the question, and a brief that names files is a builder\'s', t => {
   const directory = root(t);
   const review = 'Comment `## Proof review` with a `Reviewed commit: <full sha>` line.';
   const check = (text: string) => checkBrief({ text, file: 'brief.md', root: directory });
@@ -164,6 +164,7 @@ test('a review brief needs only the question about the test', t => {
   const findings = check(review);
   assert.equal(findings.length, 1);
   assert.match(findings[0], /would it fail if Julia were wrong/);
+  assert.match(check(`${review}\nFiles it will touch: \`scripts/x.ts\``).join('\n'), /how the change is proven/);
 });
 
 // Todd's trial of 30 Dec 2026, five jobs: this block goes with `trialFindings`.

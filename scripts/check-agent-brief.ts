@@ -118,8 +118,8 @@ const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
 // Full suites on this server kept the one browser lock for half an hour each, while GitHub ran the same ones.
 const SUITES = 'Push when a piece is ready, not after every small edit, first as a draft pull request; GitHub runs the suites, type check and lint once per push, so run here only the test files you touch and the card’s own case; mark it ready when its Proof section is in.';
 const SUITES_SENTENCE = new RegExp(SUITES.replaceAll('.', '\\.').replace('’', '[’\']'), 'g');
-// A reviewer's brief is told apart by the line it asks for (supervisor-rules.md); it builds nothing, so it needs this alone.
-const IS_REVIEW = /\bReviewed commit:/;
+// A reviewer's brief asks for that line (supervisor-rules.md) and names no files to touch; it needs this alone.
+const isReview = (text: string) => /\bReviewed commit:/.test(text) && lineAfter(text, 'Files it will touch:') === null;
 const REVIEW = 'Does the test follow the done list and not the code, and would it fail if Julia were wrong?';
 const REVIEW_SENTENCE = new RegExp(REVIEW.replace('?', '\\?'), 'gi');
 const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
@@ -260,7 +260,7 @@ function buildFindings(text: string, criteria: number) {
 
 export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { text: string; file?: string; root?: string }) {
   const criteria = parseCriteria(text);
-  const findings = IS_REVIEW.test(String(text ?? ''))
+  const findings = isReview(String(text ?? ''))
     ? (String(text).search(REVIEW_SENTENCE) < 0 ? [`the review brief does not ask what the test is worth; add: "${REVIEW}"`] : [])
     : buildFindings(String(text ?? ''), criteria.length);
   findings.push(...findCopiedText({

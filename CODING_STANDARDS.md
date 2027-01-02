@@ -12,15 +12,15 @@ For the builder and the one reviewer. The plan the owner approved on 1 January 2
 1. The done list, by the Chief of Staff; the owner approves a feature's.
 2. A test written from the list, not from the code, with the likeliest failure of that feature in it.
 3. Built on the test site. A bug fix's test fails on the old version first.
-4. The run is saved in the map of tests.
+4. The run is saved in the map of tests, the `goals` folder of `verify-julia`, as they come.
 5. The whole map is replayed before a merge: on this server until GitHub runs it.
 6. One reviewer who did not build it reads the code and the test: does it follow the done list, and would it fail if Julia were wrong?
 7. A change to what is stored: the version now live reads what the new one stores.
-8. The Chief of Staff's release yes names that commit.
+8. What the household can notice, and an import into their data, needs the Chief of Staff's release yes naming that commit; a tool needs none.
 9. The owner tries a feature.
 10. Live, then smoke and observe. A fault: go back to the previous version.
 
-Phone: finger and screen on GitHub's emulated phone with a throwaway database; saving for real is the desktop test. Two people: ordinary use only. An old browser test goes only when each thing it checks is covered elsewhere.
+Phone: finger and screen on GitHub's emulated phone with a throwaway database; saving for real is the desktop test; both together is the owner's own try. Two people: ordinary use only. An old browser test goes only when each thing it checks is covered elsewhere.
 
 Each thing is checked once: the builder runs the test files it touched and the card's own case, GitHub runs the suites, type check and lint, the reviewer reads the proof and runs cases of its own. Nobody repeats another's check.
 

@@ -25,8 +25,7 @@ before(async () => {
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
-const body = (evidence = `- ${shot} ${LIVE}/recipes c9eb0511\n- ${observed}`) =>
-  `## Proof\n### Failures reported\nNone can fail.\n### Evidence\n${evidence}\n### Not proven\nSafari.\n`;
+const body = () => '## Proof\n### Failures reported\nNone can fail.\n### Not proven\nSafari.\n';
 const comment = (text: string, hour = 5) => ({ createdAt: `2026-12-28T0${hour}:00:00Z`, body: text });
 const review = (fixes = 'None') => comment(`## Proof review\n### Fixes within the approved sentence\n${fixes}\n### Suggestions for Todd\n- A dark screenshot too.`);
 
@@ -46,8 +45,6 @@ function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = 
     pulls: async () => over ? [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, headRefOid: HEAD, body: body(), comments: [{ ...review(), authorAssociation: 'OWNER' }, ...(app ? release : [])], files: [{ path: app ? 'app/page.tsx' : 'scripts/gate.ts' }], ...over }] : [],
     pushes: async () => pushed,
     shipsSame: async () => same,
-    // A commit beginning "0ld" is one from before the merge.
-    deployed: async commit => !commit.startsWith('01d'),
     broke: async () => { broken += 1; },
     linear: async () => ({ card: async () => found, completedSince: async () => completed, inState: async () => [], comment: async (_, text) => { posted.push(text); }, move: async (_, state) => { moves.push(state); } }),
     say: one => heard.push(one),
@@ -65,19 +62,14 @@ test('item 1: a pull request without a complete Proof section fails the check, a
     fetchImpl: (async () => Response.json({ body: description })) as typeof fetch,
     say: () => {},
   });
-  assert.deepEqual([await check('Just words.'), await check(body().replace('Safari.', '<!-- todo -->')), await check(body().replace(/### Evidence[^#]*/, '')), await check(body().replace('Failures reported', 'Other'))], [1, 1, 0, 1]);
+  assert.deepEqual([await check('Just words.'), await check(body().replace('Safari.', '<!-- todo -->')), await check(body().replace('Failures reported', 'Other'))], [1, 1, 1]);
 });
 
-test('item 2: only the deployed site and pnpm observe close a card, which then gets the evidence', async () => {
-  for (const evidence of [`- ${tests}`, `- ${shot} http://localhost:3000/recipes c9eb0511\n- ${observed}`, `- ${shot} ${LIVE}/recipes c9eb0511`, '- https://github.com/o/r/actions/runs/1']) {
-    const refused = world({ body: body(evidence) });
-    assert.equal(await run(['JUL-507'], refused.deps), 1, evidence);
-    assert.deepEqual([refused.posted, refused.moves], [[], []]);
-  }
+test('item 2: a tools change closes on its Proof section and review, with no live-site evidence', async () => {
   const closed = world();
   assert.equal(await run(['JUL-507'], closed.deps), 0, closed.text());
   assert.deepEqual(closed.moves, ['done']);
-  assert.match(closed.posted[0], /recipes c9eb0511/);
+  assert.match(closed.posted[0], /## Proof review/);
   assert.equal(await run(['JUL-507'], world({ files: [{ path: 'package.json' }] }, { same: true }).deps), 0);
   assert.ok(closed.text().includes(closed.posted[0]));
 });
@@ -149,20 +141,6 @@ test('an app change stays open without a trusted release yes that names the merg
     assert.equal(await run(['JUL-507'], card.deps), 1, card.text());
     assert.match(card.text(), problem);
     assert.deepEqual([card.posted, card.moves], [[], []]);
-  }
-});
-
-test('saved pnpm observe --issue output is observe output, and a note that quotes a line of it is not', async () => {
-  const saved = join(folder, 'issue.txt');
-  const check = async (text: string) => {
-    await writeFile(saved, text);
-    return run(['JUL-507', '--check'], world({ body: body(`- ${shot} ${LIVE}/recipes c9eb0511\n- ${saved}`) }).deps);
-  };
-  const event = formatEvent({ dateCreated: '2026-12-28T01:00:00Z', tags: [{ key: 'route', value: '/api/x' }] });
-  assert.equal(await check(`Sentry issue 123\n${event}\n`), 0);
-  assert.equal(await check('Sentry issue 123\r\nlatest event \r\ntags: -\r\n'), 0);
-  for (const note of [`Sentry issue 123\n`, `${event}\n`, `Sentry issue 123\ntags: -\n`, `I read Sentry issue 123, the latest event and its tags: fine.\n`, 'Sentry issue follow-up\nlatest event to confirm\ntags: check later\n']) {
-    assert.equal(await check(note), 1, note);
   }
 });
 
