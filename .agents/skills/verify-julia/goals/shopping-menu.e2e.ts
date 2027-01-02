@@ -341,9 +341,9 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
     await recipes.tap();
     // The lower part of the name, right above "2 recipes".
     await recipes.scrollIntoViewIfNeeded();
-    const words = (await lineOf(two!).locator(':scope > label > span').boundingBox())!;
+    const nameBox = (await lineOf(two!).locator(':scope > label > span').boundingBox())!;
     const under = (await recipes.boundingBox())!;
-    await phone.touchscreen.tap(under.x + 20, words.y + words.height - 4);
+    await phone.touchscreen.tap(under.x + 20, nameBox.y + nameBox.height - 4);
     const nameTicks = await ticks(two!);
     if (nameTicks) await phone.getByRole('button', { name: `Undo ticking ${two}` }).tap();
     console.log(`LINE phone: after the menu unticked ${menuLeft}; after "2 recipes" unticked and open ${countLeft}; a tap on the name above it ticks ${nameTicks}`);
