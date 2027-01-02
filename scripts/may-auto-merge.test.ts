@@ -171,7 +171,7 @@ END
 esac`;
   writeFileSync(join(dir, 'gh'), gh, { mode: 0o755 });
   writeFileSync(join(dir, 'op'), '#!/bin/sh\necho "stand-in: no keys" >&2\nexit 1\n', { mode: 0o755 });
-  const ran = spawnSync(process.execPath, ['scripts/may-auto-merge.ts', '1'], { env: { HOME: dir, PATH: `${dir}:/bin` }, encoding: 'utf8', timeout: 60_000 });
+  const ran = spawnSync(process.execPath, ['scripts/may-auto-merge.ts', '1'], { env: { NODE_ENV: 'test', HOME: dir, PATH: `${dir}:/bin` }, encoding: 'utf8', timeout: 60_000 });
   assert.equal(ran.status, 2, ran.stdout + ran.stderr);
   assert.match(ran.stdout, /COULD NOT CHECK.*"Julia Linear"/);
 });
