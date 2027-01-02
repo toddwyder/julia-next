@@ -130,7 +130,7 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
       const amount = text('typed') ?? (recipe ? `${cups} cup${cups === 1 ? '' : 's'}` : text('amount') ?? '');
       lines.set(key, { name: text('name')!, amount, place, cups });
     }
-    return order([...lines.values()].map(({ cups: _, ...line }) => line));
+    return order([...lines.values()].map(({ name, amount, place }) => ({ name, amount, place })));
   };
 
   // Only this line counts what the two browsers read. They open the shopping list and never the recipe
