@@ -3,7 +3,7 @@ import { surfaceOf } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import type { Session } from '../../../../scripts/test-session.ts';
-import { member } from './invented.ts';
+import { member } from './copy.ts';
 import { engine } from './site.ts';
 
 export async function signedIn(app: { open: (path: string) => Promise<unknown> }, browser: { url: () => string | Promise<string> }, session: Session, path: string) {

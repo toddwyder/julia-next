@@ -3,36 +3,35 @@
 // the units chosen on this device stay.
 import { expect, test } from 'e2e';
 
-import { invented, LIBRARY, TITLE } from './invented.ts';
+import { cookingCopy, LIBRARY } from './copy.ts';
 import { signedIn } from './page.ts';
 
-const ID = 'invented-goals-servings';
 const ROWS = '[data-testid="recipe-ingredients"] li';
 
 test('a household member changes servings and units of a recipe', async ({ app, agent, screen, browser }) => {
-  const kept = await invented(ID);
+  const kept = await cookingCopy();
   try {
-    const page = await signedIn(app, browser, kept.session, `/recipes/${ID}`);
+    const page = await signedIn(app, browser, kept.session, `/recipes/${kept.id}`);
     const shows = (rows: string[]) => expect.poll(() => page.texts(ROWS)).toEqual(rows);
-    await expect(screen.getByTestId('recipe-title')).toHaveText(TITLE);
-    await shows(['2 cups zorbit', '1 teaspoon quillbax', '200 g vrelkin']);
+    await expect(screen.getByTestId('recipe-title')).toHaveText(kept.title);
+    await shows(kept.expected.written);
 
     await agent.act('Show this recipe at double its size.');
     await expect(screen.getByText('Servings: 8')).toBeVisible();
-    await shows(['4 cups zorbit', '2 teaspoons quillbax', '400 g vrelkin']);
+    await shows(kept.expected.double);
 
     await agent.act('Show the amounts of this recipe in metric units.');
     await expect(browser.locator('[aria-label="Units"] button[aria-pressed="true"]')).toHaveText('Metric');
-    await shows(['946 ml zorbit', '10 ml quillbax', '400 g vrelkin']);
+    await shows(kept.expected.doubleMetric);
 
     await browser.reload();
     await expect(screen.getByText('Servings: 4')).toBeVisible();
-    await shows(['473 ml zorbit', '5 ml quillbax', '200 g vrelkin']);
+    await shows(kept.expected.metric);
 
     await agent.act('Show the amounts of this recipe in imperial units.');
     await expect(browser.locator('[aria-label="Units"] button[aria-pressed="true"]')).toHaveText('Imperial');
-    await shows(['2 cups zorbit', '1 teaspoon quillbax', '7 oz vrelkin']);
-    expect((await kept.db.get(`${LIBRARY.recipes}/${ID}`)).updateTime).toBe(kept.written);
+    await shows(kept.expected.written);
+    expect((await kept.db.get(`${LIBRARY.recipes}/${kept.id}`)).updateTime).toBe(kept.written);
   } finally {
     await kept.remove();
   }
