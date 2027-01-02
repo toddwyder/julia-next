@@ -15,7 +15,7 @@ import { recipe } from '../../../../scripts/smoke-seed.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
 import { database, type Document, writtenAt } from './reads.ts';
 import { savedImport, savedReading } from './saved-import.ts';
-import { CONFIG, DOCUMENTS, engine, MEMBER } from './site.ts';
+import { CONFIG, DOCUMENTS, engine } from './site.ts';
 
 const { call, password, signIn, signInPage } = testSession(CONFIG);
 const { keep, empty } = testHousehold(call, CONFIG.projectId);
