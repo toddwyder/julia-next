@@ -1,8 +1,8 @@
 // `pnpm test:e2e`. The whole household suite runs in parts side by side (JUL-546); a run that
 // names a file or a flag or drives an address is one plain `e2e run` with what it was given, and
-// the whole demonstration suite is one such run of the files only it can run. A part that runs nothing stops the others.
+// the whole demonstration suite is one such run of the files only it can run. A part in which no test passes stops the others.
 //
-// Each part is a run of its own: its files (suite-parts.ts), its emulators on free ports, the app
+// Each of the three parts is a run of its own: its files (suite-parts.ts), its emulators on free ports, the app
 // built for those ports into its own `.next` folder and served by `next start`, and its results in
 // `.e2e/part-<n>`. The parts share this tree, so a test that writes into
 // it is tagged `alone` and runs after them.
@@ -46,13 +46,13 @@ function distDir(part: number): string {
   return join(folder, 'dist');
 }
 
-/** The part that ran nothing, which the others were stopped for. */
+/** The part that passed no test, which the others were stopped for. */
 let dead: string | undefined;
 
-/** Stops every other part: this one could run nothing, and they would fare no better. */
+/** Stops every other part: nothing passed in this one, and they would fare no better. */
 function died(name: string) {
   dead = name;
-  console.log(`${name} ran nothing: stopping the other parts. Its error is above.`);
+  console.log(`${name} passed no test: stopping the other parts. Its error is above.`);
   children.forEach(child => child.kill('SIGTERM'));
 }
 
@@ -83,7 +83,7 @@ async function part(name: string, output: string, extra: string[], { stack, dist
   // The part that runs alone is served the first part's build.
   if (tests !== undefined) {
     const unbuilt = await build(name, env);
-    if (dead) return `stopped, because ${dead} ran nothing`;
+    if (dead) return `stopped, because ${dead} passed no test`;
     if (unbuilt) {
       died(name);
       return unbuilt;
@@ -98,7 +98,7 @@ async function part(name: string, output: string, extra: string[], { stack, dist
     // unreported: a missing report is the part's failure, said below
   }
   console.log(`${name}: exit ${code} after ${Math.round((Date.now() - started) / 1000)} s, ${JSON.stringify(read?.run.summary ?? 'no report')}`);
-  if (dead) return `stopped, because ${dead} ran nothing`;
+  if (dead) return `stopped, because ${dead} passed no test`;
   if (diedAtStart(read)) died(name);
   const problem = partProblem(code, read);
   if (problem || tests === undefined) return problem;
@@ -118,7 +118,7 @@ const whole = wholeSuite(args, process.env);
 if (whole !== 'household') {
   process.exit(await run(whole === 'demo' ? DEMO_ONLY : [], process.env));
 }
-const parts = divide(listed(), Number(process.env.JULIA_E2E_PARTS ?? 3));
+const parts = divide(listed(), 3);
 const names = parts.map((_, at) => `part ${at + 1}`);
 const apps: App[] = [];
 for (const at of names.keys()) apps.push({ stack: await pickStack(), dist: distDir(at + 1) });

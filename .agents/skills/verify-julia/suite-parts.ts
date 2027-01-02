@@ -57,12 +57,12 @@ export function divide(tests: { file: string }[], count: number): { files: strin
     least.tests += byFile.get(file)!;
     least.seconds += seconds(file);
   }
-  return parts.filter(part => part.files.length).map(({ files, tests }) => ({ files, tests }));
+  return parts.map(({ files, tests }) => ({ files, tests }));
 }
 
 export type Report = {
   run: {
-    summary: { selected: number; executed: number; failed: number; interrupted: number };
+    summary: { selected: number; executed: number; passed: number; failed: number; interrupted: number };
     results: { file: string; titlePath: string[]; status: string }[];
   };
 };
@@ -81,18 +81,19 @@ export function wholeSuite(args: string[], env: Record<string, string | undefine
   return env.JULIA_VERIFY_DEMO === '1' ? 'demo' : 'household';
 }
 
-/** Whether a part ran nothing at all: its server or emulators never came up, or it selected nothing. */
-export const diedAtStart = (report: Report | null) => !report || report.run.summary.executed === 0;
+/** Whether no test of a part passed: its server or emulators never came up, or it selected nothing. */
+export const diedAtStart = (report: Report | null) => !report || report.run.summary.passed === 0;
 
-/** Why a part failed, naming its failed tests, or null when it ran tests and all passed. */
+/** Why a part failed, naming its failed tests, or null when tests passed and none failed. */
 export function partProblem(code: number, report: Report | null): string | null {
   if (!report) return `never wrote a report (exit ${code})`;
-  const { executed, failed, interrupted } = report.run.summary;
+  // A skipped test counts as executed, so only a pass shows that work was done.
+  const { passed, failed, interrupted } = report.run.summary;
   const bad = report.run.results.filter(result => result.status === 'failed' || result.status === 'interrupted')
     .map(result => `\n  × ${result.file} > ${result.titlePath.join(' > ')}`).join('');
   if (failed || interrupted) return `${failed} failed, ${interrupted} interrupted${bad}`;
   if (code !== 0) return `exit ${code}${bad}`;
-  return executed > 0 ? null : 'ran no test';
+  return passed > 0 ? null : 'passed no test';
 }
 
 /**

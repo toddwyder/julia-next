@@ -4,8 +4,8 @@ import test from 'node:test';
 import { emulatorEnv } from '../../../lib/firebase-emulators.ts';
 import { buildRefusal, diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
 
-const report = (executed: number, failed = 0): Report => ({ run: {
-  summary: { selected: executed, executed, failed, interrupted: 0 },
+const report = (executed: number, failed = 0, skipped = 0): Report => ({ run: {
+  summary: { selected: executed, executed, passed: executed - failed - skipped, failed, interrupted: 0 },
   results: failed ? [{ file: 'tests/a.e2e.ts', titlePath: ['it breaks'], status: 'failed' }] : [],
 } });
 
@@ -23,7 +23,11 @@ test('a run that asks for nothing but a reporter is a whole suite, of one librar
 test('a part that crashes, runs nothing, writes no report or fails a test fails, by name', () => {
   assert.equal(partProblem(0, report(3)), null);
   assert.match(partProblem(1, null)!, /never wrote a report/);
-  assert.match(partProblem(0, report(0))!, /ran no test/);
+  assert.match(partProblem(0, report(0))!, /passed no test/);
+  // A skipped test counts as executed. The release test skips in a part whose others pass.
+  assert.match(partProblem(0, report(3, 0, 3))!, /passed no test/);
+  assert.equal(diedAtStart(report(3, 0, 3)), true);
+  assert.equal(partProblem(0, report(48, 0, 1)), null);
   assert.match(partProblem(1, report(3))!, /exit 1/);
   assert.match(partProblem(1, report(3, 1))!, /1 failed[\s\S]*tests\/a\.e2e\.ts > it breaks/);
 });
@@ -34,10 +38,9 @@ test('every listed file goes to exactly one part, the long ones apart, a new fil
   assert.deepEqual(parts[0], { files: ['tests/household/shopping.e2e.ts'], tests: 1 });
   assert.deepEqual(parts.flatMap(part => part.files).sort(), [...new Set(listed.map(one => one.file))].sort());
   assert.equal(parts.reduce((sum, part) => sum + part.tests, 0), listed.length);
-  assert.equal(divide(listed.slice(0, 1), 3).length, 1);
 });
 
-test('a part that ran nothing died at the start; one with a failed test did not', () => {
+test('a part in which nothing passed died at the start; one with a failed test among passes did not', () => {
   assert.equal(diedAtStart(null), true);
   assert.equal(diedAtStart(report(0)), true);
   assert.equal(diedAtStart(report(3, 1)), false);
