@@ -350,12 +350,17 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
     expect([menuLeft, countLeft, nameTicks], 'taps by finger').toEqual([true, true, true]);
 
     const swiped = lineOf(name('papa')).locator(':scope > label');
-    await swiped.scrollIntoViewIfNeeded();
+    // Mid-screen, clear of the bar of links at the foot.
+    await swiped.evaluate(label => label.scrollIntoView({ block: 'center' }));
     const on = (await swiped.boundingBox())!;
     const finger = await contextP.newCDPSession(phone);
     const at = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: on.y + on.height / 2 }] });
     await at('touchStart', on.x + on.width - 20);
-    for (const moved of [20, 50, 80, 110, 140]) await at('touchMove', on.x + on.width - 20 - moved);
+    // At a finger's pace. Sent all at once it is a fling, and Chrome takes the next tap to stop it.
+    for (const moved of [20, 50, 80, 110, 140]) {
+      await sleep(40);
+      await at('touchMove', on.x + on.width - 20 - moved);
+    }
     await at('touchEnd');
     await phone.locator('dialog[open] button', { hasText: 'Frozen Foods' }).tap();
     becomes(name('papa'), { place: 'Frozen Foods' });
