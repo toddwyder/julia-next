@@ -1,7 +1,5 @@
 // The rules for a Proof section and its reviews, with no network and no disk. The pull request check
-// uses `parseProof`; `pnpm close-card` uses all of it. Only a tools change lists "Evidence".
-
-export type Proof = { evidence: { file: string; line: string }[] };
+// uses `parseProof`; `pnpm close-card` uses all of it.
 
 const SECTIONS = ['Failures reported', 'Not proven'];
 
@@ -21,20 +19,19 @@ export function headed(lines: string[], level: number): Map<string, string[]> {
 /** Comments are the template's instructions, never an answer. */
 const sections = (body: string) => headed(body.replace(/<!--[\s\S]*?(-->|$)/g, '').split(/\r?\n/), 2);
 
-export function parseProof(body: string): { proof: Proof; problems: string[] } {
-  const proof: Proof = { evidence: [] };
+/** What is missing from the description's Proof section. */
+export function parseProof(body: string): string[] {
   const section = sections(body).get('proof');
-  if (!section) return { proof, problems: ['The description has no "## Proof" section.'] };
+  if (!section) return ['The description has no "## Proof" section.'];
   const parts = headed(section, 3);
   const lines = (name: string) => (parts.get(name.toLowerCase()) ?? []).map(line => line.trim()).filter(Boolean);
-  proof.evidence = lines('Evidence').flatMap(line => {
-    const file = /^[-*]\s+`?([^\s`]+)/.exec(line)?.[1];
-    return file ? [{ file, line }] : [];
-  });
-  return { proof, problems: SECTIONS.filter(name => !lines(name).length).map(name => `"### ${name}" is missing or empty.`) };
+  return SECTIONS.filter(name => !lines(name).length).map(name => `"### ${name}" is missing or empty.`);
 }
 
 export type Comment = { body: string; createdAt: string };
+
+/** Whose comments count on a public repository. */
+export const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 /** The comments with something under a "## <name>" heading, oldest first. */
 export const commented = (comments: Comment[], name: string) => comments

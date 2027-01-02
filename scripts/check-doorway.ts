@@ -51,7 +51,9 @@ export const RULES: Rule[] = [
       'scripts/sign-in-address.ts',
       'scripts/smoke.ts', 'scripts/publish-rules.ts',
       // The provisioning job.
-      'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts', 'scripts/setup-test-vercel.ts',
+      'scripts/provision-firebase.mjs', 'scripts/provision-test-site.ts',
+      // Writes to the test project only: its AI key and which address may sign in to it.
+      'scripts/setup-test-branch.ts',
       // Writes to the test site's project only: a made-up member of its household.
       'scripts/test-site-member.ts',
     ],

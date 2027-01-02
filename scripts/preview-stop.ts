@@ -2,7 +2,7 @@
 // used (JUL-519), so that the other 30 stay for the real Julia. It counts with `pnpm vercel-cap`.
 //
 // The pre-push hook `pnpm install-preview-stop` sets up runs it for a push to a `preview/` branch or
-// to `temp-live-check`, and scripts/publish-test-site.ts asks it before calling the deploy hook.
+// to `temp-live-check`, and scripts/publish-test-site.ts asks it before pushing the test site's branch.
 // A push to `main`, a release and a rollback are never asked about.
 //
 // A count that cannot be read, in whole or in part, refuses too. A refusal is sent to Axiom, where

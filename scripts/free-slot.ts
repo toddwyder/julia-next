@@ -1,19 +1,17 @@
 // A free builder slot gets the next approved card, or a written reason (JUL-517).
 //
 // Claude Code runs scripts/free-slot-hook.ts at the end of every turn (`pnpm install-free-slot`
-// sets that up). There is no timer. It does something in two threads only:
-//   - the coordinator's, the one the "Julia error loop: daily check" schedule is bound to: with a
-//     builder slot and memory free and an approved card ready, the turn is held once and told what
-//     to start (scripts/free-slot-plan.ts holds the limits and the order);
-//   - a builder's that an older coordinator started: it is held once and told to send its report to
-//     the current one.
+// sets that up). There is no timer. It does something in the coordinator's thread only, the one the
+// "Julia error loop: daily check" schedule is bound to: with a builder slot and memory free and an
+// approved card ready, the turn is held once and told what to start (scripts/free-slot-plan.ts holds
+// the limits and the order).
 // Approved means the card is in Linear's "Ready" column. A card that is blocked by an unfinished
 // card, or labelled "Parked" or "Needs your sentence", is left out.
 //
 //   pnpm free-slot                        say what the coordinator would be told now; changes nothing
 //   pnpm free-slot --reason JUL-n "why"   save why it is not being started, on the card too
 //
-// A reason holds until the card (or pull request) changes, or a builder finishes.
+// A reason holds until the card (or pull request) changes.
 // When the check itself fails, the turn ends as it would have, and the failure goes to Sentry and
 // Axiom as `recipe free-slot failed`, which `pnpm observe` and the daily check show.
 // JULIA_FREE_SLOT_TEST=1 marks that event as a test. JULIA_FREE_SLOT_COORDINATOR, _DB and _STATE
@@ -67,14 +65,14 @@ export const realDeps: Deps = {
   now: Date.now,
 };
 
-async function snapshot(deps: Deps, t3: ReturnType<Deps['db']>, coordinator: string): Promise<Snapshot> {
+async function snapshot(deps: Deps, t3: ReturnType<Deps['db']>): Promise<Snapshot> {
   const [cards, prs, freeMemoryGb] = await Promise.all([deps.cards(), deps.prs(), deps.freeMemoryGb()]);
-  return { now: deps.now(), freeMemoryGb, cards, prs, ...t3.snapshot(coordinator) };
+  return { now: deps.now(), freeMemoryGb, cards, prs, ...t3.snapshot() };
 }
 
 export const REASON_COMMAND = 'pnpm free-slot --reason';
 
-export type HookInput = { stop_hook_active?: boolean; background_tasks?: unknown[] };
+export type HookInput = { stop_hook_active?: boolean };
 
 /** What to tell the thread whose turn is ending, or nothing to let it end. */
 export async function atStop(input: HookInput, thread: string | undefined, deps: Deps = realDeps): Promise<string | null> {
@@ -82,22 +80,12 @@ export async function atStop(input: HookInput, thread: string | undefined, deps:
   if (input.stop_hook_active || !thread) return null;
   const t3 = deps.db();
   try {
-    const coordinator = process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator();
-    if (thread === coordinator) {
-      const state = await deps.readState();
-      const decision = decide(await snapshot(deps, t3, coordinator), state, REASON_COMMAND);
-      if (!decision.stop) return null;
-      await deps.writeState({ ...state, lastStop: decision.signature });
-      return decision.reason;
-    }
-    // A builder that still waits on a command has not finished.
-    if (input.background_tasks?.length) return null;
-    const orphan = t3.orphan(thread, coordinator);
-    if (!orphan) return null;
+    if (thread !== (process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator())) return null;
     const state = await deps.readState();
-    if (state.forwarded.includes(orphan.task)) return null;
-    await deps.writeState({ ...state, forwarded: [...state.forwarded, orphan.task].slice(-200) });
-    return `The coordinator that started you has been replaced. Before you end, send your final report with t3_thread_send to thread ${coordinator} (mode "auto"). Begin it with "Builder report from thread ${thread}: ${orphan.title}". Then end.`;
+    const decision = decide(await snapshot(deps, t3), state, REASON_COMMAND);
+    if (!decision.stop) return null;
+    await deps.writeState({ ...state, lastStop: decision.signature });
+    return decision.reason;
   } finally {
     t3.close();
   }
@@ -106,8 +94,7 @@ export async function atStop(input: HookInput, thread: string | undefined, deps:
 export async function saveReason(key: string, why: string, deps: Deps = realDeps): Promise<void> {
   const t3 = deps.db();
   try {
-    const coordinator = process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator();
-    const find = async () => Object.values(items(await snapshot(deps, t3, coordinator))).flat().find(item => item.key === key);
+    const find = async () => Object.values(items(await snapshot(deps, t3))).flat().find(item => item.key === key);
     if (!await find()) throw new Error(`nothing is waiting under ${key}`);
     if (/^JUL-\d+$/.test(key)) await deps.comment(key, why);
     // Read again: the comment itself changed the card.
@@ -134,7 +121,7 @@ async function main(args: string[]): Promise<number> {
   const t3 = realDeps.db();
   try {
     const coordinator = process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator();
-    const decision = decide(await snapshot(realDeps, t3, coordinator), await realDeps.readState(), REASON_COMMAND);
+    const decision = decide(await snapshot(realDeps, t3), await realDeps.readState(), REASON_COMMAND);
     console.log(`Coordinator: ${coordinator}`);
     console.log(decision.stop ? decision.reason : `The turn would end normally: ${decision.why}.`);
     return 0;

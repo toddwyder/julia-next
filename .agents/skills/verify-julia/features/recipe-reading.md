@@ -26,6 +26,6 @@ The suite drives it end to end. By hand, launch with `JULIA_AI_READ_FAKE=1` in t
 
 ## Gotchas
 
-- The real AI runs only on the live site, signed in: a preview asks nobody to sign in, so it never uses the key.
+- A preview asks nobody to sign in, so it never uses the AI key.
 - `firestore.rules` must be deployed to the household project before the live site can keep a recipe with a reading.
 - The rules check only the outside of `reading`. `parseReading` checks its insides before a save and on every read.

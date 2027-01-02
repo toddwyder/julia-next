@@ -1,5 +1,6 @@
 // Selected delivery facts only: never worker streams, prompts or credentials.
 import { SENTRY_PRIVACY_OPTIONS } from './sentry-privacy.js';
+import { isTestSite } from './site.ts';
 import { sendsToSentry, testTag } from './test-events.ts';
 
 type Env = Record<string, string | undefined>;
@@ -48,7 +49,14 @@ export async function sendAxiomEvent(name: string, keys: string[], fields: Recor
 /**
  * Sent only when Sentry answers that it took the event: a flush succeeds on a refusal too.
  */
-export async function captureApplicationError(error: unknown, context: { routePath?: string; routeType?: string; fingerprint?: string[]; browser?: 'headless' }, { env = process.env, sentryImpl, transport }: Options = {}): Promise<Delivery> {
+export async function captureApplicationError(error: unknown, context: { routePath?: string; routeType?: string; fingerprint?: string[]; browser?: 'headless' }, { env = process.env, fetchImpl, sentryImpl, transport }: Options = {}): Promise<Delivery> {
+  // The test site sends Sentry nothing, where every issue counts against the real Julia. Its server
+  // errors go to Axiom, marked as its own, for `pnpm observe --site test`: the route, never the words.
+  if (isTestSite(env)) {
+    return sendAxiomEvent('julia-next.application-error', ['outcome', 'action', 'code', 'commit', 'test'], {
+      outcome: 'failed', action: context.routeType, code: context.routePath, commit: env.VERCEL_GIT_COMMIT_SHA, ...testTag(env),
+    }, { env, fetchImpl });
+  }
   if (!env.NEXT_PUBLIC_SENTRY_DSN) return { status: 'unconfigured' };
   if (!sendsToSentry(env)) return { status: 'test-not-sent' };
   let stopListening: (() => void) | undefined;
