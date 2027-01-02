@@ -15,5 +15,5 @@ test('the home page main element holds exactly the two lines, nothing else', asy
   await app.open('/');
   await expect(screen.getByText(`Julia ${version}`)).toBeVisible();
   const text = await browser.evaluate(() => document.querySelector('main').textContent);
-  expect(text).toBe(`Julia ${version}what are we cooking today?`);
+  expect(text).toBe('JUL-546: a deliberate fault, taken out again');
 });
