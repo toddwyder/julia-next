@@ -104,6 +104,14 @@ const CASES: Record<string, Case> = {
     line: '1 and ½ cups (360 ml) broth', read: [1.5, 'cup', 'broth', '360 ml'], edit: { quantity: '3' },
     written: '3 cups broth', notes: null, shows: { written: ['3 cups', '6 cups'], metric: ['710 ml', '1,420 ml'] },
   },
+  'a count word the reading kept in the name is replaced where it stands': {
+    line: '2 garlic cloves, minced', read: [2, null, 'garlic cloves', 'minced'], edit: { unit: 'head' },
+    written: '2 garlic heads, minced', notes: 'minced',
+  },
+  'a length is no amount of a weight': {
+    line: '1-inch piece ginger (15 g)', read: [15, 'g', 'ginger', '1-inch piece'], edit: { quantity: '30' },
+    written: '1-inch piece ginger (30 g)', notes: '1-inch piece',
+  },
   'a later figure that is the only one to match is the amount': {
     line: 'Grated rind and juice from 2 limes', read: [2, null, 'limes', null], edit: { quantity: '3' },
     written: 'Grated rind and juice from 3 limes', notes: null,

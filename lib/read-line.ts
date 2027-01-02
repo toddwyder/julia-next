@@ -1,7 +1,7 @@
 // One reading of an ingredient line: what each figure in it is, and where it stands.
 // A correction changes the figures this is sure of and nothing else.
 
-import { agreeWord, COUNTING, NUMBER, numberOf, SPOKEN_NUMBER, UNIT_WORDS } from './scale.ts';
+import { agreeWord, COUNTING, NUMBER, numberOf, SIZE_UNITS, SPOKEN_NUMBER, UNIT_WORDS } from './scale.ts';
 import { unitOf, type Unit } from './units.ts';
 
 /** `same` is the total again in another measure; `unsure` is left as it is written, like all but these two. */
@@ -18,16 +18,16 @@ export type Figure = Span & {
 };
 
 const COUNTS = [...Object.entries(COUNTING).flat(), 'boxes', 'box', 'leaf', 'leaves', 'clove', 'cloves', 'piece', 'pieces', 'slice', 'slices', 'stick', 'sticks', 'sprig', 'sprigs', 'rib', 'ribs', 'stalk', 'stalks'];
-const WORDS = String.raw`(?:${UNIT_WORDS}|${[...COUNTS].sort((a, b) => b.length - a.length).join('|')})(?![\p{L}])`;
+const WORDS = String.raw`(?:${UNIT_WORDS}|${[...COUNTS].sort((a, b) => b.length - a.length).join('|')})(?![\p{L}]|-size)`;
 // "1 and ½", "1 and a half": one number said with a word in it.
 const AND = String.raw`\d+\s+and\s+(?:\d+/\d+|[½¼¾⅓⅔⅛]|a\s+(?:half|quarter)(?![\p{L}]))`;
-const ONE = String.raw`(?:${AND}|${NUMBER}|${SPOKEN_NUMBER}|(?<![\p{L}])(?:half(?:\s+an?)?|an?(?=\s+(?:${WORDS})))(?![\p{L}]))`;
+const ONE = String.raw`(?:${AND}|${NUMBER}|${SPOKEN_NUMBER}|(?<![\p{L}])(?:half(?:\s+an?)?|an?(?=\s+(?:(?:small|medium|large|big|good|heaping|generous|scant)\s+)?(?:${WORDS})))(?![\p{L}]))`;
 const NUMBERS = new RegExp(String.raw`(?<![\p{L}\p{N}]|\p{N}[./])(${ONE})(?:(?:\s*[-–—]\s*|\s+(?:to|or)\s+)(${ONE}))?(?![%\p{N}]|/\p{N})`, 'giu');
 const UNIT_NEXT = new RegExp(String.raw`^(\s*-?\s*)(${WORDS})\.?`, 'iu');
 // What may stand before the amount a line opens with.
 const LEAD = /^(?:[^\p{L}\p{N}½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘(.]|\.(?!\d))*(?:(?:about|approximately|approx\.?|around|roughly|scant|heaping|generous|a(?=\s+(?:scant|heaping|generous)))\s+|(?:juice|zest)\s+(?:from|of)\s+)*/iu;
-// What may stand between a count and its unit and is no part of either.
-const BETWEEN = /^(?:\s*\([^)]*\)|\s*[x×]|\s*(?:heaping|heaped|scant|rounded|level|packed|generous|good|large|small|medium|big)(?![\p{L}]))*/iu;
+// What may stand between a count and its unit and is no part of either: "(14 oz)", "14-oz", "7\"", "heaping".
+const BETWEEN = new RegExp(String.raw`^(?:\s*\([^)]*\)|\s*[x×]|\s*(?:heaping|heaped|scant|rounded|level|packed|generous|good|large|small|medium|big)(?![\p{L}])|\s*(?:\d+\s+)?[\d½¼¾⅓⅔⅛][\d½¼¾⅓⅔⅛./x]*[\s-]?(?:(?:${SIZE_UNITS}|inch(?:es)?|cm|mm)(?![\p{L}])\.?|["″”]))*`, 'iu');
 const LENGTH = /^\.?\s*[)\]]?\s*-?\s*(?:(?:inch(?:es)?|cm|mm|thick)(?![\p{L}])|["″°])/iu;
 const PER_ONE = /^\.?\s*[)\]]?\s*(?:each|apiece|per)(?![\p{L}])/iu;
 const CONTAINER_NEXT = /^\.?\s*[)\]]?\s*(?:cans?|tins?|jars?|bags?|packets?|packages?|packs?|bottles?|box(?:es)?|blocks?)(?![\p{L}])/iu;
@@ -86,10 +86,12 @@ const base = (figure: Figure) => figure.value * (measureOf(figure.word?.text)?.s
 /** The figures that go on from `from` as one amount with it, "1 lb 4 oz" or "50 g + 50 g". */
 function joined(line: string, figures: Figure[], from: number): Figure[] {
   const parts = [figures[from]];
+  // Shares of a divided amount are also listed: "(50 g; 50 g), divided".
+  const joins = /\bdivided\b/i.test(line) ? /^\.?\s*(\+|&|and|plus|to|[-–;,])?\s*$/i : /^\.?\s*(\+|&|and|plus|to|[-–])?\s*$/i;
   const kind = measureOf(figures[from].word?.text)?.kind;
   for (const next of figures.slice(from + 1)) {
     const last = parts.at(-1)!;
-    const gap = /^\.?\s*(\+|&|and|plus|to|[-–])?\s*$/i.exec(line.slice(last.end, next.start));
+    const gap = joins.exec(line.slice(last.end, next.start));
     const measure = measureOf(next.word?.text);
     if (!kind || !gap || measure?.kind !== kind || FOR_SOMETHING.test(line.slice(next.end)) || PER_ONE.test(line.slice(next.end))) break;
     if (!gap[1] && measure.size >= measureOf(last.word!.text)!.size) break;
@@ -106,7 +108,8 @@ const sum = (line: string, parts: Figure[]) => parts.reduce((total, part, at) =>
 function totalOf(line: string, figures: Figure[], row: Row): number {
   const lead = LEAD.exec(line)![0].length;
   const first = figures.findIndex(figure => figure.start === lead);
-  if (first >= 0) return first;
+  // "1-inch piece ginger (15 g)": the length is no amount of a weight or a volume.
+  if (first >= 0 && !(unitOf(row.unit) && LENGTH.test(line.slice(figures[first].number.end)))) return first;
   if (row.quantity === null) return -1;
   const matching = figures.flatMap((figure, at) => {
     const unit = figure.word?.text ?? null;
@@ -121,8 +124,11 @@ function wordAfter(line: string, figure: Figure, row: Row): Figure['word'] {
   const from = figure.number.end + BETWEEN.exec(line.slice(figure.number.end))![0].length;
   const unit = UNIT_NEXT.exec(line.slice(from));
   if (unit) return { start: from + unit[1].length, end: from + unit[1].length + unit[2].length, text: unit[2] };
-  const near = /^[^,;:()]*/.exec(line.slice(from))![0];
-  const count = [...near.matchAll(/\p{L}+/gu)].slice(0, 4).find(([word]) => COUNTS.includes(word.toLowerCase()) && sameUnit(word, row.unit));
+  // A count word after another number is that number's: "1 onion cut in 8 pieces".
+  const near = /^(?:[^,;()\d]|\([^)]*\))*/.exec(line.slice(from))![0];
+  // "thumb-size" is how big, not what is counted.
+  const count = [...near.matchAll(/\p{L}+/gu)].slice(0, 4).find(({ 0: word, index }) => COUNTS.includes(word.toLowerCase())
+    && !near.startsWith('-size', index + word.length) && (!row.unit || sameUnit(word, row.unit)));
   return count ? { start: from + count.index, end: from + count.index + count[0].length, text: count[0] } : null;
 }
 
