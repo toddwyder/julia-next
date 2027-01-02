@@ -71,11 +71,11 @@ JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e     # a deployed address: 
 
 The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `.e2e/report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed run.
 
-This command records a run on its card: the address, the commit it served, the command, and each feature with its pictures, as the card's Linear document. Upload only a run that meets the plan.
+This command records a run on its card: the address, the commit it serves at the upload, the command, and each feature with its pictures, as the card's Linear document. Upload only a run that meets the plan.
 
 ```bash
-node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<preview>/ \
-  --report .agents/skills/verify-julia/.e2e/report.json --command "JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e tests/home.e2e.ts"
+node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<address of the run>/ \
+  --report .agents/skills/verify-julia/.e2e/report.json --command "<the command of the run>"
 ```
 
 ## Evidence
