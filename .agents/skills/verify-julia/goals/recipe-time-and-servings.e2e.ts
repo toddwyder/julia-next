@@ -22,6 +22,9 @@ test('a member types and changes a recipe time and servings by finger', async ({
     await typeInto(title, TITLE);
     await typeInto(servings, '4');
     await typeInto(time, '1 h 30');
+    // The edit page refuses to save a recipe with neither ingredients nor preparation.
+    await typeInto(screen.getByPlaceholder(/^ingredients$/i), '2 cups pretend lentils');
+    await typeInto(screen.getByPlaceholder(/^instructions$/i), 'Stir the pretend pot.');
     await device.dismissKeyboard();
     await look(screen, 'boxes-01-typed');
     await press({ device, screen }, screen.getByRole('button', 'Save Recipe'));
@@ -46,7 +49,7 @@ test('a member types and changes a recipe time and servings by finger', async ({
     await typeInto(editBox(2), '45');
     await device.dismissKeyboard();
     await look(screen, 'boxes-05-changed');
-    await press({ device, screen }, screen.getByRole('button', 'Save'));
+    await press({ device, screen }, screen.getByRole('document').getByRole('button', 'Save'));
     await expect(screen.getByText('Serves 6')).toBeVisible();
     await expect(screen.getByText('45 min')).toBeVisible();
     await look(screen, 'boxes-06-new-values');

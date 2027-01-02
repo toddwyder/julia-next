@@ -12,6 +12,8 @@ test('a member uses the shopping line menu by finger', async ({ app, device, scr
   await watched(screen, 'menu', async () => {
     const field = screen.getByPlaceholder('Add an item');
     await openSignedIn({ device, screen }, '/shopping', field);
+    // Inside the page: Chrome's own "Save password?" bar has a Save button too.
+    const save = screen.getByRole('document').getByRole('button', 'Save');
     const box = (name: string) => screen.getByRole('checkbox', name);
     // By the line's menu button: the phone's tree may go on naming a tick box by the old name.
     const inAisle = (aisle: string, name: string) => screen.getByRole('group', aisle).getByRole('button', `Menu for ${name}`);
@@ -31,13 +33,13 @@ test('a member uses the shopping line menu by finger', async ({ app, device, scr
     await look(screen, 'menu-02-menu-open');
     await screen.getByRole('button', 'Change name or amount of Milk').tap();
     const boxes = screen.getByRole('document').getByRole('textbox');
-    await expect(screen.getByRole('button', 'Save')).toBeVisible();
+    await expect(save).toBeVisible();
     await look(screen, 'menu-03-change-boxes');
     const count = await boxes.count();
     await type(boxes.nth(count - 2), 'Oat milk');
     await type(boxes.nth(count - 1), '2 cartons');
     await device.dismissKeyboard();
-    await screen.getByRole('button', 'Save').tap();
+    await save.tap();
     await expect(screen.getByText('Oat milk')).toBeVisible();
     await expect(screen.getByRole('button', 'Menu for Oat milk')).toBeVisible();
     await expect(screen.getByText('2 cartons').or(screen.getByRole('group', '2 cartons')).first()).toBeVisible();
