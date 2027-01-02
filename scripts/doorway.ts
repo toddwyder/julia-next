@@ -4,13 +4,15 @@
 // lib/site.ts; scripts/check-doorway.ts fails on code that connects around this.
 //
 //   A job names itself with `enterHousehold` before it connects. One marked `watched` there is kept
-//   to `watchReads`: it does not start once AGENT_DAILY_READS of the day's reads are used, and stops
-//   there. That is an observed quota for the watched household jobs: Google's number, minutes late.
+//   to `watchReads`: it does not start once Google's observed count of the day's reads has reached
+//   AGENT_DAILY_READS, and stops when that count does. It is an observed quota for the watched
+//   household jobs, and Google's count is minutes late.
 //
 //   A script that repeats work (loops, rounds, reloads, timing probes) calls `repeatTarget` before
 //   it does anything. It runs only on the emulator or on the test site's own project (JUL-511), and
-//   on the test site it counts its reads with `testSiteBudget` and stops at TEST_SITE_DAILY_READS.
-//   For the test-site timing script (scripts/sync-timing.ts) that count is an estimate.
+//   on the test site it keeps a budget with `testSiteBudget` and stops when that budget's count
+//   reaches TEST_SITE_DAILY_READS. For the test-site timing script (scripts/sync-timing.ts) the count
+//   is an estimate.
 //   scripts/doorway.test.ts fails on a repeat script that does not.
 //
 //   The goals, smoke and what else uses scripts/test-session.ts read the test site through

@@ -186,12 +186,17 @@ test('a builder brief says whether it repairs a fault, and a repair names a fill
 
   const holds = /`Looked for by:`, `What decides this:`, `Where else the same is decided:`, `What goes when it is made right:`.*built none of it/;
   assert.match(refusal('Repairs a fault: yes'), holds);
-  assert.match(refusal('Repairs a fault: cause in `cause.md`'), /no cause report at `cause\.md`/);
+  assert.match(refusal('Repairs a fault: cause in `cause.md`'), /no readable cause report at `cause\.md`/);
   report(CAUSE_REPORT.replace('the one timer.', '').replace(/What goes.*\n/, ''));
   const lacking = refusal('Repairs a fault: cause in `cause.md`');
   assert.match(lacking, /lacks `What decides this:`, `What goes when it is made right:`\. The report holds/);
 
+  // A folder is no report.
+  assert.match(refusal('Repairs a fault: cause in `.`'), /no readable cause report at `\.`; give an absolute path, or one from `.*where a relative path starts\. The report holds/);
+
   report(CAUSE_REPORT);
+  // A line left over from a copied brief.
+  assert.match(refusal('Repairs a fault: no\nRepairs a fault: cause in `missing.md`'), /more than one line starts with "Repairs a fault:"/);
   assert.deepEqual(brief('Repairs a fault: cause in `cause.md`'), []);
   // The report may be outside the repository.
   assert.deepEqual(brief(`Repairs a fault: cause in \`${join(directory, 'cause.md')}\``), []);

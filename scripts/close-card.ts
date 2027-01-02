@@ -6,7 +6,7 @@
 // Whether the app changed is told by the files of the card's merged pull requests (`needsYes`),
 // never by a label. An app change needs the Chief of Staff's "## Release yes" on its pull request,
 // naming the commit that was merged, with a line for each sentence of the card's done list
-// (`scripts/may-auto-merge.ts` says the form). A card with no pull request needs a comment line
+// (`scripts/may-auto-merge.ts` says the form). A card with no pull request, merged or open, needs a comment line
 // "Recipes only; Julia unchanged." and the done list, or, where it ends in a report and nothing was
 // built, "Report only; Julia unchanged."
 //
@@ -36,7 +36,7 @@ const EVIDENCE = 'close-card proof';
 
 export type PullRequest = {
   number: number; title: string; url: string; body: string; headRefName: string;
-  mergedAt: string | null; mergeCommit: { oid: string } | null; headRefOid: string; comments: (Comment & { authorAssociation: string })[]; files: { path: string }[];
+  state: string; baseRefName: string; mergedAt: string | null; mergeCommit: { oid: string } | null; headRefOid: string; comments: (Comment & { authorAssociation: string })[]; files: { path: string }[];
 };
 export type Card = {
   id: string; title: string; description: string; labels: string[]; comments: CardComment[]; state: string; states: { id: string; type: string; name: string }[];
@@ -78,8 +78,10 @@ export async function assess(card: string, deps: Deps) {
   const linear = await deps.linear();
   const found = await linear.card(card);
   const named = new RegExp(`\\b${card}(?!\\d)`, 'i');
-  const pulls = (await deps.pulls(card))
-    .filter(one => one.mergedAt && (named.test(one.title) || named.test(one.headRefName)))
+  const naming = (await deps.pulls(card)).filter(one => named.test(one.title) || named.test(one.headRefName));
+  const open = naming.find(one => one.state === 'OPEN');
+  const pulls = naming
+    .filter(one => one.mergedAt && one.baseRefName === 'main')
     .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!));
   const pull = pulls[0];
   // GitHub lists at most 100 files, so a longer change may hide one of the app's.
@@ -91,11 +93,12 @@ export async function assess(card: string, deps: Deps) {
   }
   const bodies = [...found.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(one => one.body);
   const only = onlyOf(bodies);
-  const bare = pull ? undefined : only;
+  const held = pull ?? open;
+  const bare = held ? undefined : only;
   const judged = pull && await judge(pull, deps);
   const problems = judged ? judged
-    : bare ? [] : [`No merged pull request names ${card} in its title or branch. A card with no code says so in a comment: "Recipes only; Julia unchanged." or "Report only; Julia unchanged."`];
-  if (pull && only) problems.push(`A comment says ${only} only, but pull request #${pull.number} names ${card}.`);
+    : only ? [] : [`No merged pull request names ${card} in its title or branch. A card with no code says so in a comment: "Recipes only; Julia unchanged." or "Report only; Julia unchanged."`];
+  if (held && only) problems.push(`A comment says ${only} only, but pull request #${held.number} names ${card}.`);
   const list = app || bare === 'recipes' ? doneList(bodies) : { sentences: [], problems: [] };
   problems.push(...list.problems);
   // The repository is public, so only the comments `pnpm may-auto-merge` believes.
@@ -227,7 +230,7 @@ export async function broke() {
 
 export const realDeps: Deps = {
   broke,
-  pulls: card => gh(['pr', 'list', '--state', 'merged', '--base', 'main', '--search', card, '--limit', '50', '--json', 'number,title,url,body,headRefName,headRefOid,mergedAt,mergeCommit,comments,files']),
+  pulls: card => gh(['pr', 'list', '--state', 'all', '--search', card, '--limit', '50', '--json', 'number,title,url,body,state,baseRefName,headRefName,headRefOid,mergedAt,mergeCommit,comments,files']),
   pushes,
   shipsSame: head => shipsSame(ghText, head),
   linear: linearClient,

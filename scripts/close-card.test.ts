@@ -34,7 +34,7 @@ function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = 
   let broken = 0;
   const found: Card = { id: 'id', title: 'gate', description: '', state: 'started', labels: [], comments: [], ...card, states: [{ id: 'doing', type: 'started', name: 'Implementation' }, { id: 'uat', type: 'started', name: 'UAT' }, { id: 'done', type: 'completed', name: 'Complete' }] };
   const deps: Deps = {
-    pulls: async () => over ? [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, headRefOid: HEAD, body: body(), comments: [{ ...review(), authorAssociation: 'OWNER' }, ...(app ? release : [])], files: [{ path: app ? 'app/page.tsx' : 'scripts/gate.ts' }], ...over }] : [],
+    pulls: async () => over ? [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', state: 'MERGED', baseRefName: 'main', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, headRefOid: HEAD, body: body(), comments: [{ ...review(), authorAssociation: 'OWNER' }, ...(app ? release : [])], files: [{ path: app ? 'app/page.tsx' : 'scripts/gate.ts' }], ...over }] : [],
     pushes: async () => pushed,
     shipsSame: async () => same,
     broke: async () => { broken += 1; },
@@ -161,6 +161,13 @@ test('a card that ends in a report closes on that line, with no done list', asyn
   const line = said('Report only; Julia unchanged.', 2);
   const checked = world(null, { card: { comments: [line] } });
   assert.equal(await run(['JUL-551', '--check'], checked.deps), 0, checked.text());
+  assert.match(checked.text(), /^PROVEN {2}JUL-551/);
+  const silent = world(null);
+  assert.equal(await run(['JUL-551', '--check'], silent.deps), 1, silent.text());
+  assert.match(silent.text(), /^REFUSED {2}JUL-551[^]*No merged pull request/);
+  const open = world({ title: 'gate (JUL-551)', state: 'OPEN', mergedAt: null, files: [{ path: 'app/page.tsx' }] }, { card: { comments: [line] } });
+  assert.equal(await run(['JUL-551', '--check'], open.deps), 1, open.text());
+  assert.match(open.text(), /says report only, but pull request #900/);
   assert.deepEqual([checked.posted, checked.moves], [[], []]);
   const closed = world(null, { card: { comments: [line] } });
   assert.equal(await run(['JUL-551'], closed.deps), 0, closed.text());

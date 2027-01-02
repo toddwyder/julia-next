@@ -143,10 +143,13 @@ const quoted = (paths: string[]) => paths.map(path => `\`${path}\``).join(', ');
 const lineAfter = (text: string, label: string) => new RegExp(`^[ \\t]*${label}(.*)$`, 'm').exec(text)?.[1].trim() ?? null;
 const pathsIn = (value: string) => PATHS.test(value) ? [...value.matchAll(/`([^`]+)`/g)].map(match => match[1]) : null;
 
+const timesSaid = (text: string, label: string) => text.match(new RegExp(`^[ \\t]*${label}`, 'gm'))?.length ?? 0;
+const severalLines = (label: string) => `more than one line starts with "${label}"; put everything on one line`;
+
 export function trialFindings(text: string) {
   const findings: string[] = [];
   for (const label of ['This job is tiny:', 'Files it will touch:', 'Product files:']) {
-    if ((text.match(new RegExp(`^[ \\t]*${label}`, 'gm'))?.length ?? 0) > 1) findings.push(`more than one line starts with "${label}"; put everything on one line`);
+    if (timesSaid(text, label) > 1) findings.push(severalLines(label));
   }
   const tiny = lineAfter(text, 'This job is tiny:');
   if (tiny !== null && !/[\p{L}\p{N}]/u.test(tiny)) findings.push('the line "This job is tiny:" gives no reason; write the reason on that line, or take the line out and ask for the plan');
@@ -253,14 +256,19 @@ const CAUSE = `"${REPAIR} cause in \`<path of the report>\`"`;
 
 /** Reads that the report's lines are there and filled in. It cannot judge whether what they say is true. */
 function causeFindings(text: string, root: string) {
+  if (timesSaid(text, REPAIR) > 1) return [severalLines(REPAIR)];
   const value = lineAfter(text, REPAIR);
   if (value === null) return [`the brief does not say whether it repairs a fault; add one of these two lines: "${REPAIR} no" or ${CAUSE}`];
   if (/^no\.?$/i.test(value)) return [];
   const path = /^cause in `([^`]+)`\.?$/.exec(value)?.[1];
   if (!path) return [`the brief repairs a fault and names no report of its cause; write ${CAUSE}. ${HOLDS}`];
   const file = resolve(root, path);
-  if (!existsSync(file)) return [`there is no cause report at \`${path}\`. ${HOLDS}`];
-  const report = readFileSync(file, 'utf8');
+  let report: string;
+  try {
+    report = readFileSync(file, 'utf8');
+  } catch { // unreported: the refusal is printed to whoever ran the check
+    return [`there is no readable cause report at \`${path}\`; give an absolute path, or one from \`${root}\`, where a relative path starts. ${HOLDS}`];
+  }
   const empty = REPORT_LINES.filter(label => !/[\p{L}\p{N}]/u.test(lineAfter(report, label) ?? ''));
   return empty.length ? [`the cause report \`${path}\` lacks ${quoted(empty)}. ${HOLDS}`] : [];
 }
