@@ -3,7 +3,9 @@
 // checked after it, on the screen after a reload and in the documents the server holds, no AI judges.
 //
 // No recipe of the household is named here: one is picked by what its document holds. The run changes
-// and deletes only the recipes it made itself, and fails if any other is not as it was.
+// and deletes only the recipes it made itself, and fails if any other is not as it was: the library's
+// index says when each recipe was last written, so that proof is two reads and not one per recipe. A
+// write that bypassed the index would show only where it added or removed a recipe.
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
@@ -11,6 +13,7 @@ import { TEST_SITE_FIREBASE_CONFIG } from '../../../../lib/site.ts';
 import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
 import { entryWrite } from '../../../../scripts/backup-format.ts';
 import { testSession } from '../../../../scripts/test-session.ts';
+import { database, type Document, writtenAt } from './reads.ts';
 import { savedImport, savedReading } from './saved-import.ts';
 import { engine, MEMBER, URL_OF_SITE } from './site.ts';
 
@@ -37,7 +40,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
   const session = await signIn(await password(false));
   const token = session.idToken;
 
-  const held = (document: any): Held => ({
+  const held = (document: Document): Held => ({
     id: document.name.split('/').at(-1),
     title: document.fields.title.stringValue,
     minutes: document.fields.totalMinutes && Number(document.fields.totalMinutes.integerValue),
@@ -46,28 +49,22 @@ test('a household member sees, types, changes and finds total times', async ({ a
     read: Boolean(document.fields.reading),
     changed: document.updateTime,
   });
-  /** Every recipe document as the server holds it now. */
-  const library = async () => {
-    const all: Held[] = [];
-    let page = '';
-    do {
-      const { status, answer } = await call(`${DOCUMENTS}/${RECIPES}?pageSize=300${page ? `&pageToken=${page}` : ''}`, { token });
-      expect(status).toBe(200);
-      all.push(...(answer.documents ?? []).map(held));
-      page = answer.nextPageToken ?? '';
-    } while (page);
-    return all;
+  const db = database(call, DOCUMENTS, token);
+  const index = async () => writtenAt(await db.get(`${indexFor(RECIPES)}/all`));
+  const ofTitle = async (title: string) => (await db.query(RECIPES, { where: [['title', 'EQUAL', title]], limit: 2 })).map(held);
+  /** Every recipe that only this run makes. */
+  const made = async () => {
+    const found = [
+      ...await db.query(RECIPES, { where: [['title', 'IN', [QUICK, SLOW, UNTIMED]]] }),
+      ...await db.query(RECIPES, { where: [['source', 'EQUAL', LINK]] }),
+    ].map(held);
+    return [...new Map(found.map(one => [one.id, one])).values()];
   };
   /** One document, which an unsaved write on this screen is not. */
   const stored = async (id: string) => {
-    const { status, answer } = await call(`${DOCUMENTS}/${RECIPES}/${id}`, { token });
-    expect(status).toBe(200);
-    return held(answer);
+    return held(await db.get(`${RECIPES}/${id}`));
   };
-  const indexed = async (id: string) => {
-    const { answer } = await call(`${DOCUMENTS}/${indexFor(RECIPES)}/all`, { token });
-    expect(Object.hasOwn(answer.fields.v.mapValue.fields, id)).toBe(true);
-  };
+  const indexed = async (id: string) => expect(Object.hasOwn(await index(), id)).toBe(true);
 
   const title = screen.getByTestId('recipe-title');
   const facts = browser.locator(FACTS);
@@ -94,16 +91,26 @@ test('a household member sees, types, changes and finds total times', async ({ a
   console.log(`/api/health commit: ${health.commit}`);
   if (process.env.JULIA_GOALS_COMMIT) expect(health.commit).toBe(process.env.JULIA_GOALS_COMMIT);
 
-  const before = await library();
-  const mine = (recipe: Held) => [QUICK, SLOW, UNTIMED].includes(recipe.title) || recipe.source === LINK;
+  const before = { index: await index(), count: await db.count(RECIPES) };
+  // The proof at the end covers only what the index names.
+  expect(Object.keys(before.index).length).toBe(before.count);
   // Nothing an earlier run left, or the household's own, may be taken for this run's.
-  expect(before.filter(mine).length).toBe(0);
-  const once = before.filter(one => /^[\w ,'()-]+$/.test(one.title) && before.filter(other => other.title === one.title).length === 1)
-    .sort((a, b) => a.id.localeCompare(b.id));
+  expect((await made()).length).toBe(0);
+  // The first recipe by id with a time, and the first without, each the only one of its title.
+  const picked: { timed?: Held; untimed?: Held } = {};
+  for (let after = ''; !picked.timed || !picked.untimed;) {
+    const page = await db.query(RECIPES, { byName: true, after, limit: 10 });
+    expect(page.length, 'the library has no recipe of each kind').toBeGreaterThan(0);
+    for (const one of page.map(held)) {
+      const kind = one.minutes === undefined ? 'untimed' : 'timed';
+      if (!picked[kind] && /^[\w ,'()-]+$/.test(one.title) && (await ofTitle(one.title)).length === 1) picked[kind] = one;
+    }
+    after = page.at(-1)!.name;
+  }
 
   try {
     // Sentences 1 and 4, on recipes the library already holds.
-    for (const saved of [once.find(one => one.minutes !== undefined), once.find(one => one.minutes === undefined)]) {
+    for (const saved of [picked.timed, picked.untimed]) {
       await app.open('/recipes');
       await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved!.title } });
       expect(await shownId(saved!.title)).toBe(saved!.id);
@@ -175,7 +182,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
     await shows(120, '8');
 
     // Sentence 3: exactly the recipes whose stored documents say under 30 minutes.
-    const quickOnes = (await library()).filter(one => one.minutes !== undefined && one.minutes < 30).map(one => one.id).sort();
+    const quickOnes = (await db.query(RECIPES, { where: [['totalMinutes', 'LESS_THAN', 30]] })).map(one => held(one).id).sort();
     await app.open('/recipes');
     await agent.act('Show only the recipes that take under 30 minutes.');
     await expect(browser.locator(LISTED)).toHaveCount(quickOnes.length);
@@ -184,18 +191,20 @@ test('a household member sees, types, changes and finds total times', async ({ a
     console.log(`under 30 minutes: ${quickOnes.length} stored, ${listed.length} listed`);
     expect([...new Set(listed)].sort()).toEqual(quickOnes);
   } finally {
-    const known = new Set(before.map(one => one.id));
-    const made = (await library()).filter(one => !known.has(one.id) && mine(one));
-    for (const { id } of made) {
+    const mine = (await made()).filter(one => !Object.hasOwn(before.index, one.id));
+    for (const { id } of mine) {
       const { status } = await call(`${DOCUMENTS}:commit`, { method: 'POST', token, body: { writes: [
         { delete: `projects/${PROJECT}/databases/(default)/documents/${RECIPES}/${id}` },
         entryWrite(PROJECT, indexFor(RECIPES), [id], { gone: true }),
       ] } });
       expect(status).toBe(200);
     }
-    const after = new Map((await library()).map(one => [one.id, one.changed]));
-    const changed = before.filter(one => after.get(one.id) !== one.changed).length;
-    console.log(`removed ${made.length} of this run's; of ${before.length} others, ${changed} changed or gone; ${after.size} now`);
-    expect([changed, after.size]).toEqual([0, before.length]);
+    const [after, count] = [await index(), await db.count(RECIPES)];
+    const changed = Object.keys(before.index).filter(id => after[id] !== before.index[id]).length;
+    const added = Object.keys(after).filter(id => !Object.hasOwn(before.index, id)).length;
+    console.log(`removed ${mine.length} of this run's; of ${before.count} others, ${changed} changed or gone, ${added} added; ${count} now`);
+    // The app in a new browser reads every recipe once on top of these (lib/recipe-index.ts).
+    console.log(`READS this test made: ${db.reads()}; the app's first opening of the library: ${before.count}`);
+    expect([changed, added, count]).toEqual([0, 0, before.count]);
   }
 });
