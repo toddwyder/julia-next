@@ -24,7 +24,7 @@ const card = (id: string, over: Partial<Card> = {}): Card => ({
   id, title: `title of ${id}`, order: 1, mark: 'm1', labels: [], waitsFor: [], openPr: false, mergedPr: false, ...over,
 });
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
-  now: NOW, freeMemoryGb: 3, tasks: [], reports: [], prs: [], cards: [card('JUL-513')], lastFinish: 0, ...over,
+  now: NOW, freeMemoryGb: 3, tasks: [], reports: [], prs: [], cards: [card('JUL-513')], ...over,
 });
 const told = (snapshot: Snapshot, state: State = emptyState()) => {
   const decision = decide(snapshot, state, 'save:');
@@ -80,10 +80,9 @@ test('holds only once for the same thing, and again when a builder finishes', ()
   told(snap({ tasks: [] }), state);
 });
 
-test('a saved reason holds until the card changes or a builder finishes', () => {
+test('a saved reason holds until the card changes', () => {
   const state = { ...emptyState(), reasons: { 'JUL-513': { why: 'waits', mark: 'm1', at: 100 } } };
-  ends(snap({ lastFinish: 90 }), state);
-  told(snap({ lastFinish: 110 }), state);
+  ends(snap(), state);
   told(snap({ cards: [card('JUL-513', { mark: 'm2' })] }), state);
 });
 
@@ -127,7 +126,6 @@ test('a finished builder counts as finished, and its unseen report is named', ()
   const found = t3.snapshot(t3.coordinator());
   assert.deepEqual(found.tasks.map(one => [one.thread, one.command]), [['b506', 'pnpm test:e2e']]);
   assert.deepEqual(found.reports.map(one => one.thread), ['b510']);
-  assert.equal(found.lastFinish, Date.parse(at('06:14:00')));
   t3.close();
 });
 

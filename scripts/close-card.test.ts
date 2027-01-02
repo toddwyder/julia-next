@@ -8,7 +8,6 @@ import { after, before, test } from 'node:test';
 import { run as checkProof } from './check-proof.ts';
 import { LIVE, run, type Card, type Deps, type PullRequest } from './close-card.ts';
 import { AXIOM_DATASET, formatEvent } from './observe-plan.ts';
-import { type RunRecord } from './card-run-plan.ts';
 import type { Commit, Push } from './proof-plan.ts';
 import { run as ready } from './ready-for-todd.ts';
 import { OWNER, PRODUCT, type CardComment } from './uat-plan.ts';
@@ -33,24 +32,21 @@ const review = (fixes = 'None') => comment(`## Proof review\n### Fixes within th
 
 const said = (body: string, hour = 5, userId: string | null = OWNER): CardComment => ({ body, createdAt: `2026-12-28T0${hour}:00:00Z`, userId });
 const LIST = '## Done list\n\nWritten by the Chief of Staff, 1 January.\n\n1. Pressing Keep lists the recipe.';
-const line = (result = 'held', tried = 'a soup from a blog', commit = 'c9eb0511', picture = shot, sentence = 1) => `${sentence} | ${result} | ${tried} | seen in the list | ${picture} | ${commit}`;
-const plan = (...lines: string[]) => `## Check plan\nChecked by Ann, who did not build it.\n\n${lines.join('\n')}`;
-const BEFORE: RunRecord = { card: 'JUL-507', run: 'before', site: LIVE, commit: 'c9eb0511', at: '2026-12-28T01:00:00Z', steps: 's', outcome: 'failed', seen: [], failure: null, pages: [] };
-
-type World = { card?: Partial<Card>; completed?: string[]; pushed?: { pushes: Push[]; commits: Commit[] }; before?: RunRecord | null; live?: { commit: string; at: string } | null; app?: boolean };
-function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = [], pushed = { pushes: [], commits: [] }, before: ran = BEFORE, live = null, app = false }: World = {}) {
+const HEAD = 'c9eb0511'.repeat(5);
+const yes = (commit = HEAD, authorAssociation = 'COLLABORATOR', lines = '1. The e2e run on the test site.') =>
+  ({ ...comment(`## Release yes\nWritten by the Chief of Staff, 1 January.\nCommit: ${commit}\n${lines}`, 6), authorAssociation });
+type World = { card?: Partial<Card>; completed?: string[]; pushed?: { pushes: Push[]; commits: Commit[] }; app?: boolean; release?: PullRequest['comments'] };
+function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = [], pushed = { pushes: [], commits: [] }, app = false, release = [yes()] }: World = {}) {
   const heard: string[] = [];
   const posted: string[] = [];
   const moves: string[] = [];
   let broken = 0;
   const found: Card = { id: 'id', title: 'gate', description: '', state: 'started', labels: [], comments: [], ...card, states: [{ id: 'doing', type: 'started', name: 'Implementation' }, { id: 'uat', type: 'started', name: 'UAT' }, { id: 'done', type: 'completed', name: 'Complete' }] };
   const deps: Deps = {
-    pulls: async () => over ? [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, body: body(), comments: [review()], files: [{ path: app ? 'app/page.tsx' : 'scripts/gate.ts' }], ...over }] : [],
+    pulls: async () => over ? [{ number: 900, title: 'gate (JUL-507)', url: 'https://github.example/pull/900', headRefName: 'x', mergedAt: '2026-12-28T06:00:00Z', mergeCommit: { oid: 'abc' }, headRefOid: HEAD, body: body(), comments: [{ ...review(), authorAssociation: 'OWNER' }, ...(app ? release : [])], files: [{ path: app ? 'app/page.tsx' : 'scripts/gate.ts' }], ...over }] : [],
     pushes: async () => pushed,
     // A commit beginning "0ld" is one from before the merge.
     deployed: async commit => !commit.startsWith('01d'),
-    before: async () => ran,
-    goLive: async () => live,
     broke: async () => { broken += 1; },
     linear: async () => ({ card: async () => found, completedSince: async () => completed, inState: async () => [], comment: async (_, text) => { posted.push(text); }, move: async (_, state) => { moves.push(state); } }),
     say: one => heard.push(one),
@@ -58,9 +54,7 @@ function world(over: Partial<PullRequest> | null = {}, { card = {}, completed = 
   return { deps, posted, moves, broken: () => broken, text: () => heard.join('\n') };
 }
 
-/** An app change with its list and these check plans. */
-const appCard = (plans: string[] = [plan(line())], list = LIST, over: World = {}) =>
-  world({}, { app: true, ...over, card: { comments: [said(list, 1), ...plans.map((text, at) => said(text, 2 + at))], ...over.card } });
+const appCard = (list = LIST, over: World = {}) => world({}, { app: true, ...over, card: { comments: [said(list, 1)], ...over.card } });
 
 test('item 1: a pull request without a complete Proof section fails the check, and one with it passes', async () => {
   const event = join(folder, 'event.json');
@@ -94,7 +88,8 @@ test('item 3: the audit lists a Complete card with no evidence comment', async (
 });
 
 test('item 6: only fixes within the sentence block, and three fix pushes need a design review', async () => {
-  const closes = async (comments: PullRequest['comments'], fixes = 0) => {
+  const closes = async (said: ReturnType<typeof review>[], fixes = 0) => {
+    const comments = said.map(one => ({ ...one, authorAssociation: 'OWNER' }));
     const commits = Array.from({ length: fixes }, (_, at) => ({ sha: `c${at}`, parents: [`c${at - 1}`] }));
     const pushes = commits.map((commit, at) => ({ sha: commit.sha, at: `2026-12-28T0${6 + at}:00:00Z` }));
     return run(['JUL-507', '--check'], world({ comments }, { pushed: { pushes, commits } }).deps);
@@ -130,98 +125,36 @@ test('a Julia product card closes only after the UAT steps and then a pass from 
   assert.deepEqual((await close([], ['Tools'])).moves, ['done']);
 });
 
-test('an app change closes on its done list and check plan, whatever its labels, and says what was seen', async () => {
+test('an app change closes on the release yes for the merged commit, and the card is told that yes', async () => {
   const closed = appCard();
   assert.equal(await run(['JUL-507'], closed.deps), 0, closed.text());
   assert.deepEqual(closed.moves, ['done']);
-  assert.match(closed.posted[0], /1\. Pressing Keep lists the recipe\.\n {3}- a soup from a blog: seen in the list/);
-  // Any plain sentences, however many and however long.
-  const many = ['## Done list', 'Written by the Chief of Staff, 1 January, for the gate.', ...Array.from({ length: 12 }, (_, at) => `${at + 1}\\. ${'We never do not see it, whatever we click in the code. '.repeat(at + 1)}`)].join('\n');
-  const long = appCard([plan(...Array.from({ length: 12 }, (_, at) => line('held', 'one real soup', 'c9eb0511', shot, at + 1)))], many);
-  assert.equal(await run(['JUL-507', '--check'], long.deps), 0, long.text());
+  assert.match(closed.posted[0], /## Release yes\nWritten by the Chief of Staff[^]*Commit: c9eb0511/);
 });
 
-test('an app change stays open until each sentence has live evidence from someone who did not build it', async () => {
-  const two = `${LIST}\n2. It opens.`;
+test('an app change stays open without a trusted release yes that names the merged commit and every sentence', async () => {
   for (const [card, problem] of [
-    [appCard(undefined, '## Notes\n1. x'), /no "## Done list" written by the Chief of Staff/],
-    [appCard(undefined, '## Done list\n1. Pressing Keep lists the recipe.'), /no line "Written by the Chief of Staff, <when>"/],
-    [appCard([]), /No case of any sentence is checked/],
-    [appCard(undefined, two), /Nobody has checked sentence 2, "It opens\."/],
-    [appCard([`## Check plan\n${line()}`]), /no line "Checked by <name>, who did not build it\."/],
-    [appCard([plan(line()).replace('Ann', '<your name>')]), /no line "Checked by/],
-    [appCard([plan(line('held', 'a soup from a blog', 'c9eb0511', `${tests}.gone`))]), /is not a file with something in it/],
-    [appCard([plan(line('held', 'a soup from a blog', 'c9eb0511', tests))]), /Test output and green CI are not evidence/],
-    [appCard([plan(line('held', 'a soup from a blog', '01d00000'))]), /which is not main with this merge in it/],
-    [appCard([plan(line('held', `${LIVE}/recipes/smoke-seed-soup`))]), /A practice recipe is not a real case/],
-    [appCard([plan(line(), '1 | broke | a tart')]), /Not a case line/],
-    [appCard([plan(line().replace('seen in the list', ''))]), /Not a case line/],
+    [appCard(LIST, { release: [] }), /#900: It reaches the household and no "## Release yes" comment/],
+    // package.json holds the app's build and start commands.
+    [world({ files: [{ path: 'package.json' }] }, { card: { comments: [said(LIST, 1)] } }), /#900: It reaches the household and no "## Release yes" comment/],
+    // The repository is public: anyone can write one.
+    [appCard(LIST, { release: [yes(HEAD, 'NONE')] }), /no "## Release yes" comment/],
+    [appCard(LIST, { release: [yes('0'.repeat(40))] }), /names 00000000; the head is now c9eb0511/],
+    [appCard(`${LIST}\n2. It opens.`), /no line "2\. /],
+    [appCard('## Notes\n1. x'), /no "## Done list" written by the Chief of Staff/],
+    [appCard(`${LIST}\n1. It opens.`), /have the same number/],
   ] as const) {
     assert.equal(await run(['JUL-507'], card.deps), 1, card.text());
     assert.match(card.text(), problem);
-    assert.deepEqual(card.moves, []);
+    assert.deepEqual([card.posted, card.moves], [[], []]);
   }
-});
-
-test('a broken case keeps the card open until a later check of that case held', async () => {
-  const broke = plan(line(), line('broke', 'a tart with a range'));
-  for (const later of [[], [plan(line())], [plan(line('held', 'another tart'))]]) {
-    const card = appCard([broke, ...later]);
-    assert.equal(await run(['JUL-507'], card.deps), 1, card.text());
-    assert.match(card.text(), /Sentence 1 broke in "a tart with a range"/);
-  }
-  const fixed = appCard([broke, plan(line('held', 'A tart with a  range'))]);
-  assert.equal(await run(['JUL-507', '--check'], fixed.deps), 0, fixed.text());
-});
-
-test('an app change stays open until the run before the work shows the fault', async () => {
-  for (const [ran, problem] of [
-    [null, /nothing shows the fault/],
-    [{ ...BEFORE, outcome: 'passed' }, /does not show the fault/],
-    [{ ...BEFORE, outcome: 'passed', answered: 'It is rare.' }, /does not show the fault/],
-    [{ ...BEFORE, outcome: 'broke' }, /does not show the fault/],
-  ] as const) {
-    const card = appCard(undefined, LIST, { before: ran });
-    assert.equal(await run(['JUL-507'], card.deps), 1);
-    assert.match(card.text(), problem);
-  }
-});
-
-test('a passed run before the work closes only a change the household cannot notice, with its saved observe output', async () => {
-  const unnoticed = `${LIST}\n\nThe household cannot notice this change.`;
-  const passed = (answered?: string): RunRecord => ({ ...BEFORE, outcome: 'passed', answered });
-  const named = passed(`The fault before the work: ${observed}, line 2: no mark.`);
-  for (const [list, ran] of [
-    [LIST, named],
-    [unnoticed, passed()],
-    [unnoticed, passed('It is rare.')],
-    [unnoticed, passed(`The fault before the work: ${observed}.gone, line 2.`)],
-    [unnoticed, passed(`The fault before the work: ${tests}, line 2.`)],
-    // A relative name is read later from another folder, and its tail is not the file it means.
-    [unnoticed, passed('The fault before the work: observe.txt, line 2.')],
-    [unnoticed, passed(`The fault before the work: .${observed}, line 2.`)],
-    [unnoticed, passed(`The fault before the work: saved${observed}, line 2.`)],
-    [`${LIST}\n2. The household cannot notice this change.`, named],
-  ] as const) {
-    const card = appCard(undefined, list, { before: ran });
-    assert.equal(await run(['JUL-507', '--check'], card.deps), 1, card.text());
-    assert.match(card.text(), /(does not show the fault|Nobody has checked sentence 2)/);
-  }
-  const closed = appCard(undefined, unnoticed, { before: named });
-  assert.equal(await run(['JUL-507', '--check'], closed.deps), 0, closed.text());
-  const ticked = appCard(undefined, unnoticed, { before: passed(`The fault before the work: \`${observed}\`.`) });
-  assert.equal(await run(['JUL-507', '--check'], ticked.deps), 0, ticked.text());
-  const relative = appCard(undefined, unnoticed, { before: passed('See ./observe.txt.') });
-  assert.equal(await run(['JUL-507', '--check'], relative.deps), 1);
-  assert.match(relative.text(), /saved answer naming the full path, or one from ~, of pnpm observe output/);
 });
 
 test('saved pnpm observe --issue output is observe output, and a note that quotes a line of it is not', async () => {
   const saved = join(folder, 'issue.txt');
   const check = async (text: string) => {
     await writeFile(saved, text);
-    const card = appCard([plan(line('held', 'a soup from a blog', 'c9eb0511', saved))]);
-    return run(['JUL-507', '--check'], card.deps);
+    return run(['JUL-507', '--check'], world({ body: body(`- ${shot} ${LIVE}/recipes c9eb0511\n- ${saved}`) }).deps);
   };
   const event = formatEvent({ dateCreated: '2026-12-28T01:00:00Z', tags: [{ key: 'route', value: '/api/x' }] });
   assert.equal(await check(`Sentry issue 123\n${event}\n`), 0);
@@ -231,45 +164,25 @@ test('saved pnpm observe --issue output is observe output, and a note that quote
   }
 });
 
-test('a card of recipes only closes on its done list and check plan, and can go to Todd', async () => {
-  const only = plan(line()).replace('\n\n', '\nRecipes only; Julia unchanged.\n');
-  const comments = [said(LIST, 1), said(only, 2)];
-  const closed = world(null, { card: { comments }, before: null });
+test('a card of recipes only closes on its done list and that line, and can go to Todd', async () => {
+  const comments = [said(LIST, 1), said('Recipes only; Julia unchanged.', 2)];
+  const closed = world(null, { card: { comments } });
   assert.equal(await run(['JUL-507'], closed.deps), 0, closed.text());
+  assert.match(closed.posted[0], /1\. Pressing Keep lists the recipe\./);
   const handed = world(null, { card: { labels: [PRODUCT], comments } });
   const steps = join(folder, 'uat.md');
   await writeFile(steps, '## UAT steps\n1. Open a recipe.\n');
   assert.equal(await ready(['JUL-507', '--post', steps], handed.deps), 0, handed.text());
   assert.deepEqual(handed.moves, ['uat']);
-  const unready = world(null, { card: { labels: [PRODUCT], comments: [comments[0] as CardComment] } });
-  assert.equal(await ready(['JUL-507', '--post', steps], unready.deps), 1);
-  assert.deepEqual([unready.posted, unready.moves], [[], []]);
   for (const [pull, card, problem] of [
-    [null, [said(LIST, 1), said(plan(line()), 2)], /No merged pull request names JUL-507/],
+    [null, [said(LIST, 1)], /No merged pull request names JUL-507/],
     [{ files: [{ path: 'app/page.tsx' }] }, comments, /says recipes only, but pull request #900/],
-    [null, [said(only, 2)], /no "## Done list"/],
-    [null, [said(LIST, 1), said(only.replace(/^1 \|.*$/m, ''), 2)], /No case of any sentence is checked/],
+    [null, [said('Recipes only; Julia unchanged.', 2)], /no "## Done list"/],
   ] as const) {
     const refused = world(pull as Partial<PullRequest> | null, { card: { comments: [...card] } });
     assert.equal(await run(['JUL-507'], refused.deps), 1, refused.text());
     assert.match(refused.text(), problem);
   }
-});
-
-test('a card already in work when the rule went live is sent to the scripts it started under', async () => {
-  const live = { commit: 'f00dfeed', at: '2027-01-02T00:00:00Z' };
-  const old = world({}, { live, card: { startedAt: '2027-01-01T23:00:00.000Z' } });
-  assert.equal(await run(['JUL-507', '--check'], old.deps), 1);
-  assert.match(old.text(), /git worktree add --detach \/tmp\/julia-old-rule f00dfeed\^; \} && node \/tmp\/julia-old-rule\/scripts\/close-card\.ts JUL-507 --check/);
-  assert.equal(await ready(['JUL-507'], old.deps), 1);
-  assert.match(old.text(), /julia-old-rule\/scripts\/ready-for-todd\.ts JUL-507/);
-  // A card Linear gave no start time is dated by its pull request or its run before the work.
-  for (const early of [world({ createdAt: '2027-01-01T23:00:00Z' }, { live }), world({}, { live, before: BEFORE })]) {
-    assert.equal(await run(['JUL-507', '--check'], early.deps), 1, early.text());
-    assert.match(early.text(), /julia-old-rule/);
-  }
-  const later = world({}, { live, before: null, card: { startedAt: '2027-01-02T01:00:00.000Z' } });
-  assert.equal(await run(['JUL-507', '--check'], later.deps), 0, later.text());
 });
 
 test('a card that cannot be checked exits 2 and is reported', async () => {
@@ -278,40 +191,4 @@ test('a card that cannot be checked exits 2 and is reported', async () => {
   assert.equal(await run(['JUL-507'], card.deps), 2);
   assert.equal(await ready(['JUL-507'], card.deps), 2);
   assert.equal(card.broken(), 2);
-});
-
-test('a missing or prose-only check plan is refused once, with a case line to copy', async () => {
-  for (const plans of [[], ['## Check plan\nChecked by Ann, who did not build it.\n\n- Tried a soup and it worked.']]) {
-    const card = appCard(plans, `${LIST}\n2. It opens.`);
-    assert.equal(await run(['JUL-507'], card.deps), 1);
-    assert.equal(card.text().match(/^ {2}\S.*/gm)!.length, 1, card.text());
-    assert.match(card.text(), /## Check plan\nChecked by <name>, who did not build it\.\n1 \| held \|/);
-  }
-});
-
-test('ordinary wordings, emphasis and a Markdown table are read', async () => {
-  for (const writer of ['Written by the Chief of Staff on 1 January.', 'Written by Chief of Staff — 1 January.', '*Written by the Chief of Staff, 1 January.*', '**Written by:** the Chief of Staff']) {
-    const card = appCard(undefined, LIST.replace(/Written by.*January\./, writer));
-    assert.equal(await run(['JUL-507', '--check'], card.deps), 0, `${writer}\n${card.text()}`);
-  }
-  const table = `| Sentence | Result | Tried | Seen | Picture | Commit |\n| --- | :---: | --- | --- | --- | --- |\n| ${line('held', 'a soup', 'C9EB051')} |`;
-  for (const checker of ['Checked by Sarah, who didn’t build it.', 'Checked by Sarah (not the builder).', '_Checked by Sarah, who did not build it._']) {
-    const card = appCard([`## **Check plan**\n${checker}\n\n${table}`]);
-    assert.equal(await run(['JUL-507', '--check'], card.deps), 0, `${checker}\n${card.text()}`);
-  }
-});
-
-test('no broken case and no sentence is lost to a heading or a number said twice', async () => {
-  const twice = appCard([`${plan(line('broke', 'a tart'))}\n\n${plan(line())}`]);
-  assert.equal(await run(['JUL-507'], twice.deps), 1, twice.text());
-  assert.match(twice.text(), /Sentence 1 broke in "a tart"/);
-  // A table with no heading row: Linear draws the divider under the first case.
-  const first = appCard([plan(`| ${line('broke', 'a tart')} |`, '| - | - | - | - | - | - |', `| ${line()} |`)]);
-  assert.equal(await run(['JUL-507'], first.deps), 1, first.text());
-  assert.match(first.text(), /broke in "a tart"/);
-  for (const list of [`${LIST}\n1. It opens.`, `${LIST}\n\n${LIST}`]) {
-    const card = appCard(undefined, list);
-    assert.equal(await run(['JUL-507'], card.deps), 1, card.text());
-    assert.match(card.text(), /have the same number/);
-  }
 });
