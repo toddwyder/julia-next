@@ -164,8 +164,8 @@ test('a review brief needs only the question, and a brief that names files is a 
   const findings = check(review);
   assert.equal(findings.length, 1);
   assert.match(findings[0], /would it fail if Julia were wrong/);
-  assert.match(check(`${review}\nDoes the test follow the done list and not the code, and would it fail if Julia were wrong?\nDo not push, report with t3_thread_send.`).join('\n'), /wakes it twice/);
-  assert.deepEqual(check(`${review}\nDoes the test follow the done list and not the code, and would it fail if Julia were wrong?\nDo not use t3_thread_send.`), []);
+  assert.match(check(`${review}\nDoes the test follow the done list and not the code, and would it fail if Julia were wrong?\nReport with t3_thread_send.`).join('\n'), /wakes it twice/);
+  assert.deepEqual(check(`${review}\nDoes the test follow the done list and not the code, and would it fail if Julia were wrong?\nSend no message to any thread.`), []);
   assert.match(check(`${review}\nFiles it will touch: \`scripts/x.ts\``).join('\n'), /how the change is proven/);
 });
 
