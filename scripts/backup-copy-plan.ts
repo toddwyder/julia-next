@@ -51,18 +51,19 @@ export function commitMessage(held: Pick<Held, 'newest'>, capturedAt: string, tr
 }
 
 /**
- * The name the copy of `name` takes: its own, packed, or the day's next free one if another file has
- * it. `sha` is what the packed and the plain file would be held as: a file already there, in either
- * form, keeps its name.
+ * What the copy of `name` is held as. A copy already there, plain or packed, keeps its name and its
+ * sha, so that no send writes over it, one that takes over a branch changed by hand included. A new
+ * one is packed, under its own name or the day's next free one if another file has it. `sha` is what
+ * the packed and the plain file would be held as.
  */
-export function nameFor(files: Entry[], name: string, sha: { packed: string; plain: string }): string {
+export function nameFor(files: Entry[], name: string, sha: { packed: string; plain: string }): { path: string; sha: string; there: boolean } {
   const day = DAILY.exec(name)![1];
   for (let run = 1, candidate = name; ; run += 1, candidate = `julia-${day}-${run}.json`) {
     const packed = `${candidate}.gz`;
-    const there = files.filter(entry => unpackedName(entry.path) === candidate);
-    const same = there.find(entry => entry.sha === (entry.path === packed ? sha.packed : sha.plain));
-    if (same) return same.path;
-    if (!there.length) return packed;
+    const taken = files.filter(entry => unpackedName(entry.path) === candidate);
+    const same = taken.find(entry => entry.sha === (entry.path === packed ? sha.packed : sha.plain));
+    if (same) return { path: same.path, sha: same.sha, there: true };
+    if (!taken.length) return { path: packed, sha: sha.packed, there: false };
   }
 }
 
