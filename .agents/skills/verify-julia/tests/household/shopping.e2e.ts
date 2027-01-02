@@ -803,10 +803,10 @@ test('reopening the list asks for it afresh, never resuming, and drops what the 
   await expect(box(screen, 'Bananas')).toBeVisible();
   // The dev server subscribes twice.
   await expect.poll(() => asked.some(one => one.collection === 'shopping')).toBe(true);
+  // The other listeners are asked for a moment later and still resume, which shows the check can tell.
+  await expect.poll(() => asked.some(one => one.resumes)).toBe(true);
   expect(asked.filter(one => one.collection === 'shopping' && one.resumes)).toEqual([]);
   for (const one of asked.filter(one => one.collection === 'shopping')) expect(one.leftOut).toMatch(/^julia-list-\d{1,3}$/);
-  // The other listeners still resume, which shows the check can tell.
-  expect(asked.some(one => one.resumes)).toBe(true);
 
   // What was dropped stays dropped in the copy on the device.
   // The phone saves the drop a moment after the screen shows it.
