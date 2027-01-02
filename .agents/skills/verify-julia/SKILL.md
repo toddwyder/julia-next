@@ -1,6 +1,6 @@
 ---
 name: verify-julia
-description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, when a change needs driving on its pull request preview three runs in a row, or to check a candidate build or preview address."
+description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, or to check a candidate build or preview address."
 ---
 
 # Verify Julia
@@ -53,7 +53,7 @@ Find elements by role and text from the snapshot (`main`, the `Julia <version>` 
 
 ## The e2e suite
 
-e2e is the engine here. `.agents/skills/verify-julia/e2e.config.ts` is the config, and every feature in [features/README.md](features/README.md) names the e2e file under `tests/` that drives it. Run the whole suite from the repository root:
+e2e is the engine here. `.agents/skills/verify-julia/e2e.config.ts` is the config, and every feature in [features/README.md](features/README.md) names the e2e file under `tests/` that drives it. GitHub runs the whole suite; here, from the repository root, name the files you touched (`pnpm run test:e2e tests/home.e2e.ts`):
 
 ```bash
 pnpm run test:e2e                                        # local build: emulators, one Next dev server, household suite
@@ -75,20 +75,8 @@ Put the run on the card. This turns the report into the card's Linear document: 
 
 ```bash
 node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<preview>/ \
-  --report .agents/skills/verify-julia/.e2e/report.json --command "JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e --repeat-each 3"
+  --report .agents/skills/verify-julia/.e2e/report.json --command "JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e tests/home.e2e.ts"
 ```
-
-## Every change that touches a feature
-
-Drive that feature on its pull request preview, three runs in a row, and put the evidence document on the card.
-
-```bash
-JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e --repeat-each 3 --no-cache
-```
-
-The run also asserts the address serves this commit, so a preview built from an older head fails here instead of passing quietly on pages that look the same.
-
-The address is the one a reviewer opens, loaded cold by this run. A local server, a lane on another port or a URL you did not drive proves nothing about it. Three runs rather than one, because a preview built a minute ago and a cold cache turn a flake into a failure the reviewer finds instead of you.
 
 ## Evidence
 

@@ -34,8 +34,6 @@ export type Report = { task: string; thread: string; title: string };
 
 export type Snapshot = {
   now: number; freeMemoryGb: number; tasks: Task[]; reports: Report[]; prs: Pr[]; cards: Card[];
-  /** When the newest builder finished. */
-  lastFinish: number;
 };
 
 export type Reason = { why: string; mark: string; at: number };
@@ -86,11 +84,8 @@ export function items(snapshot: Snapshot): { reports: Item[]; prs: Item[]; cards
   };
 }
 
-// A reason holds until the thing it is about changes, or a builder finishes and frees a slot again.
-const held = (item: Item, state: State, lastFinish: number) => {
-  const reason = state.reasons[item.key];
-  return !!reason && reason.mark === item.mark && reason.at >= lastFinish;
-};
+// A reason holds until the thing it is about changes.
+const held = (item: Item, state: State) => state.reasons[item.key]?.mark === item.mark;
 
 export type Decision = { stop: false; why: string } | { stop: true; reason: string; signature: string };
 
@@ -100,7 +95,7 @@ export function decide(snapshot: Snapshot, state: State, reasonCommand: string):
   if (free <= 0) return { stop: false, why: `all ${LIMITS.builders} builder slots are busy` };
   if (snapshot.freeMemoryGb < LIMITS.freeMemoryGb) return { stop: false, why: `${snapshot.freeMemoryGb.toFixed(1)} GB of memory is free, under ${LIMITS.freeMemoryGb}` };
   const all = items(snapshot);
-  const open = (list: Item[]) => list.filter(item => !held(item, state, snapshot.lastFinish));
+  const open = (list: Item[]) => list.filter(item => !held(item, state));
   const cards = open(all.cards);
   if (!cards.length) return { stop: false, why: 'no approved card is ready without a saved reason' };
   const todo = [...open(all.reports), ...open(all.prs), ...cards.slice(0, free)];
