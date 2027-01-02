@@ -1,5 +1,6 @@
-// Requires an open pull request to main for every branch. CI asks it, where the branch and the
-// checkout are the same thing. (The scorecard check that lived here was removed on 7 Nov 2026.)
+// Warns about every branch without an open pull request to main. It only warns: CI runs for main and
+// for pull requests, so such a branch is never the one being checked, and a change must not go red
+// for a branch that isn't its own. (The scorecard check that lived here was removed on 7 Nov 2026.)
 //
 // Run as a command, through check-branch-pr.mjs, it also runs the secret scan, the Proof check and the auto-merge guard. The CI job that runs this is the one that still
 // runs when only documents changed, and builders cannot add a step of its own to the workflow.
@@ -99,12 +100,9 @@ export async function main(): Promise<void> {
   try {
     const { branches, warnings } = await checkBranchPullRequests();
     for (const warning of warnings) console.log(`::warning title=Old preview branch::${warning}`);
-    if (branches.length) {
-      console.error(`Branches without an open pull request to main:\n${branches.join('\n')}`);
-      process.exitCode = 1;
-    } else console.log('Every non-main branch that needs one has an open pull request to main.');
+    for (const branch of branches) console.log(`::warning title=Branch without a pull request::${branch} has no open pull request to main. Open one, or keep it under archive/.`);
+    if (!branches.length) console.log('Every non-main branch that needs one has an open pull request to main.');
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    console.log(`::warning title=Branches not checked::${error instanceof Error ? error.message : String(error)}`);
   }
 }

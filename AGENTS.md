@@ -52,7 +52,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |
 | Source under `app/`, `lib/`, `scripts/` and `browser-tests/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
-| Every working branch has an open pull request. Preview and archive branches need none; a preview branch over a day old, other than the test site's, is warned about. | `scripts/check-branch-pr.ts` |
+| A working branch without an open pull request is warned about, and so is a preview branch over a day old, other than the test site's. Archive branches need none. Neither turns a check red. | `scripts/check-branch-pr.ts` |
 | Every pull request has a Proof section. | `scripts/check-proof.ts` |
 | A card with an app change closes only with the Chief of Staff's release yes for the merged commit, and an app brief carries the done list. | `scripts/close-card.ts`, `scripts/check-agent-brief.ts` |
 | Every API route, page and catch reports its failures. | `scripts/check-failure-reporting.ts` |
