@@ -11,7 +11,7 @@ const SURFACE = 'A change the household can notice is proven by ONE e2e test as 
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
 const SUITES = 'Push when a piece is ready, not after every small edit, first as a draft pull request; GitHub runs the suites, type check and lint once per push, so run here only the test files you touch and the card’s own case; mark it ready when its Proof section is in.';
 const PLAN = 'Before you change anything, end your turn with your plan as your answer: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then wait for the answer.';
-const TRIAL = `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\nProduct files: none`;
+const TRIAL = `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\nProduct files: none\nRepairs a fault: no`;
 const PROOF = `${SURFACE} ${REPORTS} ${SUITES}\n\n${TRIAL}`;
 
 function root(t: TestContext, doc = '') {
@@ -169,12 +169,41 @@ test('a review brief needs only the question, and a brief that names files is a 
   assert.match(check(`${review}\nFiles it will touch: \`scripts/x.ts\``).join('\n'), /how the change is proven/);
 });
 
+const CAUSE_REPORT = 'Looked for by: a fresh agent, who built none of it.\nWhat decides this: the one timer.\nWhere else the same is decided: nowhere else.\nWhat goes when it is made right: the second timer.\n';
+
+test('a builder brief says whether it repairs a fault, and a repair names a filled-in report of its cause', t => {
+  const directory = root(t);
+  const brief = (line: string) => checkBrief({ text: `${PROOF.replace('Repairs a fault: no', line)}\n\n## Acceptance criteria\n\n- [ ] The list shows each change.\n`, file: 'brief.md', root: directory });
+  const report = (text: string) => writeFileSync(join(directory, 'cause.md'), text);
+  const refusal = (line: string) => {
+    const findings = brief(line);
+    assert.equal(findings.length, 1, findings.join('\n'));
+    return findings[0];
+  };
+
+  const silent = refusal('');
+  assert.ok(silent.includes('"Repairs a fault: no" or "Repairs a fault: cause in `<path of the report>`"'), silent);
+
+  const holds = /`Looked for by:`, `What decides this:`, `Where else the same is decided:`, `What goes when it is made right:`.*built none of it/;
+  assert.match(refusal('Repairs a fault: yes'), holds);
+  assert.match(refusal('Repairs a fault: cause in `cause.md`'), /no cause report at `cause\.md`/);
+  report(CAUSE_REPORT.replace('the one timer.', '').replace(/What goes.*\n/, ''));
+  const lacking = refusal('Repairs a fault: cause in `cause.md`');
+  assert.match(lacking, /lacks `What decides this:`, `What goes when it is made right:`\. The report holds/);
+
+  report(CAUSE_REPORT);
+  assert.deepEqual(brief('Repairs a fault: cause in `cause.md`'), []);
+  // The report may be outside the repository.
+  assert.deepEqual(brief(`Repairs a fault: cause in \`${join(directory, 'cause.md')}\``), []);
+  assert.deepEqual(brief('Repairs a fault: no'), []);
+});
+
 // Todd's trial of 30 Dec 2026, five jobs: this block goes with `trialFindings`.
 const CRITERIA = '## Acceptance criteria\n\n- [ ] The dashboard shows each finished step.\n';
 const TOUCHES = 'Files it will touch: `scripts/x.ts`\nProduct files: none';
 
 function trial(t: TestContext, lines: string, doc = '') {
-  return checkBrief({ text: `${SURFACE} ${REPORTS} ${SUITES}\n\n${lines}\n\n${CRITERIA}`, file: 'brief.md', root: root(t, doc) });
+  return checkBrief({ text: `${SURFACE} ${REPORTS} ${SUITES}\n\n${lines}\nRepairs a fault: no\n\n${CRITERIA}`, file: 'brief.md', root: root(t, doc) });
 }
 
 test('accepts a brief that asks for the plan first, or says why its job is tiny', t => {
@@ -242,7 +271,7 @@ test('refuses two paths in one pair of backticks', t => {
 test('a brief for an app change is refused until it holds the Chief of Staff’s done list, which then stands for criteria', t => {
   const touches = `${PLAN}\nFiles it will touch: \`app/page.tsx\`\nProduct files: \`app/page.tsx\``;
   const list = '## Done list\nWritten by the Chief of Staff, 1 January.\n1. We never see the old code, whatever we do.';
-  const check = (rest: string, lines = touches, doc = '') => checkBrief({ text: `${SURFACE} ${REPORTS} ${SUITES}\n\n${lines}\n\n${rest}`, file: 'brief.md', root: root(t, doc) });
+  const check = (rest: string, lines = touches, doc = '') => checkBrief({ text: `${SURFACE} ${REPORTS} ${SUITES}\n\n${lines}\nRepairs a fault: no\n\n${rest}`, file: 'brief.md', root: root(t, doc) });
   assert.deepEqual(check(list), []);
   // The list is the card's own, even where a document holds the same words.
   assert.deepEqual(check(list, touches, '# Rules\n\nWe never see the old code, whatever we do, on any day.\n'), []);

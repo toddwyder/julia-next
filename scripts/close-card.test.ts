@@ -157,6 +157,20 @@ test('a card of recipes only closes on its done list and that line, and can go t
   }
 });
 
+test('a card that ends in a report closes on that line, with no done list', async () => {
+  const line = said('Report only; Julia unchanged.', 2);
+  const checked = world(null, { card: { comments: [line] } });
+  assert.equal(await run(['JUL-551', '--check'], checked.deps), 0, checked.text());
+  assert.deepEqual([checked.posted, checked.moves], [[], []]);
+  const closed = world(null, { card: { comments: [line] } });
+  assert.equal(await run(['JUL-551'], closed.deps), 0, closed.text());
+  assert.match(closed.posted[0], /report only\)\n\nReport only; Julia unchanged\./);
+  assert.deepEqual(closed.moves, ['done']);
+  const merged = world({ title: 'gate (JUL-551)' }, { card: { comments: [line] } });
+  assert.equal(await run(['JUL-551'], merged.deps), 1, merged.text());
+  assert.match(merged.text(), /says report only, but pull request #900/);
+});
+
 test('a card that cannot be checked exits 2 and is reported', async () => {
   const card = world();
   card.deps.linear = async () => { throw new Error('Linear answered 500'); };

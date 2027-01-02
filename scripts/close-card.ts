@@ -6,8 +6,9 @@
 // Whether the app changed is told by the files of the card's merged pull requests (`needsYes`),
 // never by a label. An app change needs the Chief of Staff's "## Release yes" on its pull request,
 // naming the commit that was merged, with a line for each sentence of the card's done list
-// (`scripts/may-auto-merge.ts` says the form). A card of recipes only, with no pull request, needs
-// the done list and a comment line "Recipes only; Julia unchanged."
+// (`scripts/may-auto-merge.ts` says the form). A card with no pull request needs a comment line
+// "Recipes only; Julia unchanged." and the done list, or, where it ends in a report and nothing was
+// built, "Report only; Julia unchanged."
 //
 // A "Julia product" card also needs Todd's pass (`scripts/uat-plan.ts`). Every pull request needs a
 // "## Proof review" with "### Fixes within the approved sentence" (these block) and "### Suggestions
@@ -24,7 +25,7 @@ import { linearAuthorization } from './linear-access.ts';
 
 import { needsYes, PACKAGE_FILES, shipsSame } from './card-run-plan.ts';
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
-import { doneList, recipesOnly, releaseProblems } from './done-plan.ts';
+import { doneList, onlyOf, releaseProblems } from './done-plan.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { keptKey, secrets } from './observe-read.ts';
 import { commented, fixPushes, parseProof, reviewProblems, TRUSTED, type Comment, type Commit, type Push } from './proof-plan.ts';
@@ -89,23 +90,23 @@ export async function assess(card: string, deps: Deps) {
     if (files.length >= 100 || needsYes(files, same)) { app = one; break; }
   }
   const bodies = [...found.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(one => one.body);
-  const onlyRecipes = recipesOnly(bodies);
-  const recipes = !pull && onlyRecipes;
+  const only = onlyOf(bodies);
+  const bare = pull ? undefined : only;
   const judged = pull && await judge(pull, deps);
   const problems = judged ? judged
-    : recipes ? [] : [`No merged pull request names ${card} in its title or branch. A card of recipes only says so in a comment: "Recipes only; Julia unchanged."`];
-  if (pull && onlyRecipes) problems.push(`A comment says recipes only, but pull request #${pull.number} names ${card}.`);
-  const list = app || recipes ? doneList(bodies) : { sentences: [], problems: [] };
+    : bare ? [] : [`No merged pull request names ${card} in its title or branch. A card with no code says so in a comment: "Recipes only; Julia unchanged." or "Report only; Julia unchanged."`];
+  if (pull && only) problems.push(`A comment says ${only} only, but pull request #${pull.number} names ${card}.`);
+  const list = app || bare === 'recipes' ? doneList(bodies) : { sentences: [], problems: [] };
   problems.push(...list.problems);
   // The repository is public, so only the comments `pnpm may-auto-merge` believes.
   const said = app?.comments.filter(one => TRUSTED.includes(one.authorAssociation)) ?? [];
   if (app) problems.push(...releaseProblems(said, app.headRefOid, list.sentences).map(problem => `#${app.number}: ${problem}`));
   const yes = commented(said, 'release yes').at(-1)?.body.trim();
-  return { pull, yes, problems, sentences: list.sentences, linear, found };
+  return { pull, bare, yes, problems, sentences: list.sentences, linear, found };
 }
 
 async function close(card: string, check: boolean, deps: Deps): Promise<number> {
-  const { pull, yes, problems, sentences, linear, found } = await assess(card, deps);
+  const { pull, bare, yes, problems, sentences, linear, found } = await assess(card, deps);
   problems.push(...uatProblems(found));
   const which = pull ? `  pull request #${pull.number}` : '';
   if (problems.length) {
@@ -116,10 +117,11 @@ async function close(card: string, check: boolean, deps: Deps): Promise<number> 
   deps.say(`PROVEN  ${card}${which}`);
   if (check) return 0;
 
-  const source = pull?.url ?? 'recipes only';
+  const source = pull?.url ?? `${bare} only`;
+  const done = sentences.length ? `### Done list\n${sentences.map(({ number, text }) => `${number}. ${text}`).join('\n')}\n\n` : '';
   const comment = [
     `**Proof that this card is done** (${EVIDENCE}, ${source})`,
-    yes ?? (!pull && `### Done list\n${sentences.map(({ number, text }) => `${number}. ${text}`).join('\n')}\n\nRecipes only; Julia unchanged.`),
+    yes ?? (bare && `${done}${bare === 'recipes' ? 'Recipes' : 'Report'} only; Julia unchanged.`),
     pull && commented(pull.comments, 'proof review').at(-1)!.body.trim(),
     '_Reopen the card if this does not show it._',
   ].filter(Boolean).join('\n\n');
