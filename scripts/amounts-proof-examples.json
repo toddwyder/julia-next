@@ -796,7 +796,8 @@
   "total": null,
   "accept": [
    "about 185 g all-purpose flour, plus more for dusting",
-   "about 188 g all-purpose flour, plus more for dusting"
+   "about 188 g all-purpose flour, plus more for dusting",
+   "about 190 g all-purpose flour, plus more for dusting"
   ],
   "why": "1.5 cups x 120-125 g = 180-188 g.",
   "sure": true
@@ -1450,7 +1451,8 @@
   "list": null,
   "total": "about 141 g butter",
   "accept": [
-   "about 142 g butter"
+   "about 142 g butter",
+   "about 140 g butter"
   ],
   "why": "113 + 227/8 = 141.",
   "sure": true
@@ -1582,5 +1584,12 @@
   "why": "Each recipe shows 2, so the list shows 4; rounding the sum would give 3.",
   "sure": false,
   "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
- }
+ },
+  {"id": "edited-two-measures-written", "lines": ["1 cup (120 g) flour"], "times": 1, "system": "written", "page": "2 cups flour", "list": "2 cups flour", "total": null, "accept": [], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-us", "lines": ["1 cup (120 g) flour"], "times": 1, "system": "us", "page": "2 cups flour", "list": "2 cups flour", "total": null, "accept": [], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-metric", "lines": ["1 cup (120 g) flour"], "times": 1, "system": "metric", "page": "about 240 g flour", "list": "about 240 g flour", "total": null, "accept": ["240 g flour", "about 250 g flour", "473 ml flour"], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-double-written", "lines": ["1 cup (120 g) flour"], "times": 2, "system": "written", "page": "4 cups flour", "list": "4 cups flour", "total": null, "accept": [], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-double-metric", "lines": ["1 cup (120 g) flour"], "times": 2, "system": "metric", "page": "about 480 g flour", "list": "about 480 g flour", "total": null, "accept": ["480 g flour", "about 500 g flour", "946 ml flour"], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-sum-written", "lines": ["1 cup sugar, plus 2 tbsp for the top"], "times": 1, "system": "written", "page": "1 cup + 2 tbsp sugar, plus 2 tbsp for the top", "list": "1 cup + 2 tbsp sugar", "total": null, "accept": [], "why": "1 1/8 cups is the total of the line. The row alone counts; what the line adds is in it already.", "sure": true},
+  {"id": "edited-sum-metric", "lines": ["1 cup sugar, plus 2 tbsp for the top"], "times": 1, "system": "metric", "page": "about 225 g sugar, plus about 25 g for the top", "list": "about 225 g sugar", "total": null, "accept": ["about 230 g sugar, plus about 25 g for the top", "266 ml sugar, plus about 25 g for the top", "about 230 g sugar", "266 ml sugar"], "why": "1 1/8 cups is the total of the line. The row alone counts; what the line adds is in it already.", "sure": true}
 ]

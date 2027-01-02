@@ -12,7 +12,7 @@
 //
 // amounts-proof-rows.json holds the row an AI reading would give each example line, which the import
 // then repairs as it does its own. A row is keyed by its line, or by the example's id where that
-// example needs another, such as an amount a person has since edited.
+// example needs another, such as an amount a person has since edited, which is read as it is.
 //
 // It prints counts only, as recipe text is the household's. `--lines` also writes the differing
 // lines and the failed examples to a new file outside any checkout that only its owner can read.
@@ -224,9 +224,11 @@ function gives(said: string, answer: string, accept: string[], onPage: boolean) 
 /** The examples as the four places show them: what each place was to say and what it said. */
 function judge(code: Code, example: Example, rows: Record<string, Row>) {
   const recipes: Recipe[] = example.lines.map((line, at) => {
-    const row = (example.lines.length === 1 ? rows[example.id] : undefined) ?? rows[line];
+    // A row of the example's own was edited after the import, so no import repair touches it.
+    const edited = example.lines.length === 1 ? rows[example.id] : undefined;
+    const row = edited ?? rows[line];
     let reading = row && { version: 1, ingredients: [{ id: 'i', line: 0, ...row }], steps: [{ line: 0, uses: [{ ingredientId: 'i', share: 1 }] }] };
-    if (reading) reading = code.keptUnits(code.keptWeights(code.wholeAmounts(reading, line), line).reading, line).reading;
+    if (reading && !edited) reading = code.keptUnits(code.keptWeights(code.wholeAmounts(reading, line), line).reading, line).reading;
     return { id: `${example.id}-${at}`, content: { kind: 'written', ingredients: line, steps: `Add the ${row?.name ?? 'rest'}.`, yield: null, ...(reading ? { reading } : {}) } };
   });
   const said: Partial<Record<Place, string>> = {};
