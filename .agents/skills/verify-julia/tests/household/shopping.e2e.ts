@@ -940,6 +940,8 @@ test('a quiet opening and a quiet return ask for two counts at a time, and read 
   const asked = await shoppingLooks(browser);
   await otherPhone('milk', 'Milk');
   await otherPhone('eggs', 'Eggs', true);
+  // Two not ticked and one ticked, so that a count of the wrong ones does not agree by chance.
+  await otherPhone('rice', 'Rice');
   await open(app, browser, screen);
   await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(6);
   const opening = asked.splice(0);
