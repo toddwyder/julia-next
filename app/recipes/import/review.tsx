@@ -66,7 +66,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const note = missingNote(draft);
   const { leftOut, doubts = [] } = draft;
   const changed = Object.keys(edits).length > 0;
-  const edited = read ? editedReading(read.reading, edits) : null;
+  const edited = read ? editedReading(read.reading, edits, read.text.ingredients) : null;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -171,6 +171,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
     if (!navigator.onLine) library.report({ action: 'import', outcome: 'turned-away', code: 'offline' });
     const fields = checked.fields!;
     let reading: Reading | undefined;
+    let written = '';
     try {
       // A Keep whose answer was lost has already stored this id, so that one is not a copy.
       const others = copyIsFine ? [] : (await library.loadLibrary().catch(thrown => {
@@ -193,9 +194,20 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
             box.scrollIntoView({ block: 'center' });
             return;
           }
+          const [noName] = edited!.unnamed;
+          if (noName) {
+            busy.current = false;
+            setKeeping(false);
+            setProblem({ field: null, text: 'Every ingredient needs a name. Fill it in before you keep the recipe.' });
+            const box = document.getElementById(`reading-name-${noName}`)!;
+            box.focus({ preventScroll: true });
+            box.scrollIntoView({ block: 'center' });
+            return;
+          }
           reading = edited!.reading;
+          written = edited!.ingredients;
         }
-        await library.keepRecipe(id, { ...fields, ...(reading ? { reading } : {}) });
+        await library.keepRecipe(id, { ...fields, ...(reading ? { ingredients: written, reading } : {}) });
         onKept(id);
         return;
       }

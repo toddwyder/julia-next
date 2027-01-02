@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { amountText, editedReading, fieldsToKeep, importProblem, missingNote, parseAmount, readingAnswer, readingText, shareWords } from './import-review.ts';
+import { amountText, editedReading, holdsFigure, openedNote, fieldsToKeep, importProblem, missingNote, parseAmount, readingAnswer, readingText, shareWords } from './import-review.ts';
 import type { Reading } from './recipe-reading/shape.js';
 
 const FILLED = { title: ' Lantern Bean Stew ', yield: '4 servings', totalMinutes: '45', ingredients: '2 cups beans\r\n1 onion\r\n', steps: 'Simmer.' };
@@ -88,6 +88,7 @@ test('a share is said in words', () => {
   assert.deepEqual([1, 0.5, null, 0.25].map(shareWords), ['uses all', 'uses half', 'no amount given', 'uses ¼ of it']);
 });
 
+const AI_TEXT = '1/3 cup sour cream or yogurt\nFor the top:';
 const AI_READING: Reading = { version: 1, ingredients: [
   { id: 'i1', line: 0, quantity: 0.333, unit: 'cup', name: 'sour cream', notes: 'or yogurt', icon: null },
   { id: 'i2', line: 1, quantity: null, unit: null, name: 'For the top', notes: 'heading' },
@@ -105,18 +106,53 @@ test('an amount is shown as the recipe page shows it, and read back from what wa
 });
 
 test('the owner\'s changes are what the reading becomes, and what was not touched is left exactly as read', () => {
-  assert.deepEqual(editedReading(AI_READING, {}), { reading: AI_READING, badAmounts: [] });
-  const { reading, badAmounts } = editedReading(AI_READING, { i1: { quantity: '1/2', unit: ' ', name: ' crème fraîche ', icon: 'white-sugar' } });
+  assert.deepEqual(editedReading(AI_READING, {}, AI_TEXT), { reading: AI_READING, ingredients: AI_TEXT, badAmounts: [], unnamed: [] });
+  const { reading, badAmounts } = editedReading(AI_READING, { i1: { quantity: '1/2', unit: ' ', name: ' crème fraîche ', icon: 'white-sugar' } }, AI_TEXT);
   assert.deepEqual(reading.ingredients[0], { id: 'i1', line: 0, quantity: 0.5, unit: null, name: 'crème fraîche', notes: 'or yogurt', icon: 'white-sugar' });
   assert.equal(reading.ingredients[1], AI_READING.ingredients[1]);
   assert.equal(reading.steps, AI_READING.steps);
   assert.deepEqual(badAmounts, []);
   // Retyping the shown amount does not turn a rounded third into another number.
-  assert.equal(editedReading(AI_READING, { i1: { quantity: '⅓' } }).reading.ingredients[0].quantity, 0.333);
+  assert.equal(editedReading(AI_READING, { i1: { quantity: '⅓' } }, AI_TEXT).reading.ingredients[0].quantity, 0.333);
 });
 
 test('the basket is a choice of its own, and words that are not an amount are pointed at', () => {
-  const pictured = editedReading(AI_READING, { i1: { icon: 'white-sugar' } }).reading;
-  assert.equal(editedReading(pictured, { i1: { icon: null } }).reading.ingredients[0].icon, null);
-  assert.deepEqual(editedReading(AI_READING, { i1: { quantity: 'lots' } }).badAmounts, ['i1']);
+  const pictured = editedReading(AI_READING, { i1: { icon: 'white-sugar' } }, AI_TEXT).reading;
+  assert.equal(editedReading(pictured, { i1: { icon: null } }, AI_TEXT).reading.ingredients[0].icon, null);
+  assert.deepEqual(editedReading(AI_READING, { i1: { quantity: 'lots' } }, AI_TEXT).badAmounts, ['i1']);
+});
+
+// The note under the boxes (JUL-549). Every line here is invented.
+const oneLine = (line: string, ingredient: Partial<Reading['ingredients'][number]>) => ({ line, reading: {
+  version: 1 as const, steps: [], ingredients: [{ id: 'i1', line: 0, quantity: 1, unit: 'cup', name: 'sugar', notes: null, icon: null, ...ingredient }],
+} });
+
+test('the note a screen opens keeps the words no box holds, and no joining or unit word', () => {
+  for (const [line, ingredient, note] of [
+    ['1 cup/200g sugar', { notes: '200g' }, '200g'],
+    ['1 cup of the sugar', {}, null],
+    ['2 Tbsp or 30 grams of brown sugar', { unit: 'tablespoon', quantity: 2, notes: '30 g' }, '30 g, brown'],
+    ['5 tbsp cornflour', { unit: 'tablespoon', name: 'cornstarch' }, 'cornflour'],
+    ['2 trimmed green onions', { unit: null, name: 'scallion', notes: 'trimmed' }, 'trimmed, green onions'],
+    ['3 cloves of garlic', { unit: 'clove', name: 'garlic' }, null],
+    ['4 cherries', { unit: null, name: 'cherry' }, null],
+  ] as const) assert.equal(openedNote(oneLine(line, ingredient).reading.ingredients[0], line), note, line);
+  assert.deepEqual(['200g', 'about ½', 'one large', null].map(holdsFigure), [true, true, false, false]);
+});
+
+test('a changed line is what the boxes say, and one nobody changed keeps its words and note', () => {
+  const { line, reading } = oneLine('1 cup/200g golden sugar', { notes: '200g' });
+  const both = editedReading(reading, { i1: { quantity: '2', notes: '400g' } }, line);
+  assert.equal(both.ingredients, '2 cups sugar, 400g');
+  assert.equal(both.reading.ingredients[0].notes, '400g');
+  // The note left alone is saved as it was shown, the line's own word with it.
+  assert.equal(editedReading(reading, { i1: { quantity: '2' } }, line).ingredients, '2 cups sugar, 200g, golden');
+  // Nothing different in any box, or only the icon: not a letter changes.
+  for (const edit of [{ quantity: '1', notes: '200g, golden' }, { icon: 'white-sugar' }]) {
+    const same = editedReading(reading, { i1: edit }, line);
+    assert.equal(same.ingredients, line);
+    assert.equal(same.reading.ingredients[0].notes, '200g');
+  }
+  assert.deepEqual(editedReading(reading, { i1: { name: ' ' } }, line).unnamed, ['i1']);
+  assert.equal(editedReading(reading, { i1: { notes: 'heading' } }, line).reading.ingredients[0].notes, 'Heading');
 });

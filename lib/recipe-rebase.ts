@@ -2,7 +2,7 @@
 // changed is carried over: a title, one box of one ingredient, one step's words,
 // a line added or removed.
 
-import { amountText } from './import-review.ts';
+import { amountText, openedNote } from './import-review.ts';
 import { enteredYield } from './servings.ts';
 import type { Draft, IngredientEdit, IngredientRow } from './recipe-edit.ts';
 
@@ -38,7 +38,7 @@ function pair(one: Row[], other: Row[]): Map<string, number> {
 /** The boxes of one ingredient that the person left different from what they opened. */
 function changedBoxes(row: IngredientRow, edit: IngredientEdit = {}): IngredientEdit {
   const read = row.read!;
-  const was = { quantity: amountText(read.quantity), unit: read.unit ?? '', name: read.name, icon: read.icon };
+  const was = { quantity: amountText(read.quantity), unit: read.unit ?? '', name: read.name, notes: openedNote(read, row.words) ?? '', icon: read.icon };
   return Object.fromEntries(Object.entries(edit).filter(([box, value]) => value !== was[box as keyof typeof was])) as IngredientEdit;
 }
 

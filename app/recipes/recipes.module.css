@@ -590,7 +590,7 @@
 .reading h2 { font-size: 28px; }
 .reading h2:focus { outline: 0; }
 .reading h3 { font-size: 22px; }
-.readingLines { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.readingLines { container-type: inline-size; display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .readingLines > li { padding: 12px 0; border-bottom: 1px solid #dcc8ad; }
 .readingLines > li[data-flagged] { margin: 0 -8px; padding: 12px 8px; background: #f3ddd2; }
 .readingWritten { white-space: pre-wrap; font-size: 18px; }
@@ -603,6 +603,12 @@
 .readingAmount { flex: 0 1 84px; }
 .readingUnit { flex: 0 1 128px; }
 .readingName { flex: 1 1 200px; }
+/* With a note box, Note stands under Name and as wide as it: beside the other boxes where they all fit. */
+.readingNoted { display: grid; grid-template-columns: 76px minmax(0, 84px) minmax(0, 128px) minmax(0, 1fr); }
+.readingNoted .readingName, .readingNoted .readingNote { grid-column: 4; }
+@container (max-width: 511px) {
+  .readingNoted .readingName, .readingNoted .readingNote { grid-column: 1 / -1; }
+}
 .readingPicture { display: flex; flex-direction: column; flex: 0 0 76px; }
 .iconButton { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 76px; min-height: 76px; padding: 4px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 13px/1.2 var(--ap-reading); cursor: pointer; }
 .readingIcon { width: 44px; height: 44px; object-fit: contain; mix-blend-mode: multiply; }
