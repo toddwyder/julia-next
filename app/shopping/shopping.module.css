@@ -48,13 +48,11 @@
 .aisleChoices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 16px; }
 .aisleChoices button[aria-current] { border-width: 3px; background: #efe2cf; }
 
-/* An amount sits at the end of its row. */
+/* On "Add to shopping list" and the staples page, what ends a row. */
 .amount { margin-left: auto; text-align: right; }
 
-/* Which recipes a row came from, opened by its own button so that the row still ticks. */
+/* The recipes under a line of "Add to shopping list". */
 .sources { margin: 0 0 0.4rem 2.4rem; font-size: 0.9rem; }
-.sources button { min-height: 2.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-.sources ul { margin: 0; padding-left: 1rem; }
 
 /* The checklist shown before a recipe's ingredients go on the list. */
 .checklist { max-height: 85vh; overflow-y: auto; text-align: left; }
@@ -65,7 +63,7 @@
 .pantry { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; color: var(--ap-umber); cursor: pointer; }
 .pantry:disabled { opacity: 0.4; cursor: default; }
 .note { display: block; width: 100%; font-size: 0.85rem; }
-.sources li, .checklist li li { border: 0; }
+.sources li, .manyRecipes li, .checklist li li { border: 0; }
 .remove { min-height: 44px; padding: 4px 16px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
 
 /* The aisle order: each aisle with its two move buttons. */
@@ -75,13 +73,25 @@
 .order button { width: 48px; min-height: 48px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font-size: 22px; cursor: pointer; }
 .order button:disabled, .choices button:disabled { opacity: 0.4; cursor: default; }
 
-/* A line: its tick, its menu beside it, and under both the recipes it came from. */
-.line { display: flex; flex-wrap: wrap; align-items: center; }
-.line > label { flex: 1; min-width: 0; }
-/* Beside the menu an amount breaks between words, and inside one only when the word alone is too wide. */
-.line .amount { flex-shrink: 0; max-width: 45%; overflow-wrap: break-word; }
-.line > .sources { flex-basis: 100%; }
-.more { flex-shrink: 0; width: 44px; height: 44px; margin-left: 8px; padding: 0; border: 0; background: none; color: var(--ap-umber); font-size: 24px; cursor: pointer; }
+/* A line of the list: its tick, the name with the amount after it, its recipe under them, and its
+   menu, all level at the top. */
+.line { display: flex; flex-wrap: wrap; align-items: flex-start; font-size: 19px; line-height: 1.35; }
+.line > .row { display: block; position: relative; flex: 1; min-width: 0; min-height: 0; padding: 10px 0 10px 38px; }
+.line > .row > input { appearance: none; position: absolute; top: 10px; left: 0; display: grid; place-content: center; width: 24px; height: 24px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: #fffdf8; cursor: pointer; }
+.line > .row > input:checked::before { content: "✓"; color: var(--ap-madder); font: 700 18px/1 sans-serif; }
+.line > .row > span { margin-right: 6px; }
+.shortAmount, .longAmount { color: var(--ap-umber); font-size: 17px; font-weight: 400; }
+.shortAmount { white-space: nowrap; }
+/* One piece on a line of its own, broken between words only where that line is too narrow. */
+.longAmount { display: inline-block; max-width: 100%; overflow-wrap: break-word; }
+.recipeName, .manyRecipes { color: var(--ap-umber); font-size: 15px; }
+.recipeName { display: block; font-style: italic; }
+.manyRecipes { flex-basis: 100%; margin-top: -10px; padding: 0 0 10px 38px; }
+/* The words keep their size, and a finger has 44px: 14px above them and 10px below. */
+.manyRecipes button { position: relative; display: block; padding: 0; border: 0; background: none; color: inherit; font: italic 15px/1.35 var(--ap-reading); text-decoration: underline; cursor: pointer; }
+.manyRecipes button::after { content: ""; position: absolute; inset: -14px -6px -10px; }
+.manyRecipes ul { padding-left: 1rem; }
+.more { flex-shrink: 0; width: 44px; height: 44px; margin: 0 -5px 0 -6px; padding: 0; border: 0; background: none; color: var(--ap-umber); font: 700 22px/24px sans-serif; cursor: pointer; }
 .menuChoices { display: grid; gap: 10px; margin: 0 0 16px; }
 .change label { display: block; margin: 0 0 12px; }
 .change input { box-sizing: border-box; display: block; width: 100%; min-height: 48px; margin-top: 4px; padding: 8px 12px; border: 2px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); color: var(--ap-ink); font: 19px var(--ap-reading); }

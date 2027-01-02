@@ -295,6 +295,7 @@ Four rasters ship, all as engraved marks, and none of them are photographs or ge
 - **Do** use the deep sage #667253 for the masthead and the phone bar so cream text clears contrast, and keep #6f7c5a for lines and rings.
 - **Do** keep one centred column on the library, with the A to Z strip in its own reserved gutter on phone.
 - **Do** render amounts right-aligned with `font-variant-numeric: tabular-nums`, exactly as the recipe writes them.
+- **Except on the shopping list**, where the amount follows the item's name in the text, in umber, 17px and not bold.
 - **Do** add any new raster to `public/apothecary/SOURCES.md` in the same commit, with its origin and any resizing.
 
 ### Don't:

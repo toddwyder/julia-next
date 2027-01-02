@@ -18,6 +18,7 @@ Julia's user features. Each file says what the feature is, how a user reaches it
 | A recipe at another size and in other units | [recipes.md](recipes.md) | `goals/servings-units.e2e.ts` | As the times goal. Not in CI |
 | Cook mode, step by step at the chosen size | [written-cook-mode.md](written-cook-mode.md) | `goals/cook-mode.e2e.ts` | As the times goal. Not in CI |
 | A recipe to the shopping list, with a pantry staple left off | [shopping.md](shopping.md) | `goals/recipe-to-list.e2e.ts` | As the times goal. Not in CI |
+| The menu of a shopping line, and what a line shows | [shopping.md](shopping.md) | `goals/shopping-menu.e2e.ts` | As the times goal. Not in CI |
 
 `tests/household/contrast.e2e.ts` walks every main screen at phone width in light and dark, saves a screenshot of each and fails on text below WCAG AA. A new screen or message belongs in it.
 

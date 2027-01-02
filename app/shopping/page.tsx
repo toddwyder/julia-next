@@ -9,7 +9,7 @@ import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping
 import { combine, groupList, lineChange, MAX_AMOUNT, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
 import { placeOf, renamedAisle, type AisleMemory } from '../../lib/shopping/memory';
 import AisleOrderEditor from './aisle-order';
-import Sources from './sources';
+import { ManyRecipes, OneRecipe } from './sources';
 import { useSwipe } from './swipe';
 import { useShoppingSource } from './shopping-provider';
 import type { ShoppingSource } from '../../lib/shopping/source';
@@ -20,6 +20,8 @@ const UNDO_MILLISECONDS = 2500;
 const REMOVED_MILLISECONDS = 5000;
 // A fresh page is unconfirmed for a moment even with a good signal, so only a lasting wait is said.
 const PATIENCE = 4000;
+// An amount up to this long never leaves the last word of its name; a longer one stays whole where it can.
+const SHORT_AMOUNT = 16;
 
 function useNoSignal(stale: boolean) {
   const [offline, setOffline] = useState(false);
@@ -249,12 +251,18 @@ export default function ShoppingPage() {
       >
         <input type="checkbox" checked={line.done} onChange={() => tick(line)} />
         <span>{line.name}</span>
-        {line.amount ? <strong className={styles.amount}>{line.amount}</strong> : null}
+        {line.amount ? (
+          <>
+            {line.amount.length > SHORT_AMOUNT ? ' ' : '\u00a0'}
+            <strong className={line.amount.length > SHORT_AMOUNT ? styles.longAmount : styles.shortAmount}>{line.amount}</strong>
+          </>
+        ) : null}
+        <OneRecipe items={line.items} />
       </label>
       {aisle && !line.done ? (
         <button type="button" className={styles.more} aria-label={`Menu for ${line.name}`} aria-haspopup="dialog" onClick={() => setChosen({ line, from: aisle })}>⋮</button>
       ) : null}
-      <Sources items={line.items} name={line.name} />
+      <ManyRecipes items={line.items} name={line.name} />
     </li>
   );
 

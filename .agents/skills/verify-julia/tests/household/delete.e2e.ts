@@ -74,8 +74,7 @@ test('Delete asks by name, Cancel keeps the recipe, and confirming removes it fo
   await app.open('/shopping');
   await expect(browser.locator('main label:has-text("stock")')).toBeVisible();
   expect(await shoppingList()).toEqual(listed);
-  await screen.getByRole('button', { name: 'Recipes for stock' }).click();
-  await expect(browser.locator('main')).toContainText('Leek Soup');
+  await expect(browser.locator('main label:has-text("stock")')).toContainText('Leek Soup');
 
   await app.open('/recipes');
   await signOut(browser);
