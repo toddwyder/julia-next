@@ -290,10 +290,10 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
     await saves(LONG, 'Amount', '2 lb');
     const stock = (await added()).map(one => ({ id: one.fields.recipeId.stringValue, name: one.fields.name.stringValue!, amount: one.fields.amount?.stringValue ?? '' }));
     const shown = await pageA.locator('main section li > label > span').allTextContents();
-    const from = (line: string) => stock.filter(item => item.name === line);
-    const named = shown.filter(line => from(line).length && from(line).every(item => item.amount));
-    const one = named.find(line => from(line).length === 1);
-    const two = named.find(line => new Set(from(line).map(item => item.id)).size === 2);
+    const itemsNamed = (line: string) => stock.filter(item => item.name === line);
+    const named = shown.filter(line => itemsNamed(line).length && itemsNamed(line).every(item => item.amount));
+    const one = named.find(line => itemsNamed(line).length === 1);
+    const two = named.find(line => new Set(itemsNamed(line).map(item => item.id)).size === 2);
     expect([Boolean(one), Boolean(two)], 'the copies put no line of one recipe, or none of two').toEqual([true, true]);
     const row = (line: string) => pageA.locator('main section li').filter({ has: pageA.getByRole('button', { name: `Menu for ${line}`, exact: true }) });
     const amountOf = (line: string) => row(line).locator('label strong').textContent().then(text => text ?? '');
@@ -309,12 +309,12 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
 
     const titled = (id: string) => copies.find(copy => copy.id === id)!.title;
     const text = (locator: ReturnType<typeof row>) => locator.allInnerTexts().then(all => all.map(found => found.trim()));
-    const oneShows = (await text(row(one!))).join('').includes(titled(from(one!)[0].id)) && await row(one!).getByRole('button').count() === 1;
+    const oneShows = (await text(row(one!))).join('').includes(titled(itemsNamed(one!)[0].id)) && await row(one!).getByRole('button').count() === 1;
     const button = row(two!).getByRole('button', { name: `Recipes for ${two}` });
     const says = (await text(button)).join('') === '2 recipes';
     await button.click();
     const listed = (await text(row(two!).locator('ul li'))).sort();
-    const both = JSON.stringify(listed) === JSON.stringify(from(two!).map(item => `${titled(item.id)}: ${item.amount}`).sort());
+    const both = JSON.stringify(listed) === JSON.stringify(itemsNamed(two!).map(item => `${titled(item.id)}: ${item.amount}`).sort());
     await button.click();
     console.log(`LINE s6: one recipe named and no button ${oneShows}; says "2 recipes" ${says}; a tap shows both with their amounts ${both}`);
     expect({ five: five.every(Boolean), six: [oneShows, says, both] }, 'sentences 5 and 6').toEqual({ five: true, six: [true, true, true] });
