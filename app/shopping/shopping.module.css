@@ -80,10 +80,10 @@
 .line > .row > input { appearance: none; position: absolute; top: 10px; left: 0; display: grid; place-content: center; width: 24px; height: 24px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: #fffdf8; cursor: pointer; }
 .line > .row > input:checked::before { content: "✓"; color: var(--ap-madder); font: 700 18px/1 sans-serif; }
 .line > .row > span { margin-right: 6px; }
-.shortAmount, .longAmount { color: var(--ap-umber); font-size: 17px; font-weight: 400; }
-.shortAmount { white-space: nowrap; }
+.gluedAmount, .wholeAmount { color: var(--ap-umber); font-size: 17px; font-weight: 400; }
+.gluedAmount { white-space: nowrap; }
 /* One piece on a line of its own, broken between words only where that line is too narrow. */
-.longAmount { display: inline-block; max-width: 100%; overflow-wrap: break-word; }
+.wholeAmount { display: inline-block; max-width: 100%; overflow-wrap: break-word; }
 .recipeName, .manyRecipes { color: var(--ap-umber); font-size: 15px; }
 .recipeName { display: block; font-style: italic; }
 .manyRecipes { flex-basis: 100%; margin-top: -10px; padding: 0 0 10px 38px; }
