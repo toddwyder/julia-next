@@ -65,20 +65,18 @@ export function openT3(file: string) {
 
   return {
     coordinator,
-    /** Open tasks, the reports that did not reach `current`, and when a builder last finished. */
-    snapshot(current: string): { tasks: Task[]; reports: Report[]; lastFinish: number } {
+    /** Open tasks, and the reports that did not reach `current`. */
+    snapshot(current: string): { tasks: Task[]; reports: Report[] } {
       const since = millis(all('SELECT created_at FROM orchestration_v2_projection_threads WHERE thread_id = ?', current)[0]?.created_at);
       const rows = newest();
       const tasks: Task[] = [];
       const reports: Report[] = [];
-      let lastFinish = 0;
       for (const row of rows) {
         const thread = text(row.child_thread_id);
         const finished = millis(row.completed_at);
         if (row.status === 'running' || liveRun(thread)) tasks.push(task(row));
         if (row.status === 'running' || !isBuilder({ driver: text(row.driver), title: text(row.child_title) })) continue;
         if (!COORDINATOR.test(text(row.parent_title))) continue;
-        lastFinish = Math.max(lastFinish, finished);
         // T3 tells the thread that started a builder. A report finished since this coordinator began,
         // under an older one, reaches it only if the builder sent it on.
         if (row.thread_id !== current && finished >= since && !liveRun(thread)
@@ -86,7 +84,7 @@ export function openT3(file: string) {
           reports.push({ task: text(row.subagent_id), thread, title: text(row.child_title) });
         }
       }
-      return { tasks, reports, lastFinish };
+      return { tasks, reports };
     },
     /** The newest task of `thread`, when an older coordinator started it and it is a builder's. */
     orphan(thread: string, current: string): { task: string; title: string } | null {
