@@ -44,10 +44,15 @@ test('a household member adds a recipe to the shopping list', async ({ app, agen
     const boxes = page.locator('dialog[open] input[type="checkbox"]');
     const confirm = page.locator('dialog[open] button', { hasText: /^Add \d+ items?$/ });
     await expect.poll(() => confirm.isEnabled()).toBe(true);
-    // The checklist's first line is the copy's first: ticked, as every line but the staple is.
-    await same(() => boxes.first().evaluate(box => [box.getAttribute('aria-label'), (box as HTMLInputElement).checked]),
-      [`${items[0][0]}, ${items[0][1]}`, true], "the checklist does not start with the copy's first line, ticked");
+    // The whole checklist, in the recipe's order: every line ticked but the pantry staple, whose doubled
+    // amount is on the copy's doubled recipe.
+    const at = kept.expected.double.findIndex(line => line.endsWith(` ${staple}`));
+    const amount = kept.expected.double[at]?.slice(0, -` ${staple}`.length);
+    const offered = items.map(([name, amount]) => [`${name}, ${amount}`, true]).toSpliced(at, 0, [`${staple}, ${amount}`, false]);
+    const checklist = () => boxes.evaluateAll(found => found.map(box => [box.getAttribute('aria-label'), (box as HTMLInputElement).checked]));
+    await same(checklist, offered, "the checklist's lines, amounts or ticks are not the copy's");
     await boxes.first().click();
+    await same(checklist, offered.map(([label, ticked], line) => [label, line === 0 ? false : ticked]), 'the click did not untick its line alone');
     await confirm.click();
     await added().toContainText(`${items.length - 1} items added.`);
     await same(stored, wanted([...items, ...items.slice(1)]), 'the unticked item was added, or a ticked one was not');
