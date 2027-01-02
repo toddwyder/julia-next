@@ -104,7 +104,9 @@ function combined(code: Code, line: any, aisle?: string): Shown {
   const by: Record<string, string> = {};
   for (const item of line.items) by[item.from ?? item.id] = joined(by[item.from ?? item.id], item.amount);
   // Each source amount with its source, so that two recipes trading amounts is seen.
-  const sources = code.sourcesOf(line.items).map(({ id, amount }: any) => ({ id, amount })).sort((a: any, b: any) => a.id.localeCompare(b.id));
+  // By its saved line: an item's own id is its place in the list, which moves when one before it goes.
+  const from = new Map(line.items.map((item: any) => [item.id, item.from ?? item.id]));
+  const sources = code.sourcesOf(line.items).map(({ id, amount }: any) => ({ id: from.get(id) ?? id, amount })).sort((a: any, b: any) => a.id.localeCompare(b.id));
   const lines = line.items.flatMap((item: any) => item.from ? [item.from] : []);
   return shown(Object.keys(by).sort().join(), { aisle, name: line.name, amount: line.amount, sources }, joined(line.amount, line.name), lines, by);
 }
