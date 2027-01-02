@@ -135,6 +135,8 @@ test('an app change closes on the release yes for the merged commit, and the car
 test('an app change stays open without a trusted release yes that names the merged commit and every sentence', async () => {
   for (const [card, problem] of [
     [appCard(LIST, { release: [] }), /#900: It reaches the household and no "## Release yes" comment/],
+    // package.json holds the app's build and start commands.
+    [world({ files: [{ path: 'package.json' }] }, { card: { comments: [said(LIST, 1)] } }), /#900: It reaches the household and no "## Release yes" comment/],
     // The repository is public: anyone can write one.
     [appCard(LIST, { release: [yes(HEAD, 'NONE')] }), /no "## Release yes" comment/],
     [appCard(LIST, { release: [yes('0'.repeat(40))] }), /names 00000000; the head is now c9eb0511/],

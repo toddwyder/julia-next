@@ -6,8 +6,7 @@
 // page: the browser is given that copy at the site's address, with none of the site's scripts, and
 // the run says so.
 //
-// Run it before telling the owner to look at a change touching import, review or cook mode,
-// with `--from HEAD` while the change is not on `main`.
+// `--from HEAD` drives a change that is not on `main`.
 //
 // Production wants the household's Google sign-in, and a preview refuses the real AI. So this
 // pushes a temporary branch whose only change lets a secret header through, gives that

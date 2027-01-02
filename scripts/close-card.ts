@@ -3,7 +3,7 @@
 //   pnpm close-card --audit [--reopen JUL-1,JUL-2]
 //                                         list cards Complete in the last 14 days with no evidence comment
 //
-// Whether the app changed is told by the files of the card's merged pull requests (`isProductPath`),
+// Whether the app changed is told by the files of the card's merged pull requests (`reachesHousehold`),
 // never by a label. An app change needs the Chief of Staff's "## Release yes" on its pull request,
 // naming the commit that was merged, with a line for each sentence of the card's done list
 // (`scripts/may-auto-merge.ts` says the form). A card of recipes only, with no pull request, needs
@@ -28,7 +28,7 @@ import { promisify } from 'node:util';
 import { linearAuthorization } from './linear-access.ts';
 import { homedir } from 'node:os';
 
-import { isProductPath, LIVE } from './card-run-plan.ts';
+import { reachesHousehold, LIVE } from './card-run-plan.ts';
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { doneList, recipesOnly, releaseProblems } from './done-plan.ts';
 import { TRUSTED } from './may-auto-merge.ts';
@@ -128,7 +128,7 @@ export async function assess(card: string, deps: Deps) {
     .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!));
   const pull = pulls[0];
   // GitHub lists at most 100 files, so a longer change may hide one of the app's.
-  const app = pulls.find(one => one.files.length >= 100 || one.files.some(file => isProductPath(file.path)));
+  const app = pulls.find(one => one.files.length >= 100 || one.files.some(file => reachesHousehold(file.path)));
   const bodies = [...found.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(one => one.body);
   const onlyRecipes = recipesOnly(bodies);
   const recipes = !pull && onlyRecipes;
@@ -286,7 +286,7 @@ export async function broke() {
 
 export const realDeps: Deps = {
   broke,
-  pulls: card => gh(['pr', 'list', '--state', 'merged', '--search', card, '--limit', '50', '--json', 'number,title,url,body,headRefName,headRefOid,mergedAt,mergeCommit,comments,files']),
+  pulls: card => gh(['pr', 'list', '--state', 'merged', '--base', 'main', '--search', card, '--limit', '50', '--json', 'number,title,url,body,headRefName,headRefOid,mergedAt,mergeCommit,comments,files']),
   pushes,
   deployed,
   linear: linearClient,
