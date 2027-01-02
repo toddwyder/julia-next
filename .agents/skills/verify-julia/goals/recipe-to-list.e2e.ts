@@ -15,10 +15,11 @@ test('a household member adds a recipe to the shopping list', async ({ app, agen
     await expect(screen.getByTestId('recipe-title')).toHaveText(TITLE);
 
     await agent.act('Double this recipe, then add it to the shopping list, keeping {staple} as a pantry staple so that it is left off.', { params: { staple: 'quillbax' } });
-    await expect(screen.getByRole('status')).toContainText('2 items added.');
-    const added = (await db.query(LIBRARY.shopping)).map(one => [one.fields.name.stringValue, one.fields.amount.stringValue, one.fields.done.booleanValue]).sort();
-    expect(added).toEqual([['vrelkin', '400 g', false], ['zorbit', '4 cups', false]]);
-    expect((await db.query(LIBRARY.staples)).filter(one => one.fields.name.stringValue === 'quillbax').length).toBe(1);
+    await expect(browser.locator('[role=status]').filter({ hasText: '2 items added.' })).toBeVisible();
+    // The screen says so before the server has them, so the server is asked until it does.
+    const added = async () => (await db.query(LIBRARY.shopping)).map(one => [one.fields.name.stringValue, one.fields.amount.stringValue, one.fields.done.booleanValue]).sort();
+    await expect.poll(added).toEqual([['vrelkin', '400 g', false], ['zorbit', '4 cups', false]]);
+    await expect.poll(async () => (await db.query(LIBRARY.staples)).filter(one => one.fields.name?.stringValue === 'quillbax').length).toBe(1);
 
     await app.open('/shopping');
     await expect.poll(async () => (await page.texts('main section li > label')).filter(text => /zorbit|vrelkin|quillbax/.test(text)).sort())
