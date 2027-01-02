@@ -30,8 +30,9 @@ Fix any problem in the order of `docs/principles/inverse-pyramid.md`.
 - `pnpm repeat-e2e` runs browser tests again and again, one run at a time, and counts which fail only sometimes; `scripts/repeat-e2e.ts` says when and how.
 - A change to `firestore.rules` reaches the live site only through `pnpm publish:rules --publish`, never `pnpm provision:firebase`, which also rewrites the household's member list; `scripts/publish-rules.ts` says the rest.
 - The household project has 50,000 free document reads a day, and `pnpm observe` shows how many are used. A build or script that names nothing is on the emulator or the test site; only the jobs listed in `lib/site.ts` reach the household project, and an agent's run stops before the allowance is gone; `scripts/doorway.ts` says how, and `docs/audits/household-reads.md` what else reads it.
+- `pnpm -s amounts-proof` says what a change to how amounts are read does to every saved ingredient line, from the newest backup, and which hand-worked examples hold; `scripts/amounts-proof.ts` says the rest.
 - `pnpm uptime` says whether the live site is up; `scripts/uptime-check.ts` says how to schedule it.
-- `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
+- `pnpm -s backup` saves the household's recipes to a file and `pnpm -s restore` puts one back; always with `-s`, so that pnpm adds no lines of its own. Take one backup before a whole session of writes to the household and one after it; a rehearsal or a proof uses the emulator or the newest file. The daily morning check runs the backup: any exit code but 0 needs a builder (`scripts/backup.ts` lists them; 4 means recipes went missing). `scripts/backup.ts` and `scripts/restore.ts` say how.
 - `pnpm -s backup-copy`, run after it, sends the newest backup to a private GitHub repository, and `pnpm observe` says when that copy is over 26 hours old; `scripts/backup-copy.ts` says the rest.
 
 ## Enforced rules
@@ -51,7 +52,7 @@ Each rule's detail is in the check, which says what is wrong when it fails.
 | Packages are installed with pnpm. | `scripts/check-lockfiles.mjs` |
 | Lint and types pass. | `scripts/static-checks.test.ts` |
 | Source under `app/`, `lib/`, `scripts/` and `browser-tests/` is TypeScript once touched. | `scripts/check-new-files-typescript.ts` |
-| Every working branch has an open pull request. Preview and archive branches need none; a preview branch over a day old, other than the test site's, is warned about. | `scripts/check-branch-pr.ts` |
+| A working branch without an open pull request is warned about, and so is a preview branch over a day old, other than the test site's. Archive branches need none. Neither turns a check red. | `scripts/check-branch-pr.ts` |
 | Every pull request has a Proof section. | `scripts/check-proof.ts` |
 | A card with an app change closes only with the Chief of Staff's release yes for the merged commit, and an app brief carries the done list. | `scripts/close-card.ts`, `scripts/check-agent-brief.ts` |
 | Every API route, page and catch reports its failures. | `scripts/check-failure-reporting.ts` |

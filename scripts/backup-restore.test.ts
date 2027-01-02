@@ -124,6 +124,58 @@ test('a database with more collections than one answer lists is read whole', asy
   assert.deepEqual((await readDatabase(database)).map(document => document.path).toSorted(), paths.toSorted());
 });
 
+test('a backup costs a query a page of documents, and asks nothing about each one', async t => {
+  await library(4);
+  await writeDocuments(database, [{ path: 'recipes/r0/notes/first', fields: {} }, { path: 'recipes/gone/notes/orphan', fields: {} }]);
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
+    asked.push(url.split('/documents')[1]);
+    return real(url, init);
+  });
+  // 4 recipes, 2 notes, the member list and the index restoring writes: 8 documents, 3 at a time.
+  const held = await readDatabase(database, 3);
+  assert.deepEqual(held.map(document => document.path), [
+    'household/members', 'recipes/gone/notes/orphan', 'recipes/r0', 'recipes/r0/notes/first', 'recipes/r1', 'recipes/r2', 'recipes/r3',
+  ]);
+  assert.deepEqual(asked, Array(4).fill(':runQuery'));
+});
+
+test('an answer that is not whole, or a document with no place, fails the read', async t => {
+  const document = (name: string) => ({ document: { name, fields: {} } });
+  const inside = `${documentsRoot(project)}/recipes/r0`;
+  const end = { readTime: '2026-12-01T00:00:00Z' };
+  let pages: [unknown, number?][] = [];
+  t.mock.method(globalThis, 'fetch', async () => {
+    const [body, status = 200] = pages.shift()!;
+    return Response.json(body, { status });
+  });
+  for (const [second, why] of [
+    [[{ error: { status: 'UNAVAILABLE' } }], /not whole/],
+    [{}, /not whole/],
+    [[], /not whole/],
+    [[{}], /not whole/],
+    [[{ done: true }], /not whole/],
+    [[end, {}], /not whole/],
+    [[{ readTime: true }], /not whole/],
+    [[{ readTime: 'invalid' }], /not whole/],
+    [[{ readTime: 'invalid', done: true }, end], /not whole/],
+    [[document(`${documentsRoot('demo-other')}/recipes/r1`)], /cannot place/],
+    [[document(`${documentsRoot(project)}/recipes`)], /cannot place/],
+  ] as const) {
+    pages = [[[document(inside)]], [second], [[end]]];
+    await assert.rejects(readDatabase(database), why);
+  }
+  pages = [[[document(inside)]], [{}, 503]];
+  await assert.rejects(readDatabase(database), /answered 503/);
+  // Firestore's own empty answer is the one that ends it.
+  pages = [[[document(inside)]], [[end]]];
+  assert.equal((await readDatabase(database)).length, 1);
+  // A row that only says the answer is done may close a page or the empty answer.
+  pages = [[[document(inside), { done: true }]], [[end, { done: true }]]];
+  assert.equal((await readDatabase(database)).length, 1);
+});
+
 test('any other collection Julia does not know still stops the backup, one that only looks like a test one too', async () => {
   for (const path of ['pantry/p1', 'testimonials/t1']) {
     await library(3);

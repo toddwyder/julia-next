@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, defineService } from 'e2e';
+import { defineConfig } from 'e2e';
 import { web } from '@e2e-dev/web';
-import { emulatorEnv, pickStack, startEmulators, type Stack } from '../../../lib/firebase-emulators.ts';
 import { useJuliaTmp } from '../../../scripts/julia-tmp.ts';
+import { appServer, emulators, ownStack } from './stack.ts';
 import { DEMO_ONLY } from './suite-parts.ts';
 
 // Browser profiles go where the server's cleaner knows them for Julia's.
@@ -37,25 +37,7 @@ if (url && !process.env.JULIA_SMOKE_COMMIT) {
   } catch {}
 }
 
-// The ports are chosen once per run. This file is loaded again in child
-// processes, which take the same ones from the environment.
-let stack: Stack | undefined;
-if (!url && !demo) {
-  process.env.JULIA_EMULATOR_STACK ??= JSON.stringify(await pickStack());
-  stack = JSON.parse(process.env.JULIA_EMULATOR_STACK) as Stack;
-  Object.assign(process.env, emulatorEnv(stack));
-}
-
-// Stops the emulators when the run's signal aborts.
-const emulators = defineService({
-  startupTimeout: 180_000,
-  shutdownTimeout: 60_000,
-  async *start({ signal }) {
-    const running = await startEmulators({ stack, signal });
-    yield {};
-    await running.stop();
-  },
-});
+const stack = !url && !demo ? await ownStack() : undefined;
 
 // One server serves one library: the household library from the emulators, or
 // the synthetic demonstration library. So a household run takes every file
@@ -71,33 +53,10 @@ export default defineConfig({
   targets: [
     {
       engine: web(),
-      app: url
-        ? { url }
-        : {
-          url: 'http://127.0.0.1:0',
-          command: {
-            executable: 'npm',
-            // A part of the whole suite has its app built already (run-e2e.ts); any other run compiles as it goes.
-            args: ['run', process.env.JULIA_VERIFY_BUILT === '1' ? 'start' : 'dev', '--', '--hostname', '127.0.0.1', '--port', '{port}'],
-            cwd: '../..',
-            // Kept, so that a server that dies while starting says why in the run's output.
-            log: process.env.JULIA_E2E_LOG ?? '.e2e/next-dev.log',
-            env: {
-              // A demonstration run has no emulators; the flag still keeps it off any real project.
-              ...(stack ? emulatorEnv(stack) : { NEXT_PUBLIC_FIREBASE_EMULATOR: '1' }),
-              JULIA_PREVIEW_DEMO: demo ? '1' : '0',
-              // With no AI key, a recipe is read by the hand-written stand-in.
-              JULIA_AI_READ_FAKE: '1',
-              // e2e passes the server only what is named here, so a part's own `.next` folder
-              // must be: without it two parts share one, and Next lets only one server in.
-              ...(process.env.JULIA_VERIFY_DIST_DIR ? { JULIA_VERIFY_DIST_DIR: process.env.JULIA_VERIFY_DIST_DIR } : {}),
-            },
-            startupTimeout: 120_000,
-          },
-        },
+      app: url ? { url } : appServer(stack, { JULIA_PREVIEW_DEMO: demo ? '1' : '0' }),
     },
   ],
-  ...(stack ? { services: { emulators } } : {}),
+  ...(stack ? { services: { emulators: emulators(stack) } } : {}),
   tests,
   output: '.e2e',
   // GitHub's job keeps no files, so there nothing is recorded: nobody could open it, and every

@@ -10,7 +10,7 @@ import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './che
 const SURFACE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working; a change to what is stored also shows that the version now live reads what the new one stores.';
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
 const SUITES = 'Push when a piece is ready, not after every small edit, first as a draft pull request; GitHub runs the suites, type check and lint once per push, so run here only the test files you touch and the card’s own case; mark it ready when its Proof section is in.';
-const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then end your turn and wait for the answer.';
+const PLAN = 'Before you change anything, end your turn with your plan as your answer: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then wait for the answer.';
 const TRIAL = `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\nProduct files: none`;
 const PROOF = `${SURFACE} ${REPORTS} ${SUITES}\n\n${TRIAL}`;
 
@@ -164,6 +164,8 @@ test('a review brief needs only the question, and a brief that names files is a 
   const findings = check(review);
   assert.equal(findings.length, 1);
   assert.match(findings[0], /would it fail if Julia were wrong/);
+  assert.match(check(`${review}\nDoes the test follow the done list and not the code, and would it fail if Julia were wrong?\nDo not use T3_thread_send.`).join('\n'), /write "send no message to any thread"/);
+  assert.deepEqual(check(`${review}\nDoes the test follow the done list and not the code, and would it fail if Julia were wrong?\nSend no message to any thread.`), []);
   assert.match(check(`${review}\nFiles it will touch: \`scripts/x.ts\``).join('\n'), /how the change is proven/);
 });
 

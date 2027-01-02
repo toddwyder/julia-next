@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { HOUSEHOLD_WEB_CONFIG } from '../lib/firebase-household-config.js';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { describeReads, pacificDay, readsToday } from './firestore-usage.ts';
-import { AGENT_DAILY_READS, enterHousehold, repeatTarget, testSiteBudget, watchReads } from './doorway.ts';
+import { AGENT_DAILY_READS, enterHousehold, repeatTarget, testSiteBudget, watchReads, readsBilled, TEST_SITE_DAILY_READS, testSiteDoor } from './doorway.ts';
 import { scratchDir } from './scratch-dir.mjs';
 
 const HOUSEHOLD = 'julia-home-261225';
@@ -108,14 +108,14 @@ test('on the test site a repeating script stops itself at the limit, over all it
     const reports: string[] = [];
     const deps = { folder, read: async () => 500, report: async (code: string) => { reports.push(code); } };
     const first = await testSiteBudget(TEST, deps);
-    await first.spend(AGENT_DAILY_READS - 1000);
+    await first.spend(TEST_SITE_DAILY_READS - 1000);
     // Google's number lags, so the kept count wins.
     const second = await testSiteBudget(TEST, deps);
-    assert.equal(second.spent(), AGENT_DAILY_READS - 500);
+    assert.equal(second.spent(), TEST_SITE_DAILY_READS - 500);
     await second.spend(500);
-    await assert.rejects(second.spend(1), new RegExp(`Stopped: ${LIMIT} reads of julia-test-261230`));
+    await assert.rejects(second.spend(1), /Stopped: 25,000 reads of julia-test-261230/);
     assert.deepEqual(reports, ['over-limit']);
-    await assert.rejects(testSiteBudget(TEST, { ...deps, read: async () => AGENT_DAILY_READS + 1 }), /Stopped/);
+    await assert.rejects(testSiteBudget(TEST, { ...deps, read: async () => TEST_SITE_DAILY_READS + 1 }), /Refused to start/);
     await assert.rejects(testSiteBudget(TEST, { ...deps, read: reading([new Error('answered 500')]), report: quiet }), /could not be read/);
     await assert.rejects(testSiteBudget(HOUSEHOLD, deps), /no read budget/);
     await (await testSiteBudget('demo-julia', { ...deps, read: never })).spend(1_000_000);
@@ -124,19 +124,52 @@ test('on the test site a repeating script stops itself at the limit, over all it
   }
 });
 
-test('the household project and the test site have the same daily limit', async () => {
-  for (const project of [HOUSEHOLD, TEST]) {
-    assert.deepEqual(await watched([AGENT_DAILY_READS - 1], project), { stops: [], reports: [] }, project);
-    await assert.rejects(watched([AGENT_DAILY_READS], project), /does not start/, project);
-  }
+test('the test site leaves half its reads to a person using it, and the household keeps its own limit', async () => {
+  assert.equal(TEST_SITE_DAILY_READS, 25_000);
+  assert.deepEqual(await watched([AGENT_DAILY_READS - 1]), { stops: [], reports: [] });
+  await assert.rejects(watched([AGENT_DAILY_READS]), /does not start/);
+});
+
+test('a run on the test site does not start without room, stops midway, and may always clean up', async () => {
   const folder = await mkdtemp(join(scratchDir, 'read-budget-'));
   try {
-    const budget = await testSiteBudget(TEST, { folder, read: async () => AGENT_DAILY_READS - 1, report: quiet });
-    await budget.spend(1);
-    await assert.rejects(budget.spend(1), /Stopped/);
+    const url = 'https://firestore.googleapis.com/v1/projects/julia-test-261230/databases/(default)/documents/recipes';
+    const reports: string[] = [];
+    const report = async (code: string) => { reports.push(code); };
+    const full = testSiteDoor({ folder, report, read: async () => 24_900 });
+    await assert.rejects(full.start(900), /Refused a run that needs about 900 reads: 24,900 reads of julia-test-261230/);
+    assert.deepEqual(reports, ['over-limit']);
+
+    let google = 100;
+    const run = testSiteDoor({ folder: join(folder, 'midway'), report, read: async () => google, every: 0 });
+    await run.start(900);
+    await run.allow();
+    await run.read(url, 'GET', { documents: [1, 2, 3] });
+    // Somebody else's reads show up in Google's number while the run is going.
+    google = 25_000;
+    await assert.rejects(run.allow(), /Stopped: 25,000 reads/);
+    const cleaned = await run.cleaningUp(async () => {
+      await run.allow();
+      await run.read(url, 'GET', {});
+      return 'cleaned';
+    });
+    assert.equal(cleaned, 'cleaned');
+    await assert.rejects(run.allow(), /Stopped/);
+    // A process that only cleans up, with the day already used.
+    const late = testSiteDoor({ folder, report, read: async () => 30_000 });
+    await late.cleaningUp(async () => { await late.allow(); await late.read(url, 'GET', {}); });
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test('a request is billed by what it brings back', () => {
+  assert.equal(readsBilled('x/recipes', 'GET', { documents: [1, 2] }), 2);
+  assert.equal(readsBilled('x/recipes', 'GET', {}), 1);
+  assert.equal(readsBilled('x/documents:runQuery', 'POST', [{ document: {} }, { document: {} }, {}]), 2);
+  assert.equal(readsBilled('x/documents:runQuery', 'POST', [{}]), 1);
+  assert.equal(readsBilled('x/documents:runAggregationQuery', 'POST', [{}]), 1);
+  assert.equal(readsBilled('x/documents:commit', 'POST', {}), 0);
 });
 
 test('a job on the list is let in, and one that reads the database keeps to the day’s reads', async () => {
@@ -185,11 +218,15 @@ test("the day's reads are Google's points added up, and never a guess", async ()
     return Response.json({ timeSeries: [{ points: [point('36218'), point('12')] }] });
   }) as typeof fetch });
   assert.equal(reads, 36_230);
+  // The counter Google's 50,000 limit uses. The count of documents read is lower: on 30 Dec it said
+  // 48,722 while this one had reached the limit.
+  assert.equal(new URL(asked[0]).searchParams.get('filter'),
+    'metric.type="serviceruntime.googleapis.com/quota/rate/net_usage" AND resource.labels.service="firestore.googleapis.com" AND metric.labels.quota_metric="firestore.googleapis.com/read_operations_per_project"');
   assert.equal(new URL(asked[0]).searchParams.get('interval.startTime'), '2026-12-30T08:00:00.000Z');
   assert.equal(await readsToday(HOUSEHOLD, { now, token, fetchImpl: answering({}) }), 0);
   await assert.rejects(readsToday(HOUSEHOLD, { now, token, fetchImpl: answering({}, 403) }), /answered 403/);
   await assert.rejects(readsToday(HOUSEHOLD, { now, token, fetchImpl: answering({ nextPageToken: 'more' }) }), /incomplete/);
-  assert.match(describeReads(HOUSEHOLD, 36_230, now), /36,230 of 50,000 free document reads used today \(72%\)\. Resets at midnight Pacific, 2026-12-31T08:00Z, in 22 h 0 min/);
+  assert.match(describeReads(HOUSEHOLD, 36_230, now), /36,230 of 50,000 free reads used today \(72%\)\. Resets at midnight Pacific, 2026-12-31T08:00Z, in 22 h 0 min/);
 });
 
 /** Scripts with a repeat option whose target cannot be the household's, and why. */

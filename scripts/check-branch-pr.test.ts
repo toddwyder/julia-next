@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 
 import { branchesWithoutOpenPullRequests, previewWarnings } from './check-branch-pr.ts';
 
 const repository = 'toddwyder/julia-next';
 
-test('non-main branches without an open pull request fail', () => {
+test('non-main branches without an open pull request are found', () => {
   const branches = [{ name: 'main' }, { name: 'build/jul-253' }, { name: 'orphan' }];
   const pulls = [{ state: 'open', base: { ref: 'main' }, head: { ref: 'build/jul-253', repo: { full_name: repository } } }];
   assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls, repository }), ['orphan']);
@@ -26,7 +31,7 @@ test('archive branches are kept on purpose and need no pull request, but look-al
   assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['archive', 'archived-work']);
 });
 
-test('preview branches need no pull request, so one builder\'s preview never fails another\'s pull request', () => {
+test('preview branches need no pull request', () => {
   const branches = [{ name: 'preview/x' }, { name: 'previews/y' }, { name: 'preview' }, { name: 'orphan' }];
   assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['orphan', 'preview', 'previews/y']);
 });
@@ -51,4 +56,17 @@ test('a preview branch is warned about once its last commit is over 24 hours old
 test('the branch a live check pushes for its run needs no pull request, by that exact name only', () => {
   const branches = [{ name: 'temp-live-check' }, { name: 'temp-live-check-2' }, { name: 'temp-live-check/x' }];
   assert.deepEqual(branchesWithoutOpenPullRequests({ branches, pulls: [], repository }), ['temp-live-check-2', 'temp-live-check/x']);
+});
+
+test('a branch that is not the change\'s own is warned about and turns nothing red', async t => {
+  const answers: Record<string, unknown> = { branches: [{ name: 'main' }, { name: 'someone-elses' }], pulls: [] };
+  const server = createServer((request, response) => {
+    response.end(JSON.stringify(answers[new URL(request.url!, 'http://x').pathname.split('/').at(-1)!]));
+  });
+  await new Promise<void>(ready => { server.listen(0, '127.0.0.1', ready); });
+  t.after(() => server.close());
+  const env = { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_API_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, GITHUB_REPOSITORY: repository, GITHUB_TOKEN: 'none' };
+  // It rejects on any exit code but 0.
+  const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, 'check-branch-pr.mjs')], { cwd: join(import.meta.dirname, '..'), env });
+  assert.match(stdout, /^::warning title=Branch without a pull request::someone-elses has no open pull request/m);
 });

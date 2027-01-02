@@ -36,7 +36,7 @@ export function commandRefusal(command: string, args: string[], thrown: unknown)
 }
 
 /** What a password sign-in answered. A refusal says the status alone: the answer can repeat the password. */
-export function signedIn<Session>(status: number, answer: Session): Session {
-  if (status !== 200) throw new Refusal(`the test account could not sign in (status ${status}); run: pnpm smoke --setup`);
+export function signedIn<Session>(status: number, answer: Session, fix = 'pnpm smoke --setup'): Session {
+  if (status !== 200) throw new Refusal(`the test account could not sign in (status ${status}); run: ${fix}`);
   return answer;
 }
