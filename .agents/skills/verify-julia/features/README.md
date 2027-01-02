@@ -14,7 +14,7 @@ Julia's user features. Each file says what the feature is, how a user reaches it
 | Install manifest and icons | [installation-metadata-assets.md](installation-metadata-assets.md) | `tests/install.e2e.ts` | Preview and locally |
 | Written-recipe Cook mode | [written-cook-mode.md](written-cook-mode.md) | `tests/apothecary.e2e.ts`, `tests/household/library.e2e.ts` | Preview and isolated household |
 | Apothecary Library and Recipe pages | [apothecary.md](apothecary.md) | `tests/apothecary.e2e.ts` | Preview and a local demo server |
-| Recipe total time and servings: typed in, changed, found, left out | [recipes.md](recipes.md) | `goals/recipe-times.e2e.ts` | The test site only, as a made-up household member on a copy of the household's recipes, by hand: `pnpm test:e2e:goals` (the config file says what it needs, and how a replay asks neither the recipe site nor the AI). Not in CI |
+| Recipe total time and servings: typed in, changed, found, left out | [recipes.md](recipes.md) | `goals/recipe-times.e2e.ts` | As the test account, in its own small library, by hand: `pnpm test:e2e:goals` on emulators, and on the test site when named (the config file says how). Not in CI |
 
 `tests/household/contrast.e2e.ts` walks every main screen at phone width in light and dark, saves a screenshot of each and fails on text below WCAG AA. A new screen or message belongs in it.
 
