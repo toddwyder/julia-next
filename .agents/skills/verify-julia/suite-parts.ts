@@ -94,3 +94,19 @@ export function partProblem(code: number, report: Report | null): string | null 
   if (code !== 0) return `exit ${code}${bad}`;
   return executed > 0 ? null : 'ran no test';
 }
+
+/**
+ * Why a part's app may not be built with these settings, or null. A build writes them into what the
+ * browser runs, so anything but this run's emulators under a demo project is refused: with one
+ * missing, the app would be built for a real project.
+ */
+export function buildRefusal(env: Record<string, string | undefined>): string | null {
+  const local = /^127\.0\.0\.1:\d+$/;
+  const wrong = [
+    env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1' ? '' : 'NEXT_PUBLIC_FIREBASE_EMULATOR',
+    env.NEXT_PUBLIC_EMULATOR_PROJECT_ID?.startsWith('demo-') ? '' : 'NEXT_PUBLIC_EMULATOR_PROJECT_ID',
+    local.test(env.NEXT_PUBLIC_AUTH_EMULATOR_HOST ?? '') ? '' : 'NEXT_PUBLIC_AUTH_EMULATOR_HOST',
+    local.test(env.NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST ?? '') ? '' : 'NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST',
+  ].filter(Boolean);
+  return wrong.length ? `not built: ${wrong.join(', ')} must name this run's emulators` : null;
+}

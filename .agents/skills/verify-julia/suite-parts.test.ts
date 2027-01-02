@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
+import { emulatorEnv } from '../../../lib/firebase-emulators.ts';
+import { buildRefusal, diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
 
 const report = (executed: number, failed = 0): Report => ({ run: {
   summary: { selected: executed, executed, failed, interrupted: 0 },
@@ -40,4 +41,14 @@ test('a part that ran nothing died at the start; one with a failed test did not'
   assert.equal(diedAtStart(null), true);
   assert.equal(diedAtStart(report(0)), true);
   assert.equal(diedAtStart(report(3, 1)), false);
+});
+
+test('a part is not built unless every setting names this run’s emulators', () => {
+  const settings = emulatorEnv({ run: 'x', projectId: 'demo-julia-x', ports: { auth: 1, firestore: 2, websocket: 3, hub: 4, logging: 5 } });
+  assert.equal(buildRefusal(settings), null);
+  for (const name of ['NEXT_PUBLIC_FIREBASE_EMULATOR', 'NEXT_PUBLIC_EMULATOR_PROJECT_ID', 'NEXT_PUBLIC_AUTH_EMULATOR_HOST', 'NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST']) {
+    assert.match(buildRefusal({ ...settings, [name]: undefined })!, new RegExp(`${name} must`));
+  }
+  assert.match(buildRefusal({ ...settings, NEXT_PUBLIC_EMULATOR_PROJECT_ID: 'julia-household' })!, /PROJECT_ID must/);
+  assert.match(buildRefusal({ ...settings, NEXT_PUBLIC_FIRESTORE_EMULATOR_HOST: 'firestore.googleapis.com:443' })!, /FIRESTORE_EMULATOR_HOST must/);
 });

@@ -77,7 +77,8 @@ export default defineConfig({
           url: 'http://127.0.0.1:0',
           command: {
             executable: 'npm',
-            args: ['run', 'dev', '--', '--hostname', '127.0.0.1', '--port', '{port}'],
+            // A part of the whole suite has its app built already (run-e2e.ts); any other run compiles as it goes.
+            args: ['run', process.env.JULIA_VERIFY_BUILT === '1' ? 'start' : 'dev', '--', '--hostname', '127.0.0.1', '--port', '{port}'],
             cwd: '../..',
             // Kept, so that a server that dies while starting says why in the run's output.
             log: process.env.JULIA_E2E_LOG ?? '.e2e/next-dev.log',
