@@ -182,8 +182,11 @@ export async function testSiteBudget(project: string, { folder = join(scratchDir
 const UNREAD_IN_A_ROW = 3;
 
 /**
- * For a run that reads the household's project. Throws when AGENT_DAILY_READS are used, or they
- * cannot be read. Calls `onStop` once when they are reached, or stop being readable.
+ * For a run that reads the household's project. Google's number is up to 4 minutes behind and is
+ * looked at every minute, so a run can go on reading for about 5 minutes after AGENT_DAILY_READS
+ * are used; what is left of the allowance above that number is for this. There is no count of our
+ * own beside it. Throws when AGENT_DAILY_READS are used, or they cannot be
+ * read. Calls `onStop` once when they are reached, or stop being readable.
  * Returns the end of the watch.
  */
 export async function watchReads({ onStop, say = console.log, every = 60_000, project = HOUSEHOLD, ...deps }:
