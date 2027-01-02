@@ -102,7 +102,9 @@ async function signInFromPage(db: Database, held: KeepStatus) {
   try {
     const answer = await askKeep<{ token: string; email?: string }>({ op: 'sign-in', email, code, device: deviceFor(email) });
     writeAccount({ email: answer.email ?? email, token: answer.token });
-    Object.assign(held, { codeAt: sentAt, codeRefused: false });
+    // Nobody is needed to sign in now, whatever becomes of the list: a list that is not found must
+    // not leave the sync looking for another sign-in.
+    Object.assign(held, { codeAt: sentAt, codeRefused: false, needsPerson: false });
   } catch (thrown) {
     // Anything but a refusal may pass, so the code stays for the next round.
     if (!(thrown instanceof KeepError && thrown.problem === 'rejected')) throw thrown;

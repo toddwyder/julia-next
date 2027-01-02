@@ -172,6 +172,19 @@ childProcess.spawn = (command, ...rest) => {
 syncBuiltinESMExports();
 `;
 
+/** Runs the sync on a clock of its own until it has asked Google four times; when it asked, in seconds. */
+async function askedAt(home: string, env: Record<string, string> = {}) {
+  const venv = join(home, '.local/share/julia-keep-sync/venv/bin');
+  mkdirSync(venv, { recursive: true });
+  writeFileSync(join(venv, 'python'), `#!/bin/sh\nPYTHONPATH='${home}' exec python3 -B "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(home, 'fast-clock.mjs'), FAST_CLOCK);
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', join(home, 'fast-clock.mjs'), join(import.meta.dirname, 'keep-sync.ts')], {
+    env: { NODE_ENV: 'test', HOME: home, PATH: '/usr/bin:/bin', JULIA_KEEP_EMULATOR: emulators.env.FIRESTORE_EMULATOR_HOST, JULIA_KEEP_PROJECT: emulators.stack.projectId, ...env },
+    timeout: 60_000,
+  });
+  return stdout.split('\n').filter(line => line.startsWith('asked ')).map(line => Number(line.slice(6)) / 1000);
+}
+
 test('once the list is found it is read about every 90 seconds, after 15 minutes while a person was needed', async () => {
   const home = mkdtempSync(join(tmpdir(), 'julia-keep-'));
   const documents = `http://${emulators.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${emulators.stack.projectId}/databases/(default)/documents`;
@@ -181,18 +194,28 @@ test('once the list is found it is read about every 90 seconds, after 15 minutes
     assert.equal(written.status, 200);
     // No list in the first round. The second finds one, so it asks twice: to read it, then to clear it.
     standIns(home, [{ title: 'shoppage' }], [{ title: 'shopping' }]);
-    const venv = join(home, '.local/share/julia-keep-sync/venv/bin');
-    mkdirSync(venv, { recursive: true });
-    writeFileSync(join(venv, 'python'), `#!/bin/sh\nPYTHONPATH='${home}' exec python3 -B "$@"\n`, { mode: 0o755 });
-    writeFileSync(join(home, 'fast-clock.mjs'), FAST_CLOCK);
-    const { stdout } = await promisify(execFile)(process.execPath, ['--import', join(home, 'fast-clock.mjs'), join(import.meta.dirname, 'keep-sync.ts')], {
-      env: { NODE_ENV: 'test', HOME: home, PATH: '/usr/bin:/bin', JULIA_KEEP_EMULATOR: emulators.env.FIRESTORE_EMULATOR_HOST, JULIA_KEEP_PROJECT: emulators.stack.projectId, JULIA_KEEP_TOKEN: 'made-up' },
-      timeout: 60_000,
-    });
-    const asked = stdout.split('\n').filter(line => line.startsWith('asked ')).map(line => Number(line.slice(6)) / 1000);
+    const asked = await askedAt(home, { JULIA_KEEP_TOKEN: 'made-up' });
     const [refused, found] = [asked[1] - asked[0], asked[3] - asked[1]];
     assert.ok(refused >= 900 && refused < 960, `${refused} s with no list`);
     assert.ok(found >= 90 && found < 120, `${found} s with the list`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('once a sign-in from the page is accepted, a list that is not found is looked for at the ordinary pace', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'julia-keep-'));
+  const documents = `http://${emulators.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${emulators.stack.projectId}/databases/(default)/documents`;
+  const put = async (path: string, fields: Record<string, unknown>) => assert.equal((await fetch(`${documents}/${path}`, { method: 'PATCH', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify({ fields }) })).status, 200);
+  try {
+    await put('keepSync/status', { startedAt: { stringValue: HOURS_AGO }, needsPerson: { booleanValue: true } });
+    await put('keepSignIn/pending', { code: { stringValue: 'oauth2_4/made-up' }, email: { stringValue: 'a@b.test' }, sentAt: { stringValue: new Date().toISOString() } });
+    standIns(home, [{ title: 'shoppage' }]);
+    writeFileSync(join(home, 'gpsoauth.py'), "def exchange_token(email, code, device):\n    return {'Token': 'made-up'}\n");
+    // The first ask signs in; the rest look for the list.
+    const asked = await askedAt(home);
+    const gaps = [asked[2] - asked[1], asked[3] - asked[2]];
+    assert.ok(gaps.every(gap => gap >= 90 && gap < 120), `${gaps.join(' and ')} s with no list`);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
