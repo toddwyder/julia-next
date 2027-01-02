@@ -156,6 +156,7 @@ test('a coordinator that carries too much is told to restart, before any card', 
     return (await atStop({ transcript_path: transcript }, 'now', deps()))!;
   };
   assert.match(await told(step(20_000), step(180_000)), /You carry 181,000 tokens.*Restart now/);
+  assert.match(await told(), /JUL-513/);
   // Only its own last step counts, not an earlier one or a helper's.
   assert.match(await told(step(180_000), step(20_000), step(180_000, { isSidechain: true })), /JUL-513/);
 });

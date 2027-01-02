@@ -74,7 +74,7 @@ export const realDeps: Deps = {
       const usage = message?.usage;
       if (!isSidechain && usage) return usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
     }
-    throw new Error('the transcript says nowhere how much the thread carries');
+    return 0;
   },
 };
 
