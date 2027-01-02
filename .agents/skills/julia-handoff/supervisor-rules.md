@@ -6,7 +6,7 @@ Read this when a supervising thread starts. These are Todd's rules in force.
 
 - There is exactly one. The daily check's schedule (`scheduled-task:ef9b8f46-1126-4a57-bfaa-9f4b16b2a27c`) shows which thread it is. Look at that schedule alone.
 - Start every builder and reviewer from the supervising thread. If another thread merged or messaged Todd, say so at the top of your report.
-- Before your second compaction, restart in this same thread: [SKILL.md](SKILL.md).
+- Each step costs what you carry: when the end-of-turn check says so, restart in this same thread: [SKILL.md](SKILL.md).
 
 ## The Chief of Staff
 
@@ -26,13 +26,13 @@ You are woken by events: a builder or reviewer finishes or fails, a watched pull
 - A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm smoke`, `pnpm observe --since 1h --fail-on-errors`.
 - A failed check or a conflict: have it fixed, or update the branch. Either makes a new commit, which needs a review that names it.
 
-Watch only a pull request you are about to merge (`watch_pull_request`, `until: "merged"`). Do not poll or sleep. A builder that hangs sends no event: T3 reports none, and the Chief of Staff's own check is what catches it.
+Watch a pull request only once it may merge and nothing but GitHub is missing (`watch_pull_request`, `until: "merged"`): each of its checks wakes you. Do not poll or sleep. A builder that hangs sends no event: T3 reports none, and the Chief of Staff's own check is what catches it.
 
 ## Cards, reviews and merging
 
 - `CODING_STANDARDS.md` holds the plan that says how a change is proven. A household change (`needsYes` in `scripts/card-run-plan.ts`) merges only with the Chief of Staff's `## Release yes` on the pull request, naming the commit and each done sentence (`scripts/may-auto-merge.ts` says the form). A `package.json` or lockfile change that `onlyAdds` there lets through needs none: it merges after a clean review and green checks. A "Julia product" card also needs Todd's own "UAT passed".
 - A failed test or tool: find the cause, fix it, run it again, go on, and tell the result at the end; never rerun in the hope that it passes. Ask first only for a release or merge, the household's real data, a change to Julia outside the done list, spending money, or a run that would use up the day's AI or database allowance. During Todd's own try nobody else uses the test site.
-- Each thing is checked once, by one checker: read the result, do not repeat it, and try no scratch merge unless two changes share files. The Chief of Staff reads the verdict. Send an agent a message only when it must do or decide something.
+- Each thing is checked once, by one checker: read the result, do not repeat it, and try no scratch merge unless two changes share files. The Chief of Staff reads the verdict. Send an agent a message only when it must do or decide something. A builder or reviewer sends you none: its last answer reaches you by itself.
 - The done list is a card comment headed `## Done list`, with "Written by the Chief of Staff, <when>" and a few numbered sentences. Only the Chief of Staff writes or changes it: a feature's together with Todd, before building; a fix's from Todd's report. Others may object. Put it in the brief of an app change.
 - Agents may suggest use cases, never add them. Anything outside the approved sentence is a "Suggestion for Todd": not built, never blocking.
 - One independent review per card, one round, for normal household use. After fixes, the reviewer reads only what was pushed since.

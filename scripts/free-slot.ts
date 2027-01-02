@@ -5,6 +5,8 @@
 // "Julia error loop: daily check" schedule is bound to: with a builder slot and memory free and an
 // approved card ready, the turn is held once and told what to start (scripts/free-slot-plan.ts holds
 // the limits and the order).
+// Before that, a coordinator that carries over RESTART_AT tokens is told to restart: each step
+// reads all it carries again, which was the dearest part of supervising on 1 Jan 2027.
 // Approved means the card is in Linear's "Ready" column. A card that is blocked by an unfinished
 // card, or labelled "Parked" or "Needs your sentence", is left out.
 //
@@ -38,6 +40,8 @@ export type Deps = {
   readState(): Promise<State>;
   writeState(state: State): Promise<void>;
   now(): number;
+  /** How many tokens the thread carried at its last step. */
+  carried(transcript: string): Promise<number>;
 };
 
 export const realDeps: Deps = {
@@ -63,6 +67,15 @@ export const realDeps: Deps = {
     await rename(`${file}.${process.pid}`, file);
   },
   now: Date.now,
+  carried: async transcript => {
+    for (const line of (await readFile(transcript, 'utf8')).trimEnd().split('\n').reverse()) {
+      if (!line.includes('"cache_read_input_tokens"')) continue;
+      const { isSidechain, message } = JSON.parse(line);
+      const usage = message?.usage;
+      if (!isSidechain && usage) return usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
+    }
+    throw new Error('the transcript says nowhere how much the thread carries');
+  },
 };
 
 async function snapshot(deps: Deps, t3: ReturnType<Deps['db']>): Promise<Snapshot> {
@@ -72,7 +85,9 @@ async function snapshot(deps: Deps, t3: ReturnType<Deps['db']>): Promise<Snapsho
 
 export const REASON_COMMAND = 'pnpm free-slot --reason';
 
-export type HookInput = { stop_hook_active?: boolean };
+export const RESTART_AT = 150_000;
+
+export type HookInput = { stop_hook_active?: boolean; transcript_path?: string };
 
 /** What to tell the thread whose turn is ending, or nothing to let it end. */
 export async function atStop(input: HookInput, thread: string | undefined, deps: Deps = realDeps): Promise<string | null> {
@@ -81,6 +96,8 @@ export async function atStop(input: HookInput, thread: string | undefined, deps:
   const t3 = deps.db();
   try {
     if (thread !== (process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator())) return null;
+    const carried = input.transcript_path ? await deps.carried(input.transcript_path) : 0;
+    if (carried > RESTART_AT) return `You carry ${Math.round(carried / 1000)},000 tokens, and each step reads them all again. Restart now as .agents/skills/julia-handoff/SKILL.md says; if a command of yours still runs, end the turn and restart when it is done.`;
     const state = await deps.readState();
     const decision = decide(await snapshot(deps, t3), state, REASON_COMMAND);
     if (!decision.stop) return null;

@@ -131,8 +131,8 @@ const REQUIRED_OPENER = /^[ \t]*Read \/home\/ubuntu\/home\/\.agents\/skills\/pot
 // and says truly which app files it touches. To take it out, remove this block down to the end of
 // `trialFindings`, the call to it in `checkBrief`, `.replace(EVERY_PLAN_SENTENCE, '')` in
 // `findCopiedText`, the `isProductPath` import, and the trial's test block.
-const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd’s real case, and what is unclear. Then end your turn and wait for the answer.';
-const PLAN_PATTERN = /Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd[’']s real case, and what is unclear\. Then end your turn and wait for the answer\./;
+const PLAN = 'Before you change anything, end your turn with your plan as your answer: what you will do, how you will prove it on Todd’s real case, and what is unclear. Then wait for the answer.';
+const PLAN_PATTERN = /Before you change anything, end your turn with your plan as your answer: what you will do, how you will prove it on Todd[’']s real case, and what is unclear\. Then wait for the answer\./;
 const PLAN_LINE = new RegExp(`^[ \\t]*${PLAN_PATTERN.source}`, 'm');
 const EVERY_PLAN_SENTENCE = new RegExp(PLAN_PATTERN.source, 'g');
 const PATHS = /^`[^`,\s]+`(?:\s*,\s*`[^`,\s]+`)*\.?$/;
@@ -263,6 +263,7 @@ export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { 
   const findings = isReview(String(text ?? ''))
     ? (String(text).search(REVIEW_SENTENCE) < 0 ? [`the review brief does not ask what the test is worth; add: "${REVIEW}"`] : [])
     : buildFindings(String(text ?? ''), criteria.length);
+  if (/t3_thread_send/.test(String(text ?? ''))) findings.push('the brief asks for a message with `t3_thread_send`; take it out. The last answer of a turn, a report or a question, reaches the supervisor by itself, and a message too wakes it twice');
   findings.push(...findCopiedText({
     text,
     docs: markdownFiles(root, resolve(root, file)).map(path => ({ file: relative(root, path), text: readFileSync(path, 'utf8') })),
