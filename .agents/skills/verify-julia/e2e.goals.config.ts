@@ -9,6 +9,9 @@
 //   pnpm smoke --test-site --setup   first: makes the account and its seed
 //   JULIA_GOALS_URL=https://julia-next-test.vercel.app JULIA_GOALS_COMMIT=<sha> in front of the run
 //
+// goals/voice-adding.e2e.ts signs in on the test site as the member of scripts/test-site-member.ts (run
+// that first), and puts the saved voice status it plants there back as it was.
+//
 // What a run writes (.e2e, recordings) stays on this server: this repository is public. Set
 // E2E_CACHE_DIR to a private folder. The run fails unless /api/health names JULIA_GOALS_COMMIT,
 // which on emulators is the commit checked out here.
