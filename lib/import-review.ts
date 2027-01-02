@@ -91,7 +91,8 @@ export function parseAmount(typed: string): number | null | undefined {
 
 const WORD = /\p{L}+(?:['’]\p{L}+)*/gu;
 // Words that only join others, and the short units `unitOf` does not know. Neither is ever kept as a note.
-const JOINING = /^(?:of|a|an|the|and|or|to|plus|about|x)$/;
+// "e" is what is left of "e.g.", as "g" is a unit.
+const JOINING = /^(?:of|a|an|the|and|or|to|plus|about|x|e)$/;
 const SHORT_UNIT = /^(?:t|c|tbs|tbl|gms?)$/;
 
 const folded = (word: string) => word.toLowerCase().replaceAll('’', "'");
