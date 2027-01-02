@@ -3,7 +3,7 @@
 import { isAgentTempName } from './clean-server-plan.ts';
 
 /** The folders under `~/.local/state`: scratch, and what is kept on purpose. */
-const STATE_FOLDERS = ['julia-scratch', 'julia-backups', 'julia-proof', 'julia-disk', 'julia-secrets', 'julia-triage', 'julia-keep', 'julia-free-slot'];
+const STATE_FOLDERS = ['julia-scratch', 'julia-backups', 'julia-proof', 'julia-disk', 'julia-secrets', 'julia-triage', 'julia-keep', 'julia-free-slot', 'julia-goals'];
 
 const HOW = 'put scratch in scratchDir (scripts/scratch-dir.mjs), or name it julia-* in the temp folder, so that `pnpm clean-server` removes it';
 

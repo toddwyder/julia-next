@@ -42,7 +42,8 @@
     "may-auto-merge": "node scripts/may-auto-merge.ts",
     "free-slot": "node scripts/free-slot.ts",
     "install-free-slot": "node scripts/free-slot-install.ts",
-    "mutation-audit": "pnpm --package=@stryker-mutator/core@10.3.0 --package=@stryker-mutator/tap-runner@10.3.0 dlx stryker run scripts/stryker.config.ts"
+    "mutation-audit": "pnpm --package=@stryker-mutator/core@10.3.0 --package=@stryker-mutator/tap-runner@10.3.0 dlx stryker run scripts/stryker.config.ts",
+    "test:e2e:goals": "cd .agents/skills/verify-julia && e2e run --config e2e.goals.config.ts"
   },
   "dependencies": {
     "@sentry/node": "^11.20.0",
@@ -53,6 +54,8 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@agentclientprotocol/codex-acp": "^2.18.0",
+    "@e2e-dev/acp": "^0.1.5",
     "@e2e-dev/web": "^0.17.2",
     "@firebase/rules-unit-testing": "6.0.0",
     "@playwright/test": "1.65.1",
