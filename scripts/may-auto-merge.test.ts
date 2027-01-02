@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
@@ -150,6 +152,28 @@ test('--enable counts the card’s sentences, and --revoke takes auto-merge off 
   const named = deps(household({ autoMerge: true }));
   assert.equal(await run(['7', '--revoke'], named), 0);
   assert.deepEqual(named.calls, []);
+});
+
+// Started for real, with a stand-in GitHub and no keys, as far as asking Linear for the card.
+// When the modules it loads on the way import each other, node stops with exit 13 and says nothing.
+test('the command answers for a household change whose title names a card', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'julia-may-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const view = { state: 'OPEN', isDraft: false, baseRefName: 'main', headRefOid: HEAD, headRefName: 't3/jul-1', title: 'fix: a thing (JUL-1)', body: BODY, statusCheckRollup: [] };
+  const gh = `#!/bin/sh
+case "$*" in
+  "pr view"*) cat <<'END'
+${JSON.stringify(view)}
+END
+  ;;
+  *files*) echo '[[{"filename":"app/page.tsx"}]]' ;;
+  *) echo '[[]]' ;;
+esac`;
+  writeFileSync(join(dir, 'gh'), gh, { mode: 0o755 });
+  writeFileSync(join(dir, 'op'), '#!/bin/sh\necho "stand-in: no keys" >&2\nexit 1\n', { mode: 0o755 });
+  const ran = spawnSync(process.execPath, ['scripts/may-auto-merge.ts', '1'], { env: { HOME: dir, PATH: `${dir}:/bin` }, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(ran.status, 2, ran.stdout + ran.stderr);
+  assert.match(ran.stdout, /COULD NOT CHECK.*"Julia Linear"/);
 });
 
 test('everything the voice sync imports counts as reaching the household', () => {
