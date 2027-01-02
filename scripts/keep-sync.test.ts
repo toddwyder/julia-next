@@ -161,6 +161,12 @@ const real = Date.now;
 let passed = 0, asked = 0;
 Date.now = () => real() + passed;
 timers.setTimeout = async ms => { passed += ms; };
+// Each look for a sign-in code left by the page is printed too.
+const fetch = globalThis.fetch;
+globalThis.fetch = (url, init) => {
+  if (String(url).endsWith('/keepSignIn/pending') && (init?.method ?? 'GET') === 'GET') console.log('looked');
+  return fetch(url, init);
+};
 const spawn = childProcess.spawn;
 childProcess.spawn = (command, ...rest) => {
   if (command.endsWith('/venv/bin/python')) {
@@ -172,8 +178,8 @@ childProcess.spawn = (command, ...rest) => {
 syncBuiltinESMExports();
 `;
 
-/** Runs the sync on a clock of its own until it has asked Google four times; when it asked, in seconds. */
-async function askedAt(home: string, env: Record<string, string> = {}) {
+/** Runs the sync on a clock of its own until it has asked Google four times: when it asked, in seconds, and how often it looked for a sign-in. */
+async function watchedRun(home: string, env: Record<string, string> = {}) {
   const venv = join(home, '.local/share/julia-keep-sync/venv/bin');
   mkdirSync(venv, { recursive: true });
   writeFileSync(join(venv, 'python'), `#!/bin/sh\nPYTHONPATH='${home}' exec python3 -B "$@"\n`, { mode: 0o755 });
@@ -182,7 +188,11 @@ async function askedAt(home: string, env: Record<string, string> = {}) {
     env: { NODE_ENV: 'test', HOME: home, PATH: '/usr/bin:/bin', JULIA_KEEP_EMULATOR: emulators.env.FIRESTORE_EMULATOR_HOST, JULIA_KEEP_PROJECT: emulators.stack.projectId, ...env },
     timeout: 60_000,
   });
-  return stdout.split('\n').filter(line => line.startsWith('asked ')).map(line => Number(line.slice(6)) / 1000);
+  const lines = stdout.split('\n');
+  return {
+    asked: lines.filter(line => line.startsWith('asked ')).map(line => Number(line.slice(6)) / 1000),
+    looked: lines.filter(line => line === 'looked').length,
+  };
 }
 
 test('once the list is found it is read about every 90 seconds, after 15 minutes while a person was needed', async () => {
@@ -194,7 +204,7 @@ test('once the list is found it is read about every 90 seconds, after 15 minutes
     assert.equal(written.status, 200);
     // No list in the first round. The second finds one, so it asks twice: to read it, then to clear it.
     standIns(home, [{ title: 'shoppage' }], [{ title: 'shopping' }]);
-    const asked = await askedAt(home, { JULIA_KEEP_TOKEN: 'made-up' });
+    const { asked } = await watchedRun(home, { JULIA_KEEP_TOKEN: 'made-up' });
     const [refused, found] = [asked[1] - asked[0], asked[3] - asked[1]];
     assert.ok(refused >= 900 && refused < 960, `${refused} s with no list`);
     assert.ok(found >= 90 && found < 120, `${found} s with the list`);
@@ -213,9 +223,13 @@ test('once a sign-in from the page is accepted, a list that is not found is look
     standIns(home, [{ title: 'shoppage' }]);
     writeFileSync(join(home, 'gpsoauth.py'), "def exchange_token(email, code, device):\n    return {'Token': 'made-up'}\n");
     // The first ask signs in; the rest look for the list.
-    const asked = await askedAt(home);
+    const { asked, looked } = await watchedRun(home);
     const gaps = [asked[2] - asked[1], asked[3] - asked[2]];
     assert.ok(gaps.every(gap => gap >= 90 && gap < 120), `${gaps.join(' and ')} s with no list`);
+    // Each of the three rounds looks once; nothing looks between them.
+    assert.equal(looked, 3);
+    const saved = await (await fetch(`${documents}/keepSync/status`, { headers: { Authorization: 'Bearer owner' } })).json() as { fields: { needsPerson: { booleanValue: boolean } } };
+    assert.equal(saved.fields.needsPerson.booleanValue, false);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
