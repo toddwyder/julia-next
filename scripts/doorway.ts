@@ -9,8 +9,13 @@
 //
 //   A script that repeats work (loops, rounds, reloads, timing probes) calls `repeatTarget` before
 //   it does anything. It runs only on the emulator or on the test site's own project (JUL-511), and
-//   on the test site it counts its reads with `testSiteBudget` and stops at AGENT_DAILY_READS.
+//   on the test site it counts its reads with `testSiteBudget` and stops at TEST_SITE_DAILY_READS.
 //   scripts/doorway.test.ts fails on a repeat script that does not.
+//
+//   Every read of the test site by our scripts and tests goes through `testSiteDoor`
+//   (scripts/test-session.ts), which keeps the same budget, so that half the day's reads stay for a
+//   person using the site. A run says what it needs with `start` and does not begin without room for
+//   it; `appReads` counts what the app itself will read in its browser; `cleaningUp` is never refused.
 //
 // Where the reads cannot be read, both refuse. A run stopped or refused, for its reads or because
 // its job is not on the list (lib/site.ts), is shown by `pnpm observe` as stage=read-guard
@@ -37,6 +42,8 @@ export const TEST_SITE = TEST_SITE_FIREBASE_CONFIG.projectId;
  * that is going end cleanly and keeps Julia answering.
  */
 export const AGENT_DAILY_READS = 48_000;
+/** The same for the test site, which Todd uses on any day to try a change: agents leave him half. */
+export const TEST_SITE_DAILY_READS = 25_000;
 const INSTEAD = `Use the emulator, or the test site's own project ${TEST_SITE} (JUL-511).`;
 
 /** The sign-in keys a build can carry, which say whose it is. `demo-key` is every emulator build's. */
@@ -134,7 +141,7 @@ export async function reportGuard(code: 'unread' | 'over-limit' | 'not-allowed')
   }
 }
 
-type Deps = { read?: (project: string) => Promise<number>; report?: typeof reportGuard; now?: () => Date };
+type Deps = { read?: (project: string) => Promise<number>; report?: typeof reportGuard; now?: () => Date; every?: number };
 
 const why = (error: unknown) => error instanceof Error ? error.message : String(error);
 const count = (value: number) => value.toLocaleString('en-US');
@@ -149,14 +156,17 @@ async function readOrRefuse(project: string, { read = readsToday, report = repor
 }
 
 /**
- * A repeating script's count of its own reads on the test site, at most AGENT_DAILY_READS a day
+ * A script's count of its own reads on the test site, at most TEST_SITE_DAILY_READS a day
  * between all runs. It starts from the larger of Google's number and the count kept on this server,
  * because Google's runs a few minutes behind. `spend` is called before the work that reads, and
  * throws instead of going over. The emulator has no allowance.
  */
 export async function testSiteBudget(project: string, { folder = join(scratchDir, 'reads'), ...deps }: Deps & { folder?: string } = {}) {
   let spent = 0;
-  if (project.startsWith('demo-')) return { spend: async (_reads: number) => {}, spent: () => spent };
+  if (project.startsWith('demo-')) {
+    const none = async (_reads?: number) => {};
+    return { spend: none, add: none, room: none, look: none, spent: () => spent };
+  }
   if (project !== TEST_SITE) throw new Refusal(`Refused: repeat work has no read budget on ${project}. ${INSTEAD}`);
   const file = join(folder, `${project}-${pacificDay((deps.now ?? (() => new Date()))()).date}.txt`);
   const kept = await readFile(file, 'utf8').then(Number, error => {
@@ -165,17 +175,78 @@ export async function testSiteBudget(project: string, { folder = join(scratchDir
   });
   if (!Number.isFinite(kept)) throw new Refusal(`Refused: ${file} does not hold a count`);
   spent = Math.max(kept, await readOrRefuse(project, deps));
-  const spend = async (reads: number) => {
-    if (spent + reads > AGENT_DAILY_READS) {
-      await (deps.report ?? reportGuard)('over-limit');
-      throw new Refusal(`Stopped: ${count(spent)} reads of ${project} are used today, and this script's budget is ${count(AGENT_DAILY_READS)} a day.`);
-    }
+  const over = async (says: string) => {
+    await (deps.report ?? reportGuard)('over-limit');
+    throw new Refusal(`${says}: ${count(spent)} reads of ${project} are used today, and agents' runs have ${count(TEST_SITE_DAILY_READS)} a day.`);
+  };
+  /** Counts reads already made, whatever the count is by now. */
+  const add = async (reads: number) => {
     spent += reads;
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await writeFile(file, String(spent));
   };
-  await spend(0);
-  return { spend, spent: () => spent };
+  const spend = async (reads: number) => {
+    if (spent + reads > TEST_SITE_DAILY_READS) await over('Stopped');
+    await add(reads);
+  };
+  /** Refuses a run that needs more than is left, before it begins. */
+  const room = async (reads: number) => {
+    if (spent + reads > TEST_SITE_DAILY_READS) await over(`Refused a run that needs about ${count(reads)} reads`);
+  };
+  let looked = Date.now();
+  /** Throws once the day's budget is used, by this count or by Google's, asked again now and then. */
+  const look = async () => {
+    if (Date.now() - looked >= (deps.every ?? 30_000)) {
+      looked = Date.now();
+      // Unreadable for a moment, the count kept here goes on.
+      // unreported: the run was admitted on a number that could be read
+      spent = Math.max(spent, await (deps.read ?? readsToday)(project).catch(() => 0));
+    }
+    if (spent >= TEST_SITE_DAILY_READS) await over('Stopped');
+  };
+  if (spent > TEST_SITE_DAILY_READS) await over('Refused to start');
+  await add(0);
+  return { spend, add, room, look, spent: () => spent };
+}
+
+/**
+ * What one Firestore request is billed as in reads: one for each document it brought back and at
+ * least one, and none for a write.
+ */
+export function readsBilled(url: string, method: string, answer: unknown): number {
+  if (url.endsWith(':runQuery')) return Math.max(1, Array.isArray(answer) ? answer.filter(row => row?.document).length : 1);
+  if (url.endsWith(':runAggregationQuery')) return 1;
+  if (method !== 'GET') return 0;
+  return Math.max(1, (answer as { documents?: unknown[] } | null)?.documents?.length ?? 1);
+}
+
+/** One process's way to the test site's data: its reads are counted into the day's budget and held to it. */
+export function testSiteDoor(deps: Deps & { folder?: string; every?: number } = {}) {
+  let opened: ReturnType<typeof testSiteBudget> | undefined;
+  let cleaning = 0;
+  const budget = () => opened ??= testSiteBudget(TEST_SITE, deps);
+  // unreported: a clean-up runs whether or not there is a count to add to
+  const counted = async (reads: number) => cleaning ? await budget().then(held => held.add(reads), () => {}) : await (await budget()).add(reads);
+  return {
+    start: async (needs: number) => { await (await budget()).room(needs); },
+    /** Asked before each read. */
+    allow: async () => { if (!cleaning) await (await budget()).look(); },
+    /** Counts one answered request. */
+    read: async (url: string, method: string, answer: unknown) => {
+      const reads = readsBilled(url, method, answer);
+      if (reads) await counted(reads);
+    },
+    /** What the app is about to read in its own browser, which nothing here sees. */
+    appReads: async (reads: number) => { await counted(reads); },
+    cleaningUp: async <T>(work: () => Promise<T>): Promise<T> => {
+      cleaning += 1;
+      try {
+        return await work();
+      } finally {
+        cleaning -= 1;
+      }
+    },
+  };
 }
 
 /** Failed reads in a row that stop a run already going: one lost answer is not a reason. */

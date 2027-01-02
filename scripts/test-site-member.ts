@@ -10,7 +10,7 @@ import { AUTH_ORIGIN, EMULATED, FIRESTORE_ORIGIN } from '../lib/firebase-project
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { accessToken } from './firebase-session.mjs';
 import { googleRefusal, Refusal, safeMessage } from './safe-error.ts';
-import { testSession, testSiteMember } from './test-session.ts';
+import { testSession, testSite, testSiteMember } from './test-session.ts';
 
 const { projectId } = TEST_SITE_FIREBASE_CONFIG;
 
@@ -18,6 +18,7 @@ try {
   const name = process.argv[2] ?? 'one';
   if (name !== 'one' && name !== 'two') throw new Refusal('usage: node scripts/test-site-member.ts [one|two]');
   if (EMULATED) throw new Refusal('this is for the test site, not the emulators');
+  await testSite.start(5);
   const email = testSiteMember(name);
   const { call, password, signIn } = testSession(TEST_SITE_FIREBASE_CONFIG, email);
   const token = await accessToken();

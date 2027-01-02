@@ -12,7 +12,7 @@ import { surfaceOf } from '@e2e-dev/web';
 import { TEST_SITE_FIREBASE_CONFIG } from '../../../../lib/site.ts';
 import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
 import { entryWrite } from '../../../../scripts/backup-format.ts';
-import { testSession } from '../../../../scripts/test-session.ts';
+import { testSession, testSite } from '../../../../scripts/test-session.ts';
 import { database, type Document, writtenAt } from './reads.ts';
 import { savedImport, savedReading } from './saved-import.ts';
 import { engine, MEMBER, URL_OF_SITE } from './site.ts';
@@ -37,6 +37,9 @@ const LISTED = 'ul[aria-label="Recipes"] li';
 type Held = { id: string; title: string; minutes?: number; source?: string; servings?: string; read: boolean; changed: string };
 
 test('a household member sees, types, changes and finds total times', async ({ app, agent, screen, browser }) => {
+  // About 750 recipes read once by the app and a hundred more by the checks below. Refused here
+  // if that is more than the day has left for agents (scripts/doorway.ts).
+  await testSite.start(1_000);
   const session = await signIn(await password(false));
   const token = session.idToken;
 
@@ -92,6 +95,8 @@ test('a household member sees, types, changes and finds total times', async ({ a
   if (process.env.JULIA_GOALS_COMMIT) expect(health.commit).toBe(process.env.JULIA_GOALS_COMMIT);
 
   const before = { index: await index(), count: await db.count(RECIPES) };
+  // The app's browser reads the whole library once, which only this line counts.
+  await testSite.appReads(before.count);
   // The proof at the end covers only what the index names.
   expect(Object.keys(before.index).length).toBe(before.count);
   // Nothing an earlier run left, or the household's own, may be taken for this run's.
@@ -191,20 +196,23 @@ test('a household member sees, types, changes and finds total times', async ({ a
     console.log(`under 30 minutes: ${quickOnes.length} stored, ${listed.length} listed`);
     expect([...new Set(listed)].sort()).toEqual(quickOnes);
   } finally {
-    const mine = (await made()).filter(one => !Object.hasOwn(before.index, one.id));
-    for (const { id } of mine) {
-      const { status } = await call(`${DOCUMENTS}:commit`, { method: 'POST', token, body: { writes: [
-        { delete: `projects/${PROJECT}/databases/(default)/documents/${RECIPES}/${id}` },
-        entryWrite(PROJECT, indexFor(RECIPES), [id], { gone: true }),
-      ] } });
-      expect(status).toBe(200);
-    }
-    const [after, count] = [await index(), await db.count(RECIPES)];
-    const changed = Object.keys(before.index).filter(id => after[id] !== before.index[id]).length;
-    const added = Object.keys(after).filter(id => !Object.hasOwn(before.index, id)).length;
-    console.log(`removed ${mine.length} of this run's; of ${before.count} others, ${changed} changed or gone, ${added} added; ${count} now`);
-    // The app in a new browser reads every recipe once on top of these (lib/recipe-index.ts).
-    console.log(`READS this test made: ${db.reads()}; the app's first opening of the library: ${before.count}`);
-    expect([changed, added, count]).toEqual([0, 0, before.count]);
+    // Never refused for reads: what this run made is taken away again whatever the count.
+    await testSite.cleaningUp(async () => {
+      const mine = (await made()).filter(one => !Object.hasOwn(before.index, one.id));
+      for (const { id } of mine) {
+        const { status } = await call(`${DOCUMENTS}:commit`, { method: 'POST', token, body: { writes: [
+          { delete: `projects/${PROJECT}/databases/(default)/documents/${RECIPES}/${id}` },
+          entryWrite(PROJECT, indexFor(RECIPES), [id], { gone: true }),
+        ] } });
+        expect(status).toBe(200);
+      }
+      const [after, count] = [await index(), await db.count(RECIPES)];
+      const changed = Object.keys(before.index).filter(id => after[id] !== before.index[id]).length;
+      const added = Object.keys(after).filter(id => !Object.hasOwn(before.index, id)).length;
+      console.log(`removed ${mine.length} of this run's; of ${before.count} others, ${changed} changed or gone, ${added} added; ${count} now`);
+      // The app in a new browser reads every recipe once on top of these (lib/recipe-index.ts).
+      console.log(`READS this test made: ${db.reads()}; the app's first opening of the library: ${before.count}`);
+      expect([changed, added, count]).toEqual([0, 0, before.count]);
+    });
   }
 });

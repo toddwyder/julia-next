@@ -8,9 +8,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 
-import { AUTH_ORIGIN, EMULATED, jobConfig } from '../lib/firebase-project.ts';
+import { AUTH_ORIGIN, EMULATED, FIRESTORE_ORIGIN, jobConfig } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
+import { testSiteDoor } from './doorway.ts';
 import { Refusal, signedIn } from './safe-error.ts';
 
 export type Session = { idToken: string; refreshToken: string; localId: string };
@@ -21,19 +22,27 @@ export type Session = { idToken: string; refreshToken: string; localId: string }
  */
 export const testSiteMember = (name: 'one' | 'two') => `julia-member-${name}@julia-test.invalid`;
 
+/** Every read of the test site by this process, held to the day's budget (scripts/doorway.ts). */
+export const testSite = testSiteDoor();
+
 /** The calls, the kept password and the sign-in of the test account, or of `email`, on that project. */
 export function testSession(config: { apiKey: string; projectId: string }, email = TEST_EMAIL) {
   if (email !== TEST_EMAIL && config.projectId !== TEST_SITE_FIREBASE_CONFIG.projectId) {
     throw new Refusal(`refused: only the test account signs in to ${config.projectId}`);
   }
   async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}) {
+    const metered = !EMULATED && url.startsWith(`${FIRESTORE_ORIGIN}/v1/projects/${TEST_SITE_FIREBASE_CONFIG.projectId}/`)
+      && (method === 'GET' || /:run(Query|AggregationQuery)$/.test(url));
+    if (metered) await testSite.allow();
     const response = await fetch(url, {
       // Nothing sent here, a password or a token, follows a redirect.
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}`, ...(EMULATED ? {} : { 'x-goog-user-project': config.projectId }) } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    return { status: response.status, answer: await response.json().catch(() => ({})) as any };
+    const answer = await response.json().catch(() => ({})) as any;
+    if (metered) await testSite.read(url, method, answer);
+    return { status: response.status, answer };
   }
 
   /** The kept password. Only `pnpm smoke --setup` may make one, when none is kept. */

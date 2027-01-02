@@ -27,7 +27,7 @@ import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
 import { firestoreFields, SEED_RECIPES, SEED_STAPLES } from './smoke-seed.ts';
 import { googleRefusal, Refusal, safeMessage } from './safe-error.ts';
 import { enterHousehold } from './doorway.ts';
-import { testSession, type Session } from './test-session.ts';
+import { testSession, testSite, type Session } from './test-session.ts';
 
 const LIVE = 'https://julia-next-hazel.vercel.app';
 const TEST_SITE = process.argv.includes('--test-site');
@@ -170,6 +170,11 @@ try {
   }
   // The test household lives in the household's project, and the test site's run asks it one refusal.
   await enterHousehold('smoke');
+  // The test account's few documents, and the two pages its browser opens.
+  if (TEST_SITE && !EMULATED) {
+    await testSite.start(200);
+    await testSite.appReads(50);
+  }
   const secret = await password(setUp);
   if (setUp) await setup(secret);
   const session = await signIn(secret);

@@ -19,6 +19,7 @@ import { parseArgs } from 'node:util';
 
 import { checkDocuments, countByCollection, parseBackup, retarget } from './backup-format.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { testSite as testSiteReads } from './test-session.ts';
 import { commits, connect, HOUSEHOLD_PROJECT, localEmulator, projectId, writeDocuments } from './backup-firestore.ts';
 
 const USAGE = 'usage: pnpm -s restore <file> --project <id> [--emulator host:port] [--really-household] [--test-site] [--i-know-it-may-be-partial]';
@@ -67,6 +68,8 @@ async function main(args: string[]): Promise<number> {
   }
   const { project, emulator, backup, documents } = ready;
   try {
+    // A restore only writes, but nothing of ours starts on the test site once its day's reads are used.
+    if (project === TEST_SITE_FIREBASE_CONFIG.projectId && !emulator) await testSiteReads.start(1);
     const database = await connect(project, emulator, 'restore');
     const written = await writeDocuments(database, documents);
     console.log(`Restored ${written} of ${backup.count} documents into ${project}: ${JSON.stringify(countByCollection(documents))}`);
