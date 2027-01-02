@@ -2,13 +2,16 @@
 import { FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
 import { admit, HOUSEHOLD } from '../lib/site.ts';
 import { indexFor, libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
-import { canonical, documentsRoot, entryWrite, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
+import { canonical, documentsRoot, entryWrite, isTimestamp, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = HOUSEHOLD;
 /**
- * Never read: the recipe index, which restoring writes again, the daily counts, which start again each day, the Keep sync's own records, and the test household's collections
- * (`pnpm smoke`), which are not the household's data.
+ * Read, as the query gives every collection, and left out of the file: the recipe index
+ * (`recipeIndex`), which restoring writes again; the daily AI read counts (`usage`), which start
+ * again each day; the Keep sync's own records and the sign-in waiting for it (`keepSync`,
+ * `keepImported`, `keepSignIn`); and the test household's collections (`pnpm smoke`), which are not
+ * the household's data.
  */
 const NOT_KEPT = new Set(['usage', 'keepSync', 'keepImported', 'keepSignIn', indexFor('recipes'), ...Object.values(libraryFor(TEST_EMAIL))]);
 const PAGE = 300;
@@ -61,52 +64,41 @@ async function call<Answer>(database: Database, path: string, body?: unknown): P
   }
 }
 
-const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+type Row = { document?: { name: string; fields?: Fields }; readTime?: string; done?: boolean; error?: unknown };
 
-async function collectionIds(database: Database, parent: string): Promise<string[]> {
-  const ids: string[] = [];
-  let pageToken: string | undefined;
-  do {
-    const answer: { collectionIds?: string[]; nextPageToken?: string } = await call(database, `${parent}:listCollectionIds`, { pageSize: PAGE, pageToken });
-    ids.push(...answer.collectionIds ?? []);
-    pageToken = answer.nextPageToken;
-  } while (pageToken);
-  return ids;
-}
-
-type Listed = { name: string; fields?: Fields; createTime?: string };
-
-/** Every document of one collection and of the collections under each, a page at a time. */
-async function readCollection(database: Database, parent: string, collection: string, pageSize: number, into: StoredDocument[]) {
-  const root = `${documentsRoot(database.project)}/`;
-  let pageToken = '';
-  do {
-    // showMissing also lists a deleted document that still has collections under it.
-    const query = new URLSearchParams({ pageSize: String(pageSize), showMissing: 'true', ...(pageToken && { pageToken }) });
-    const answer: { documents?: Listed[]; nextPageToken?: string } = await call(database, `${encoded(parent)}/${encodeURIComponent(collection)}?${query}`);
-    const listed = answer.documents ?? [];
-    for (const document of listed) {
-      if (document.createTime) into.push({ path: document.name.slice(root.length), fields: document.fields ?? {} });
-    }
-    for (let at = 0; at < listed.length; at += 10) {
-      await Promise.all(listed.slice(at, at + 10).map(async ({ name }) => {
-        for (const under of await collectionIds(database, encoded(name))) {
-          await readCollection(database, name, under, pageSize, into);
-        }
-      }));
-    }
-    pageToken = answer.nextPageToken ?? '';
-  } while (pageToken);
-}
-
-/** Everything the database holds but what is not kept. Any failed request fails the whole read. */
+/**
+ * Everything the database holds but what is not kept, as one query over every collection at every
+ * depth, ordered by name. It costs a read a document, those not kept among them. A sub-collection's
+ * documents come with the rest, under a document that is not there too. Any failed request, answer
+ * that is not whole or document that cannot be placed fails the whole read. Firestore answers a
+ * query with nothing left by a row that has a `readTime` and no document, and only that ends it; a
+ * row saying just `done` may follow.
+ */
 export async function readDatabase(database: Database, pageSize = PAGE): Promise<StoredDocument[]> {
   const root = documentsRoot(database.project);
   const documents: StoredDocument[] = [];
-  for (const collection of await collectionIds(database, root)) {
-    if (!NOT_KEPT.has(collection)) await readCollection(database, root, collection, pageSize, documents);
+  let after: string | undefined;
+  // A page cut short must not read as the last one.
+  for (;;) {
+    const rows = await call<Row[]>(database, `${root}:runQuery`, {
+      structuredQuery: {
+        from: [{ allDescendants: true }],
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: pageSize,
+        ...(after && { startAt: { values: [{ referenceValue: after }], before: false } }),
+      },
+    });
+    if (!Array.isArray(rows) || !rows.some(row => row.document || row.readTime) || rows.some(row => row.error || !(row.document || (row.readTime === undefined ? row.done === true : isTimestamp(row.readTime))))) throw new Error(`Firestore's answer for ${database.project} was not whole`);
+    const page = rows.flatMap(row => row.document ?? []);
+    if (!page.length) return documents;
+    for (const { name, fields = {} } of page) {
+      const parts = name.startsWith(`${root}/`) ? name.slice(root.length + 1).split('/') : [];
+      // A collection, then a document, as often as it goes.
+      if (!parts.length || parts.length % 2 || parts.includes('')) throw new Error(`A document of ${database.project} has a path the backup cannot place`);
+      if (!NOT_KEPT.has(parts[0])) documents.push({ path: parts.join('/'), fields });
+    }
+    after = page.at(-1)!.name;
   }
-  return documents;
 }
 
 /** The id of a recipe itself, not of a document kept under one. */

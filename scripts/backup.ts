@@ -31,8 +31,10 @@
 // Kept: every recipe, the shopping list, the pantry staples, the corrected
 // aisles, the aisle order and the household member list. Only recipes count toward
 // shrinking: a shopping list empties every week. The icons-to-make list is worked out from
-// the recipes (lib/missing-icons.js). The daily AI read counts (`usage`) and the Keep sync's records
-// (`keepSync`, `keepImported`) are left out, and so are the test household's collections (lib/test-household.ts), which are not the household's data.
+// the recipes (lib/missing-icons.js). Read and left out of the file: the recipe index
+// (`recipeIndex`), the daily AI read counts (`usage`), the Keep sync's records and the sign-in
+// waiting for it (`keepSync`, `keepImported`, `keepSignIn`), and the test household's collections
+// (lib/test-household.ts), which are not the household's data.
 //
 // --keep deletes only files recorded in that folder as written there (.julia-written.json), still
 // holding what was written. A backup copied in from elsewhere stays.
