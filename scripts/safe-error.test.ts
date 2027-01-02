@@ -36,12 +36,13 @@ test('a refused sign-in says its status and nothing Firebase sent', () => {
     clean(`${(thrown as Error).message} ${(thrown as Error).stack}`);
     return true;
   });
+  assert.throws(() => signedIn(400, echoed, 'node scripts/test-site-member.ts two'), /run: node scripts\/test-site-member\.ts two$/);
   assert.deepEqual(signedIn(200, { idToken: 'x' }), { idToken: 'x' });
 });
 
 test('the test account signs in through the status-only refusal', () => {
   const source = readFileSync(join(import.meta.dirname, 'test-session.ts'), 'utf8');
-  assert.match(source, /return signedIn<Session>\(status, answer\);/);
+  assert.match(source, /return signedIn<Session>\(status, answer, fix\);/);
   assert.doesNotMatch(source, /answer\.error/);
 });
 

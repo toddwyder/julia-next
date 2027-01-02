@@ -1,7 +1,12 @@
 // What `pnpm -s backup-copy` decides, on plain data. The calls it makes are proven by running the
-// command on a practice branch of the real repository.
+// command on the practice repository.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 
 import {
   arrived, commitMessage, describeCopy, heldBy, latestName, listedWhole, mayGo, nameFor, nextFiles, pickBackup, privateId,
@@ -63,10 +68,21 @@ test('the commit keeps the time of the newest backup when an older one is sent',
 });
 
 test('no file is replaced: another file of the same name takes the next one', () => {
-  const held = [entry('julia-2026-12-31.json', 'a'), entry('julia-2026-12-31-2.json', 'b')];
-  assert.equal(nameFor(held, 'julia-2026-12-31.json', 'a'), 'julia-2026-12-31.json');
-  assert.equal(nameFor(held, 'julia-2026-12-31.json', 'c'), 'julia-2026-12-31-3.json');
-  assert.equal(nameFor([], 'julia-2026-12-31.json', 'c'), 'julia-2026-12-31.json');
+  const held = [entry('julia-2026-12-31.json', 'a'), entry('julia-2026-12-31-2.json.gz', 'b')];
+  const takes = (files: Entry[], packed: string, plain: string) => nameFor(files, 'julia-2026-12-31.json', { packed, plain }).path;
+  assert.equal(takes(held, 'x', 'y'), 'julia-2026-12-31-3.json.gz');
+  assert.equal(takes([], 'x', 'y'), 'julia-2026-12-31.json.gz');
+});
+
+test('a copy already on the branch keeps its entry and its sha, plain or packed', () => {
+  const held = [entry('julia-2026-12-31.json', 'plain-a'), entry('julia-2026-12-31-2.json.gz', 'packed-b')];
+  const sent = (packed: string, plain: string) => nameFor(held, 'julia-2026-12-31.json', { packed, plain });
+  assert.deepEqual(sent('packed-a', 'plain-a'), { path: 'julia-2026-12-31.json', sha: 'plain-a', there: true });
+  assert.deepEqual(sent('packed-b', 'plain-b'), { path: 'julia-2026-12-31-2.json.gz', sha: 'packed-b', there: true });
+  // What a send that takes over a branch changed by hand lists is what was there.
+  for (const { path, sha } of [sent('packed-a', 'plain-a'), sent('packed-b', 'plain-b')]) {
+    assert.deepEqual(nextFiles(held, path, sha).toSorted((a, b) => (a.path < b.path ? -1 : 1)), held.toSorted((a, b) => (a.path < b.path ? -1 : 1)));
+  }
 });
 
 test('a file is dropped only by the 7 daily and 4 weekly rule', () => {
@@ -80,8 +96,17 @@ test('a file is dropped only by the 7 daily and 4 weekly rule', () => {
     .map(name => (name.startsWith('2') ? `julia-${name}.json` : name)).sort());
 });
 
+test('a plain copy made before is dropped like any other, among the packed ones', () => {
+  const day = (n: number) => `julia-2027-01-${String(n).padStart(2, '0')}.json.gz`;
+  let held = [entry('julia-2026-12-30.json')];
+  for (let n = 1; n <= 28; n += 1) held = nextFiles(held, day(n), 's');
+  assert.equal(held.some(file => file.path === 'julia-2026-12-30.json'), false);
+  assert.equal(held.length, 11);
+});
+
 test('the latest name is the last day, then the last run of it', () => {
   assert.equal(latestName(['README.md', 'julia-2026-12-31-10.json', 'julia-2026-12-31-9.json', 'julia-2026-12-30.json']), 'julia-2026-12-31-10.json');
+  assert.equal(latestName(['julia-2026-12-30.json', 'julia-2026-12-31.json.gz']), 'julia-2026-12-31.json.gz');
   assert.equal(latestName(['README.md']), undefined);
 });
 
@@ -158,4 +183,15 @@ test('a copy seen only a moment later is found, and the looks are counted', asyn
 
 test('a copy still not seen after 20 seconds of looking is not found', async () => {
   assert.deepEqual(await lookingFrom(Infinity), { looks: 6, found: false, waited: 20_000 });
+});
+
+test('restore reads a copy downloaded by hand, still packed', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'julia-copy-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const many = Array.from({ length: 500 }, (_, n) => ({ path: `recipes/made-up-${n}`, fields: {} }));
+  const packed = join(folder, 'julia-2026-12-31.json.gz');
+  writeFileSync(packed, gzipSync(fileOf('2026-12-31', many).content));
+  const said = spawnSync(process.execPath, [join(import.meta.dirname, 'restore.ts'), packed, '--project', 'julia-made-up'], { encoding: 'utf8' });
+  // It was read and checked: the refusal is about its size.
+  assert.match(said.stderr, /it takes 2 commits/);
 });

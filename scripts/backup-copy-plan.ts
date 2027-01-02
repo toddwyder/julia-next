@@ -10,6 +10,10 @@ export const BRANCH = 'main';
 const KEPT_DAYS = 7;
 /** The backup's own file names: the day, then the run of that day from the second on. */
 export const DAILY = /^julia-(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.json$/;
+/** A copy's name on GitHub: the backup's own with `.gz`, or without it for one made before copies were packed. */
+const COPY = /^julia-(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.json(?:\.gz)?$/;
+/** The name of the file a copy holds. */
+const unpackedName = (name: string) => name.replace(/\.gz$/, '');
 /** A day and two hours: a daily run that starts late, or the 25-hour day in autumn, is not a missed one. */
 export const STALE_AFTER = 26 * 3_600_000;
 
@@ -35,7 +39,7 @@ export const listedWhole = ({ truncated, tree }: { truncated?: unknown; tree: En
 /** What a commit and the files it lists say the branch holds. */
 export function heldBy(sha: string, commit: Commit, files: Entry[]): Held {
   // A new repository has one commit of its own and no copy in it.
-  const unused = commit.parents.length === 0 && !files.some(entry => DAILY.test(entry.path));
+  const unused = commit.parents.length === 0 && !files.some(entry => COPY.test(entry.path));
   const ours = commit.parents.length === 0 && commit.message.split('\n').includes(`tree=${commit.tree.sha}`);
   return { commit: sha, files, newest: /^newest=(\S+)$/m.exec(commit.message)?.[1], byHand: !ours && !unused };
 }
@@ -46,30 +50,38 @@ export function commitMessage(held: Pick<Held, 'newest'>, capturedAt: string, tr
   return `Julia's recipe backups\n\nnewest=${newest}\ntree=${tree}`;
 }
 
-/** The name the copy takes: its own, or the day's next free one if another file has it. */
-export function nameFor(files: Entry[], name: string, sha: string): string {
+/**
+ * What the copy of `name` is held as. A copy already there, plain or packed, keeps its name and its
+ * sha, so that no send writes over it, one that takes over a branch changed by hand included. A new
+ * one is packed, under its own name or the day's next free one if another file has it. `sha` is what
+ * the packed and the plain file would be held as.
+ */
+export function nameFor(files: Entry[], name: string, sha: { packed: string; plain: string }): { path: string; sha: string; there: boolean } {
   const day = DAILY.exec(name)![1];
-  for (let run = 1, candidate = name; ; run += 1, candidate = run === 1 ? `julia-${day}.json` : `julia-${day}-${run}.json`) {
-    const there = files.find(entry => entry.path === candidate);
-    if (!there || there.sha === sha) return candidate;
+  for (let run = 1, candidate = name; ; run += 1, candidate = `julia-${day}-${run}.json`) {
+    const packed = `${candidate}.gz`;
+    const taken = files.filter(entry => unpackedName(entry.path) === candidate);
+    const same = taken.find(entry => entry.sha === (entry.path === packed ? sha.packed : sha.plain));
+    if (same) return { path: same.path, sha: same.sha, there: true };
+    if (!taken.length) return { path: packed, sha: sha.packed, there: false };
   }
 }
 
 /** The files of the next commit: what is held and the new copy, less what 7 daily and 4 weekly drops. */
 export function nextFiles(held: Entry[], name: string, sha: string): Entry[] {
   const all = [...held.filter(entry => entry.path !== name), { path: name, mode: '100644', type: 'blob', sha }];
-  const dropped = new Set(expired(all.map(entry => entry.path), KEPT_DAYS));
-  return all.filter(entry => !dropped.has(entry.path)).map(({ path, mode, type, sha }) => ({ path, mode, type, sha }));
+  const dropped = new Set(expired(all.map(entry => unpackedName(entry.path)), KEPT_DAYS));
+  return all.filter(entry => !dropped.has(unpackedName(entry.path))).map(({ path, mode, type, sha }) => ({ path, mode, type, sha }));
 }
 
 /** A file name's place in order: its day, then the run of that day. */
-const rank = (name: string) => name.replace(DAILY, (_, day, run = 1) => `${day} ${String(run).padStart(4, '0')}`);
+const rank = (name: string) => name.replace(COPY, (_, day, run = 1) => `${day} ${String(run).padStart(4, '0')}`);
 
-/** The daily name that is latest. */
-export const latestName = (names: string[]) => names.filter(name => DAILY.test(name)).toSorted((a, b) => (rank(a) < rank(b) ? -1 : 1)).at(-1);
+/** The copy's name that is latest. */
+export const latestName = (names: string[]) => names.filter(name => COPY.test(name)).toSorted((a, b) => (rank(a) < rank(b) ? -1 : 1)).at(-1);
 
 /** `passedOver` says what is wrong with a household file newer than this one. */
-export type Chosen = { name: string; content: Buffer; backup: Backup; passedOver?: string };
+export type Chosen = { name: string; content: Buffer; backup: Pick<Backup, 'project' | 'capturedAt'>; passedOver?: string };
 
 /** What `pnpm -s backup` refuses to write, or a restore to take, throws. */
 function checkWhole({ project, documents }: Backup): void {
@@ -89,9 +101,10 @@ export function wholeBackup(name: string, content: Buffer): Chosen {
  * The household backup made last, by the time written in it, among those that pass their checks.
  * One that fails them and is newer is named in `passedOver`, or thrown when none passes. A file
  * too damaged to say when it was made is placed by its name. A file that could not be read comes
- * as the error.
+ * as the error. The files are taken one at a time and only the newest is held on to, so a folder of
+ * large backups need not fit in memory.
  */
-export function pickBackup(files: { name: string; content: Buffer | Error }[]): Chosen | undefined {
+export function pickBackup(files: Iterable<{ name: string; content: Buffer | Error }>): Chosen | undefined {
   let newest: Chosen | undefined;
   const failed: { name: string; why: string; capturedAt?: string }[] = [];
   for (const { name, content } of files) {
@@ -101,7 +114,7 @@ export function pickBackup(files: { name: string; content: Buffer | Error }[]): 
       backup = parseBackup(content.toString('utf8'));
       if (backup.project !== HOUSEHOLD_PROJECT) continue;
       checkWhole(backup);
-      if (!newest || backup.capturedAt > newest.backup.capturedAt) newest = { name, content, backup };
+      if (!newest || backup.capturedAt > newest.backup.capturedAt) newest = { name, content, backup: { project: backup.project, capturedAt: backup.capturedAt } };
     } catch (thrown) {
       failed.push({ name, why: (thrown as Error).message, capturedAt: backup?.capturedAt });
     }

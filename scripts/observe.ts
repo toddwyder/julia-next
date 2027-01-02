@@ -15,6 +15,7 @@
 // It reads its tokens from ~/.config/julia-agents/keys.json, or else 1Password. It ends 2 when it could not read what was asked for,
 // which is not the same as finding nothing.
 import { HOUSEHOLD, TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { TEST_SITE_DAILY_READS } from './doorway.ts';
 import { githubToken, readHeld } from './backup-copy-github.ts';
 import { BRANCH, describeCopy, REPOSITORY } from './backup-copy-plan.ts';
 import { describeReads, readsToday } from './firestore-usage.ts';
@@ -89,6 +90,7 @@ async function addressListing() {
 
 async function readsListing(project: string) {
   say(describeReads(project, await readsToday(project)));
+  if (project === TEST_SITE_FIREBASE_CONFIG.projectId) say(`Goals and smoke stop at ${TEST_SITE_DAILY_READS.toLocaleString('en-US')} there; plain \`pnpm observe\` shows it as stage=read-guard.`);
 }
 
 function span(seconds: number): string {

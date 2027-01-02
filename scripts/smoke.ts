@@ -21,13 +21,13 @@ import { join } from 'node:path';
 
 import { AUTH_ORIGIN, EMULATED, EMULATOR, FIRESTORE_ORIGIN, jobConfig } from '../lib/firebase-project.ts';
 import { TEST_SITE_ADDRESS, TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
-import { indexFor, libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
-import { entryWrite, writeOf, type Fields } from './backup-format.ts';
+import { TEST_EMAIL } from '../lib/test-household.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
-import { firestoreFields, SEED_RECIPES, SEED_STAPLES } from './smoke-seed.ts';
+import { SEED, testHousehold } from './smoke-household.ts';
+import { SEED_RECIPES } from './smoke-seed.ts';
 import { googleRefusal, Refusal, safeMessage } from './safe-error.ts';
 import { enterHousehold } from './doorway.ts';
-import { testSession, type Session } from './test-session.ts';
+import { testSession, testSite, type Session } from './test-session.ts';
 
 const LIVE = 'https://julia-next-hazel.vercel.app';
 const TEST_SITE = process.argv.includes('--test-site');
@@ -41,10 +41,7 @@ const isLocal = (address: string) => ['localhost', '127.0.0.1', '[::1]'].include
 const SITE = TEST_SITE ? `https://${TEST_SITE_ADDRESS}` : LIVE;
 const base = new URL(process.env.JULIA_VERIFY_URL || SITE).origin;
 
-const RECIPES = libraryFor(TEST_EMAIL).recipes;
-
-/** What --setup writes and no run deletes. */
-const SEED: Record<string, { id: string }[]> = { testRecipes: SEED_RECIPES, testStaples: SEED_STAPLES };
+const { keep, empty } = testHousehold(call, PROJECT);
 
 /** Makes or resets the test account, its member list and its seed, with the project owner's session. */
 async function setup(secret: string) {
@@ -68,45 +65,8 @@ async function setup(secret: string) {
   await admin(`${DOCUMENTS}/testHousehold/members`, 'PATCH', { fields: { emails: { arrayValue: { values: [{ stringValue: TEST_EMAIL }] } } } });
   console.log('test household list: written');
   for (const [collection, documents] of Object.entries(SEED)) {
-    // With no field mask a PATCH replaces the whole document, or makes it.
-    for (const document of documents) {
-      if (collection !== RECIPES) {
-        await admin(`${DOCUMENTS}/${collection}/${document.id}`, 'PATCH', { fields: firestoreFields(document) });
-        continue;
-      }
-      // A recipe and its index entry in one commit, as the app writes them (lib/recipe-index.ts).
-      await admin(`${DOCUMENTS}:commit`, 'POST', { writes: [
-        writeOf(PROJECT, { path: `${collection}/${document.id}`, fields: firestoreFields(document) as Fields }),
-        entryWrite(PROJECT, indexFor(RECIPES), [document.id]),
-      ] });
-    }
+    await keep(token, collection, documents);
     console.log(`seeded ${collection}: ${documents.length} written`);
-  }
-}
-
-/** Deletes the test household's data, signed in as it, so firestore.rules hold this to it too. */
-async function empty({ idToken: token }: Session) {
-  const { status, answer } = await call(`${DOCUMENTS}/testHousehold/members`, { token });
-  const listed = answer.fields?.emails?.arrayValue?.values?.map((value: { stringValue?: string }) => value.stringValue);
-  if (status !== 200 || listed?.join() !== TEST_EMAIL) throw new Refusal(`this is not the test household (its list answered ${status}); are the rules deployed?`);
-  for (const collection of ['testShopping', 'testStaples', 'testAisles', 'testAisleOrder', 'testRecipes']) {
-    let removed = 0;
-    for (;;) {
-      const page = await call(`${DOCUMENTS}/${collection}?pageSize=300`, { token });
-      if (page.status !== 200) throw new Refusal(`reading ${collection} answered ${page.status}; are the rules deployed?`);
-      const kept = new Set(SEED[collection]?.map(document => document.id));
-      const documents = ((page.answer.documents ?? []) as { name: string }[]).filter(({ name }) => !kept.has(name.split('/').at(-1)!));
-      if (!documents.length) break;
-      for (const { name } of documents) {
-        if (!new RegExp(`^projects/${PROJECT}/databases/\\(default\\)/documents/${collection}/[^/]+$`).test(name)) throw new Refusal(`refusing to delete a document that is not in ${collection} of ${PROJECT}`);
-        const gone = collection === RECIPES
-          ? await call(`${DOCUMENTS}:commit`, { method: 'POST', token, body: { writes: [{ delete: name }, entryWrite(PROJECT, indexFor(RECIPES), [name.split('/').at(-1)!], { gone: true })] } })
-          : await call(`${FIRESTORE_ORIGIN}/v1/${name}`, { method: 'DELETE', token });
-        if (gone.status !== 200) throw new Refusal(`deleting from ${collection} answered ${gone.status}`);
-        removed += 1;
-      }
-    }
-    console.log(`emptied ${collection}: ${removed} removed`);
   }
 }
 
@@ -171,10 +131,15 @@ try {
   }
   // The test household lives in the household's project, and the test site's run asks it one refusal.
   await enterHousehold('smoke');
+  // The test account's few documents, and the two pages its browser opens.
+  if (TEST_SITE && !EMULATED) {
+    await testSite.start(200);
+    await testSite.appReads(50);
+  }
   const secret = await password(setUp);
   if (setUp) await setup(secret);
   const session = await signIn(secret);
-  await empty(session);
+  await empty(session.idToken);
   if (TEST_SITE) await apart(session);
   if (!setUp) {
     await wall(session);

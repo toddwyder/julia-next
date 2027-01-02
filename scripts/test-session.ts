@@ -8,35 +8,58 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 
-import { AUTH_ORIGIN, EMULATED, jobConfig } from '../lib/firebase-project.ts';
+import { AUTH_ORIGIN, EMULATED, FIRESTORE_ORIGIN, jobConfig } from '../lib/firebase-project.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { TEST_EMAIL } from '../lib/test-household.ts';
+import { testSiteDoor } from './doorway.ts';
 import { Refusal, signedIn } from './safe-error.ts';
 
 export type Session = { idToken: string; refreshToken: string; localId: string };
 
-/** The calls, the kept password and the sign-in of the test account on that project. */
-export function testSession(config: { apiKey: string; projectId: string }) {
+/**
+ * A made-up member of the household on the test site's project (JUL-547), made there by
+ * `node scripts/test-site-member.ts`. It is nobody on any other project.
+ */
+export const testSiteMember = (name: 'one' | 'two') => `julia-member-${name}@julia-test.invalid`;
+
+/** What `call` reads of the test site, held to the day's budget (scripts/doorway.ts). */
+export const testSite = testSiteDoor();
+
+/** The calls, the kept password and the sign-in of the test account, or of `email`, on that project. */
+export function testSession(config: { apiKey: string; projectId: string }, email = TEST_EMAIL) {
+  if (email !== TEST_EMAIL && config.projectId !== TEST_SITE_FIREBASE_CONFIG.projectId) {
+    throw new Refusal(`refused: only the test account signs in to ${config.projectId}`);
+  }
+  /** The command that puts this account, on this project, right again. */
+  const fix = email !== TEST_EMAIL ? `node scripts/test-site-member.ts ${email.split('@')[0].split('-').at(-1)}`
+    : config.projectId === TEST_SITE_FIREBASE_CONFIG.projectId ? 'pnpm smoke --test-site --setup' : 'pnpm smoke --setup';
+
   async function call(url: string, { method = 'GET', token, body }: { method?: string; token?: string; body?: unknown } = {}) {
+    const metered = !EMULATED && url.startsWith(`${FIRESTORE_ORIGIN}/v1/projects/${TEST_SITE_FIREBASE_CONFIG.projectId}/`)
+      && (method === 'GET' || /:run(Query|AggregationQuery)$/.test(url));
+    if (metered) await testSite.allow();
     const response = await fetch(url, {
       // Nothing sent here, a password or a token, follows a redirect.
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}`, ...(EMULATED ? {} : { 'x-goog-user-project': config.projectId }) } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    return { status: response.status, answer: await response.json().catch(() => ({})) as any };
+    const answer = await response.json().catch(() => ({})) as any;
+    if (metered) await testSite.read(url, method, answer);
+    return { status: response.status, answer };
   }
 
-  /** The kept password. Only `pnpm smoke --setup` may make one, when none is kept. */
+  /** The kept password. Only `pnpm smoke --setup` (a made-up member's: `test-site-member.ts`) may make one, when none is kept. */
   async function password(make: boolean): Promise<string> {
     const folder = join(homedir(), '.local/state/julia-secrets');
     // An emulator run never reads or replaces the live one.
-    const file = join(folder, EMULATED ? 'test-household-emulator' : config.projectId === TEST_SITE_FIREBASE_CONFIG.projectId ? `test-household-${config.projectId}` : 'test-household');
+    const own = EMULATED ? 'test-household-emulator' : config.projectId === TEST_SITE_FIREBASE_CONFIG.projectId ? `test-household-${config.projectId}` : 'test-household';
+    const file = join(folder, email === TEST_EMAIL ? own : `test-site-${email.split('@')[0]}`);
     const kept = await readFile(file, 'utf8').then(text => text.trim(), error => {
       if (error.code === 'ENOENT') return '';
       throw error;
     });
-    if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: pnpm smoke --setup`);
+    if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: ${fix}`);
     const secret = kept || randomBytes(24).toString('base64url');
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await chmod(folder, 0o700);
@@ -47,8 +70,8 @@ export function testSession(config: { apiKey: string; projectId: string }) {
   }
 
   async function signIn(secret: string): Promise<Session> {
-    const { status, answer } = await call(`${AUTH_ORIGIN}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email: TEST_EMAIL, password: secret, returnSecureToken: true } });
-    return signedIn<Session>(status, answer);
+    const { status, answer } = await call(`${AUTH_ORIGIN}/v1/accounts:signInWithPassword?key=${config.apiKey}`, { method: 'POST', body: { email, password: secret, returnSecureToken: true } });
+    return signedIn<Session>(status, answer, fix);
   }
 
   /**
@@ -64,8 +87,8 @@ export function testSession(config: { apiKey: string; projectId: string }) {
     const entry = {
       fbase_key: `firebase:authUser:${config.apiKey}:[DEFAULT]`,
       value: {
-        uid: session.localId, email: TEST_EMAIL, emailVerified: true, isAnonymous: false, apiKey: config.apiKey, appName: '[DEFAULT]',
-        providerData: [{ providerId: 'password', uid: TEST_EMAIL, email: TEST_EMAIL }],
+        uid: session.localId, email, emailVerified: true, isAnonymous: false, apiKey: config.apiKey, appName: '[DEFAULT]',
+        providerData: [{ providerId: 'password', uid: email, email }],
         stsTokenManager: { refreshToken: session.refreshToken, accessToken: session.idToken, expirationTime: Date.now() + 3_500_000 },
       },
     };
