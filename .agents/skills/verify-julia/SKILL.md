@@ -53,7 +53,7 @@ Find elements by role and text from the snapshot (`main`, the `Julia <version>` 
 
 ## The e2e suite
 
-e2e is the engine here. `.agents/skills/verify-julia/e2e.config.ts` is the config, and every feature in [features/README.md](features/README.md) names the e2e file under `tests/` that drives it. Run the whole suite from the repository root:
+e2e is the engine here. `.agents/skills/verify-julia/e2e.config.ts` is the config, and every feature in [features/README.md](features/README.md) names the e2e file under `tests/` that drives it. GitHub runs the whole suite; here, from the repository root, name the files you touched (`pnpm run test:e2e tests/home.e2e.ts`):
 
 ```bash
 pnpm run test:e2e                                        # local build: emulators, one Next dev server, household suite

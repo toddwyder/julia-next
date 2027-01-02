@@ -5,8 +5,8 @@ Read this when a supervising thread starts. These are Todd's rules in force.
 ## Who the supervisor is
 
 - There is exactly one. The daily check's schedule (`scheduled-task:ef9b8f46-1126-4a57-bfaa-9f4b16b2a27c`) shows which thread it is. Look at that schedule alone.
-- Never leave two: archive and unpin every other thread that merges, messages Todd or acts as a supervisor, unless it still has running delegated tasks. Start every builder and reviewer from the supervising thread. If another thread merged or messaged Todd, say so at the top of your report.
-- To replace the supervisor, follow [SKILL.md](SKILL.md).
+- Start every builder and reviewer from the supervising thread. If another thread merged or messaged Todd, say so at the top of your report.
+- Before your second compaction, restart in this same thread: [SKILL.md](SKILL.md).
 
 ## The Chief of Staff
 
@@ -18,10 +18,10 @@ Read this when a supervising thread starts. These are Todd's rules in force.
 
 You are woken by events: a builder or reviewer finishes or fails, a watched pull request changes, the Chief of Staff or Todd writes, the daily check runs.
 
-- After any wake, read the whole state, not only the news: the "AT A GLANCE" and "SETTLED" blocks of `/home/ubuntu/julia-supervisor-state.md`, then open pull requests against builder threads and Linear card states. Search the state file and the card before proposing anything; never offer a declined route again. Rewrite "AT A GLANCE" when you are done.
+- After any wake, read the whole state, not only the news: `/home/ubuntu/julia-supervisor-state.md`, then open pull requests against builder threads and Linear card states. Search the state file and the card before proposing anything; never offer a declined route again. Keep only what is open in that file: change its lines, never add a log.
 - A message from the Chief of Staff or Todd: handle it first.
 - A builder finished, or checks are green on a pull request: start the independent review that is due, at once. Its brief asks for a `Reviewed commit: <full sha>` line.
-- A clean review, green checks and GitHub says CLEAN: first try it in the scratch copy described under "Cards, reviews and merging", unless it goes out alone and holds the newest main; then run `pnpm may-auto-merge <pull request> --enable`, or merge it yourself where that refuses by design.
+- A clean review, green checks and GitHub says CLEAN: run `pnpm may-auto-merge <pull request> --enable`, or merge it yourself where that refuses by design.
 - A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm smoke`, `pnpm observe --since 1h --fail-on-errors`.
 - A failed check or a conflict: have it fixed, or update the branch. Either makes a new commit, which needs a review that names it.
 
@@ -37,7 +37,7 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 - A reviewer comments `## Proof review` with a `Reviewed commit: <full sha>` line, then `### Fixes within the approved sentence` and `### Suggestions for Todd`, each with items or `None`. Put that in every reviewer brief.
 - A card moves to UAT and gets its `## UAT steps` only with `pnpm ready-for-todd JUL-n --post <file>`, never by hand.
 - If a fix needs a second fix in the same area, stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
-- Reviewed, green pull requests that touch different files go out together: merge them all into a scratch copy of main, run the type check and the tests they touch there (with the comparison over the saved recipes where two change what the cook sees), then merge them one after the other. Main's own run after the last one is the net: if it is red, go back to the release before. A pull request that shares a file with one that went before takes main in and runs again.
+- The type check, lint, repository checks and whole suites run on GitHub only, once per push, never on this server: not by you, a builder or a reviewer. Merge one pull request at a time; when main's code moved, the next one takes main in, so GitHub checks what will go live. If main's own run is red, go back to the release before.
 - Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. A household change with no release yes is never merged by hand. The manual route is only for a change to `firestore.rules` and for JUL-511 step 4 (say "JUL-511 step 4" in that title), which the tool refuses: merge those yourself after their own steps, and only with the release yes.
 - Going back fast is the Vercel rollback, which merges nothing; a revert pull request then follows the normal road.
 - A red job that says auto-merge may not be on: `pnpm may-auto-merge <pull request> --revoke`, then rerun the failed job.
