@@ -1,4 +1,6 @@
 import { formatAmount } from './recipe-display.js';
+import { withoutOldMeasure } from './scale.ts';
+import { unitOf } from './units.ts';
 import { isWebAddress, MAX_TITLE_LENGTH, MAX_YIELD_LENGTH } from './recipe-record.js';
 import { parseReading } from './recipe-reading/shape.js';
 import { flagsFor } from './recipe-reading/validate.js';
@@ -106,6 +108,12 @@ export function editedReading(reading: Reading, edits: Record<string, { quantity
     if (edit.unit !== undefined) changed.unit = edit.unit.trim() || null;
     if (edit.name !== undefined) changed.name = edit.name.trim();
     if (edit.icon !== undefined) changed.icon = edit.icon;
+    // The note's other measure of the old amount would win over the new one where units are changed.
+    const [was, is] = [unitOf(ingredient.unit), unitOf(changed.unit)];
+    const sameUnit = was && is ? was.kind === is.kind && was.size === is.size : changed.unit === ingredient.unit;
+    if (ingredient.notes && ingredient.quantity !== null && (changed.quantity !== ingredient.quantity || !sameUnit)) {
+      changed.notes = withoutOldMeasure(ingredient.notes, ingredient.quantity, ingredient.unit);
+    }
     return changed;
   });
   return { reading: { ...reading, ingredients }, badAmounts };

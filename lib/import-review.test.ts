@@ -120,3 +120,24 @@ test('the basket is a choice of its own, and words that are not an amount are po
   assert.equal(editedReading(pictured, { i1: { icon: null } }).reading.ingredients[0].icon, null);
   assert.deepEqual(editedReading(AI_READING, { i1: { quantity: 'lots' } }).badAmounts, ['i1']);
 });
+
+test('a corrected amount takes the old amount\'s other measure out of the note, and nothing else', () => {
+  const noted = (quantity: number, unit: string | null, notes: string, edit: { quantity?: string; unit?: string; name?: string }) => editedReading(
+    { version: 1, ingredients: [{ id: 'i', line: 0, quantity, unit, name: 'flour', notes }], steps: [] }, { i: edit },
+  ).reading.ingredients[0].notes;
+  assert.equal(noted(1, 'cup', '120 g', { quantity: '2' }), null);
+  assert.equal(noted(8, 'ounce', '225g', { quantity: '12' }), null);
+  assert.equal(noted(1, 'cup', '120 g', { unit: 'tablespoon' }), null);
+  assert.equal(noted(150, 'g', '1 cup plus 2 tbsp', { quantity: '200' }), null);
+  assert.equal(noted(1, 'cup', '240 ml / 120 g, sifted', { quantity: '2' }), 'sifted');
+  assert.equal(noted(1, 'cup', 'loosely packed (1/2 ounce; 15 g), chopped', { quantity: '2' }), 'loosely packed, chopped');
+  assert.equal(noted(1, 'cup', '240ml/120 g', { quantity: '2' }), null);
+  // A size of one tin, what the recipe adds, a choice, a share, a range and words all stay.
+  assert.equal(noted(2, 'can', '14-oz', { quantity: '3' }), '14-oz');
+  for (const kept of ['plus 2 tbsp for the top', '2 tbsp', '2 tbsp/30g', 'or 1/2 cup sour cream', 'half for the sauce', 'to 2 cups', '240–480 ml', 'from one 14 oz can', 'sifted, room temperature']) {
+    assert.equal(noted(1, 'cup', kept, { quantity: '2' }), kept, kept);
+  }
+  // No correction of the amount, no change to the note.
+  assert.equal(noted(1, 'cup', '120 g', { name: 'rye flour' }), '120 g');
+  assert.equal(noted(1, 'cup', '120 g', { quantity: '1', unit: 'cups' }), '120 g');
+});

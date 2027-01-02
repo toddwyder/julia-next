@@ -14,7 +14,7 @@
 import { aboutGrams, gramsPerCup } from './ingredient-weights.ts';
 import { pluralizeName } from './recipe-reading/pluralize.js';
 import { divisionStart, grows, mentions, mentionValue, SPOKEN, summingIndices, type Context, type Mention, FILLED, SIZED_ONES } from './second-amounts.ts';
-import { OUNCE_G, TEASPOON_ML, unitOf, type System } from './units.ts';
+import { OUNCE_G, TEASPOON_ML, unitOf, type System, type Unit } from './units.ts';
 
 type Measure = 'teaspoon' | 'tablespoon' | 'cup' | 'pint' | 'quart' | 'ounce' | 'pound';
 type Amount = { value: number; unit: string; text: string };
@@ -428,6 +428,39 @@ export const NOTE_BREAK = String.raw`(?:;|,(?!(?<=\d,)\d{3}(?!\d)))`;
 /** A note without the amounts in it, for a row that already says them. */
 export function withoutAmounts(notes: string): string | null {
   return notes.split(new RegExp(NOTE_BREAK)).filter(part => !AMOUNTS_ONLY.test(plain(part))).join(',').trim() || null;
+}
+
+// An amount by itself, mixed or not: "120 g", "8 oz/225 g", "1 cup plus 2 tbsp".
+const MEASURED = String.raw`${ONE}${MORE}*(?:\s*\/\s*${ONE}${MORE}*)*`;
+const MEASURED_PART = new RegExp(`^\\s*[(\\[]?\\s*\\/?\\s*${MEASURED}\\s*[)\\]]?\\s*$`, 'iu');
+const MEASURED_ASIDE = new RegExp(`\\s*[(\\[]\\s*${MEASURED}(?:\\s*[;,]\\s*${MEASURED})*\\s*[)\\]]`, 'giu');
+const RANGED = new RegExp(`(?:${NUMBER})\\s*(?:-|–|to|or)\\s*(?:${NUMBER})`, 'iu');
+
+/** Whether `text`, amounts alone, can be `quantity` of `unit` said another way. */
+function saysAgain(text: string, quantity: number, unit: Unit): boolean {
+  return !RANGED.test(plain(text)) && plain(text).split(/(?<!\d)\/|\/(?!\d)|[;,](?!\d)/).every(said => {
+    const amounts = [...said.matchAll(PART)].map(([, number, measure]) => ({ number: numberOf(number), of: unitOf(measure) }));
+    // A weight and a volume can't be checked against each other; two of a kind can.
+    if (amounts.some(one => one.of?.kind !== unit.kind)) return true;
+    const times = amounts.reduce((sum, one) => sum + one.number * one.of!.size, 0) / (quantity * unit.size);
+    return times > 0.85 && times < 1.18;
+  });
+}
+
+/**
+ * A row's note without the figures that only say its amount again in another measure, for an amount
+ * a person has corrected: what they typed is the amount in every unit. Where it is not sure, it stays.
+ */
+export function withoutOldMeasure(notes: string, quantity: number, unit: string | null): string | null {
+  const measure = unitOf(unit);
+  if (!measure) return notes;
+  const again = (text: string) => saysAgain(text, quantity, measure);
+  const left = notes.replace(MEASURED_ASIDE, aside => again(aside.replace(/[()[\]]/g, '')) ? '' : aside)
+    .split(new RegExp(`(${NOTE_BREAK})`));
+  // The parts are at the even places, what stood between them at the odd ones.
+  const kept = left.flatMap((part, at) => at % 2 || MEASURED_PART.test(plain(part)) && again(part.replace(/[()[\]]/g, '')) || !part.trim()
+    ? [] : [{ part, before: left[at - 1] ?? '' }]);
+  return kept.map(({ part, before }, at) => (at ? before : '') + part).join('').trim() || null;
 }
 
 const EACH_SAID = new RegExp(`${QUANTITY}(\\s*)${UNIT}`, 'giu');

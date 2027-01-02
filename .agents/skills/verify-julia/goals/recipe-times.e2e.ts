@@ -1,4 +1,4 @@
-// A recipe's total time and servings (JUL-538), seen by a household member on the test site,
+// Typing in and changing a recipe: its total time and servings (JUL-538) and a corrected amount (JUL-549), seen by a household member on the test site,
 // whose library there is a copy of the household's. Each sentence is a goal in plain words; what is
 // checked after it, on the screen after a reload and in the documents the server holds, no AI judges.
 //
@@ -14,18 +14,20 @@ import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
 import { entryWrite } from '../../../../scripts/backup-format.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
 import { database, type Document, writtenAt } from './reads.ts';
+import { CORRECTED, pastedText, readingOf, seesCorrected } from './corrected-amount.ts';
 import { savedImport, savedReading } from './saved-import.ts';
 import { engine, MEMBER, URL_OF_SITE } from './site.ts';
 
 const { call, password, signIn, signInPage } = testSession(TEST_SITE_FIREBASE_CONFIG, MEMBER);
 const PROJECT = TEST_SITE_FIREBASE_CONFIG.projectId;
 const DOCUMENTS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
-const RECIPES = libraryFor(MEMBER).recipes;
+const { recipes: RECIPES, shopping: SHOPPING } = libraryFor(MEMBER);
 
-// What this run makes: three invented recipes, and one public page that is not in the household's library.
+// What this run makes: five invented recipes, and one public page that is not in the household's library.
 const QUICK = 'Invented Quick Toast';
 const SLOW = 'Invented Slow Beans';
 const UNTIMED = 'Invented Plain Salad';
+const MINE = [QUICK, SLOW, UNTIMED, ...CORRECTED.map(one => one.title)];
 const LINK = 'https://www.recipetineats.com/chicken-fajitas/';
 // Set for a replay: the browser answers the import and the reading itself. A first run uses the real ones.
 const SAVED = Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
@@ -36,7 +38,7 @@ const LISTED = 'ul[aria-label="Recipes"] li';
 
 type Held = { id: string; title: string; minutes?: number; source?: string; servings?: string; read: boolean; changed: string };
 
-test('a household member sees, types, changes and finds total times', async ({ app, agent, screen, browser }) => {
+test('a household member sees, types, changes and finds total times, and corrects an amount', async ({ app, agent, screen, browser }) => {
   // About 750 recipes read once by the app and a hundred more by the checks below. Refused here
   // if that is more than the day has left for agents (scripts/doorway.ts).
   await testSite.start(1_000);
@@ -58,7 +60,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
   /** Every recipe that only this run makes. */
   const made = async () => {
     const found = [
-      ...await db.query(RECIPES, { where: [['title', 'IN', [QUICK, SLOW, UNTIMED]]] }),
+      ...await db.query(RECIPES, { where: [['title', 'IN', MINE]] }),
       ...await db.query(RECIPES, { where: [['source', 'EQUAL', LINK]] }),
     ].map(held);
     return [...new Map(found.map(one => [one.id, one])).values()];
@@ -195,6 +197,25 @@ test('a household member sees, types, changes and finds total times', async ({ a
       .map(item => item.querySelector('a[href^="/recipes/"]')!.getAttribute('href')!.split('/').at(-1)!));
     console.log(`under 30 minutes: ${quickOnes.length} stored, ${listed.length} listed`);
     expect([...new Set(listed)].sort()).toEqual(quickOnes);
+
+    // A corrected amount is used everywhere, corrected on the edit screen and then on the review screen.
+    for (const [at, recipe] of CORRECTED.entries()) {
+      const onReview = at === 1;
+      await browser.route({ method: 'POST', url: '**/api/recipe-reading' }, route => route.fulfill({ json: readingOf(recipe) }));
+      await app.open('/recipes/import');
+      await screen.getByLabel('Paste a link, or the recipe’s text').fill(pastedText(recipe));
+      await screen.getByRole('button', 'Read recipe').click();
+      await expect(screen.getByTestId('reading')).toBeVisible();
+      await agent.act(onReview ? 'In how Julia read it, change the amount of {name} to 2, then press Keep once.' : 'Press Keep once.', { params: { name: recipe.name } });
+      const id = await shownId(recipe.title);
+      await indexed(id);
+      if (!onReview) {
+        await agent.act('Open Edit on this recipe, change the amount of {name} to 2 cups, and press Save.', { params: { name: recipe.name } });
+        await expect(screen.getByRole('heading', 'Edit the recipe')).toHaveCount(0);
+        await shownId(recipe.title);
+      }
+      await seesCorrected({ app, screen, browser }, recipe);
+    }
   } finally {
     // Never refused for reads: what this run made is taken away again whatever the count.
     await testSite.cleaningUp(async () => {
@@ -204,6 +225,12 @@ test('a household member sees, types, changes and finds total times', async ({ a
           { delete: `projects/${PROJECT}/databases/(default)/documents/${RECIPES}/${id}` },
           entryWrite(PROJECT, indexFor(RECIPES), [id], { gone: true }),
         ] } });
+        expect(status).toBe(200);
+      }
+      // What this run put on the shopping list, which is found by the recipe's name.
+      const listedHere = await db.query(SHOPPING, { where: [['recipe', 'IN', MINE]] });
+      for (const { name } of listedHere) {
+        const { status } = await call(`${DOCUMENTS}:commit`, { method: 'POST', token, body: { writes: [{ delete: name }] } });
         expect(status).toBe(200);
       }
       const [after, count] = [await index(), await db.count(RECIPES)];
