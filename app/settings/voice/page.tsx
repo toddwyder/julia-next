@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 
 import { keepSignInOff, leaveSignInCode, readReturn, SIGN_IN_FILE, signInFile } from '../../../lib/keep-sign-in';
-import { isKeepStatus, type KeepStatus } from '../../../lib/shopping/keep';
+import { isKeepStatus, keepWarning, uncheckedSince, type KeepStatus } from '../../../lib/shopping/keep';
 import { FIREBASE_WEB_CONFIG } from '../../../lib/firebase-project';
 import { errorCode } from '../../../lib/report-recipe-event';
 import { useHousehold } from '../../recipes/household-gate';
@@ -13,7 +13,7 @@ import styles from '../../recipes/recipes.module.css';
 
 /** The number of the file downloaded here: only its sign-in is taken, so no link can hand one in. */
 const NONCE_KEY = 'julia.keep-sign-in.v1';
-/** The sync looks every few seconds while it waits for a sign-in. */
+/** The sync looks once a minute while it waits for a first sign-in. */
 const SLOW = 2 * 60_000;
 
 export default function VoiceAddingPage() {
@@ -21,6 +21,7 @@ export default function VoiceAddingPage() {
   const signedIn = useHousehold() as ReturnType<typeof useHousehold> | null;
   const household = keepSignInOff(FIREBASE_WEB_CONFIG?.projectId) ? null : signedIn;
   const [status, setStatus] = useState<KeepStatus | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [sentAt, setSentAt] = useState('');
   const [problem, setProblem] = useState('');
   const [slow, setSlow] = useState(false);
@@ -34,6 +35,12 @@ export default function VoiceAddingPage() {
       setStatus(isKeepStatus(data) ? data : null);
     }, failed);
   }, [household]);
+
+  // The sync goes stale by time alone.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const back = household && readReturn(window.location.hash);
@@ -73,13 +80,20 @@ export default function VoiceAddingPage() {
   }
 
   const answered = sentAt && status?.codeAt === sentAt;
-  const working = status && !status.needsPerson && status.lastSyncAt && (!sentAt || answered && status.lastSyncAt >= sentAt);
+  /** Checked since the sign-in this page sent, if it sent one. */
+  const checked = status?.lastSyncAt && (!sentAt || answered && status.lastSyncAt >= sentAt);
+  const warning = keepWarning(status, now);
+  // Before the first good check there is nothing that could have stopped.
+  const stopped = !status || !warning ? ''
+    : warning === 'stale' ? `Voice adding has stopped: Julia has not checked Google Keep since ${new Date(uncheckedSince(status)).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Until it works again, add things on the shopping list yourself, and tell your builder.`
+      : status.lastSyncAt ? 'Voice adding has stopped: Google has turned Julia away. Sign in again below to mend it. Until then, add things on the shopping list yourself.'
+        : 'Voice adding needs you to sign in to Google.';
   const message = problem
     || (answered && status.codeRefused ? 'Google did not accept that sign-in. Download the file and try again.'
-      : working ? 'Voice adding is working. Say “Hey Google, add oregano to my shopping list”.'
-        : answered ? 'Signed in. Julia is checking your Google Keep list...'
-          : sentAt ? (slow ? 'The server has not taken the sign-in yet. Tell your builder.' : 'Sending the sign-in to Julia...')
-            : status?.needsPerson ? 'Voice adding needs you to sign in to Google.' : '');
+      : checked && !warning ? 'Voice adding is working. Say “Hey Google, add oregano to my shopping list”.'
+        : sentAt && !checked ? (answered ? 'Signed in. Julia is checking your Google Keep list...'
+          : slow ? 'The server has not taken the sign-in yet. Tell your builder.' : 'Sending the sign-in to Julia...')
+          : stopped);
 
   return (
     <main className={`${styles.apothecaryPage} ${styles.recipePage}`}>
