@@ -3,22 +3,22 @@
 // words, and no AI judges the checks: a recipe's time and servings on its page after a reload and in
 // the documents the server holds; the under-30 list against those documents, without a reload.
 //
-// The run starts from smoke's seed and the invented recipes below, and fails if any document of the
-// test household but its own is not, at the end, as it was.
+// The run starts from smoke's seed and the copies of real recipes (goals/real.ts), and fails if any
+// document of the test household but its own is not, at the end, as it was.
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
 import { EMULATED } from '../../../../lib/firebase-project.ts';
 import { indexFor } from '../../../../lib/test-household.ts';
 import { SEED, testHousehold } from '../../../../scripts/smoke-household.ts';
-import { recipe } from '../../../../scripts/smoke-seed.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
 import { database, type Document, writtenAt } from './reads.ts';
+import { real } from './real.ts';
 import { savedImport, savedReading } from './saved-import.ts';
 import { CONFIG, DOCUMENTS, engine } from './site.ts';
 
 const { call, password, signIn, signInPage } = testSession(CONFIG);
-const { keep, empty } = testHousehold(call, CONFIG.projectId);
+const { keepRecipe, empty } = testHousehold(call, CONFIG.projectId);
 // Named outright and not asked of libraryFor, as the app is: the test says where they must land.
 const RECIPES = 'testRecipes';
 const EVERY = ['testRecipes', 'testShopping', 'testStaples', 'testAisles', 'testAisleOrder'];
@@ -28,13 +28,11 @@ const QUICK = 'Invented Quick Toast';
 const SLOW = 'Invented Slow Beans';
 const UNTIMED = 'Invented Plain Salad';
 const LINK = 'https://www.recipetineats.com/chicken-fajitas/';
-// The library it starts with, beside smoke's seed: a time under 30 minutes, one over, and neither.
-const planted = (id: string, title: string) => recipe(id, title, '2026-01-03T00:00:00.000Z', [[1, 'cup', 'milk', 'whole-milk', '1 cup milk']], 'Warm the milk.');
-const READY = { ...planted('goals-ready', 'Invented Ready Soup'), totalMinutes: 25, yield: '4' };
-const LONG = { ...planted('goals-long', 'Invented Long Stew'), totalMinutes: 150, yield: '6' };
-const BARE = { ...planted('goals-bare', 'Invented Bare Rice'), totalMinutes: undefined, yield: undefined };
-const OWN = [READY.title, LONG.title, BARE.title, QUICK, SLOW, UNTIMED];
-const own = ({ fields }: Document) => OWN.includes(fields.title?.stringValue) || fields.source?.stringValue === LINK;
+// The library it starts with, beside smoke's seed: real recipes (goals/real.ts) with a time under
+// 30 minutes, with one over, and with neither time nor servings.
+const READY = real('under-30-minutes-with-servings');
+const LONG = real('over-30-minutes-with-servings');
+const BARE = real('no-time-and-no-servings');
 // The browser answers the import and the reading itself on emulators, and on the test site for a replay.
 const SAVED = EMULATED || Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
 
@@ -63,6 +61,9 @@ test('a household member sees, types, changes and finds total times', async ({ a
   const stored = async (id: string) => held(await db.get(`${RECIPES}/${id}`));
   const indexed = async (id: string) => expect(Object.hasOwn(writtenAt(await db.get(`${indexFor(RECIPES)}/all`)), id)).toBe(true);
 
+  // The recipes this run put in or made, by id: a copy's title may be anything.
+  const made = new Set([READY.id, LONG.id, BARE.id]);
+
   const title = screen.getByTestId('recipe-title');
   const facts = browser.locator(FACTS);
   const fact = (words: RegExp) => facts.filter({ hasText: words });
@@ -72,7 +73,9 @@ test('a household member sees, types, changes and finds total times', async ({ a
     await expect(browser).toHaveURL(/\/recipes\/(?!new$|import$)[^/]+$/, { timeout: 60_000 });
     if (name !== undefined) await expect(title).toHaveText(name);
     else await expect(title).toBeVisible();
-    return new URL(await browser.url()).pathname.split('/').at(-1)!;
+    const id = new URL(await browser.url()).pathname.split('/').at(-1)!;
+    made.add(id);
+    return id;
   };
   /** The time and servings the screen shows after a reload. */
   const shows = async (minutes?: number, servings?: string) => {
@@ -92,7 +95,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
   await empty(token);
   const before = await everything();
   expect(before.map(one => one.name.split('/').at(-1))).toEqual(expect.arrayContaining(Object.values(SEED).flat().map(one => one.id)));
-  await keep(token, RECIPES, JSON.parse(JSON.stringify([READY, LONG, BARE])));
+  for (const copy of [READY, LONG, BARE]) await keepRecipe(token, copy.document);
 
   try {
     // Sentences 1 and 4, on recipes the library already holds.
@@ -101,7 +104,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
       await app.open('/recipes');
       await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved.title } });
       expect(await shownId(saved.title)).toBe(saved.id);
-      await shows(saved.totalMinutes, saved.yield);
+      await shows(saved.minutes, saved.servings);
       expect((await stored(saved.id)).changed).toBe(changed);
     }
 
@@ -182,7 +185,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
   } finally {
     // Never refused for reads: what this run made is taken away again whatever the count.
     await testSite.cleaningUp(async () => {
-      const others = (await everything()).filter(one => !own(one));
+      const others = (await everything()).filter(one => !made.has(one.name.split('/').at(-1)!));
       await empty(token);
       console.log(`READS this test made: ${db.reads()}`);
       expect(others).toEqual(before);
