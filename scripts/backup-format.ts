@@ -391,7 +391,7 @@ function readBackup(path: string): Backup | undefined {
 }
 
 /** The newest whole backup of this project in a folder, whatever the file is called. */
-function newestBackup(directory: string, project: string): Backup | undefined {
+export function newestBackup(directory: string, project: string): Backup | undefined {
   let newest: Backup | undefined;
   for (const entry of existsSync(directory) ? readdirSync(directory, { withFileTypes: true }) : []) {
     const backup = entry.isFile() ? readBackup(join(directory, entry.name)) : undefined;

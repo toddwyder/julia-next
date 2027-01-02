@@ -893,8 +893,7 @@
   "list": "240–480 ml water",
   "total": null,
   "accept": [
-   "237–473 ml water",
-   "473 ml water"
+   "237–473 ml water"
   ],
   "why": "The recipe's own millilitres, like its own weight, win over conversion; the rules only say this for weights. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
   "sure": false,
@@ -1071,8 +1070,7 @@
   "list": "2 (1-inch) pieces ginger",
   "total": null,
   "accept": [
-   "2 1-inch pieces ginger, grated",
-   "2-inch piece ginger, grated"
+   "2 1-inch pieces ginger, grated"
   ],
   "why": "Two pieces, not a 2-inch piece; never one 2-inch piece.",
   "sure": true
