@@ -86,7 +86,7 @@ const onScreen = (mark: string) => [...document.querySelectorAll('main li')]
 test('two screens of a household use the menu of a shopping line', async ({ app, agent, screen, browser }) => {
   // What the two browsers read of the list (about 800, below) and this run's own checks. Refused
   // here if that is more than the day has left for agents (scripts/doorway.ts).
-  if (!EMULATED) await testSite.start(1_500);
+  if (!EMULATED) await testSite.start(1_900);
   const session = await member.signIn(await member.password(false));
   const token = session.idToken;
   const copies = COPIES.map(real);
@@ -135,7 +135,7 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
 
   // Only this line counts what the two browsers read. They open the shopping list and never the recipe
   // library: the list once, then a second look every 1.5 s for 32 s (lib/shopping/second-look.ts).
-  if (!EMULATED) await testSite.appReads(2 * 400);
+  if (!EMULATED) await testSite.appReads(3 * 400);
   const { kept: before, left } = await others();
   expect(left, 'an earlier run left lines behind').toBe(0);
   console.log(`MENU other documents before: ${before.size}`);
@@ -252,7 +252,7 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
     };
 
     // The lines, typed on A's screen; and one line of two recipe items, which only a recipe's add makes.
-    const words = ['alpha', 'charlie', 'delta', 'foxtrot', 'india', 'kilo', 'lima', LONG.slice('Vrelk '.length)];
+    const words = ['alpha', 'charlie', 'delta', 'foxtrot', 'india', 'kilo', 'lima', 'papa', LONG.slice('Vrelk '.length)];
     for (const word of words) {
       await screen.getByRole('textbox', 'Add an item').fill(name(word));
       await screen.getByRole('button', 'Add').tap();
@@ -301,6 +301,16 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
       console.log(`LINE s5 at ${width}px, amount right after the name (long typed line, one recipe, two): ${beside.join(' ')}`);
       five.push(...beside);
     }
+    // A combined amount behind a name that wraps on a phone starts on the line where the name ends.
+    await pageA.setViewportSize({ width: 1440, height: 900 });
+    await saves(LONG, 'Amount', '1 cup + 2 tablespoons');
+    for (const width of [360, 1280]) {
+      await pageA.setViewportSize({ width, height: 900 });
+      const wraps = await pageA.locator('main section li > label > span', { hasText: LONG }).evaluate(span => span.getClientRects().length > 1);
+      const beside = await pageA.evaluate(besideName, [{ name: LONG, amount: '1 cup + 2 tablespoons' }]);
+      console.log(`LINE s5 at ${width}px, combined amount right after the long name: ${beside.join(' ')}; the name wraps: ${wraps}`);
+      five.push(...beside, width !== 360 || wraps);
+    }
     await pageA.setViewportSize({ width: 1440, height: 900 });
 
     const titled = (id: string) => copies.find(copy => copy.id === id)!.title;
@@ -314,6 +324,44 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
     await button.click();
     console.log(`LINE s6: one recipe named and no button ${oneShows}; says "2 recipes" ${says}; a tap shows both with their amounts ${both}`);
     expect({ five: five.every(Boolean), six: [oneShows, says, both] }, 'sentences 5 and 6').toEqual({ five: true, six: [true, true, true] });
+
+    // By finger on a phone: the menu, "2 recipes", the name beside it, and a swipe.
+    const contextP = await hostB.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+    const phone = await contextP.newPage();
+    expect(JSON.parse(await member.signInPage(phone, url, session)).commit).toBe(process.env.JULIA_GOALS_COMMIT);
+    await phone.goto(`${url}/shopping`);
+    const lineOf = (line: string) => phone.locator(`main section li:has(> label > span:text-is("${line}"))`);
+    const ticks = async (line: string) => { await sleep(700); return lineOf(line).locator('input[type=checkbox]').isChecked(); };
+    await lineOf(two!).getByRole('button', { name: `Menu for ${two}`, exact: true }).tap();
+    await phone.locator('dialog[open] button', { hasText: 'Cancel' }).tap();
+    const menuLeft = !(await ticks(two!));
+    const recipes = lineOf(two!).getByRole('button', { name: `Recipes for ${two}` });
+    await recipes.tap();
+    const countLeft = !(await ticks(two!)) && await recipes.getAttribute('aria-expanded') === 'true';
+    await recipes.tap();
+    // The lower part of the name, right above "2 recipes".
+    await recipes.scrollIntoViewIfNeeded();
+    const words = (await lineOf(two!).locator(':scope > label > span').boundingBox())!;
+    const under = (await recipes.boundingBox())!;
+    await phone.touchscreen.tap(under.x + 20, words.y + words.height - 4);
+    const nameTicks = await ticks(two!);
+    if (nameTicks) await phone.getByRole('button', { name: `Undo ticking ${two}` }).tap();
+    console.log(`LINE phone: after the menu unticked ${menuLeft}; after "2 recipes" unticked and open ${countLeft}; a tap on the name above it ticks ${nameTicks}`);
+    expect([menuLeft, countLeft, nameTicks], 'taps by finger').toEqual([true, true, true]);
+
+    const swiped = lineOf(name('papa')).locator(':scope > label');
+    await swiped.scrollIntoViewIfNeeded();
+    const on = (await swiped.boundingBox())!;
+    const finger = await contextP.newCDPSession(phone);
+    const at = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: on.y + on.height / 2 }] });
+    await at('touchStart', on.x + on.width - 20);
+    for (const moved of [20, 50, 80, 110, 140]) await at('touchMove', on.x + on.width - 20 - moved);
+    await at('touchEnd');
+    await phone.locator('dialog[open] button', { hasText: 'Frozen Foods' }).tap();
+    becomes(name('papa'), { place: 'Frozen Foods' });
+    await check('swiped by finger to Frozen Foods');
+    console.log(`LINE phone: a swipe by finger moved the line, unticked ${!(await ticks(name('papa')))}`);
+    await contextP.close();
 
     // Sentences 2 and 3: change name and amount, move, rename, remove.
     let watch = bSees(name('bravo'), { amount: '3 jars' });

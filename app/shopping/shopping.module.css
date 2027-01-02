@@ -80,16 +80,15 @@
 .line > .row > input { appearance: none; position: absolute; top: 10px; left: 0; display: grid; place-content: center; width: 24px; height: 24px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: #fffdf8; cursor: pointer; }
 .line > .row > input:checked::before { content: "✓"; color: var(--ap-madder); font: 700 18px/1 sans-serif; }
 .line > .row > span { margin-right: 6px; }
-.gluedAmount, .wholeAmount { color: var(--ap-umber); font-size: 17px; font-weight: 400; }
-.gluedAmount { white-space: nowrap; }
-/* One piece on a line of its own, broken between words only where that line is too narrow. */
-.wholeAmount { display: inline-block; max-width: 100%; overflow-wrap: break-word; }
+.lineAmount { color: var(--ap-umber); font-size: 17px; font-weight: 400; }
+.lineAmount b { font-weight: inherit; white-space: nowrap; }
 .recipeName, .manyRecipes { color: var(--ap-umber); font-size: 15px; }
 .recipeName { display: block; font-style: italic; }
 .manyRecipes { flex-basis: 100%; margin-top: -10px; padding: 0 0 10px 38px; }
-/* The words keep their size, and a finger has 44px: 14px above them and 10px below. */
+/* A finger has the words and the 10px under them, 30px in all: 44px does not fit between the name and
+   the next line without making the line taller. */
 .manyRecipes button { position: relative; display: block; padding: 0; border: 0; background: none; color: inherit; font: italic 15px/1.35 var(--ap-reading); text-decoration: underline; cursor: pointer; }
-.manyRecipes button::after { content: ""; position: absolute; inset: -14px -6px -10px; }
+.manyRecipes button::after { content: ""; position: absolute; inset: 0 -6px -10px; }
 .manyRecipes ul { padding-left: 1rem; }
 .more { flex-shrink: 0; width: 44px; height: 44px; margin: 0 -5px 0 -6px; padding: 0; border: 0; background: none; color: var(--ap-umber); font: 700 22px/24px sans-serif; cursor: pointer; }
 .menuChoices { display: grid; gap: 10px; margin: 0 0 16px; }

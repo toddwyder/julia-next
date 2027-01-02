@@ -20,10 +20,9 @@ const UNDO_MILLISECONDS = 2500;
 const REMOVED_MILLISECONDS = 5000;
 // A fresh page is unconfirmed for a moment even with a good signal, so only a lasting wait is said.
 const PATIENCE = 4000;
-// About what fits on a phone's line. Where the name's last word and the amount are no longer than this
-// together, the amount never leaves that word; else it stays whole and may take a line of its own.
-const ONE_LINE = 24;
-const staysWithName = (name: string, amount: string) => name.split(' ').at(-1)!.length + amount.length <= ONE_LINE;
+// The start of an amount, its first two words, never leaves the name's last word; the rest wraps where
+// it must. A word too long to hold there wraps with the rest.
+const startOf = (amount: string) => /^\S{1,12}( \S{1,12})?(?=\s|$)/.exec(amount)?.[0] ?? '';
 
 function useNoSignal(stale: boolean) {
   const [offline, setOffline] = useState(false);
@@ -255,8 +254,8 @@ export default function ShoppingPage() {
         <span>{line.name}</span>
         {line.amount ? (
           <>
-            {staysWithName(line.name, line.amount) ? '\u00a0' : ' '}
-            <strong className={staysWithName(line.name, line.amount) ? styles.gluedAmount : styles.wholeAmount}>{line.amount}</strong>
+            {'\u00a0'}
+            <strong className={styles.lineAmount}><b>{startOf(line.amount)}</b>{line.amount.slice(startOf(line.amount).length)}</strong>
           </>
         ) : null}
         <OneRecipe items={line.items} />
