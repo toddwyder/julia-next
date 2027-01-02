@@ -1,12 +1,12 @@
 // A free builder slot gets the next approved card, or a written reason (JUL-517).
 //
 // Claude Code runs scripts/free-slot-hook.ts at the end of every turn (`pnpm install-free-slot`
-// sets that up). There is no timer. It does something in two threads only:
-//   - the coordinator's, the one the "Julia error loop: daily check" schedule is bound to: with a
-//     builder slot and memory free and an approved card ready, the turn is held once and told what
-//     to start (scripts/free-slot-plan.ts holds the limits and the order);
-//   - a builder's that an older coordinator started: it is held once and told to send its report to
-//     the current one.
+// sets that up). There is no timer. It does something in the coordinator's thread only, the one the
+// "Julia error loop: daily check" schedule is bound to: with a builder slot and memory free and an
+// approved card ready, the turn is held once and told what to start (scripts/free-slot-plan.ts holds
+// the limits and the order).
+// Before that, a coordinator that carries over RESTART_AT tokens is told to restart: each step
+// reads all it carries again, which was the dearest part of supervising on 1 Jan 2027.
 // Approved means the card is in Linear's "Ready" column. A card that is blocked by an unfinished
 // card, or labelled "Parked" or "Needs your sentence", is left out.
 //
@@ -40,6 +40,8 @@ export type Deps = {
   readState(): Promise<State>;
   writeState(state: State): Promise<void>;
   now(): number;
+  /** How many tokens the thread carried at its last step. */
+  carried(transcript: string): Promise<number>;
 };
 
 export const realDeps: Deps = {
@@ -65,16 +67,27 @@ export const realDeps: Deps = {
     await rename(`${file}.${process.pid}`, file);
   },
   now: Date.now,
+  carried: async transcript => {
+    for (const line of (await readFile(transcript, 'utf8')).trimEnd().split('\n').reverse()) {
+      if (!line.includes('"cache_read_input_tokens"')) continue;
+      const { isSidechain, message } = JSON.parse(line);
+      const usage = message?.usage;
+      if (!isSidechain && usage) return usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens;
+    }
+    return 0;
+  },
 };
 
-async function snapshot(deps: Deps, t3: ReturnType<Deps['db']>, coordinator: string): Promise<Snapshot> {
+async function snapshot(deps: Deps, t3: ReturnType<Deps['db']>): Promise<Snapshot> {
   const [cards, prs, freeMemoryGb] = await Promise.all([deps.cards(), deps.prs(), deps.freeMemoryGb()]);
-  return { now: deps.now(), freeMemoryGb, cards, prs, ...t3.snapshot(coordinator) };
+  return { now: deps.now(), freeMemoryGb, cards, prs, ...t3.snapshot() };
 }
 
 export const REASON_COMMAND = 'pnpm free-slot --reason';
 
-export type HookInput = { stop_hook_active?: boolean; background_tasks?: unknown[] };
+export const RESTART_AT = 150_000;
+
+export type HookInput = { stop_hook_active?: boolean; transcript_path?: string };
 
 /** What to tell the thread whose turn is ending, or nothing to let it end. */
 export async function atStop(input: HookInput, thread: string | undefined, deps: Deps = realDeps): Promise<string | null> {
@@ -82,22 +95,14 @@ export async function atStop(input: HookInput, thread: string | undefined, deps:
   if (input.stop_hook_active || !thread) return null;
   const t3 = deps.db();
   try {
-    const coordinator = process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator();
-    if (thread === coordinator) {
-      const state = await deps.readState();
-      const decision = decide(await snapshot(deps, t3, coordinator), state, REASON_COMMAND);
-      if (!decision.stop) return null;
-      await deps.writeState({ ...state, lastStop: decision.signature });
-      return decision.reason;
-    }
-    // A builder that still waits on a command has not finished.
-    if (input.background_tasks?.length) return null;
-    const orphan = t3.orphan(thread, coordinator);
-    if (!orphan) return null;
+    if (thread !== (process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator())) return null;
+    const carried = input.transcript_path ? await deps.carried(input.transcript_path) : 0;
+    if (carried > RESTART_AT) return `You carry ${Math.round(carried / 1000)},000 tokens, and each step reads them all again. Restart now as .agents/skills/julia-handoff/SKILL.md says; if a command of yours still runs, end the turn and restart when it is done.`;
     const state = await deps.readState();
-    if (state.forwarded.includes(orphan.task)) return null;
-    await deps.writeState({ ...state, forwarded: [...state.forwarded, orphan.task].slice(-200) });
-    return `The coordinator that started you has been replaced. Before you end, send your final report with t3_thread_send to thread ${coordinator} (mode "auto"). Begin it with "Builder report from thread ${thread}: ${orphan.title}". Then end.`;
+    const decision = decide(await snapshot(deps, t3), state, REASON_COMMAND);
+    if (!decision.stop) return null;
+    await deps.writeState({ ...state, lastStop: decision.signature });
+    return decision.reason;
   } finally {
     t3.close();
   }
@@ -106,8 +111,7 @@ export async function atStop(input: HookInput, thread: string | undefined, deps:
 export async function saveReason(key: string, why: string, deps: Deps = realDeps): Promise<void> {
   const t3 = deps.db();
   try {
-    const coordinator = process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator();
-    const find = async () => Object.values(items(await snapshot(deps, t3, coordinator))).flat().find(item => item.key === key);
+    const find = async () => Object.values(items(await snapshot(deps, t3))).flat().find(item => item.key === key);
     if (!await find()) throw new Error(`nothing is waiting under ${key}`);
     if (/^JUL-\d+$/.test(key)) await deps.comment(key, why);
     // Read again: the comment itself changed the card.
@@ -134,7 +138,7 @@ async function main(args: string[]): Promise<number> {
   const t3 = realDeps.db();
   try {
     const coordinator = process.env.JULIA_FREE_SLOT_COORDINATOR || t3.coordinator();
-    const decision = decide(await snapshot(realDeps, t3, coordinator), await realDeps.readState(), REASON_COMMAND);
+    const decision = decide(await snapshot(realDeps, t3), await realDeps.readState(), REASON_COMMAND);
     console.log(`Coordinator: ${coordinator}`);
     console.log(decision.stop ? decision.reason : `The turn would end normally: ${decision.why}.`);
     return 0;

@@ -1,6 +1,6 @@
 ---
 name: verify-julia
-description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, or to check a candidate build or preview address."
+description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser. Use to check a candidate build or preview address. What counts as proof is the plan in CODING_STANDARDS.md."
 ---
 
 # Verify Julia
@@ -69,24 +69,18 @@ JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e     # a deployed address: 
 | `JULIA_VERIFY_HOUSEHOLD=1` | Adds `tests/household/**`. A local run implies it. Against a URL the specs also need that run's emulator variables, which `verify-julia.mjs test` passes, so never set it for a preview. |
 | `JULIA_SMOKE_COMMIT=<sha>` | The commit `/api/health` must name, asserted with the home page loading without browser errors. A `JULIA_VERIFY_URL` run takes it from the checkout that runs the suite, so the report always says which build the address served; set it to name a different commit. A local run leaves it unset and the assertion skips. |
 
-The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `.e2e/report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed proof.
+The run writes `.agents/skills/verify-julia/.e2e/`, which `.gitignore` keeps out of the tree: `.e2e/report.json` for the run, and a folder per test with its trace, video and screenshots. To record one file through a launched run, `node .agents/skills/verify-julia/verify-julia.mjs test .agents/skills/verify-julia/tests/home.e2e.ts` sets `JULIA_VERIFY_URL` from the run, adds `JULIA_VERIFY_HOUSEHOLD=1` when the run is local, and appends the output to `$EVIDENCE/e2e-run.txt`. A nonzero exit is a failed run.
 
-Put the run on the card. This turns the report into the card's Linear document: the address, the commit it served, the command, and each feature with its pictures.
+This command records a run on its card: the address, the commit its `/api/health` names at the upload if it names one, the command, and each feature with its pictures, as the card's Linear document. Upload only a run that meets the plan.
 
 ```bash
-node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<preview>/ \
-  --report .agents/skills/verify-julia/.e2e/report.json --command "JULIA_VERIFY_URL=https://<preview>/ pnpm run test:e2e tests/home.e2e.ts"
+node .agents/skills/verify-julia/evidence.mjs --card JUL-000 --url https://<address of the run>/ \
+  --report .agents/skills/verify-julia/.e2e/report.json --command "<the command of the run>"
 ```
 
 ## Evidence
 
-Everything goes in `$EVIDENCE` in the scratch folder (`scripts/scratch-dir.mjs`) by default. A proof includes:
-
-- `$EVIDENCE/launch.json` and `$EVIDENCE/doctor.json`, which say which build was checked.
-- For each step, the action and what changed: the snapshot or text saved before and after, and a screenshot of the result.
-- Real responses for anything that is not on screen. For example, save the manifest body and icon headers as files.
-- `$EVIDENCE/console-errors.txt` from `pw console error`. It must be empty, or explain each line.
-- `$EVIDENCE/e2e-run.txt` when you ran the suite, the `.e2e/report.json` it wrote, and `$EVIDENCE/server.log` for a local run.
+What counts as proof is the plan in [CODING_STANDARDS.md](../../../CODING_STANDARDS.md). This tool's files go in `$EVIDENCE`, in the scratch folder (`scripts/scratch-dir.mjs`).
 
 Drive the real user path: open the URL and read what renders. Do not call internal functions or add test-only routes. Manifest and icon checks prove the browser can read them. They do not prove that installing on a phone works; say so when you report.
 

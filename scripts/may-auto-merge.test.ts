@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { reachesHousehold } from './card-run-plan.ts';
+import { onlyAdds, reachesHousehold } from './card-run-plan.ts';
 import { doneList } from './done-plan.ts';
 import { guard, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
 
@@ -152,14 +152,51 @@ test('--enable counts the card’s sentences, and --revoke takes auto-merge off 
   assert.deepEqual(named.calls, []);
 });
 
-test('everything the voice sync imports counts as reaching the household', () => {
+test('a change that only adds development packages or scripts needs no yes, and any other does', () => {
+  const was = [readFileSync('package.json', 'utf8'), readFileSync('pnpm-lock.yaml', 'utf8')];
+  const added = was[1].replace('    devDependencies:\n', "$&      zz-tool:\n        specifier: 1.0.0\n        version: 1.0.0\n") + '\n  zz-tool@1.0.0: {}\n';
+  const after = (change: (manifest: any) => void, lock = added) => {
+    const manifest = JSON.parse(was[0]);
+    change(manifest);
+    return onlyAdds(was, [JSON.stringify(manifest), lock]);
+  };
+  assert.equal(after(one => { one.devDependencies['zz-tool'] = '1.0.0'; one.scripts['zz:run'] = 'zz'; }), true);
+  for (const change of [
+    (one: any) => { one.scripts.build = 'x'; }, (one: any) => { one.scripts.lint = 'x'; }, (one: any) => { one.scripts.postbuild = 'x'; }, (one: any) => { one.scripts['pnpm:devPreinstall'] = 'x'; },
+    (one: any) => { one.devDependencies.typescript = '0'; }, (one: any) => { delete one.devDependencies.typescript; },
+    (one: any) => { one.dependencies['zz-tool'] = '1.0.0'; }, (one: any) => { one.pnpm.overrides['zz-tool'] = '1.0.0'; },
+  ]) assert.equal(after(change), false, String(change));
+  // An entry that stood and changed, in the lockfile alone.
+  assert.equal(after(() => {}, added.replace(/integrity: sha512-./, 'integrity: sha512-!')), false);
+  assert.equal(after(() => {}, added.replace(/(\n      next:\n        specifier: .*\n        version: )1/, '$19')), false);
+  const files = ['package.json', 'pnpm-lock.yaml'];
+  assert.deepEqual(mergeProblems(pull({ files, shipsSame: true })), []);
+  assert.match(mergeProblems(household({ files, comments: [review()] }), DONE).join('\n'), /Release yes/);
+  assert.match(mergeProblems(household({ files: [...files, 'app/page.tsx'], shipsSame: true, comments: [review()] }), DONE).join('\n'), /Release yes/);
+});
+
+/** These files and all they import from here. */
+function importedBy(...entries: string[]) {
   const seen = new Set<string>();
   const walk = (file: string) => {
     if (seen.has(file) || !existsSync(file)) return;
     seen.add(file);
     for (const [, from] of readFileSync(file, 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)'(\.[^']+)'/g)) walk(join(dirname(file), from));
   };
-  for (const entry of ['keep-sync', 'keep-helper', 'keep-firestore']) walk(`scripts/${entry}.ts`);
+  entries.forEach(walk);
+  return seen;
+}
+
+// The command loads close-card.ts while it runs. If that leads back here, node waits for itself and
+// stops with exit 13 and no answer.
+test('what the command loads to ask Linear does not import the command', () => {
+  const seen = importedBy('scripts/close-card.ts');
+  assert.ok(seen.has('scripts/proof-plan.ts'));
+  assert.ok(!seen.has('scripts/may-auto-merge.ts'));
+});
+
+test('everything the voice sync imports counts as reaching the household', () => {
+  const seen = importedBy(...['keep-sync', 'keep-helper', 'keep-firestore'].map(entry => `scripts/${entry}.ts`));
   assert.ok(seen.has('scripts/backup-format.ts'));
   assert.deepEqual([...seen].filter(file => !reachesHousehold(file)), []);
 });

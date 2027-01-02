@@ -13,7 +13,7 @@ export async function run({ env = process.env, fetchImpl = fetch, say = console.
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
   const pull = await response.json() as { body: string | null; user?: { type?: string } };
   // A dependency bot writes no proof.
-  const problems = pull.user?.type === 'Bot' ? [] : parseProof(pull.body ?? '').problems;
+  const problems = pull.user?.type === 'Bot' ? [] : parseProof(pull.body ?? '');
   if (!problems.length) {
     say('Proof section: complete.');
     return 0;

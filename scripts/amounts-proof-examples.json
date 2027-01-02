@@ -1,0 +1,1595 @@
+[
+ {
+  "id": "plain-cups-written",
+  "lines": [
+   "2 cups flour, sifted"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "2 cups flour, sifted",
+  "list": "2 cups flour",
+  "total": null,
+  "accept": [],
+  "why": "As written.",
+  "sure": true
+ },
+ {
+  "id": "plain-cups-metric",
+  "lines": [
+   "2 cups flour, sifted"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "about 240 g flour, sifted",
+  "list": "about 240 g flour",
+  "total": null,
+  "accept": [
+   "about 245 g flour, sifted",
+   "about 250 g flour, sifted",
+   "about 245 g flour",
+   "about 250 g flour"
+  ],
+  "why": "2 x 120-125 g = 240-250 g, an estimate.",
+  "sure": true
+ },
+ {
+  "id": "fraction-cup-double",
+  "lines": [
+   "3/4 cup flour"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1 1/2 cups flour",
+  "list": "1 1/2 cups flour",
+  "total": null,
+  "accept": [],
+  "why": "3/4 x 2 = 1 1/2 cups; cups stay cups.",
+  "sure": true
+ },
+ {
+  "id": "fraction-cup-half",
+  "lines": [
+   "3/4 cup milk"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1/4 cup + 2 tbsp milk",
+  "list": "1/4 cup + 2 tbsp milk",
+  "total": null,
+  "accept": [
+   "1/4 cup + 2 tbsp milk",
+   "1/3 cup + 2 tsp milk"
+  ],
+  "why": "3/8 cup = 18 tsp; largest cup measure 1/3 (16 tsp) leaves 2 tsp.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "fraction-cup-half-metric",
+  "lines": [
+   "3/4 cup milk"
+  ],
+  "times": 0.5,
+  "system": "metric",
+  "page": "89 ml milk",
+  "list": "89 ml milk",
+  "total": null,
+  "accept": [],
+  "why": "0.375 x 236.588 = 88.72.",
+  "sure": true
+ },
+ {
+  "id": "mixed-tsp-double",
+  "lines": [
+   "1 1/2 tsp baking powder"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1 tbsp baking powder",
+  "list": "1 tbsp baking powder",
+  "total": null,
+  "accept": [],
+  "why": "1.5 x 2 = 3 tsp = 1 tbsp.",
+  "sure": true
+ },
+ {
+  "id": "mixed-tsp-double-metric",
+  "lines": [
+   "1 1/2 tsp baking powder"
+  ],
+  "times": 2,
+  "system": "metric",
+  "page": "15 ml baking powder",
+  "list": "15 ml baking powder",
+  "total": null,
+  "accept": [],
+  "why": "3 x 4.929 = 14.787.",
+  "sure": true
+ },
+ {
+  "id": "decimal-cups-double",
+  "lines": [
+   "1.5 cups sugar"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "3 cups sugar",
+  "list": "3 cups sugar",
+  "total": null,
+  "accept": [],
+  "why": "1.5 x 2 = 3.",
+  "sure": true
+ },
+ {
+  "id": "decimal-cups-metric",
+  "lines": [
+   "1.5 cups sugar"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "about 300 g sugar",
+  "list": "about 300 g sugar",
+  "total": null,
+  "accept": [],
+  "why": "1.5 x 200 g = 300 g.",
+  "sure": true
+ },
+ {
+  "id": "unicode-half-tsp",
+  "lines": [
+   "½ tsp salt"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1/4 tsp salt",
+  "list": "1/4 tsp salt",
+  "total": null,
+  "accept": [
+   "¼ tsp salt"
+  ],
+  "why": "Half of 1/2 tsp.",
+  "sure": true
+ },
+ {
+  "id": "unicode-half-tsp-metric",
+  "lines": [
+   "½ tsp salt"
+  ],
+  "times": 0.5,
+  "system": "metric",
+  "page": "1 ml salt",
+  "list": "1 ml salt",
+  "total": null,
+  "accept": [],
+  "why": "0.25 x 4.929 = 1.23, whole ml.",
+  "sure": true
+ },
+ {
+  "id": "unicode-seventh-written",
+  "lines": [
+   "⅐ cup cream"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "⅐ cup cream",
+  "list": "⅐ cup cream",
+  "total": null,
+  "accept": [
+   "1/7 cup cream"
+  ],
+  "why": "As written.",
+  "sure": true
+ },
+ {
+  "id": "unicode-seventh-metric",
+  "lines": [
+   "⅐ cup cream"
+  ],
+  "times": 2,
+  "system": "metric",
+  "page": "68 ml cream",
+  "list": "68 ml cream",
+  "total": null,
+  "accept": [],
+  "why": "2/7 x 236.588 = 67.6.",
+  "sure": true
+ },
+ {
+  "id": "unicode-seventh-double",
+  "lines": [
+   "⅐ cup cream"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1/4 cup + 2 tsp cream",
+  "list": "1/4 cup + 2 tsp cream",
+  "total": null,
+  "accept": [
+   "2/7 cup cream",
+   "1/4 cup + 1 tbsp cream"
+  ],
+  "why": "2/7 cup = 13.7 tsp, nearest is 14 tsp = 1/4 cup + 2 tsp.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "word-number-written",
+  "lines": [
+   "two cups whole milk"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "two cups whole milk",
+  "list": "two cups whole milk",
+  "total": null,
+  "accept": [
+   "2 cups whole milk"
+  ],
+  "why": "As written.",
+  "sure": true
+ },
+ {
+  "id": "word-number-half",
+  "lines": [
+   "two cups whole milk"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1 cup whole milk",
+  "list": "1 cup whole milk",
+  "total": null,
+  "accept": [],
+  "why": "2 / 2 = 1.",
+  "sure": true
+ },
+ {
+  "id": "word-number-metric",
+  "lines": [
+   "two cups whole milk"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "473 ml whole milk",
+  "list": "473 ml whole milk",
+  "total": null,
+  "accept": [],
+  "why": "2 x 236.588 = 473.18.",
+  "sure": true
+ },
+ {
+  "id": "decimal-comma-double",
+  "lines": [
+   "1,5 kg potatoes"
+  ],
+  "times": 2,
+  "system": "written",
+  "page": "3 kg potatoes",
+  "list": "3 kg potatoes",
+  "total": null,
+  "accept": [],
+  "why": "1,5 means 1.5; x 2 = 3.",
+  "sure": true
+ },
+ {
+  "id": "decimal-comma-half",
+  "lines": [
+   "1,5 kg potatoes"
+  ],
+  "times": 0.5,
+  "system": "metric",
+  "page": "750 g potatoes",
+  "list": "750 g potatoes",
+  "total": null,
+  "accept": [
+   "0.75 kg potatoes",
+   "0,75 kg potatoes",
+   "3/4 kg potatoes"
+  ],
+  "why": "1500 g / 2 = 750 g, never 7.5 kg.",
+  "sure": true
+ },
+ {
+  "id": "qts-half",
+  "lines": [
+   "2 qts chicken stock"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1 qt chicken stock",
+  "list": "1 qt chicken stock",
+  "total": null,
+  "accept": [
+   "4 cups chicken stock",
+   "1 quart chicken stock"
+  ],
+  "why": "2 qts / 2 = 1 qt.",
+  "sure": true
+ },
+ {
+  "id": "qts-double-metric",
+  "lines": [
+   "2 qts chicken stock"
+  ],
+  "times": 2,
+  "system": "metric",
+  "page": "3785 ml chicken stock",
+  "list": "3785 ml chicken stock",
+  "total": null,
+  "accept": [
+   "3.8 l chicken stock",
+   "4 qts chicken stock"
+  ],
+  "why": "4 qts = 16 cups x 236.588 = 3785.4; the rules name cups, spoons and fl oz but not quarts.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "gms-double",
+  "lines": [
+   "250 gms dark chocolate, chopped"
+  ],
+  "times": 2,
+  "system": "metric",
+  "page": "500 g dark chocolate, chopped",
+  "list": "500 g dark chocolate",
+  "total": null,
+  "accept": [
+   "500 gms dark chocolate, chopped"
+  ],
+  "why": "250 x 2.",
+  "sure": true
+ },
+ {
+  "id": "tbs-double",
+  "lines": [
+   "2 tbs olive oil"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1/4 cup olive oil",
+  "list": "1/4 cup olive oil",
+  "total": null,
+  "accept": [],
+  "why": "4 tbsp = 1/4 cup.",
+  "sure": true
+ },
+ {
+  "id": "tbs-metric",
+  "lines": [
+   "2 tbs olive oil"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "30 ml olive oil",
+  "list": "30 ml olive oil",
+  "total": null,
+  "accept": [],
+  "why": "2 x 14.787 = 29.57.",
+  "sure": true
+ },
+ {
+  "id": "capital-t-half",
+  "lines": [
+   "1 T honey"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1 1/2 tsp honey",
+  "list": "1 1/2 tsp honey",
+  "total": null,
+  "accept": [
+   "1/2 tbsp honey",
+   "1/2 T honey"
+  ],
+  "why": "Capital T is a tablespoon; half is 1 1/2 tsp.",
+  "sure": true
+ },
+ {
+  "id": "capital-t-metric",
+  "lines": [
+   "1 T honey"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "15 ml honey",
+  "list": "15 ml honey",
+  "total": null,
+  "accept": [],
+  "why": "T = tbsp = 14.787 ml, not a teaspoon.",
+  "sure": true
+ },
+ {
+  "id": "kilos-half",
+  "lines": [
+   "2 kilos beef shin"
+  ],
+  "times": 0.5,
+  "system": "written",
+  "page": "1 kilo beef shin",
+  "list": "1 kilo beef shin",
+  "total": null,
+  "accept": [
+   "1 kg beef shin"
+  ],
+  "why": "2 / 2.",
+  "sure": true
+ },
+ {
+  "id": "heaping-cup-double",
+  "lines": [
+   "1 heaping cup flour"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "2 heaping cups flour",
+  "list": "2 heaping cups flour",
+  "total": null,
+  "accept": [],
+  "why": "The word heaping stays.",
+  "sure": true
+ },
+ {
+  "id": "heaping-cup-metric",
+  "lines": [
+   "1 heaping cup flour"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "1 heaping cup flour",
+  "list": "1 heaping cup flour",
+  "total": null,
+  "accept": [
+   "heaping about 120 g flour",
+   "about 125 g flour (heaping)",
+   "a heaping about 120 g flour",
+   "about 120 g flour, heaping",
+   "about 120 g flour (heaping cup)"
+  ],
+  "why": "1 cup = 120-125 g and no word may be lost; where 'heaping' goes is open.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "floz-metric",
+  "lines": [
+   "8 fl oz heavy cream"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "237 ml heavy cream",
+  "list": "237 ml heavy cream",
+  "total": null,
+  "accept": [],
+  "why": "8 fl oz = 1 cup = 236.59 ml.",
+  "sure": true
+ },
+ {
+  "id": "floz-double",
+  "lines": [
+   "8 fl oz heavy cream"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "2 cups heavy cream",
+  "list": "2 cups heavy cream",
+  "total": null,
+  "accept": [
+   "16 fl oz heavy cream"
+  ],
+  "why": "Fluid ounces are volume, never pounds.",
+  "sure": true
+ },
+ {
+  "id": "no-unit-half",
+  "lines": [
+   "3 onions, diced"
+  ],
+  "times": 0.5,
+  "system": "written",
+  "page": "1 1/2 onions, diced",
+  "list": "1 1/2 onions",
+  "total": null,
+  "accept": [
+   "1½ onions, diced"
+  ],
+  "why": "3 / 2 = 1 1/2; only eggs are rounded.",
+  "sure": true
+ },
+ {
+  "id": "cloves-double-metric",
+  "lines": [
+   "4 cloves garlic, minced"
+  ],
+  "times": 2,
+  "system": "metric",
+  "page": "8 cloves garlic, minced",
+  "list": "8 cloves garlic",
+  "total": null,
+  "accept": [],
+  "why": "Counts don't convert.",
+  "sure": true
+ },
+ {
+  "id": "slices-metric",
+  "lines": [
+   "3 slices bacon"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "3 slices bacon",
+  "list": "3 slices bacon",
+  "total": null,
+  "accept": [],
+  "why": "Slices don't convert.",
+  "sure": true
+ },
+ {
+  "id": "sprigs-half",
+  "lines": [
+   "5 sprigs thyme"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "2 1/2 sprigs thyme",
+  "list": "2 1/2 sprigs thyme",
+  "total": null,
+  "accept": [
+   "2–3 sprigs thyme",
+   "3 sprigs thyme"
+  ],
+  "why": "5 / 2 = 2 1/2.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "two-measures-written",
+  "lines": [
+   "1 cup plus 2 tbsp/150g flour"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "1 cup plus 2 tbsp/150g flour",
+  "list": "1 cup + 2 tbsp flour",
+  "total": null,
+  "accept": [
+   "150 g flour",
+   "1 cup plus 2 tbsp/150g flour"
+  ],
+  "why": "One amount in two measures, never summed.",
+  "sure": true
+ },
+ {
+  "id": "two-measures-us-double",
+  "lines": [
+   "1 cup plus 2 tbsp/150g flour"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "2 1/4 cups flour",
+  "list": "2 1/4 cups flour",
+  "total": null,
+  "accept": [
+   "2 1/4 cups/300g flour",
+   "2 1/4 cups (300 g) flour"
+  ],
+  "why": "18 tbsp x 2 = 36 tbsp = 2 1/4 cups.",
+  "sure": true
+ },
+ {
+  "id": "two-measures-metric-half",
+  "lines": [
+   "1 cup plus 2 tbsp/150g flour"
+  ],
+  "times": 0.5,
+  "system": "metric",
+  "page": "75 g flour",
+  "list": "75 g flour",
+  "total": null,
+  "accept": [],
+  "why": "The recipe's own weight wins: 150 / 2.",
+  "sure": true
+ },
+ {
+  "id": "cup-gram-double",
+  "lines": [
+   "1 cup (120 g) flour"
+  ],
+  "times": 2,
+  "system": "written",
+  "page": "2 cups (240 g) flour",
+  "list": "2 cups flour",
+  "total": null,
+  "accept": [
+   "2 cups flour (240 g)",
+   "240 g flour"
+  ],
+  "why": "Both measures of one amount double.",
+  "sure": true
+ },
+ {
+  "id": "cup-gram-metric",
+  "lines": [
+   "1 cup (120 g) flour"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "120 g flour",
+  "list": "120 g flour",
+  "total": null,
+  "accept": [],
+  "why": "Own weight, no 'about'.",
+  "sure": true
+ },
+ {
+  "id": "oz-gram-double-us",
+  "lines": [
+   "8 oz/225g cream cheese, softened"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1 lb cream cheese, softened",
+  "list": "1 lb cream cheese",
+  "total": null,
+  "accept": [
+   "1 lb/450g cream cheese, softened"
+  ],
+  "why": "16 oz is said as 1 lb.",
+  "sure": true
+ },
+ {
+  "id": "oz-gram-half-metric",
+  "lines": [
+   "8 oz/225g cream cheese, softened"
+  ],
+  "times": 0.5,
+  "system": "metric",
+  "page": "113 g cream cheese, softened",
+  "list": "113 g cream cheese",
+  "total": null,
+  "accept": [
+   "112 g cream cheese, softened",
+   "112.5 g cream cheese, softened"
+  ],
+  "why": "225 / 2 = 112.5 from the recipe's own grams.",
+  "sure": true
+ },
+ {
+  "id": "stick-double",
+  "lines": [
+   "1 stick (4 oz; 113 g) butter"
+  ],
+  "times": 2,
+  "system": "written",
+  "page": "2 sticks (8 oz; 226 g) butter",
+  "list": "2 sticks butter",
+  "total": null,
+  "accept": [
+   "226 g butter",
+   "8 oz butter"
+  ],
+  "why": "All three measures are one butter, doubled.",
+  "sure": true
+ },
+ {
+  "id": "stick-metric",
+  "lines": [
+   "1 stick (4 oz; 113 g) butter"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "113 g butter",
+  "list": "113 g butter",
+  "total": null,
+  "accept": [
+   "1 stick (113 g) butter"
+  ],
+  "why": "Own weight, said once.",
+  "sure": true
+ },
+ {
+  "id": "added-written",
+  "lines": [
+   "1 cup sugar, plus 2 tbsp for the top"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "1 cup sugar, plus 2 tbsp for the top",
+  "list": "1 cup + 2 tbsp sugar",
+  "total": null,
+  "accept": [],
+  "why": "2 tbsp is really added.",
+  "sure": true
+ },
+ {
+  "id": "added-double",
+  "lines": [
+   "1 cup sugar, plus 2 tbsp for the top"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "2 cups sugar, plus 1/4 cup for the top",
+  "list": "2 1/4 cups sugar",
+  "total": null,
+  "accept": [],
+  "why": "2 cups + 4 tbsp = 2 1/4 cups.",
+  "sure": true
+ },
+ {
+  "id": "added-metric",
+  "lines": [
+   "1 cup sugar, plus 2 tbsp for the top"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "about 200 g sugar, plus about 25 g for the top",
+  "list": "about 225 g sugar",
+  "total": null,
+  "accept": [],
+  "why": "200 + 200/16*2 = 225 g.",
+  "sure": true
+ },
+ {
+  "id": "added-pan-half",
+  "lines": [
+   "2 tbsp butter, plus 1 tbsp for the pan"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1 tbsp butter, plus 1 1/2 tsp for the pan",
+  "list": "1 tbsp + 1 1/2 tsp butter",
+  "total": null,
+  "accept": [
+   "1 1/2 tbsp butter"
+  ],
+  "why": "1 tbsp + 1 1/2 tsp.",
+  "sure": true
+ },
+ {
+  "id": "semicolon-written",
+  "lines": [
+   "1/2 cup parsley, chopped; 2 tbsp whole leaves to garnish"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "1/2 cup parsley, chopped; 2 tbsp whole leaves to garnish",
+  "list": "1/2 cup + 2 tbsp parsley",
+  "total": null,
+  "accept": [],
+  "why": "The garnish after the semicolon is a second amount.",
+  "sure": true
+ },
+ {
+  "id": "semicolon-double",
+  "lines": [
+   "1/2 cup parsley, chopped; 2 tbsp whole leaves to garnish"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1 cup parsley, chopped; 1/4 cup whole leaves to garnish",
+  "list": "1 1/4 cups parsley",
+  "total": null,
+  "accept": [],
+  "why": "1 cup + 4 tbsp = 1 1/4 cups.",
+  "sure": true
+ },
+ {
+  "id": "dusting-double",
+  "lines": [
+   "3 cups all-purpose flour, plus more for dusting"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "6 cups all-purpose flour, plus more for dusting",
+  "list": "6 cups all-purpose flour",
+  "total": null,
+  "accept": [],
+  "why": "'More' with no number adds nothing.",
+  "sure": true
+ },
+ {
+  "id": "dusting-metric-half",
+  "lines": [
+   "3 cups all-purpose flour, plus more for dusting"
+  ],
+  "times": 0.5,
+  "system": "metric",
+  "page": "about 180 g all-purpose flour, plus more for dusting",
+  "list": "about 180 g all-purpose flour",
+  "total": null,
+  "accept": [
+   "about 185 g all-purpose flour, plus more for dusting",
+   "about 188 g all-purpose flour, plus more for dusting",
+   "about 190 g all-purpose flour, plus more for dusting"
+  ],
+  "why": "1.5 cups x 120-125 g = 180-188 g.",
+  "sure": true
+ },
+ {
+  "id": "range-to-double",
+  "lines": [
+   "1 to 2 cups chicken stock"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "2 to 4 cups chicken stock",
+  "list": "2 to 4 cups chicken stock",
+  "total": null,
+  "accept": [
+   "2–4 cups chicken stock"
+  ],
+  "why": "Page keeps the range; list takes the top. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-to-metric",
+  "lines": [
+   "1 to 2 cups chicken stock"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "237 to 473 ml chicken stock",
+  "list": "237 to 473 ml chicken stock",
+  "total": null,
+  "accept": [
+   "237–473 ml chicken stock"
+  ],
+  "why": "1 and 2 x 236.588. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-hyphen-half",
+  "lines": [
+   "2-3 carrots, sliced"
+  ],
+  "times": 0.5,
+  "system": "written",
+  "page": "1–1 1/2 carrots, sliced",
+  "list": "1–1 1/2 carrots",
+  "total": null,
+  "accept": [
+   "1 to 1 1/2 carrots, sliced"
+  ],
+  "why": "Both ends halve. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-hyphen-double",
+  "lines": [
+   "2-3 carrots, sliced"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "4–6 carrots, sliced",
+  "list": "4–6 carrots",
+  "total": null,
+  "accept": [
+   "4-6 carrots, sliced"
+  ],
+  "why": "Both ends double. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-both-double",
+  "lines": [
+   "1–2 cups (240–480 ml) water"
+  ],
+  "times": 2,
+  "system": "written",
+  "page": "2–4 cups (480–960 ml) water",
+  "list": "2–4 cups water",
+  "total": null,
+  "accept": [
+   "960 ml water"
+  ],
+  "why": "Both ranges double; list counts the top once. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-both-metric",
+  "lines": [
+   "1–2 cups (240–480 ml) water"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "240–480 ml water",
+  "list": "240–480 ml water",
+  "total": null,
+  "accept": [
+   "237–473 ml water"
+  ],
+  "why": "The recipe's own millilitres, like its own weight, win over conversion; the rules only say this for weights. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "range-careless-double",
+  "lines": [
+   "2 to 2 1/2 lbs pork shoulder, trimmed"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "4 to 5 lb pork shoulder, trimmed",
+  "list": "4 to 5 lb pork shoulder",
+  "total": null,
+  "accept": [
+   "4–5 lbs pork shoulder, trimmed"
+  ],
+  "why": "Both ends double; the top is 5, not 4. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-careless-metric",
+  "lines": [
+   "2 to 2 1/2 lbs pork shoulder, trimmed"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "907 to 1134 g pork shoulder, trimmed",
+  "list": "907 to 1134 g pork shoulder",
+  "total": null,
+  "accept": [
+   "907–1134 g pork shoulder, trimmed"
+  ],
+  "why": "32 and 40 oz x 28.3495. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-fraction-double",
+  "lines": [
+   "1/4 to 1/2 tsp cayenne"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1/2 to 1 tsp cayenne",
+  "list": "1/2 to 1 tsp cayenne",
+  "total": null,
+  "accept": [
+   "1/2–1 tsp cayenne"
+  ],
+  "why": "Both ends double. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "range-lb-double",
+  "lines": [
+   "10 to 12 oz baby spinach"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1 lb 4 oz to 1 lb 8 oz baby spinach",
+  "list": "1 lb 4 oz to 1 lb 8 oz baby spinach",
+  "total": null,
+  "accept": [
+   "1 lb 4 oz–1 lb 8 oz baby spinach"
+  ],
+  "why": "20 to 24 oz, said in pounds and ounces. A single recipe's entry on the list keeps the range (decided 1 January); only a total counts the top end.",
+  "sure": true
+ },
+ {
+  "id": "cans-double",
+  "lines": [
+   "2 (14-oz) cans diced tomatoes"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "4 (14-oz) cans diced tomatoes",
+  "list": "4 (14-oz) cans diced tomatoes",
+  "total": null,
+  "accept": [],
+  "why": "The count doubles, the tin does not.",
+  "sure": true
+ },
+ {
+  "id": "cans-metric",
+  "lines": [
+   "2 (14-oz) cans diced tomatoes"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "2 (397-g) cans diced tomatoes",
+  "list": "2 (397-g) cans diced tomatoes",
+  "total": null,
+  "accept": [
+   "2 (14-oz) cans diced tomatoes",
+   "2 (397 g) cans diced tomatoes"
+  ],
+  "why": "14 oz = 396.9 g, but a tin's printed size may be better left alone.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "can-half",
+  "lines": [
+   "1 (28-oz) can crushed tomatoes"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1/2 (28-oz) can crushed tomatoes",
+  "list": "1/2 (28-oz) can crushed tomatoes",
+  "total": null,
+  "accept": [
+   "1/2 of a (28-oz) can crushed tomatoes"
+  ],
+  "why": "Half the count; 28 oz is a size, not 1 lb 12 oz to halve.",
+  "sure": true
+ },
+ {
+  "id": "chicken-double",
+  "lines": [
+   "1 (3-lb) chicken, cut up"
+  ],
+  "times": 2,
+  "system": "written",
+  "page": "2 (3-lb) chickens, cut up",
+  "list": "2 (3-lb) chickens",
+  "total": null,
+  "accept": [
+   "2 (3-lb) chicken, cut up"
+  ],
+  "why": "The bird does not grow.",
+  "sure": true
+ },
+ {
+  "id": "salmon-double",
+  "lines": [
+   "2 salmon fillets, 6 oz each"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "4 salmon fillets, 6 oz each",
+  "list": "4 salmon fillets, 6 oz each",
+  "total": null,
+  "accept": [
+   "4 salmon fillets"
+  ],
+  "why": "'Each' is a size.",
+  "sure": true
+ },
+ {
+  "id": "salmon-metric",
+  "lines": [
+   "2 salmon fillets, 6 oz each"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": "2 salmon fillets, 170 g each",
+  "list": "2 salmon fillets, 170 g each",
+  "total": null,
+  "accept": [
+   "2 salmon fillets"
+  ],
+  "why": "6 x 28.3495 = 170.1.",
+  "sure": true
+ },
+ {
+  "id": "ginger-double",
+  "lines": [
+   "1-inch piece ginger, grated"
+  ],
+  "times": 2,
+  "system": "written",
+  "page": "2 (1-inch) pieces ginger, grated",
+  "list": "2 (1-inch) pieces ginger",
+  "total": null,
+  "accept": [
+   "2 1-inch pieces ginger, grated"
+  ],
+  "why": "Two pieces, not a 2-inch piece; never one 2-inch piece.",
+  "sure": true
+ },
+ {
+  "id": "divided-written",
+  "lines": [
+   "3 tbsp oil, divided"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "3 tbsp oil, divided",
+  "list": "3 tbsp oil",
+  "total": null,
+  "accept": [],
+  "why": "Divided adds nothing.",
+  "sure": true
+ },
+ {
+  "id": "divided-double",
+  "lines": [
+   "3 tbsp oil, divided"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1/4 cup + 2 tbsp oil, divided",
+  "list": "1/4 cup + 2 tbsp oil",
+  "total": null,
+  "accept": [
+   "1/4 cup + 2 tbsp oil, divided",
+   "1/3 cup + 2 tsp oil, divided",
+   "1/3 cup + 2 tsp oil"
+  ],
+  "why": "6 tbsp = 18 tsp = 1/3 cup (16) + 2 tsp by the largest-cup rule.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "half-for-sauce",
+  "lines": [
+   "1 cup milk, half for the sauce"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "2 cups milk, half for the sauce",
+  "list": "2 cups milk",
+  "total": null,
+  "accept": [],
+  "why": "'Half' is a share of the same milk.",
+  "sure": true
+ },
+ {
+  "id": "or-double",
+  "lines": [
+   "1 cup yogurt or 1/2 cup sour cream"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "2 cups yogurt or 1 cup sour cream",
+  "list": "2 cups yogurt",
+  "total": null,
+  "accept": [
+   "2 cups yogurt or 1 cup sour cream"
+  ],
+  "why": "A choice adds nothing; both sides scale on the page.",
+  "sure": true
+ },
+ {
+  "id": "or-half",
+  "lines": [
+   "1/4 cup maple syrup or 3 tbsp honey"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "2 tbsp maple syrup or 1 tbsp + 1 1/2 tsp honey",
+  "list": "2 tbsp maple syrup",
+  "total": null,
+  "accept": [
+   "2 tbsp maple syrup or 1 1/2 tbsp honey"
+  ],
+  "why": "Half of each; only the first counts.",
+  "sure": true
+ },
+ {
+  "id": "optional-extra",
+  "lines": [
+   "1 cup flour, plus 2 tbsp more, optional"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": "1 cup flour, plus 2 tbsp more, optional",
+  "list": "1 cup flour",
+  "total": null,
+  "accept": [],
+  "why": "An optional extra adds nothing.",
+  "sure": true
+ },
+ {
+  "id": "to-taste",
+  "lines": [
+   "salt, to taste"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "salt, to taste",
+  "list": "salt",
+  "total": null,
+  "accept": [],
+  "why": "No number to scale.",
+  "sure": true
+ },
+ {
+  "id": "wholly-optional",
+  "lines": [
+   "1/2 cup walnuts, toasted (optional)"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1 cup walnuts, toasted (optional)",
+  "list": "1 cup walnuts",
+  "total": null,
+  "accept": [],
+  "why": "A wholly optional ingredient stays with its amount.",
+  "sure": true
+ },
+ {
+  "id": "unreadable-number",
+  "lines": [
+   "1 2 cups rice"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": "1 2 cups rice",
+  "list": "1 2 cups rice",
+  "total": null,
+  "accept": [],
+  "why": "Nobody can be sure of '1 2', so it stays.",
+  "sure": true
+ },
+ {
+  "id": "eggs-3-half",
+  "lines": [
+   "3 eggs"
+  ],
+  "times": 0.5,
+  "system": "written",
+  "page": "2 eggs",
+  "list": "2 eggs",
+  "total": null,
+  "accept": [],
+  "why": "1.5 rounds up.",
+  "sure": true
+ },
+ {
+  "id": "egg-1-half",
+  "lines": [
+   "1 egg"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1 egg",
+  "list": "1 egg",
+  "total": null,
+  "accept": [],
+  "why": "0.5 rounds to 1, never less.",
+  "sure": true
+ },
+ {
+  "id": "egg-1-double",
+  "lines": [
+   "1 large egg, beaten"
+  ],
+  "times": 2,
+  "system": "metric",
+  "page": "2 large eggs, beaten",
+  "list": "2 large eggs",
+  "total": null,
+  "accept": [],
+  "why": "Plural.",
+  "sure": true
+ },
+ {
+  "id": "whites-half",
+  "lines": [
+   "5 egg whites"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "3 egg whites",
+  "list": "3 egg whites",
+  "total": null,
+  "accept": [],
+  "why": "2.5 rounds up.",
+  "sure": true
+ },
+ {
+  "id": "yolks-plus-egg-half",
+  "lines": [
+   "2 egg yolks plus 1 whole egg"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": "1 egg yolk plus 1 whole egg",
+  "list": "1 egg yolk + 1 egg",
+  "total": null,
+  "accept": [],
+  "why": "Yolks 2/2 = 1, egg 0.5 rounds to 1; how the list holds yolks with eggs is open.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "yolks-plus-egg-double",
+  "lines": [
+   "2 egg yolks plus 1 whole egg"
+  ],
+  "times": 2,
+  "system": "written",
+  "page": "4 egg yolks plus 2 whole eggs",
+  "list": "4 egg yolks + 2 eggs",
+  "total": null,
+  "accept": [],
+  "why": "Each doubles; the list naming is open.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "total-same-unit",
+  "lines": [
+   "1 cup milk",
+   "2 cups milk"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": null,
+  "list": null,
+  "total": "3 cups milk",
+  "accept": [],
+  "why": "1 + 2.",
+  "sure": true
+ },
+ {
+  "id": "total-same-unit-metric",
+  "lines": [
+   "1 cup milk",
+   "2 cups milk"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": null,
+  "list": null,
+  "total": "710 ml milk",
+  "accept": [],
+  "why": "3 x 236.588 = 709.8.",
+  "sure": true
+ },
+ {
+  "id": "total-cup-tbsp",
+  "lines": [
+   "1 cup sugar",
+   "2 tbsp sugar"
+  ],
+  "times": 1,
+  "system": "us",
+  "page": null,
+  "list": null,
+  "total": "1 cup + 2 tbsp sugar",
+  "accept": [],
+  "why": "Cup plus tablespoons.",
+  "sure": true
+ },
+ {
+  "id": "total-cup-tbsp-metric",
+  "lines": [
+   "1 cup sugar",
+   "2 tbsp sugar"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": null,
+  "list": null,
+  "total": "about 225 g sugar",
+  "accept": [],
+  "why": "200 + 25.",
+  "sure": true
+ },
+ {
+  "id": "total-lemon-metric",
+  "lines": [
+   "2 tbsp lemon juice",
+   "1/4 cup lemon juice"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": null,
+  "list": null,
+  "total": "89 ml lemon juice",
+  "accept": [],
+  "why": "6 tbsp x 14.787 = 88.7.",
+  "sure": true
+ },
+ {
+  "id": "total-tsp",
+  "lines": [
+   "2 tsp vanilla",
+   "1 tsp vanilla"
+  ],
+  "times": 1,
+  "system": "us",
+  "page": null,
+  "list": null,
+  "total": "1 tbsp vanilla",
+  "accept": [],
+  "why": "3 tsp = 1 tbsp.",
+  "sure": true
+ },
+ {
+  "id": "total-weight-cup-written",
+  "lines": [
+   "250 g flour",
+   "1 cup flour"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": null,
+  "list": null,
+  "total": "250 g + 1 cup flour",
+  "accept": [
+   "1 cup + 250 g flour"
+  ],
+  "why": "Nothing is estimated in Written, so they cannot merge.",
+  "sure": true
+ },
+ {
+  "id": "total-weight-cup-metric",
+  "lines": [
+   "250 g flour",
+   "1 cup flour"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": null,
+  "list": null,
+  "total": "about 370 g flour",
+  "accept": [
+   "about 375 g flour"
+  ],
+  "why": "250 + 120-125, marked 'about'.",
+  "sure": true
+ },
+ {
+  "id": "total-real-weight-estimate",
+  "lines": [
+   "1 cup (120 g) flour",
+   "1 cup flour"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": null,
+  "list": null,
+  "total": "about 240 g flour",
+  "accept": [
+   "about 245 g flour"
+  ],
+  "why": "120 real + 120-125 estimated.",
+  "sure": true
+ },
+ {
+  "id": "total-stick-tbsp",
+  "lines": [
+   "1 stick (4 oz; 113 g) butter",
+   "2 tbsp butter"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": null,
+  "list": null,
+  "total": "about 141 g butter",
+  "accept": [
+   "about 142 g butter",
+   "about 140 g butter"
+  ],
+  "why": "113 + 227/8 = 141.",
+  "sure": true
+ },
+ {
+  "id": "total-pounds",
+  "lines": [
+   "1 lb ground beef",
+   "12 oz ground beef"
+  ],
+  "times": 1,
+  "system": "us",
+  "page": null,
+  "list": null,
+  "total": "1 lb 12 oz ground beef",
+  "accept": [],
+  "why": "16 + 12 = 28 oz.",
+  "sure": true
+ },
+ {
+  "id": "total-pounds-metric",
+  "lines": [
+   "1 lb ground beef",
+   "12 oz ground beef"
+  ],
+  "times": 1,
+  "system": "metric",
+  "page": null,
+  "list": null,
+  "total": "794 g ground beef",
+  "accept": [],
+  "why": "28 x 28.3495 = 793.8.",
+  "sure": true
+ },
+ {
+  "id": "total-ounces-cross-16",
+  "lines": [
+   "8 oz mushrooms",
+   "10 oz mushrooms"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": null,
+  "list": null,
+  "total": "1 lb 2 oz mushrooms",
+  "accept": [],
+  "why": "18 oz is said in pounds and ounces.",
+  "sure": true
+ },
+ {
+  "id": "total-range-number",
+  "lines": [
+   "2-3 carrots",
+   "4 carrots"
+  ],
+  "times": 1,
+  "system": "written",
+  "page": null,
+  "list": null,
+  "total": "7 carrots",
+  "accept": [],
+  "why": "Top of range 3 + 4.",
+  "sure": true
+ },
+ {
+  "id": "total-range-cups",
+  "lines": [
+   "1–2 cups chicken stock",
+   "1/2 cup chicken stock"
+  ],
+  "times": 2,
+  "system": "us",
+  "page": null,
+  "list": null,
+  "total": "5 cups chicken stock",
+  "accept": [],
+  "why": "(2 + 1/2) x 2.",
+  "sure": true
+ },
+ {
+  "id": "total-three-sugar",
+  "lines": [
+   "1/3 cup sugar",
+   "1/3 cup sugar",
+   "1/4 cup sugar"
+  ],
+  "times": 1,
+  "system": "us",
+  "page": null,
+  "list": null,
+  "total": "3/4 cup + 3 tbsp sugar",
+  "accept": [
+   "2/3 cup + 1/4 cup sugar"
+  ],
+  "why": "Exact is 44 tsp, which no two measures give except 2/3 + 1/4 cup; 45 tsp is closest otherwise.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+ {
+  "id": "total-thirds",
+  "lines": [
+   "1/3 cup oats",
+   "1/3 cup oats",
+   "1/3 cup oats"
+  ],
+  "times": 1,
+  "system": "us",
+  "page": null,
+  "list": null,
+  "total": "1 cup oats",
+  "accept": [],
+  "why": "Thirds sum to exactly 1, never 0.99.",
+  "sure": true
+ },
+ {
+  "id": "total-eggs-half",
+  "lines": [
+   "3 eggs",
+   "3 eggs"
+  ],
+  "times": 0.5,
+  "system": "us",
+  "page": null,
+  "list": null,
+  "total": "4 eggs",
+  "accept": [
+   "3 eggs"
+  ],
+  "why": "Each recipe shows 2, so the list shows 4; rounding the sum would give 3.",
+  "sure": false,
+  "settled": "supervisor, 1 January: this answer, and today's other wording in accept is as right"
+ },
+  {"id": "edited-two-measures-written", "lines": ["1 cup (120 g) flour"], "times": 1, "system": "written", "page": "2 cups flour", "list": "2 cups flour", "total": null, "accept": [], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-us", "lines": ["1 cup (120 g) flour"], "times": 1, "system": "us", "page": "2 cups flour", "list": "2 cups flour", "total": null, "accept": [], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-metric", "lines": ["1 cup (120 g) flour"], "times": 1, "system": "metric", "page": "about 240 g flour", "list": "about 240 g flour", "total": null, "accept": ["240 g flour", "about 250 g flour", "473 ml flour"], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-double-written", "lines": ["1 cup (120 g) flour"], "times": 2, "system": "written", "page": "4 cups flour", "list": "4 cups flour", "total": null, "accept": [], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-two-measures-double-metric", "lines": ["1 cup (120 g) flour"], "times": 2, "system": "metric", "page": "about 480 g flour", "list": "about 480 g flour", "total": null, "accept": ["480 g flour", "about 500 g flour", "946 ml flour"], "why": "The person's amount wins in every unit; the old amount's other measure goes.", "sure": true},
+  {"id": "edited-sum-written", "lines": ["1 cup sugar, plus 2 tbsp for the top"], "times": 1, "system": "written", "page": "1 cup + 2 tbsp sugar, plus 2 tbsp for the top", "list": "1 cup + 2 tbsp sugar", "total": null, "accept": [], "why": "1 1/8 cups is the total of the line. The row alone counts; what the line adds is in it already.", "sure": true},
+  {"id": "edited-sum-metric", "lines": ["1 cup sugar, plus 2 tbsp for the top"], "times": 1, "system": "metric", "page": "about 225 g sugar, plus about 25 g for the top", "list": "about 225 g sugar", "total": null, "accept": ["about 230 g sugar, plus about 25 g for the top", "266 ml sugar, plus about 25 g for the top", "about 230 g sugar", "266 ml sugar"], "why": "1 1/8 cups is the total of the line. The row alone counts; what the line adds is in it already.", "sure": true}
+]
