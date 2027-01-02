@@ -49,7 +49,7 @@ export type Pull = {
   checks: { name: string; passed: boolean }[];
 };
 
-const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+export const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 const needsYes = (pull: Pull) => pull.files.some(reachesHousehold);
 const trusted = (pull: Pull) => pull.comments.filter(comment => TRUSTED.includes(comment.association));

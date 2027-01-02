@@ -13,7 +13,7 @@
 //   pnpm free-slot                        say what the coordinator would be told now; changes nothing
 //   pnpm free-slot --reason JUL-n "why"   save why it is not being started, on the card too
 //
-// A reason holds until the card (or pull request) changes, or a builder finishes.
+// A reason holds until the card (or pull request) changes.
 // When the check itself fails, the turn ends as it would have, and the failure goes to Sentry and
 // Axiom as `recipe free-slot failed`, which `pnpm observe` and the daily check show.
 // JULIA_FREE_SLOT_TEST=1 marks that event as a test. JULIA_FREE_SLOT_COORDINATOR, _DB and _STATE
