@@ -61,52 +61,39 @@ async function call<Answer>(database: Database, path: string, body?: unknown): P
   }
 }
 
-const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+type Row = { document?: { name: string; fields?: Fields }; error?: unknown };
 
-async function collectionIds(database: Database, parent: string): Promise<string[]> {
-  const ids: string[] = [];
-  let pageToken: string | undefined;
-  do {
-    const answer: { collectionIds?: string[]; nextPageToken?: string } = await call(database, `${parent}:listCollectionIds`, { pageSize: PAGE, pageToken });
-    ids.push(...answer.collectionIds ?? []);
-    pageToken = answer.nextPageToken;
-  } while (pageToken);
-  return ids;
-}
-
-type Listed = { name: string; fields?: Fields; createTime?: string };
-
-/** Every document of one collection and of the collections under each, a page at a time. */
-async function readCollection(database: Database, parent: string, collection: string, pageSize: number, into: StoredDocument[]) {
-  const root = `${documentsRoot(database.project)}/`;
-  let pageToken = '';
-  do {
-    // showMissing also lists a deleted document that still has collections under it.
-    const query = new URLSearchParams({ pageSize: String(pageSize), showMissing: 'true', ...(pageToken && { pageToken }) });
-    const answer: { documents?: Listed[]; nextPageToken?: string } = await call(database, `${encoded(parent)}/${encodeURIComponent(collection)}?${query}`);
-    const listed = answer.documents ?? [];
-    for (const document of listed) {
-      if (document.createTime) into.push({ path: document.name.slice(root.length), fields: document.fields ?? {} });
-    }
-    for (let at = 0; at < listed.length; at += 10) {
-      await Promise.all(listed.slice(at, at + 10).map(async ({ name }) => {
-        for (const under of await collectionIds(database, encoded(name))) {
-          await readCollection(database, name, under, pageSize, into);
-        }
-      }));
-    }
-    pageToken = answer.nextPageToken ?? '';
-  } while (pageToken);
-}
-
-/** Everything the database holds but what is not kept. Any failed request fails the whole read. */
+/**
+ * Everything the database holds but what is not kept, as one query over every collection at every
+ * depth, ordered by name. It costs a read a document, those not kept among them. A sub-collection's
+ * documents come with the rest, under a document that is not there too. Any failed request, answer
+ * that is not whole or document that cannot be placed fails the whole read.
+ */
 export async function readDatabase(database: Database, pageSize = PAGE): Promise<StoredDocument[]> {
   const root = documentsRoot(database.project);
   const documents: StoredDocument[] = [];
-  for (const collection of await collectionIds(database, root)) {
-    if (!NOT_KEPT.has(collection)) await readCollection(database, root, collection, pageSize, documents);
+  let after: string | undefined;
+  // Only an empty page ends it: a page cut short must not read as the last one.
+  for (;;) {
+    const rows = await call<Row[]>(database, `${root}:runQuery`, {
+      structuredQuery: {
+        from: [{ allDescendants: true }],
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: pageSize,
+        ...(after && { startAt: { values: [{ referenceValue: after }], before: false } }),
+      },
+    });
+    if (!Array.isArray(rows) || rows.some(row => row.error)) throw new Error(`Firestore's answer for ${database.project} was not whole`);
+    const page = rows.flatMap(row => row.document ?? []);
+    if (!page.length) return documents;
+    for (const { name, fields = {} } of page) {
+      const parts = name.startsWith(`${root}/`) ? name.slice(root.length + 1).split('/') : [];
+      // A collection, then a document, as often as it goes.
+      if (!parts.length || parts.length % 2 || parts.includes('')) throw new Error(`A document of ${database.project} has a path the backup cannot place`);
+      if (!NOT_KEPT.has(parts[0])) documents.push({ path: parts.join('/'), fields });
+    }
+    after = page.at(-1)!.name;
   }
-  return documents;
 }
 
 /** The id of a recipe itself, not of a document kept under one. */

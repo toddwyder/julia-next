@@ -19,7 +19,7 @@ refuses a saved sign-in (`rejected`), it looks for a new one every 5 seconds: 72
 
 | What | Reads of the household project |
 | --- | --- |
-| `pnpm backup` (the daily check runs it) | Every kept document once a run: 7 in the copy of 29 Dec. |
+| `pnpm backup` (the daily check runs it) | Every document once a run, those it does not keep too: 7 kept in the copy of 29 Dec. |
 | `pnpm live-check`, `pnpm daily-check` | The test household's collections and the daily counts. Refused or stopped at the agents' daily limit (`scripts/doorway.ts`). |
 | The cookbook recipe importer (job `recipe-import`) | About 1,500 a run: the library once before and once after. Not held to the agents' limit, so that it is never stopped halfway. |
 | `pnpm smoke` | The test household's collections, once a run. Run by hand. |
