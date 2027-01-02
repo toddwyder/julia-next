@@ -430,20 +430,24 @@ export function withoutAmounts(notes: string): string | null {
   return notes.split(new RegExp(NOTE_BREAK)).filter(part => !AMOUNTS_ONLY.test(plain(part))).join(',').trim() || null;
 }
 
-// An amount by itself, mixed or not: "120 g", "8 oz/225 g", "1 cup plus 2 tbsp".
-const MEASURED = String.raw`${ONE}${MORE}*(?:\s*\/\s*${ONE}${MORE}*)*`;
+// An amount by itself, mixed, ranged or a range's far end: "120 g", "8 oz/225 g", "1 cup plus 2 tbsp", "to 2 cups".
+const MEASURED = String.raw`(?:to\s+)?${ONE}${MORE}*(?:\s*\/\s*${ONE}${MORE}*)*`;
 const MEASURED_PART = new RegExp(`^\\s*[(\\[]?\\s*\\/?\\s*${MEASURED}\\s*[)\\]]?\\s*$`, 'iu');
 const MEASURED_ASIDE = new RegExp(`\\s*[(\\[]\\s*${MEASURED}(?:\\s*[;,]\\s*${MEASURED})*\\s*[)\\]]`, 'giu');
-const RANGED = new RegExp(`(?:${NUMBER})\\s*(?:-|–|to|or)\\s*(?:${NUMBER})`, 'iu');
+const SPAN = new RegExp(`${QUANTITY}\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
 
 /** Whether `text`, amounts alone, can be `quantity` of `unit` said another way. */
 function saysAgain(text: string, quantity: number, unit: Unit): boolean {
-  return !RANGED.test(plain(text)) && plain(text).split(/(?<!\d)\/|\/(?!\d)|[;,](?!\d)/).every(said => {
-    const amounts = [...said.matchAll(PART)].map(([, number, measure]) => ({ number: numberOf(number), of: unitOf(measure) }));
+  return plain(text).split(/(?<!\d)\/|\/(?!\d)|[;,](?!\d)/).every(said => {
+    const amounts = [...said.matchAll(SPAN)].map(([, low, , high, measure]) => ({ low: numberOf(low), high: high ? numberOf(high) : null, of: unitOf(measure) }));
     // A weight and a volume can't be checked against each other; two of a kind can.
     if (amounts.some(one => one.of?.kind !== unit.kind)) return true;
-    const times = amounts.reduce((sum, one) => sum + one.number * one.of!.size, 0) / (quantity * unit.size);
-    return times > 0.85 && times < 1.18;
+    const near = (value: number) => value > quantity * unit.size * 0.85 && value < quantity * unit.size * 1.18;
+    // "to 2 cups" is the far end of the row's own range; another range is the amount where one end is.
+    if (amounts.some(one => one.high !== null) || /^\W*to\b/i.test(said)) {
+      return /^\W*to\b/i.test(said) || amounts.some(one => near(one.low * one.of!.size) || near(one.high! * one.of!.size));
+    }
+    return near(amounts.reduce((sum, one) => sum + one.low * one.of!.size, 0));
   });
 }
 

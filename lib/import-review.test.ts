@@ -132,9 +132,13 @@ test('a corrected amount takes the old amount\'s other measure out of the note, 
   assert.equal(noted(1, 'cup', '240 ml / 120 g, sifted', { quantity: '2' }), 'sifted');
   assert.equal(noted(1, 'cup', 'loosely packed (1/2 ounce; 15 g), chopped', { quantity: '2' }), 'loosely packed, chopped');
   assert.equal(noted(1, 'cup', '240ml/120 g', { quantity: '2' }), null);
-  // A size of one tin, what the recipe adds, a choice, a share, a range and words all stay.
+  // A range goes where it says the old amount again: at its low, its high, or as the row's own.
+  for (const again of ['to 2 cups', '240–480 ml', '(1 to 2 cups)', 'to 2 cups (240–480 ml)', '120–240 ml']) {
+    assert.equal(noted(1, 'cup', again, { quantity: '3' }), null, again);
+  }
+  // A size of one tin, what the recipe adds, a choice, a share, another range and words all stay.
   assert.equal(noted(2, 'can', '14-oz', { quantity: '3' }), '14-oz');
-  for (const kept of ['plus 2 tbsp for the top', '2 tbsp', '2 tbsp/30g', 'or 1/2 cup sour cream', 'half for the sauce', 'to 2 cups', '240–480 ml', 'from one 14 oz can', 'sifted, room temperature']) {
+  for (const kept of ['plus 2 tbsp for the top', '2 tbsp', '2 tbsp/30g', 'or 1/2 cup sour cream', 'half for the sauce', '2–3 tbsp', '2 or 3 tbsp', 'from 1 to 2 cups', 'from one 14 oz can', 'sifted, room temperature']) {
     assert.equal(noted(1, 'cup', kept, { quantity: '2' }), kept, kept);
   }
   // No correction of the amount, no change to the note.
