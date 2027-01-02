@@ -1,7 +1,12 @@
 // What `pnpm -s backup-copy` decides, on plain data. The calls it makes are proven by running the
 // command on a practice branch of the real repository.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 
 import {
   arrived, commitMessage, describeCopy, heldBy, latestName, listedWhole, mayGo, nameFor, nextFiles, pickBackup, privateId,
@@ -9,7 +14,7 @@ import {
 } from './backup-copy-plan.ts';
 import { backupText, buildBackup, type StoredDocument } from './backup-format.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
-import { lookAgain } from './backup-copy-github.ts';
+import { blobSha, fetchCopy, lookAgain, send } from './backup-copy-github.ts';
 
 const members: StoredDocument = { path: 'household/members', fields: {} };
 const recipe: StoredDocument = { path: 'recipes/made-up', fields: {} };
@@ -63,10 +68,12 @@ test('the commit keeps the time of the newest backup when an older one is sent',
 });
 
 test('no file is replaced: another file of the same name takes the next one', () => {
-  const held = [entry('julia-2026-12-31.json', 'a'), entry('julia-2026-12-31-2.json', 'b')];
-  assert.equal(nameFor(held, 'julia-2026-12-31.json', 'a'), 'julia-2026-12-31.json');
-  assert.equal(nameFor(held, 'julia-2026-12-31.json', 'c'), 'julia-2026-12-31-3.json');
-  assert.equal(nameFor([], 'julia-2026-12-31.json', 'c'), 'julia-2026-12-31.json');
+  const held = [entry('julia-2026-12-31.json', 'a'), entry('julia-2026-12-31-2.json.gz', 'b')];
+  const takes = (files: Entry[], packed: string, plain: string) => nameFor(files, 'julia-2026-12-31.json', { packed, plain });
+  assert.equal(takes(held, 'x', 'a'), 'julia-2026-12-31.json');
+  assert.equal(takes(held, 'b', 'y'), 'julia-2026-12-31-2.json.gz');
+  assert.equal(takes(held, 'x', 'y'), 'julia-2026-12-31-3.json.gz');
+  assert.equal(takes([], 'x', 'y'), 'julia-2026-12-31.json.gz');
 });
 
 test('a file is dropped only by the 7 daily and 4 weekly rule', () => {
@@ -158,4 +165,110 @@ test('a copy seen only a moment later is found, and the looks are counted', asyn
 
 test('a copy still not seen after 20 seconds of looking is not found', async () => {
   assert.deepEqual(await lookingFrom(Infinity), { looks: 6, found: false, waited: 20_000 });
+});
+
+/**
+ * `count` made-up recipes, each as long and as nested as a real one is on average: about 30 KB in the
+ * file. The words are drawn from a made-up list, by a generator that always draws the same ones.
+ */
+function madeUpRecipes(count: number): StoredDocument[] {
+  let seed = 1;
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+  const words = Array.from({ length: 4000 }, () => Array.from({ length: 3 + random(6) }, () => 'abcdefghijklmnopqrstuvwxyz'[random(26)]).join(''));
+  const text = (length: number) => {
+    let said = '';
+    while (said.length < length) said += `${words[random(words.length)]} `;
+    return said.slice(0, length);
+  };
+  const string = (length: number) => ({ stringValue: text(length) });
+  const integer = (below: number) => ({ integerValue: String(1 + random(below)) });
+  const map = (fields: object) => ({ mapValue: { fields } });
+  const list = (length: number, item: () => object) => ({ arrayValue: { values: Array.from({ length }, item) } });
+  return Array.from({ length: count }, (_, n) => ({
+    path: `recipes/made-up-${n}`,
+    fields: {
+      createdAt: string(24), id: { stringValue: `made-up-${n}` }, title: string(37), source: string(84), yield: string(12),
+      ingredients: string(526), steps: string(1433),
+      reading: map({
+        version: integer(9),
+        ingredients: list(15, () => map({ icon: string(11), id: string(2), line: integer(20), name: string(10), notes: string(24), quantity: integer(9), unit: string(6) })),
+        steps: list(6, () => map({ line: integer(9), uses: list(3, () => map({ ingredientId: string(2), share: integer(1) })) })),
+      }),
+    },
+  }));
+}
+
+/** A stand-in for GitHub that holds one branch and, as GitHub does, refuses an object over 100 MB. */
+function standIn(repository: string, files: [string, Buffer][] = []) {
+  const blobs = new Map(files.map(([, content]) => [blobSha(content), content]));
+  let tree = files.map(([path, content]) => entry(path, blobSha(content)));
+  let listed = tree;
+  let message = commitMessage({ newest: undefined }, '2026-12-30T12:00:00.000Z', 't1');
+  const answer = async (url: string | URL | Request, init?: RequestInit) => {
+    const path = String(url).replace('https://api.github.com/', '');
+    const body = init?.body ? JSON.parse(init.body as string) : undefined;
+    const ok = (value: unknown) => Response.json(value);
+    if (path === `repos/${repository}`) return ok({ full_name: repository, private: true, visibility: 'private', node_id: 'R_1' });
+    if (path.includes('/git/ref/')) return ok({ object: { sha: 'c1' } });
+    if (path.includes('/git/commits/')) return ok({ message, tree: { sha: 't1' }, parents: [] });
+    if (path.includes('/git/trees/')) return ok({ truncated: false, tree });
+    if (path.endsWith('/git/blobs')) {
+      const content = Buffer.from(body.content, 'base64');
+      if (content.length > 100_000_000) return new Response('', { status: 422 });
+      blobs.set(blobSha(content), content);
+      return ok({ sha: blobSha(content) });
+    }
+    if (path.includes('/git/blobs/')) return ok({ content: blobs.get(path.split('/').at(-1)!)!.toString('base64') });
+    if (path.endsWith('/git/trees')) { listed = body.tree; return ok({ sha: 't1' }); }
+    if (path.endsWith('/git/commits')) { message = body.message; return ok({ sha: 'c1' }); }
+    if (path === 'graphql') { tree = listed; return ok({}); }
+    throw new Error(`Not stood in for: ${path}`);
+  };
+  return { answer, names: () => tree.map(file => file.path).sort() };
+}
+
+const PRACTICE = { repository: 'someone/practice', branch: 'main' };
+const GITHUB = { token: 'made-up' };
+
+test('the copy of 10,000 recipes goes through and comes back byte for byte', async t => {
+  const file = fileOf('2026-12-31', [members, ...madeUpRecipes(10_000)]);
+  t.diagnostic(`the file is ${file.content.length} bytes`);
+  assert.ok(file.content.length > 250_000_000);
+  t.mock.method(globalThis, 'fetch', standIn(PRACTICE.repository).answer);
+  const sent = await send(GITHUB, PRACTICE, { ...file, capturedAt: '2026-12-31T12:00:00.000Z' });
+  assert.equal(sent.name, 'julia-2026-12-31.json.gz');
+  const back = await fetchCopy(GITHUB, PRACTICE);
+  assert.equal(back.name, sent.name);
+  assert.ok(back.content.equals(file.content), 'what came back is the file');
+});
+
+test('a plain copy made before is held, fetched and dropped like any other, beside the new ones', async t => {
+  const old = fileOf('2026-12-30');
+  const later = fileOf('2026-12-31');
+  const github = standIn(PRACTICE.repository, [[old.name, old.content]]);
+  t.mock.method(globalThis, 'fetch', github.answer);
+  // Sent again it is already there, and another file of its day takes the next number.
+  assert.equal((await send(GITHUB, PRACTICE, { ...old, capturedAt: '2026-12-30T12:00:00.000Z' })).name, old.name);
+  const edited = fileOf('2026-12-30', [members, recipe, { path: 'recipes/more', fields: {} }]);
+  assert.equal((await send(GITHUB, PRACTICE, { ...edited, capturedAt: '2026-12-30T12:00:00.000Z' })).name, 'julia-2026-12-30-2.json.gz');
+  await send(GITHUB, PRACTICE, { ...later, capturedAt: '2026-12-31T12:00:00.000Z' });
+  assert.deepEqual(github.names(), ['julia-2026-12-30-2.json.gz', old.name, 'julia-2026-12-31.json.gz']);
+  assert.ok((await fetchCopy(GITHUB, PRACTICE, old.name)).content.equals(old.content));
+  assert.ok((await fetchCopy(GITHUB, PRACTICE)).content.equals(later.content));
+  const day = (n: number) => `julia-2027-01-${String(n).padStart(2, '0')}.json.gz`;
+  let held = [entry(old.name)];
+  for (let n = 1; n <= 28; n += 1) held = nextFiles(held, day(n), 's');
+  assert.equal(held.some(file => file.path === old.name), false);
+  assert.equal(held.length, 11);
+});
+
+test('restore reads a copy downloaded by hand, still packed', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'julia-copy-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const many = Array.from({ length: 500 }, (_, n) => ({ path: `recipes/made-up-${n}`, fields: {} }));
+  const packed = join(folder, 'julia-2026-12-31.json.gz');
+  writeFileSync(packed, gzipSync(fileOf('2026-12-31', many).content));
+  const said = spawnSync(process.execPath, [join(import.meta.dirname, 'restore.ts'), packed, '--project', 'julia-made-up'], { encoding: 'utf8' });
+  // It was read and checked: the refusal is about its size.
+  assert.match(said.stderr, /it takes 2 commits/);
 });

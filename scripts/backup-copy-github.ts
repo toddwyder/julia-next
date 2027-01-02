@@ -1,5 +1,8 @@
 // The calls to GitHub for the copies of the household's backup, for `pnpm -s backup-copy` and `pnpm observe`.
 //
+// A copy is the backup file packed with gzip, because GitHub takes no file over 100 MB
+// (docs.github.com, "Repository limits": "Single object size ... enforced at 100 MB").
+//
 // The branch holds one commit with no parent: every file that is kept, and in the commit's message
 // when the newest of them was backed up. A send builds the next commit from what the branch holds
 // now, never from the folder on this server, and moves the branch only if it still points at the
@@ -8,6 +11,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { commitMessage, heldBy, latestName, listedWhole, nameFor, nextFiles, privateId, type Commit, type Entry, type Held, type Place } from './backup-copy-plan.ts';
 
@@ -90,18 +94,19 @@ export async function lookAgain(there: () => Promise<boolean>, pause = (ms: numb
   }
 }
 
-/** Puts `content` on the branch as `name`, and returns the name it took, with the looks a send needed. */
+/** Puts `content` on the branch, packed, as `name` with `.gz`, and returns the name it took, with the looks a send needed. */
 export async function send(github: GitHub, place: Place, { name, content, capturedAt }: { name: string; content: Buffer; capturedAt: string }, acceptHandChange = false): Promise<{ name: string; looks?: number }> {
   const { repository, branch } = place;
   const held = await readHeld(github, place);
   // The last thing asked before anything is sent, and asked even when nothing has to be.
   const repositoryId = await confirmPrivate(github, place);
   if (held.byHand && !acceptHandChange) throw new Stopped('refused', `${repository} was changed by hand, so nothing was sent. scripts/backup-copy.ts says what to do`);
-  const sha = blobSha(content);
-  const taken = nameFor(held.files, name, sha);
+  const packed = gzipSync(content);
+  const sha = blobSha(packed);
+  const taken = nameFor(held.files, name, { packed: sha, plain: blobSha(content) });
   // Already there: an older file sent again changes nothing.
   if (!held.byHand && held.files.some(entry => entry.path === taken)) return { name: taken };
-  const blob = await api<{ sha: string }>(github, 'take the copy', `repos/${repository}/git/blobs`, { content: content.toString('base64'), encoding: 'base64' });
+  const blob = await api<{ sha: string }>(github, 'take the copy', `repos/${repository}/git/blobs`, { content: packed.toString('base64'), encoding: 'base64' });
   if (blob.sha !== sha) throw new Stopped('failed', 'What GitHub received is not the file that was sent');
   const tree = nextFiles(held.files, taken, sha);
   const made = await api<{ sha: string }>(github, 'list the copies', `repos/${repository}/git/trees`, { tree });
@@ -117,7 +122,7 @@ export async function send(github: GitHub, place: Place, { name, content, captur
   return { name: taken, looks };
 }
 
-/** The named copy, or the one backed up last, exactly as GitHub holds it. */
+/** The named copy, or the one backed up last, as the backup file it was made from. */
 export async function fetchCopy(github: GitHub, place: Place, name?: string): Promise<{ name: string; content: Buffer }> {
   const { files } = await readHeld(github, place);
   const wanted = name ?? latestName(files.map(file => file.path));
@@ -126,5 +131,5 @@ export async function fetchCopy(github: GitHub, place: Place, name?: string): Pr
   const blob = await api<{ content: string }>(github, 'give the copy back', `repos/${place.repository}/git/blobs/${entry.sha}`);
   const content = Buffer.from(blob.content, 'base64');
   if (blobSha(content) !== entry.sha) throw new Stopped('failed', 'What came back is not what GitHub holds');
-  return { name: entry.path, content };
+  return { name: entry.path, content: entry.path.endsWith('.gz') ? gunzipSync(content) : content };
 }
