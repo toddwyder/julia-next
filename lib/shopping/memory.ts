@@ -30,3 +30,14 @@ export const aisleMemory = (kept: readonly unknown[]): AisleMemory => new Map(ke
 export function placeOf(item: Pick<ShoppingItem, 'name' | 'aisle'>, memory: AisleMemory): AisleId {
   return memory.get(sameName(item.name)) ?? (item.aisle === 'misc' ? aisleFor(item.name) : item.aisle);
 }
+
+/**
+ * What to remember for the new name of a line renamed from its menu, or null where it will stand
+ * right without: a name with an aisle of its own goes there, and one without stays where it was.
+ */
+export function renamedAisle(item: Pick<ShoppingItem, 'name' | 'aisle'>, to: string, memory: AisleMemory): AisleId | null {
+  if (sameName(to) === sameName(item.name)) return null;
+  const own = memory.get(sameName(to)) ?? aisleFor(to);
+  const wanted = own === 'misc' && !memory.has(sameName(to)) ? placeOf(item, memory) : own;
+  return placeOf({ name: to, aisle: item.aisle }, memory) === wanted ? null : wanted;
+}

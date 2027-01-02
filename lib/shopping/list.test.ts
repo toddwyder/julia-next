@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { lineChange, combine, groupList, isShoppingItem, newItem, sourcesOf, type ShoppingItem } from './list.ts';
+import { aisleMemory, correction, placeOf, renamedAisle } from './memory.ts';
 
 const item = (id: string, name: string, extra: Partial<ShoppingItem> = {}): ShoppingItem => ({
   id, name, aisle: 'misc', done: false, createdAt: `2026-12-28T00:00:0${id}.000Z`, ...extra,
@@ -145,4 +146,25 @@ test('a line said in the plural keeps that name, and one saved as it was or with
 test('a typed amount shows as typed, an empty one as nothing, and a hand-typed line keeps to itself', () => {
   assert.equal(combine([item('1', 'Eggs', { typed: '', group: '1', amount: '6', edits: 1 })])[0].amount, '');
   assert.equal(combine([item('1', 'lemon', { typed: '3', group: '1', edits: 1 })])[0].name, 'lemon');
+});
+
+/** Where a renamed item stands once the menu has saved, and what that taught Julia about the new name. */
+function renamed(one: ShoppingItem, to: string, ...remembered: ReturnType<typeof correction>[]) {
+  const memory = aisleMemory(remembered);
+  const taught = renamedAisle(one, to, memory);
+  const after = taught ? aisleMemory([...remembered, correction(to, taught)]) : memory;
+  return [placeOf({ ...one, name: to }, after), taught];
+}
+
+test('a moved line renamed to a name with no aisle stays put, and a name with an aisle goes to its own', () => {
+  const milk = item('1', 'milk', { aisle: 'dairy' });
+  const moved = correction('milk', 'frozen');
+  assert.deepEqual(renamed(milk, 'gizmo', moved), ['frozen', 'frozen']);
+  assert.deepEqual(renamed(milk, 'bread', moved), ['bakery', 'bakery']);
+  // Nothing to remember where the line will stand there anyway.
+  assert.deepEqual(renamed(milk, 'gizmo'), ['dairy', null]);
+  assert.deepEqual(renamed(milk, 'gizmo', moved, correction('gizmo', 'snacks')), ['snacks', null]);
+  assert.deepEqual(renamed(item('2', 'mlik', { aisle: 'misc' }), 'milk'), ['dairy', null]);
+  // The plural a line said, written as its items' name, is no rename.
+  assert.deepEqual(renamed(item('3', 'lemon', { aisle: 'frozen' }), 'lemons'), ['frozen', null]);
 });

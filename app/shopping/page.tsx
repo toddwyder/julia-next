@@ -7,7 +7,7 @@ import { STANDARD_ORDER, type AisleOrder } from '../../lib/shopping/aisle-order'
 import { AISLES, type AisleId } from '../../lib/shopping/aisles';
 import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
 import { combine, groupList, lineChange, MAX_AMOUNT, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
-import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
+import { placeOf, renamedAisle, type AisleMemory } from '../../lib/shopping/memory';
 import AisleOrderEditor from './aisle-order';
 import Sources from './sources';
 import { useSwipe } from './swipe';
@@ -196,7 +196,12 @@ export default function ShoppingPage() {
     const typed = new FormData(event.currentTarget);
     const held = chosen ? itemsOf(chosen.line) : [];
     const fields = chosen && held.length ? lineChange(chosen.line, held, String(typed.get('name')), String(typed.get('amount'))) : null;
-    if (source && fields) send(source.change(held, fields));
+    if (source && fields) {
+      send(source.change(held, fields));
+      // The road a swipe takes, so that a renamed line does not jump aisles.
+      const aisle = fields.name ? renamedAisle(held[0], fields.name, memory) : null;
+      if (aisle) send(source.setAisle(fields.name!, aisle));
+    }
     setChosen(null);
   }
 
