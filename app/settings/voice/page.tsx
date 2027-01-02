@@ -17,9 +17,9 @@ const NONCE_KEY = 'julia.keep-sign-in.v1';
 const SLOW = 2 * 60_000;
 
 export default function VoiceAddingPage() {
-  // A preview has no household, and no sync to sign in. Nor does the test site.
-  const signedIn = useHousehold() as ReturnType<typeof useHousehold> | null;
-  const household = keepSignInOff(FIREBASE_WEB_CONFIG?.projectId) ? null : signedIn;
+  // A preview has no household. The test site has one and no sync to sign in: it shows how voice adding is going.
+  const household = useHousehold() as ReturnType<typeof useHousehold> | null;
+  const signInOff = keepSignInOff(FIREBASE_WEB_CONFIG?.projectId);
   const [status, setStatus] = useState<KeepStatus | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [sentAt, setSentAt] = useState('');
@@ -43,7 +43,7 @@ export default function VoiceAddingPage() {
   }, []);
 
   useEffect(() => {
-    const back = household && readReturn(window.location.hash);
+    const back = household && !signInOff && readReturn(window.location.hash);
     if (!back) return;
     window.history.replaceState(null, '', window.location.pathname);
     if (back.nonce !== window.localStorage.getItem(NONCE_KEY)) {
@@ -101,11 +101,13 @@ export default function VoiceAddingPage() {
       {!household ? <p>This works only on the real site.</p> : <>
         <p role="status">{message}</p>
         <p>Sign in to Google once, on your Windows computer with Chrome, so that what you say to Google reaches the shopping list.</p>
-        <ol>
-          <li>Press the button, then open the downloaded file. If Windows warns you, choose &ldquo;More info&rdquo; and &ldquo;Run anyway&rdquo;.</li>
-          <li>A new Chrome window opens. Sign in with the Google account your phone uses, and press &ldquo;I agree&rdquo;.</li>
-        </ol>
-        <p><button type="button" className={styles.solidButton} onClick={download}>Download the sign-in file</button></p>
+        {signInOff ? <p>This works only on the real site.</p> : <>
+          <ol>
+            <li>Press the button, then open the downloaded file. If Windows warns you, choose &ldquo;More info&rdquo; and &ldquo;Run anyway&rdquo;.</li>
+            <li>A new Chrome window opens. Sign in with the Google account your phone uses, and press &ldquo;I agree&rdquo;.</li>
+          </ol>
+          <p><button type="button" className={styles.solidButton} onClick={download}>Download the sign-in file</button></p>
+        </>}
         <p className={styles.importHint}>The window closes by itself. This gives Julia&rsquo;s server a key to your whole Google account; it uses it only for the Keep shopping list.</p>
       </>}
     </main>
