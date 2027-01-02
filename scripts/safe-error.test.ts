@@ -46,7 +46,7 @@ test('the test account signs in through the status-only refusal', () => {
 });
 
 test('the scripts that hold keys print a failure only through safeMessage', () => {
-  for (const name of ['setup-test-vercel.ts', 'provision-test-site.ts', 'publish-test-site.ts', 'smoke.ts']) {
+  for (const name of ['setup-test-branch.ts', 'provision-test-site.ts', 'publish-test-site.ts', 'smoke.ts']) {
     const source = readFileSync(join(import.meta.dirname, name), 'utf8');
     const raw = source.split('\n').filter(line => /console\.\w+\(.*(\.message|\.stderr|\.stdout|\.stack|\((thrown|error) as)/.test(line));
     assert.deepEqual(raw, [], name);
