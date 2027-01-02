@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { reachesHousehold } from './card-run-plan.ts';
+import { onlyAdds, reachesHousehold } from './card-run-plan.ts';
 import { doneList } from './done-plan.ts';
 import { guard, mergeProblems, run, type Deps, type Pull } from './may-auto-merge.ts';
 
@@ -150,6 +150,29 @@ test('--enable counts the card’s sentences, and --revoke takes auto-merge off 
   const named = deps(household({ autoMerge: true }));
   assert.equal(await run(['7', '--revoke'], named), 0);
   assert.deepEqual(named.calls, []);
+});
+
+test('a change that only adds development packages or scripts needs no yes, and any other does', () => {
+  const was = [readFileSync('package.json', 'utf8'), readFileSync('pnpm-lock.yaml', 'utf8')];
+  const added = was[1].replace('    devDependencies:\n', "$&      zz-tool:\n        specifier: 1.0.0\n        version: 1.0.0\n") + '\n  zz-tool@1.0.0: {}\n';
+  const after = (change: (manifest: any) => void, lock = added) => {
+    const manifest = JSON.parse(was[0]);
+    change(manifest);
+    return onlyAdds(was, [JSON.stringify(manifest), lock]);
+  };
+  assert.equal(after(one => { one.devDependencies['zz-tool'] = '1.0.0'; one.scripts['zz:run'] = 'zz'; }), true);
+  for (const change of [
+    (one: any) => { one.scripts.build = 'x'; }, (one: any) => { one.scripts.lint = 'x'; }, (one: any) => { one.scripts.postbuild = 'x'; }, (one: any) => { one.scripts['pnpm:devPreinstall'] = 'x'; },
+    (one: any) => { one.devDependencies.typescript = '0'; }, (one: any) => { delete one.devDependencies.typescript; },
+    (one: any) => { one.dependencies['zz-tool'] = '1.0.0'; }, (one: any) => { one.pnpm.overrides['zz-tool'] = '1.0.0'; },
+  ]) assert.equal(after(change), false, String(change));
+  // An entry that stood and changed, in the lockfile alone.
+  assert.equal(after(() => {}, added.replace(/integrity: sha512-./, 'integrity: sha512-!')), false);
+  assert.equal(after(() => {}, added.replace(/(\n      next:\n        specifier: .*\n        version: )1/, '$19')), false);
+  const files = ['package.json', 'pnpm-lock.yaml'];
+  assert.deepEqual(mergeProblems(pull({ files, shipsSame: true })), []);
+  assert.match(mergeProblems(household({ files, comments: [review()] }), DONE).join('\n'), /Release yes/);
+  assert.match(mergeProblems(household({ files: [...files, 'app/page.tsx'], shipsSame: true, comments: [review()] }), DONE).join('\n'), /Release yes/);
 });
 
 /** These files and all they import from here. */

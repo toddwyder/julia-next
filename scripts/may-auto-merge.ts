@@ -12,7 +12,7 @@
 // is filled in and every check is green. It never may for a change to firestore.rules (those are
 // published by hand before the merge) or for JUL-511 step 4 (the release check itself).
 //
-// A change that reaches the household (`reachesHousehold` in scripts/card-run-plan.ts) also needs the
+// A change that reaches the household (`needsYes` in scripts/card-run-plan.ts) also needs the
 // Chief of Staff's yes to that very commit, as a comment on the pull request:
 //   ## Release yes
 //   Written by the Chief of Staff, 1 January.
@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
-import { cardIn, reachesHousehold } from './card-run-plan.ts';
+import { cardIn, needsYes, PACKAGE_FILES, shipsSame } from './card-run-plan.ts';
 import { doneList, releaseProblems } from './done-plan.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
@@ -47,9 +47,10 @@ export type Pull = {
   files: string[];
   comments: (Comment & { association: string })[];
   checks: { name: string; passed: boolean }[];
+  /** `package.json` and the lockfile are only added to (`onlyAdds`). */
+  shipsSame?: boolean;
 };
 
-const needsYes = (pull: Pull) => pull.files.some(reachesHousehold);
 const trusted = (pull: Pull) => pull.comments.filter(comment => TRUSTED.includes(comment.association));
 
 /** What no later check run can change: the kind of change, and the review of this head. */
@@ -58,7 +59,7 @@ export function headProblems(pull: Pull, sentences?: Parameters<typeof releasePr
   if (pull.files.includes('firestore.rules')) problems.push('It changes firestore.rules.');
   if (/jul-511\D*step[ -]?4(?!\d)/i.test(`${pull.title} ${pull.headRefName}`)) problems.push('It is JUL-511 step 4.');
   const comments = trusted(pull);
-  if (needsYes(pull)) problems.push(...releaseProblems(comments, pull.headRefOid, sentences));
+  if (needsYes(pull.files, pull.shipsSame)) problems.push(...releaseProblems(comments, pull.headRefOid, sentences));
   const review = reviewProblems(comments);
   problems.push(...review);
   const newest = commented(comments, 'proof review').at(-1);
@@ -77,8 +78,8 @@ export function mergeProblems(pull: Pull, done?: ReturnType<typeof doneList>): s
     ...(pull.baseRefName === 'main' ? [] : [`It merges into ${pull.baseRefName}, not main.`]),
     ...headProblems(pull, done?.sentences),
     // With no done list read, nothing says which sentences the yes has to answer for.
-    ...(needsYes(pull) ? done?.problems ?? ['No done list was read: the title or branch names no card (JUL-n).'] : []),
-    ...parseProof(pull.body).problems,
+    ...(needsYes(pull.files, pull.shipsSame) ? done?.problems ?? ['No done list was read: the title or branch names no card (JUL-n).'] : []),
+    ...parseProof(pull.body),
   ];
   if (!pull.checks.some(check => check.name === 'checks')) problems.push('The required check "checks" has not reported.');
   const failing = pull.checks.filter(check => !check.passed).map(check => check.name);
@@ -132,7 +133,7 @@ export async function run(args: string[], deps: Deps): Promise<number> {
       deps.say(`Auto-merge switched OFF on #${number}:\n  ${problems.join('\n  ')}`);
       return 0;
     }
-    const card = needsYes(pull) ? cardIn(pull.title, pull.headRefName) : null;
+    const card = needsYes(pull.files, pull.shipsSame) ? cardIn(pull.title, pull.headRefName) : null;
     const problems = mergeProblems(pull, card ? await deps.doneList(card) : undefined);
     if (problems.length) {
       deps.say(`MAY NOT  #${number} at ${pull.headRefOid.slice(0, 8)}\n  ${problems.join('\n  ')}`);
@@ -179,6 +180,7 @@ async function readPull(number: number): Promise<Pull> {
     autoMerge: !!view.autoMergeRequest,
     bot: !!view.author?.is_bot,
     files: paths,
+    shipsSame: paths.some(path => PACKAGE_FILES.includes(path)) && await shipsSame(gh, view.headRefOid),
     comments: comments.map(comment => ({ body: comment.body ?? '', createdAt: comment.created_at, association: comment.author_association })),
     checks: (view.statusCheckRollup as Check[]).map(check => ({
       name: check.name ?? check.context!,

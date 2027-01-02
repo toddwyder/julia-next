@@ -11,8 +11,9 @@ Read this when a supervising thread starts. These are Todd's rules in force.
 ## The Chief of Staff
 
 - The thread titled exactly "Chief of Staff" is Todd's. It is not a supervisor: never archive, unpin or rename it, and leave its schedule alone.
-- While it exists, only it asks Todd to test. When `pnpm ready-for-todd` says a card is ready for him, send it one message with the card, the commit and where the evidence is, and tell Todd nothing about it. Send it decisions that are Todd's to make.
-- What it sends back on a card is work inside that card. If the thread is missing or archived, say so at the top of your report and ask Todd to test yourself.
+- While it exists, only it asks Todd to test. If the thread is missing or archived, say so at the top of your report and ask Todd to test yourself.
+- How things are built, tested, mended, reviewed and ordered is your own judgment. Send it only (a) something ready to go live, one message with the commit and the evidence for each done sentence, (b) a decision only Todd can make, (c) something promised to him that is finished or won't be.
+- What it sends back on a card is work inside that card.
 
 ## When an event arrives
 
@@ -25,18 +26,19 @@ You are woken by events: a builder or reviewer finishes or fails, a watched pull
 - A merge: `pnpm -s clean-server --apply --after-merge`, `pnpm smoke`, `pnpm observe --since 1h --fail-on-errors`.
 - A failed check or a conflict: have it fixed, or update the branch. Either makes a new commit, which needs a review that names it.
 
-Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not poll or sleep. A builder that hangs sends no event: T3 reports none, and the Chief of Staff's own check is what catches it.
+Watch only a pull request you are about to merge (`watch_pull_request`, `until: "merged"`). Do not poll or sleep. A builder that hangs sends no event: T3 reports none, and the Chief of Staff's own check is what catches it.
 
 ## Cards, reviews and merging
 
-- Nothing that reaches the household (the app, `firestore.rules`, `package.json`, what this server runs for it: `reachesHousehold` in `scripts/card-run-plan.ts`) merges before every sentence of the card's done list was seen true on the change's own build, with a real database and the real AI. The test site is the place for that and an `e2e` run is the proof. What the test site cannot show is named to the Chief of Staff before the work starts, and is first run by hand from the branch against the real service, or a made-up account of the same kind. Somebody who did not build it opens the evidence, and the Chief of Staff's `## Release yes` on the pull request names that commit (`scripts/may-auto-merge.ts` says the form). Unit tests are never proof.
-- A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working. A "Julia product" card also needs Todd's own "UAT passed".
+- `CODING_STANDARDS.md` holds the plan that says how a change is proven. A household change (`needsYes` in `scripts/card-run-plan.ts`) merges only with the Chief of Staff's `## Release yes` on the pull request, naming the commit and each done sentence (`scripts/may-auto-merge.ts` says the form). A `package.json` or lockfile change that `onlyAdds` there lets through needs none: it merges after a clean review and green checks. A "Julia product" card also needs Todd's own "UAT passed".
+- A failed test or tool: find the cause, fix it, run it again, go on, and tell the result at the end; never rerun in the hope that it passes. Ask first only for a release or merge, the household's real data, a change to Julia outside the done list, spending money, or a run that would use up the day's AI or database allowance. During Todd's own try nobody else uses the test site.
+- Each thing is checked once, by one checker: read the result, do not repeat it, and try no scratch merge unless two changes share files. The Chief of Staff reads the verdict. Send an agent a message only when it must do or decide something.
 - The done list is a card comment headed `## Done list`, with "Written by the Chief of Staff, <when>" and a few numbered sentences. Only the Chief of Staff writes or changes it: a feature's together with Todd, before building; a fix's from Todd's report. Others may object. Put it in the brief of an app change.
 - Agents may suggest use cases, never add them. Anything outside the approved sentence is a "Suggestion for Todd": not built, never blocking.
 - One independent review per card, one round, for normal household use. After fixes, the reviewer reads only what was pushed since.
-- A reviewer comments `## Proof review` with a `Reviewed commit: <full sha>` line, then `### Fixes within the approved sentence` and `### Suggestions for Todd`, each with items or `None`. Put that in every reviewer brief.
+- A reviewer comments `## Proof review` with a `Reviewed commit: <full sha>` line, then `### Fixes within the approved sentence` and `### Suggestions for Todd`, each with items or `None`. Put that in every reviewer brief, with: "Does the test follow the done list and not the code, and would it fail if Julia were wrong?"
 - A card moves to UAT and gets its `## UAT steps` only with `pnpm ready-for-todd JUL-n --post <file>`, never by hand.
-- If a fix needs a second fix in the same area, stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
+- When a design keeps failing review (a fix needs a second fix in the same area; a failed test is not that), stop and have a fresh reviewer design the whole feature again, read only, smallest design, before more patching.
 - The type check, lint, repository checks and whole suites run on GitHub only, once per push, never on this server: not by you, a builder or a reviewer. Merge one pull request at a time; when main's code moved, the next one takes main in, so GitHub checks what will go live. If main's own run is red, go back to the release before.
 - Merge with `pnpm may-auto-merge <pull request> --enable`, which gives GitHub the reviewed commit only. A household change with no release yes is never merged by hand. The manual route is only for a change to `firestore.rules` and for JUL-511 step 4 (say "JUL-511 step 4" in that title), which the tool refuses: merge those yourself after their own steps, and only with the release yes.
 - Going back fast is the Vercel rollback, which merges nothing; a revert pull request then follows the normal road.
@@ -46,7 +48,7 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 ## Builders
 
 - A card Todd approved goes to Linear's "Ready" column, in build order; one that waits for another card gets a "blocked by" relation, and a parked one does not sit there.
-- The browser lock `/tmp/julia-browser.lock` is for runs on the live site and a card's own case, cards of the next release first. The suites a change needs run on GitHub (`.github/workflows/ci.yml` picks them by the files it touches). Long background audits stop while such a card waits for the lock or for memory.
+- Hold `/tmp/julia-browser.lock` for a run that drives a browser, here or on the live site, cards of the next release first. Long background audits stop while such a card waits for the lock or for memory.
 - `scripts/free-slot-plan.ts` holds the limits on builders, suites and free memory.
 - At the end of your turn a check may hold you once and name the work for a free slot (`scripts/free-slot.ts`). Start it, or save why with `pnpm free-slot --reason`.
 
@@ -59,5 +61,5 @@ Watch every open pull request (`watch_pull_request`, `until: "merged"`). Do not 
 These belong in the daily check's schedule prompt, run from `/home/ubuntu/julia-next`:
 
 1. `df -h /`. If the disk is 85% used or more, tell Todd in plain words at the top of the report.
-2. `pnpm -s clean-server --check`. If it exits nonzero or says "Needs a human", check once more (a vanished temporary folder passes), then tell Todd what needs a person.
+2. `pnpm -s clean-server --check`. If it exits nonzero or says "Needs a human", find the cause, then tell Todd what needs a person.
 3. `pnpm -s uat-due`. Exit 1: for each card listed NOT READY, have what `pnpm ready-for-todd` names fixed; for each with no steps, write them from its done list and post them with `pnpm ready-for-todd JUL-n --post <file>`, the same run. Exit 3: steps have waited over a day, so tell the Chief of Staff (Todd, if that thread is gone).
