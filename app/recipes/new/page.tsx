@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { newRecipeId, saveRecipe } from '../../../lib/recipes';
+import { libraryFor } from '../../../lib/test-household';
 import { errorCode, reportRecipeEvent } from '../../../lib/report-recipe-event';
 import { enteredYield, SERVINGS_PROBLEM } from '../../../lib/servings';
 import { parseTotalTime, TOTAL_TIME_PROBLEM } from '../../../lib/total-time';
@@ -45,7 +46,7 @@ export default function NewRecipePage() {
     setSaving(true);
     setError('');
     try {
-      await saveRecipe(db, id, fields);
+      await saveRecipe(db, id, fields, undefined, libraryFor(user.email).recipes);
     } catch (thrown) {
       reportRecipeEvent(user, { action: 'save', outcome: 'failed', code: errorCode(thrown) });
       setError('Julia could not save this recipe. Nothing is lost: check the connection and press Save Recipe again.');
