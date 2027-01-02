@@ -7,7 +7,7 @@
 //   pnpm observe --site test                     what the test site reported (JUL-511), marked [test site]
 //   pnpm observe --since 1h --fail-on-errors     ends 1 if production logged an error in the last hour
 //
-// The listing ends with the day's Firestore document reads against the free 50,000 and when they
+// The listing ends with the day's Firestore reads against the free 50,000 and when they
 // start again (scripts/firestore-usage.ts); with --site test, the test site's project. The full listing
 // also says how old the newest backup copy on GitHub is, STALE past 26 hours (scripts/backup-copy.ts),
 // and whether Julia's real address may still sign in (scripts/sign-in-address.ts).

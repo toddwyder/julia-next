@@ -33,10 +33,11 @@ export { HOUSEHOLD };
 export const TEST_SITE = TEST_SITE_FIREBASE_CONFIG.projectId;
 /**
  * The day's reads of a project, out of 50,000, that agents' work may reach, on either project. It is
- * this high while Todd is not using Julia and goes down again when he starts. The rest lets a run
- * that is going end cleanly and keeps Julia answering.
+ * this high while Todd is not using Julia and goes down again when he starts. The 5,000 left are for
+ * the minutes Google's number is late, in which a run goes on reading, and for a run that is going
+ * to end cleanly and Julia to keep answering.
  */
-export const AGENT_DAILY_READS = 48_000;
+export const AGENT_DAILY_READS = 45_000;
 const INSTEAD = `Use the emulator, or the test site's own project ${TEST_SITE} (JUL-511).`;
 
 /** The sign-in keys a build can carry, which say whose it is. `demo-key` is every emulator build's. */
@@ -182,8 +183,11 @@ export async function testSiteBudget(project: string, { folder = join(scratchDir
 const UNREAD_IN_A_ROW = 3;
 
 /**
- * For a run that reads the household's project. Throws when AGENT_DAILY_READS are used, or they
- * cannot be read. Calls `onStop` once when they are reached, or stop being readable.
+ * For a run that reads the household's project. Google's number is up to 4 minutes behind and is
+ * looked at every minute, so a run can go on reading for about 5 minutes after AGENT_DAILY_READS
+ * are used; what is left of the allowance above that number is for this. There is no count of our
+ * own beside it. Throws when AGENT_DAILY_READS are used, or they cannot be
+ * read. Calls `onStop` once when they are reached, or stop being readable.
  * Returns the end of the watch.
  */
 export async function watchReads({ onStop, say = console.log, every = 60_000, project = HOUSEHOLD, ...deps }:
