@@ -100,6 +100,10 @@ const CASES: Record<string, Case> = {
     line: '1 cup AP flour, sifted twice', read: [1, 'cup', 'all-purpose flour', 'sifted'], edit: { quantity: '2', name: 'bread flour' },
     written: '2 cups AP flour, sifted twice', notes: 'sifted',
   },
+  'a number said with "and" is one number': {
+    line: '1 and ½ cups (360 ml) broth', read: [1.5, 'cup', 'broth', '360 ml'], edit: { quantity: '3' },
+    written: '3 cups broth', notes: null, shows: { written: ['3 cups', '6 cups'], metric: ['710 ml', '1,420 ml'] },
+  },
   'a later figure that is the only one to match is the amount': {
     line: 'Grated rind and juice from 2 limes', read: [2, null, 'limes', null], edit: { quantity: '3' },
     written: 'Grated rind and juice from 3 limes', notes: null,

@@ -19,11 +19,13 @@ export type Figure = Span & {
 
 const COUNTS = [...Object.entries(COUNTING).flat(), 'boxes', 'box', 'leaf', 'leaves', 'clove', 'cloves', 'piece', 'pieces', 'slice', 'slices', 'stick', 'sticks', 'sprig', 'sprigs', 'rib', 'ribs', 'stalk', 'stalks'];
 const WORDS = String.raw`(?:${UNIT_WORDS}|${[...COUNTS].sort((a, b) => b.length - a.length).join('|')})(?![\p{L}])`;
-const ONE = String.raw`(?:${NUMBER}|${SPOKEN_NUMBER}|(?<![\p{L}])(?:half(?:\s+an?)?|an?(?=\s+(?:${WORDS})))(?![\p{L}]))`;
+// "1 and ½", "1 and a half": one number said with a word in it.
+const AND = String.raw`\d+\s+and\s+(?:\d+/\d+|[½¼¾⅓⅔⅛]|a\s+(?:half|quarter)(?![\p{L}]))`;
+const ONE = String.raw`(?:${AND}|${NUMBER}|${SPOKEN_NUMBER}|(?<![\p{L}])(?:half(?:\s+an?)?|an?(?=\s+(?:${WORDS})))(?![\p{L}]))`;
 const NUMBERS = new RegExp(String.raw`(?<![\p{L}\p{N}]|\p{N}[./])(${ONE})(?:(?:\s*[-–—]\s*|\s+(?:to|or)\s+)(${ONE}))?(?![%\p{N}]|/\p{N})`, 'giu');
 const UNIT_NEXT = new RegExp(String.raw`^(\s*-?\s*)(${WORDS})\.?`, 'iu');
 // What may stand before the amount a line opens with.
-const LEAD = /^[^\p{L}\p{N}½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘(]*(?:(?:about|approximately|approx\.?|around|roughly|scant|heaping|generous|a(?=\s+(?:scant|heaping|generous)))\s+|(?:juice|zest)\s+(?:from|of)\s+)*/iu;
+const LEAD = /^(?:[^\p{L}\p{N}½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘(.]|\.(?!\d))*(?:(?:about|approximately|approx\.?|around|roughly|scant|heaping|generous|a(?=\s+(?:scant|heaping|generous)))\s+|(?:juice|zest)\s+(?:from|of)\s+)*/iu;
 // What may stand between a count and its unit and is no part of either.
 const BETWEEN = /^(?:\s*\([^)]*\)|\s*[x×]|\s*(?:heaping|heaped|scant|rounded|level|packed|generous|good|large|small|medium|big)(?![\p{L}]))*/iu;
 const LENGTH = /^\.?\s*[)\]]?\s*-?\s*(?:(?:inch(?:es)?|cm|mm|thick)(?![\p{L}])|["″°])/iu;
@@ -48,8 +50,11 @@ export function sameUnit(one: string | null | undefined, other: string | null | 
   return agreeWord((one ?? '').toLowerCase(), 1) === agreeWord((other ?? '').toLowerCase(), 1);
 }
 
-const value = (said: string) => (/^an?$/i.test(said) ? 1 : /^half/i.test(said) ? 0.5
-  : /^\p{L}.*half$/iu.test(said) ? numberOf(said.split(/\s+and\s+/i)[0]) + 0.5 : numberOf(said));
+const value = (said: string): number => {
+  const [whole, part] = said.split(/\s+and\s+/i);
+  if (part) return value(whole) + (/half$/i.test(part) ? 0.5 : /quarter$/i.test(part) ? 0.25 : numberOf(part));
+  return /^an?$/i.test(said) ? 1 : /^half/i.test(said) ? 0.5 : numberOf(said);
+};
 
 /** Every number of `line`, each with the unit written straight after it. */
 export function figuresIn(line: string): Figure[] {
