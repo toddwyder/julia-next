@@ -1,6 +1,6 @@
 ---
 name: verify-julia
-description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, when a change needs driving on its pull request preview three runs in a row, or to check a candidate build or preview address."
+description: "Drive any Next.js app served from this repo the way a user does on this Linux server, including Julia the household cookbook: launch an isolated local server or point at a given address such as a Vercel preview or the tailnet address, confirm the address serves the build under review, run its e2e suite against that address or against a local server wired to the Firebase emulators, drive the pages in a named Playwright CLI browser, and keep the proof. Use after changing anything a user sees, or to check a candidate build or preview address."
 ---
 
 # Verify Julia
