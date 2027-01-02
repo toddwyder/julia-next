@@ -146,10 +146,10 @@ for (const route of ['edit', 'review'] as const) {
       assert.deepEqual(content.reading.ingredients[1], NEIGHBOUR);
       if (!example.shows) return;
       for (const system of UNITS) {
-        const amounts = example.shows[system] ?? example.shows.written;
+        const amounts: [string, string] = example.shows[system] ?? example.shows.written;
         for (const factor of [1, 2]) {
           const { line, ...places } = shown(content, factor, system);
-          const amount = amounts[factor - 1];
+          const amount: string = amounts[factor - 1];
           assert.deepEqual(places, { page: amount, cook: amount, checklist: amount, list: amount }, `${system} ×${factor}: ${line}`);
         }
       }

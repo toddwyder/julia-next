@@ -32,7 +32,7 @@ const CONTAINER_NEXT = /^\.?\s*[)\]]?\s*(?:cans?|tins?|jars?|bags?|packets?|pack
 const FOR_SOMETHING = /^\.?\s*[([]?\s*(?:(?:for|to)(?![\p{L}])|more(?![\p{L}]))/iu;
 const ABOUT = String.raw`(?:(?:about|approximately|approx\.?|around|roughly)\s*)?`;
 // How a figure is tied to the total it says again: "/ 240 g", "(240 g", ", about 240 g", "or 240 g".
-const TIED = new RegExp(String.raw`(?:^\.?\s*[/=]|[([]|(?:^|[,;])\s*(?=about|approx|around|roughly))\s*${ABOUT}$|^\.?\s*[,;]\s*$`, 'iu');
+const TIED = new RegExp(String.raw`(?:^\.?\s*[/=|]|[([]|(?:^|[,;])\s*(?=about|approx|around|roughly))\s*${ABOUT}$|^\.?\s*[,;]\s*$`, 'iu');
 const OR = new RegExp(String.raw`(?:^|[^\p{L}])or\s+${ABOUT}$`, 'iu');
 const MORE = /\bplus\b|\+|\bmore\b/i;
 
@@ -117,7 +117,7 @@ function wordAfter(line: string, figure: Figure, row: Row): Figure['word'] {
   const unit = UNIT_NEXT.exec(line.slice(from));
   if (unit) return { start: from + unit[1].length, end: from + unit[1].length + unit[2].length, text: unit[2] };
   const near = /^[^,;:()]*/.exec(line.slice(from))![0];
-  const count = [...near.matchAll(/\p{L}+/gu)].slice(0, 4).find(([word]) => COUNTS.includes(word.toLowerCase()) && (!row.unit || sameUnit(word, row.unit)));
+  const count = [...near.matchAll(/\p{L}+/gu)].slice(0, 4).find(([word]) => COUNTS.includes(word.toLowerCase()) && sameUnit(word, row.unit));
   return count ? { start: from + count.index, end: from + count.index + count[0].length, text: count[0] } : null;
 }
 
@@ -132,7 +132,7 @@ export function readLine(line: string, row: Row): Figure[] {
   const at = totalOf(line, figures, row);
   if (at < 0) return figures;
   let total = figures[at];
-  const sizeOfOne = LENGTH.test(line.slice(total.number.end)) || /^-/.test(line.slice(total.number.end, total.word?.start ?? total.number.end));
+  const sizeOfOne = LENGTH.test(line.slice(total.number.end)) || line.slice(total.number.end, total.word?.start ?? total.number.end).startsWith('-');
   if (sizeOfOne && !unitOf(row.unit)) {
     // "14-oz can": one of them, which the line does not write.
     const { start } = total;
@@ -160,7 +160,7 @@ export function readLine(line: string, row: Row): Figure[] {
     // "cocoa or 30 g carob": words on both sides of "or" name another thing.
     const another = or && /\p{L}.*\bor\b/iu.test(gap) && /^\.?\s*(?!total)\p{L}/iu.test(after);
     const role: Role = LENGTH.test(line.slice(figure.number.end)) || PER_ONE.test(after) || CONTAINER_NEXT.test(after)
-      || /^-/.test(line.slice(figure.number.end)) ? 'size'
+      || line.slice(figure.number.end).startsWith('-') ? 'size'
       : FOR_SOMETHING.test(after) || MORE.test(line.slice(parts.at(-1)!.end, figure.start)) ? 'extra'
         : divided && group.length > 1 ? 'share'
           : another ? 'choice'
@@ -174,7 +174,7 @@ export function readLine(line: string, row: Row): Figure[] {
 }
 
 // What ties a figure to the words before it, and goes with it.
-const BEFORE = /(?:\s*(?:[/=,;+&]|(?<![\p{L}])(?:or|and|plus|to|about|approximately|approx\.?|around|roughly))(?![\p{L}]))+\s*$/iu;
+const BEFORE = /(?:\s*(?:[/=|,;+&]|(?<![\p{L}])(?:or|and|plus|to|about|approximately|approx\.?|around|roughly))(?![\p{L}]))+\s*$/iu;
 
 /** `text` without the figures at `spans`, and without what only joined them to it. */
 export function without(text: string, spans: Span[]): string {
@@ -182,7 +182,7 @@ export function without(text: string, spans: Span[]): string {
     let head = text.slice(0, start).replace(BEFORE, '').replace(/\s+$/, '');
     let tail = text.slice(end).replace(/^\.?(?:\s+total(?![\p{L}]))?/iu, '');
     if (/[([]$/.test(head)) {
-      tail = tail.replace(/^\s*(?:[,;/+&]|(?:or|and|plus)(?![\p{L}]))?\s*/iu, '');
+      tail = tail.replace(/^\s*(?:[,;/|+&]|(?:or|and|plus)(?![\p{L}]))?\s*/iu, '');
       // Brackets with nothing left in them go too.
       if (/^[)\]]/.test(tail)) [head, tail] = [head.slice(0, -1).trimEnd(), tail.slice(1)];
     } else if (head && !/^[\s,;.)\]/]/.test(tail) && tail) {
