@@ -45,7 +45,7 @@ export function testSession(config: { apiKey: string; projectId: string }, email
     return { status: response.status, answer };
   }
 
-  /** The kept password. Only `pnpm smoke --setup` may make one, when none is kept. */
+  /** The kept password. Only `pnpm smoke --setup` (a made-up member's: `test-site-member.ts`) may make one, when none is kept. */
   async function password(make: boolean): Promise<string> {
     const folder = join(homedir(), '.local/state/julia-secrets');
     // An emulator run never reads or replaces the live one.
@@ -55,7 +55,7 @@ export function testSession(config: { apiKey: string; projectId: string }, email
       if (error.code === 'ENOENT') return '';
       throw error;
     });
-    if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: pnpm smoke --setup`);
+    if (!make && !kept) throw new Refusal(`there is no password in ${file}; run: ${email === TEST_EMAIL ? 'pnpm smoke --setup' : 'node scripts/test-site-member.ts'}`);
     const secret = kept || randomBytes(24).toString('base64url');
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await chmod(folder, 0o700);

@@ -144,8 +144,9 @@ test('a household member sees, types, changes and finds total times', async ({ a
     const imported = await stored(await shownId());
     console.log(`imported: time ${imported.minutes} min; the site AI's reading kept with it: ${imported.read}`);
     expect(imported.minutes).toBeGreaterThan(0);
+    expect(imported.read, "kept without the site AI's reading").toBe(true);
     // Both came from the saved answers, or the site was asked after all.
-    if (SAVED) expect([answered, imported.minutes, imported.read]).toEqual([['recipe-import', 'recipe-reading'], 30, true]);
+    if (SAVED) expect([answered, imported.minutes]).toEqual([['recipe-import', 'recipe-reading'], 30]);
     await indexed(imported.id);
     await shows(imported.minutes);
 
