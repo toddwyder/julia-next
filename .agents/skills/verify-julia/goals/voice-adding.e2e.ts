@@ -30,10 +30,12 @@ test('a household member sees whether voice adding works, and what to do when it
     if (status !== 200 && !(method === 'GET' && status === 404)) throw new Error(`the database answered ${status} to ${method}`);
     return status === 200 ? answer : undefined;
   };
-  /** Writes the status, times as how long ago, as the sync (scripts/keep-sync.ts) would have. */
+  /** Writes the status, times as how long ago, as the sync (scripts/keep-sync.ts) would have. Returns the last check's time. */
   const saved = async (lastSynced: number, needsPerson = false) => {
-    const at = (ago: number) => ({ stringValue: new Date(Date.now() - ago).toISOString() });
-    await admin('PATCH', { fields: { startedAt: at(7 * 24 * 60 * 60_000), lastSyncAt: at(lastSynced), needsPerson: { booleanValue: needsPerson } } });
+    const at = (ago: number) => new Date(Date.now() - ago).toISOString();
+    const checked = at(lastSynced);
+    await admin('PATCH', { fields: { startedAt: { stringValue: at(7 * 24 * 60 * 60_000) }, lastSyncAt: { stringValue: checked }, needsPerson: { booleanValue: needsPerson } } });
+    return checked;
   };
   const status = screen.getByRole('status');
 
@@ -83,10 +85,12 @@ test('a household member sees whether voice adding works, and what to do when it
 
     // Not yet three hours: working again, which shows the page has this status. Then more than three
     // with nothing new written: the open page says so by itself.
-    await saved(THREE_HOURS - 20_000);
+    const checked = await saved(THREE_HOURS - 20_000);
     await expect(status).toHaveText(working);
+    // The planted time, said in this browser's own language and time zone.
+    const when = await browser.evaluate((iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }), checked);
     await expect(status).toHaveText(
-      /^Voice adding has stopped: Julia has not checked Google Keep since \w{3},? \d{1,2}:\d{2}(\s[AP]M)?\. Until it works again, add things on the shopping list yourself, and tell your builder\.$/,
+      `Voice adding has stopped: Julia has not checked Google Keep since ${when}. Until it works again, add things on the shopping list yourself, and tell your builder.`,
       { timeout: 150_000 },
     );
     await app.screenshot('voice-adding-stopped');
