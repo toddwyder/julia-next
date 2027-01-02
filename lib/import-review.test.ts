@@ -188,5 +188,11 @@ test('a corrected unit, an emptied amount and then a new one, and a new name eac
   assert.equal(emptied, 'cup flour');
   assert.equal(corrected(emptied, null, 'cup', { quantity: '3' }), '3 cups flour');
   assert.equal(corrected('1 cup flour, for the top', 1, 'cup', { name: 'rye flour' }), '1 cup rye flour, for the top');
+  // A figure that went from the line goes from the note, however the reading joined it there.
+  for (const [line, notes] of [['1 cup flour (120 g; 4 oz)', '120 g or 4 oz'], ['1 cup / 120 g flour', 'or 120 g']]) {
+    const kept = editedReading({ version: 1, ingredients: [{ id: 'i', line: 0, quantity: 1, unit: 'cup', name: 'flour', notes }], steps: [] }, { i: { quantity: '2' } }, line);
+    assert.equal(kept.ingredients, '2 cups flour', line);
+    assert.equal(kept.reading.ingredients[0].notes, null, line);
+  }
 });
 

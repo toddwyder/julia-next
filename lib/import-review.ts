@@ -1,5 +1,5 @@
 import { formatAmount, readingAmounts } from './recipe-display.js';
-import { amountSpan, mixedOpening, NOTE_BREAK, withoutOldMeasure, withoutParts } from './scale.ts';
+import { amountSpan, NOTE_BREAK, NUMBER, numberOf, UNIT_WORDS, withoutOldMeasure } from './scale.ts';
 import { unitOf } from './units.ts';
 import { isWebAddress, MAX_TITLE_LENGTH, MAX_YIELD_LENGTH } from './recipe-record.js';
 import { isHeading, parseReading } from './recipe-reading/shape.js';
@@ -113,6 +113,29 @@ function renamed(line: string, was: string, is: string): string | null {
   return found ? `${line.slice(0, found.index)}${is}${line.slice(found.index + found[0].length)}` : null;
 }
 
+const FIGURE = new RegExp(`(${NUMBER})(?:\\s*-?\\s*(${UNIT_WORDS})(?![\\p{L}])\\.?)?`, 'giu');
+const figuresIn = (text: string) => [...text.matchAll(FIGURE)].map(([, number, unit]) => {
+  const of = unit ? unitOf(unit) : null;
+  return `${numberOf(number)} ${of ? `${of.kind} ${of.size}` : unit ?? ''}`;
+});
+
+/** `notes` without what holds only figures that `line` said and `words`, the corrected line, no longer does. */
+function withoutGone(notes: string, line: string, words: string): string {
+  const left = figuresIn(words);
+  const gone = figuresIn(line).filter(figure => {
+    const at = left.indexOf(figure);
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
+  const went = (part: string) => {
+    const said = figuresIn(part);
+    return said.length > 0 && said.every(figure => gone.includes(figure)) && !/\p{L}/u.test(part.replace(FIGURE, '').replace(/\b(?:or|about|to)\b/gi, ''));
+  };
+  const parts = notes.replace(/\s*\(([^()]*)\)/g, (aside, inner: string) => (went(inner) ? '' : aside)).split(new RegExp(`(${NOTE_BREAK}\\s*)`));
+  const kept = parts.flatMap((part, at) => (at % 2 || went(part) || !part.trim() ? [] : [(at ? parts[at - 1] : '') + part]));
+  return kept.join('').replace(/^[\s,;]+/, '');
+}
+
 /**
  * One ingredient with the owner's changes, as the reading's row and as the recipe's line, which are
  * both saved. The line is what was typed in place of its whole amount, then the recipe's own words;
@@ -140,16 +163,7 @@ export function applyIngredientEdit(line: string, ingredient: ReadIngredient, ed
   if (amountChanged) {
     const { quantity, unit } = ingredient;
     const span = amountSpan(line, quantity, unit);
-    const old = span ? line.slice(span.start, span.end).replace(/[–—]/g, '-') : '';
-    const mixed = mixedOpening(line);
     const clean = (text: string) => (quantity === null ? text : withoutOldMeasure(text, quantity, unit));
-    if (ingredient.notes) {
-      // A part of the note that is a piece of the old amount, "4 oz" of "1 lb 4 oz", goes with it.
-      const parts = ingredient.notes.split(new RegExp(`(${NOTE_BREAK}\\s*)`));
-      const left = parts.map(part => (/\d/.test(part) && old.includes(part.trim().replace(/[–—]/g, '-').replace(/^to\s+/i, '')) ? '' : part)).join('');
-      const kept = left === ingredient.notes ? left : left.replace(/^[\s,;]+|[\s,;]+$/g, '');
-      changed.notes = clean((mixed && withoutParts(kept, mixed)) ?? kept).trim() || null;
-    }
     const { amount } = saidAmount(changed);
     const number = amountText(changed.quantity);
     // "3 garlic cloves" says its unit further on, so only the number is replaced.
@@ -158,6 +172,10 @@ export function applyIngredientEdit(line: string, ingredient: ReadIngredient, ed
     if (span) words = `${line.slice(0, span.start)}${said}${span.start === span.end && said ? ' ' : ''}${clean(line.slice(span.end))}`;
     else words = said ? `${said} ${clean(line)}` : line;
     if (!said) words = words.replace(/^\s*(?:of\s+)?/i, '');
+    if (ingredient.notes) {
+      // A figure that went from the line goes from the note too.
+      changed.notes = withoutGone(clean(ingredient.notes), line, words).trim() || null;
+    }
   }
   // An added line has no words of the recipe to keep.
   if (!line.trim()) return { ingredient: changed, line: written(changed), badAmount };

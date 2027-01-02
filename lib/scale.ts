@@ -431,7 +431,7 @@ export function withoutAmounts(notes: string): string | null {
 }
 
 // An amount by itself, mixed, ranged or a range's far end: "120 g", "8 oz/225 g", "1 cup plus 2 tbsp", "to 2 cups".
-const MEASURED = String.raw`(?:range\s+(?:of\s+)?)?(?:to\s+)?${ONE}${MORE}*(?:\s*\/\s*${ONE}${MORE}*)*`;
+const MEASURED = String.raw`(?:to\s+)?${ONE}${MORE}*(?:\s*\/\s*${ONE}${MORE}*)*`;
 const MEASURED_PART = new RegExp(`^\\s*\\/?\\s*${MEASURED}\\s*$`, 'iu');
 // An amount and then what stays: "240 ml chilled", "20 g leaves", "20 g (about 1 small bunch)".
 const MEASURED_THEN = new RegExp(`^(\\s*)(${MEASURED})(?:\\s+([^\\d([]+)|(\\s*[([].*))$`, 'iu');
@@ -489,8 +489,8 @@ export function withoutOldMeasure(text: string, quantity: number, unit: string |
   const head = before
     // "/ 120 g" straight after the amount.
     .replace(new RegExp(`^\\s*\\/\\s*${ONE}(?:\\s*\\/\\s*${ONE})*`, 'iu'), said => (again(said.replace('/', '')) ? '' : said))
-    .replace(/\s*[([]([^()[\]]*)[)\]]/g, (aside, inner: string, at: number) => {
-      if (PER_ONE.test(inner) || /^\s*(?:each|apiece)\b/i.test(text.slice(at + aside.length))) return aside;
+    .replace(/\s*[([]([^()[\]]*)[)\]]/g, (aside, inner: string) => {
+      if (PER_ONE.test(inner)) return aside;
       const left = parts(inner).trim();
       return left === inner.trim() ? aside : left ? aside.replace(inner, left) : '';
     });
@@ -1234,7 +1234,7 @@ export function withoutParts(words: string, { parts }: Mixed): string | null {
 const GLYPH = '½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘';
 // A number as a line may open with it: "1 1/2", "1 and a half", "two", "half a", "a".
 const ANY_NUMBER = String.raw`(?:${NUMBER}(?:\s+and\s+(?:a\s+(?:half|quarter)(?![\p{L}])|(?=[${GLYPH}]|\d+\/)${NUMBER}))?|${SPOKEN_NUMBER}|(?:half(?:\s+an?)?|an?)(?![\p{L}]))`;
-const LEAD = String.raw`^[^\p{L}\p{N}${GLYPH}(]*(?:(?:about|approx\.?|approximately|roughly|around)\s+)?`;
+const LEAD = String.raw`^[^\p{L}\p{N}${GLYPH}(]*`;
 // What may stand between a count and its unit and is no part of either: "(14 oz)", "heaping", "x 400 g".
 const BETWEEN = String.raw`(?:(?:\s*[x×])?(?:\s*\([^)]*\)|\s*(?:heaping|heaped|scant|rounded|level|packed|generous|good|large|small|medium|big)(?![\p{L}])|\s*\d+(?:\.\d+)?[\s-]?(?:${SIZE_UNITS})(?![\p{L}])\.?(?=\s)))*`;
 
