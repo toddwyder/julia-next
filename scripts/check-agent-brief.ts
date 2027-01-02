@@ -263,7 +263,7 @@ export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { 
   const findings = isReview(String(text ?? ''))
     ? (String(text).search(REVIEW_SENTENCE) < 0 ? [`the review brief does not ask what the test is worth; add: "${REVIEW}"`] : [])
     : buildFindings(String(text ?? ''), criteria.length);
-  if (/(?<!\b(?:not|never|no)\b[^.\n]*)t3_thread_send/i.test(String(text ?? ''))) findings.push('the brief asks for a message with `t3_thread_send`; take it out. The last answer of a turn, a report or a question, reaches the supervisor by itself, and a message too wakes it twice');
+  if (/(?<!\b(?:not|never|no)\b[^.,;:\n]*)t3_thread_send/i.test(String(text ?? ''))) findings.push('the brief asks for a message with `t3_thread_send`; take it out. The last answer of a turn, a report or a question, reaches the supervisor by itself, and a message too wakes it twice');
   findings.push(...findCopiedText({
     text,
     docs: markdownFiles(root, resolve(root, file)).map(path => ({ file: relative(root, path), text: readFileSync(path, 'utf8') })),
