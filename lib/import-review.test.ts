@@ -105,18 +105,18 @@ test('an amount is shown as the recipe page shows it, and read back from what wa
 });
 
 test('the owner\'s changes are what the reading becomes, and what was not touched is left exactly as read', () => {
-  assert.deepEqual(editedReading(AI_READING, {}), { reading: AI_READING, badAmounts: [], ingredients: '' });
-  const { reading, badAmounts } = editedReading(AI_READING, { i1: { quantity: '1/2', unit: ' ', name: ' crème fraîche ', icon: 'white-sugar' } });
+  assert.deepEqual(editedReading(AI_READING, {}, ''), { reading: AI_READING, badAmounts: [], ingredients: '' });
+  const { reading, badAmounts } = editedReading(AI_READING, { i1: { quantity: '1/2', unit: ' ', name: ' crème fraîche ', icon: 'white-sugar' } }, '');
   assert.deepEqual(reading.ingredients[0], { id: 'i1', line: 0, quantity: 0.5, unit: null, name: 'crème fraîche', notes: 'or yogurt', icon: 'white-sugar' });
   assert.equal(reading.ingredients[1], AI_READING.ingredients[1]);
   assert.equal(reading.steps, AI_READING.steps);
   assert.deepEqual(badAmounts, []);
   // Retyping the shown amount does not turn a rounded third into another number.
-  assert.equal(editedReading(AI_READING, { i1: { quantity: '⅓' } }).reading.ingredients[0].quantity, 0.333);
+  assert.equal(editedReading(AI_READING, { i1: { quantity: '⅓' } }, '').reading.ingredients[0].quantity, 0.333);
 });
 
 test('the basket is a choice of its own, and words that are not an amount are pointed at', () => {
-  const pictured = editedReading(AI_READING, { i1: { icon: 'white-sugar' } }).reading;
-  assert.equal(editedReading(pictured, { i1: { icon: null } }).reading.ingredients[0].icon, null);
-  assert.deepEqual(editedReading(AI_READING, { i1: { quantity: 'lots' } }).badAmounts, ['i1']);
+  const pictured = editedReading(AI_READING, { i1: { icon: 'white-sugar' } }, '').reading;
+  assert.equal(editedReading(pictured, { i1: { icon: null } }, '').reading.ingredients[0].icon, null);
+  assert.deepEqual(editedReading(AI_READING, { i1: { quantity: 'lots' } }, '').badAmounts, ['i1']);
 });

@@ -32,14 +32,16 @@ const LENGTH = /^\.?\s*[)\]]?\s*-?\s*(?:(?:inch(?:es)?|cm|mm|thick)(?![\p{L}])|[
 const PER_ONE = /^\.?\s*[)\]]?\s*(?:each|apiece|per)(?![\p{L}])/iu;
 const CONTAINER_NEXT = /^\.?\s*[)\]]?\s*(?:cans?|tins?|jars?|bags?|packets?|packages?|packs?|bottles?|box(?:es)?|blocks?)(?![\p{L}])/iu;
 const FOR_SOMETHING = /^\.?\s*[([]?\s*(?:(?:for|to)(?![\p{L}])|more(?![\p{L}]))/iu;
-const ABOUT = String.raw`(?:(?:about|approximately|approx\.?|around|roughly)\s*)?`;
+const ROUGHLY = String.raw`(?:about|approximately|approx\.?|around|roughly|scant)`;
+const ABOUT = String.raw`(?:${ROUGHLY}\s*)*`;
 // How a figure is tied to the total it says again: "/ 240 g", "(240 g", ", about 240 g", "or 240 g".
-const TIED = new RegExp(String.raw`(?:^\.?\s*[/=|]|[([]|(?:^|[,;])\s*(?=about|approx|around|roughly))\s*${ABOUT}$|^\.?\s*[,;]\s*$`, 'iu');
+const TIED = new RegExp(String.raw`(?:^\.?\s*[/=|]|[([]|(?:^|[,;])\s*(?=${ROUGHLY}))\s*${ABOUT}$|^\.?\s*[,;]\s*$`, 'iu');
 const OR = new RegExp(String.raw`(?:^|[^\p{L}])or\s+${ABOUT}$`, 'iu');
 const MORE = /\bplus\b|\+|\bmore\b/i;
+const PLUS = new RegExp(String.raw`(?:\+|&|(?<![\p{L}])(?:and|plus))\s*${ABOUT}$`, 'iu');
 
 /** The measure a unit's word names. A stick is butter's, 113 g. */
-export function measureOf(word: string | null | undefined): Pick<Unit, 'kind' | 'size'> | null {
+function measureOf(word: string | null | undefined): Pick<Unit, 'kind' | 'size'> | null {
   return unitOf(word) ?? (/^sticks?$/i.test(word ?? '') ? { kind: 'weight', size: 113 } : null);
 }
 
@@ -160,8 +162,9 @@ export function readLine(line: string, row: Row): Figure[] {
   const parts = measure && total.end > total.number.end && !divided ? joined(line, figures, at) : [total];
   for (const part of parts) part.role = 'total';
   const amount = sum(line, parts);
+  const stated = row.quantity === null ? 0 : row.quantity * (measureOf(row.unit)?.size ?? 0);
   let tied = parts.at(-1)!.end;
-  for (let next = at + (sizeOfOne && !unitOf(row.unit) ? 1 : parts.length); next < figures.length;) {
+  for (let next = at + parts.length; next < figures.length;) {
     const figure = figures[next];
     const group = joined(line, figures, next);
     const after = line.slice(group.at(-1)!.end);
@@ -170,13 +173,21 @@ export function readLine(line: string, row: Row): Figure[] {
     const or = OR.test(gap);
     // "cocoa or 30 g carob": words on both sides of "or" name another thing.
     const another = or && /\p{L}.*\bor\b/iu.test(gap) && /^\.?\s*(?!total)\p{L}/iu.test(after);
+    // "1 cup, plus 2 tbsp": where the reading's amount is both together, both are the total.
+    // One said in two measures, "plus 2 tbsp/30 ml", stays as it is written.
+    const more = own && own.kind === measure?.kind && PLUS.test(gap) && !/^\.?\s*[/=|([]/.test(after)
+      && Math.abs(amount + sum(line, group) - stated) < stated * 0.005;
+    // "2-3 cloves" said again, and nothing more of it.
+    const again = !measure && !own && figure.value === total.value && figure.high === total.high
+      && (!figure.word || sameUnit(figure.word.text, row.unit)) && /^\.?\s*(?:[,;)\]]|$)/.test(after);
     const role: Role = LENGTH.test(line.slice(figure.number.end)) || PER_ONE.test(after) || CONTAINER_NEXT.test(after)
       || line.slice(figure.number.end).startsWith('-') ? 'size'
-      : FOR_SOMETHING.test(after) || MORE.test(line.slice(parts.at(-1)!.end, figure.start)) ? 'extra'
-        : divided && group.length > 1 ? 'share'
+      : more && !FOR_SOMETHING.test(after) ? 'same' : FOR_SOMETHING.test(after) || MORE.test(line.slice(parts.at(-1)!.end, figure.start)) ? 'extra'
+        // Parts of a divided amount are said in one unit; "8 oz; 240 g" is one amount twice.
+        : divided && group.length > 1 && group.every(part => sameUnit(part.word!.text, figure.word!.text)) ? 'share'
           : another ? 'choice'
-            : measure && own && (or || TIED.test(gap))
-              && (own.kind !== measure.kind || Math.abs(sum(line, group) - amount) < amount * 0.18) ? 'same' : 'unsure';
+            : (or || TIED.test(gap)) && (again || measure && own
+              && (own.kind !== measure.kind || Math.abs(sum(line, group) - amount) < amount * 0.18)) ? 'same' : 'unsure';
     for (const part of group) part.role = role;
     if (role === 'same') tied = group.at(-1)!.end;
     next += group.length;
@@ -184,8 +195,39 @@ export function readLine(line: string, row: Row): Figure[] {
   return figures;
 }
 
+/**
+ * Where a note of the line says the old total, as places in the note. Each clause has the roles the
+ * line gives its words; words the line does not have are read as going on from its total.
+ */
+export function totalsInNote(line: string, notes: string, row: Row): Span[] {
+  const totals = readLine(line, row).filter(figure => figure.role === 'total');
+  if (!totals.length) return [];
+  // A size of one writes no count: "14-oz can".
+  const head = line.slice(totals[0].start, totals.at(-1)!.end) || '1';
+  return [...notes.matchAll(/(?:[^,;()]|,(?=\d))+/g)].flatMap(({ 0: clause, index }) => {
+    const words = clause.trim();
+    const plain = (said: string) => said.toLowerCase().replace(/[–—]/g, '-');
+    const found = plain(line).indexOf(plain(words));
+    // "to 2 cups" goes on a range without a comma.
+    // "or 30 g carob" names another thing only beside a name, so one stands in for the line's.
+    const glue = /^(?:to(?![\p{L}])|[-–])/iu.test(words) ? ' ' : /^or(?![\p{L}])/iu.test(words) ? ' it, ' : ', ';
+    // The reading's own opening, "a range of 2-3 lb", is no part of the amount and goes with it.
+    const opening = found < 0 ? /^(?!(?:or|plus|and)(?![\p{L}]))(?:\p{L}+\s+)+?of\s+(?=[\d½¼¾⅓⅔⅛])/iu.exec(words)?.[0].length ?? 0 : 0;
+    const [text, from] = found < 0 ? [`${head}${glue}${words.slice(opening)}`, head.length + glue.length - opening] : [line, found];
+    // The line may spell a unit out where the note's words stop short of it: "30 g" in "30 grams".
+    const to = from + words.length;
+    const old = readLine(text, row).filter(({ role, start, number }) =>
+      (role === 'total' || role === 'same') && number.end > number.start && start >= from + opening && number.end <= to);
+    const moved = index + clause.indexOf(words) - from;
+    const whole = old.filter(figure => figure.role === 'total');
+    // A range, or a total in two measures, is one span with what joins it.
+    const spans: Span[] = [...(whole.length ? [{ start: whole[0].start, end: whole.at(-1)!.end }] : []), ...old.filter(figure => figure.role === 'same')];
+    return spans.map(({ start, end }, at) => ({ start: (opening && !at ? from : start) + moved, end: Math.min(end, to) + moved }));
+  });
+}
+
 // What ties a figure to the words before it, and goes with it.
-const BEFORE = /(?:\s*(?:[/=|,;+&]|(?<![\p{L}])(?:or|and|plus|to|about|approximately|approx\.?|around|roughly))(?![\p{L}]))+\s*$/iu;
+const BEFORE = new RegExp(String.raw`(?:\s*(?:[/=|,;+&]|(?<![\p{L}])(?:or|and|plus|to|${ROUGHLY}))(?![\p{L}]))+\s*$`, 'iu');
 
 /** `text` without the figures at `spans`, and without what only joined them to it. */
 export function without(text: string, spans: Span[]): string {

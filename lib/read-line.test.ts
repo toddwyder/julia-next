@@ -106,7 +106,7 @@ const CASES: Record<string, Case> = {
   },
   'a count word the reading kept in the name is replaced where it stands': {
     line: '2 garlic cloves, minced', read: [2, null, 'garlic cloves', 'minced'], edit: { unit: 'head' },
-    written: '2 garlic heads, minced', notes: 'minced',
+    written: '2 heads garlic cloves, minced', notes: 'minced',
   },
   'a length is no amount of a weight': {
     line: '1-inch piece ginger (15 g)', read: [15, 'g', 'ginger', '1-inch piece'], edit: { quantity: '30' },
@@ -117,6 +117,57 @@ const CASES: Record<string, Case> = {
     written: 'Grated rind and juice from 3 limes', notes: null,
   },
 };
+
+Object.assign(CASES, {
+  'a second measure after a comma is part of the amount': {
+    line: '1 cup, plus 2 tbsp, tamarind water', read: [1.125, 'cup', 'tamarind water', 'plus 2 tbsp'], edit: { quantity: '2' },
+    written: '2 cups, tamarind water', notes: null, shows: { written: ['2 cups', '4 cups'], metric: ['473 ml', '946 ml'] },
+  },
+  'and so is one on a divided line': {
+    line: '1 cup and 2 tbsp milkweed nectar, divided', read: [1.125, 'cup', 'milkweed nectar', 'and 2 tbsp, divided'], edit: { quantity: '2' },
+    written: '2 cups milkweed nectar, divided', notes: 'divided', shows: { written: ['2 cups', '4 cups'], metric: ['473 ml', '946 ml'] },
+  },
+  'a range said again in the note goes': {
+    line: '2–3 rambutans, peeled', read: [2, null, 'rambutans', '2–3'], edit: { quantity: '4' },
+    written: '4 rambutans, peeled', notes: null,
+  },
+  'a range in one unit twice goes from the note whole': {
+    line: '1 cup to 2 cups mugwort infusion', read: [1, 'cup', 'mugwort infusion', '1 cup to 2 cups'], edit: { quantity: '3' },
+    written: '3 cups mugwort infusion', notes: null, shows: { written: ['3 cups', '6 cups'], metric: ['710 ml', '1,420 ml'] },
+  },
+  'a scant measure goes from the line and the note': {
+    line: '1 cup lupin flour (scant 100 g)', read: [1, 'cup', 'lupin flour', '100 g'], edit: { quantity: '3' },
+    written: '3 cups lupin flour', notes: null, shows: { written: ['3 cups', '6 cups'], metric: ['710 ml', '1,420 ml'] },
+  },
+  'a range the reading worded its own way goes with its words': {
+    line: '2 to 3 lb quinces (1 to 1.5 kg)', read: [2, 'pound', 'quinces', 'range of 2-3 lb'], edit: { quantity: '4' },
+    written: '4 lb quinces', notes: null,
+  },
+  'a count said again with more of it stays': {
+    line: '1 pumpkin (1 medium, peeled)', read: [1, null, 'pumpkin', '1 medium, peeled'], edit: { quantity: '2' },
+    written: '2 pumpkin (1 medium, peeled)', notes: '1 medium, peeled',
+  },
+  'a second measure said two ways stays whole': {
+    line: '1 cup broth, plus 2 tbsp/30 ml', read: [1.125, 'cup', 'broth', 'plus 2 tbsp/30 ml'], edit: { quantity: '2' },
+    written: '2 cups broth, plus 2 tbsp/30 ml', notes: 'plus 2 tbsp/30 ml',
+  },
+  'a measure only the note gives goes': {
+    line: '1 cup waxy sorghum', read: [1, 'cup', 'waxy sorghum', '175 g'], edit: { quantity: '2' },
+    written: '2 cups waxy sorghum', notes: null,
+  },
+  'another thing\'s amount stays in the note': {
+    line: '1 cup cocoa or 1 cup carob', read: [1, 'cup', 'cocoa', 'or 1 cup carob'], edit: { quantity: '2' },
+    written: '2 cups cocoa or 1 cup carob', notes: 'or 1 cup carob',
+  },
+  'a size said again in other words stays in the note': {
+    line: '2 (400 g) tins plum tomatoes', read: [2, 'tin', 'plum tomatoes', 'tins (400 g)'], edit: { quantity: '3' },
+    written: '3 (400 g) tins plum tomatoes', notes: 'tins (400 g)',
+  },
+  'a unit given to a count word in the name goes after the number': {
+    line: '2 kaffir lime leaves', read: [2, null, 'kaffir lime leaves', null], edit: { unit: 'sprig' },
+    written: '2 sprigs kaffir lime leaves', notes: null,
+  },
+} satisfies Record<string, Case>);
 
 const UNITS = ['written', 'metric', 'imperial'] as const;
 
@@ -140,6 +191,8 @@ function shown(content: ReturnType<typeof saved>, factor: number, system: (typeo
   return {
     page: scaledReading(content.reading, factor, system, content.ingredients).ingredients[0].amount,
     cook: scaledCookStep(written, { id: 'written-0', instruction: content.steps }, factor, system).rows?.[0]?.amount,
+    // The amount cook mode puts inside a step that names the ingredient.
+    step: scaledCookStep(written, { id: 'written-0', instruction: content.steps }, factor, system).pieces.find(piece => piece.amount)?.amount,
     checklist: items[0].amount,
     list: listed.find(one => one.items[0].id === '0')?.amount,
     line: scaledLines(content.ingredients, factor, system, true).split('\n')[0],
@@ -149,7 +202,7 @@ function shown(content: ReturnType<typeof saved>, factor: number, system: (typeo
 for (const route of ['edit', 'review'] as const) {
   for (const [label, example] of Object.entries(CASES)) {
     test(`${route}: ${label}`, () => {
-      const content = saved(route, example);
+      const content = saved(route, example, `Add the ${example.read[2]}.`);
       assert.equal(content.ingredients.split('\n')[0], example.written);
       const row = content.reading.ingredients[0];
       assert.equal(row.notes, example.notes);
@@ -162,11 +215,23 @@ for (const route of ['edit', 'review'] as const) {
         for (const factor of [1, 2]) {
           const { line, ...places } = shown(content, factor, system);
           const amount: string = amounts[factor - 1];
-          assert.deepEqual(places, { page: amount, cook: amount, checklist: amount, list: amount }, `${system} ×${factor}: ${line}`);
+          assert.deepEqual(places, { page: amount, cook: amount, step: amount, checklist: amount, list: amount }, `${system} ×${factor}: ${line}`);
         }
       }
     });
   }
+
+  test(`${route}: two rows of one name add up on the shopping list with the corrected amount`, () => {
+    const text = '1 cup (240 ml) broth\n1 cup broth';
+    const row = (id: string, line: number, notes: string | null) => ({ id, line, quantity: 1, unit: 'cup', name: 'broth', notes });
+    const reading: Reading = { version: 1, ingredients: [row('i', 0, '240 ml'), row('n', 1, null)], steps: [] };
+    const result = route === 'review' ? editedReading(reading, { i: { quantity: '3' } }, text)
+      : fieldsToSave({ ...draftOf('Invented', { ingredients: text, steps: 'Stir.', reading }), edits: { i: { quantity: '3' } } });
+    const content = 'fields' in result ? { ingredients: result.fields.ingredients, reading: result.fields.reading!, steps: 'Stir.' }
+      : { ingredients: (result as ReturnType<typeof editedReading>).ingredients, reading: (result as ReturnType<typeof editedReading>).reading, steps: 'Stir.' };
+    const items = itemsFromRecipe({ id: 'invented', title: 'Invented', content: { kind: 'written', ...content } }, 1, 'written');
+    assert.deepEqual(combine(items.map((item, at) => ({ ...item, id: String(at), done: false, createdAt: '2027-01-01' }))).map(one => one.amount), ['4 cups']);
+  });
 
   test(`${route}: a step that used the whole goes on using the whole, in the words it had`, () => {
     const example: Case = { line: '1 cup (120 g) bread flour', read: [1, 'cup', 'bread flour', '120 g'], edit: { quantity: '2' }, written: '', notes: null };

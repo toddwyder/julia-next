@@ -1,5 +1,5 @@
 import { agreeWord } from './scale.ts';
-import { figuresIn, readLine, sameUnit, without, type Figure } from './read-line.ts';
+import { readLine, sameUnit, totalsInNote, without } from './read-line.ts';
 import { formatAmount, readingAmounts } from './recipe-display.js';
 import { isWebAddress, MAX_TITLE_LENGTH, MAX_YIELD_LENGTH } from './recipe-record.js';
 import { isHeading, parseReading } from './recipe-reading/shape.js';
@@ -113,15 +113,6 @@ function unitSaid(unit: string, quantity: number) {
   return said.slice(said.indexOf(' ') + 1);
 }
 
-/** A note without the figures that said the old total, which the line no longer has. */
-function cleared(notes: string | null, old: Figure[]) {
-  if (!notes) return notes;
-  const gone = figuresIn(notes).filter(figure => figure.word && !/^\.?\s*(?:for|to|each|apiece|per|more)\b/i.test(notes.slice(figure.end))
-    && old.some(({ value, high, word }) => word && sameUnit(word.text, figure.word!.text)
-      && [value, high].some(said => said !== null && Math.abs(said - figure.value) < 0.001)));
-  return gone.length ? without(notes, gone).replace(/^[\s,;]+|[\s,;]+$/g, '') || null : notes;
-}
-
 /** `line` and the reading's notes with the corrected amount where the line said the old one. */
 function corrected(line: string, was: ReadIngredient, is: ReadIngredient) {
   const figures = readLine(line, was);
@@ -133,7 +124,8 @@ function corrected(line: string, was: ReadIngredient, is: ReadIngredient) {
 
   const number = amountText(is.quantity);
   const changedUnit = !sameUnit(was.unit, is.unit);
-  const { word } = total;
+  // A count word that is part of the name stays there, and a new unit goes after the number.
+  const word = !was.unit && changedUnit && was.name.toLowerCase().split(/[^\p{L}]+/u).includes(total.word?.text.toLowerCase() ?? '') ? null : total.word;
   // The recipe's own spelling of the unit stays where it still says what the reading does.
   const keeps = word && !changedUnit && (!is.unit || sameUnit(word.text, is.unit) || /^fl/i.test(word.text));
   const unit = keeps ? unitSaid(word.text, is.quantity ?? 1) : is.unit ? unitSaid(is.unit, is.quantity ?? 1) : '';
@@ -146,10 +138,13 @@ function corrected(line: string, was: ReadIngredient, is: ReadIngredient) {
   if (parts.length > 1) changes.push({ start: total.end, end: parts.at(-1)!.end, text: '' });
 
   const gone = figures.filter(figure => figure.role === 'same');
+  // The note is read against the line as it was.
+  let { notes } = was;
+  const old = notes ? totalsInNote(line, notes, was) : [];
+  if (old.length) notes = without(notes!, old).replace(/^[\s,;]+|[\s,;]+$/g, '') || null;
   for (const change of [...changes, ...gone.map(({ start, end }) => ({ start, end, text: null }))].sort((a, b) => b.start - a.start || b.end - a.end)) {
     line = change.text === null ? without(line, [change]) : line.slice(0, change.start) + change.text + line.slice(change.end);
   }
-  let notes = cleared(was.notes, [...parts, ...gone]);
   // A count word the reading left in the note goes with the unit it named.
   if (changedUnit && word && notes?.toLowerCase().startsWith(word.text.toLowerCase())) notes = notes.slice(word.text.length).trim() || null;
   return { line, notes };
@@ -195,7 +190,7 @@ export function applyIngredientEdit(line: string, ingredient: ReadIngredient, ed
  * what was touched, by ingredient id, so everything else stays exactly as it was read. `badAmounts`
  * names the ingredients whose amount box holds no number; they must not be saved.
  */
-export function editedReading(reading: Reading, edits: Record<string, IngredientEdit>, text = '') {
+export function editedReading(reading: Reading, edits: Record<string, IngredientEdit>, text: string) {
   const badAmounts: string[] = [];
   const lines = text.split('\n');
   const ingredients = reading.ingredients.map(ingredient => {
