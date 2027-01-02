@@ -157,6 +157,9 @@ test('an answer that is not whole, or a document with no place, fails the read',
     [[{}], /not whole/],
     [[{ done: true }], /not whole/],
     [[end, {}], /not whole/],
+    [[{ readTime: true }], /not whole/],
+    [[{ readTime: 'invalid' }], /not whole/],
+    [[{ readTime: 'invalid', done: true }, end], /not whole/],
     [[document(`${documentsRoot('demo-other')}/recipes/r1`)], /cannot place/],
     [[document(`${documentsRoot(project)}/recipes`)], /cannot place/],
   ] as const) {
@@ -167,6 +170,9 @@ test('an answer that is not whole, or a document with no place, fails the read',
   await assert.rejects(readDatabase(database), /answered 503/);
   // Firestore's own empty answer is the one that ends it.
   pages = [[[document(inside)]], [[end]]];
+  assert.equal((await readDatabase(database)).length, 1);
+  // A row that only says the answer is done may close a page or the empty answer.
+  pages = [[[document(inside), { done: true }]], [[end, { done: true }]]];
   assert.equal((await readDatabase(database)).length, 1);
 });
 

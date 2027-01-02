@@ -157,7 +157,7 @@ function isDocumentPath(path: string): boolean {
 }
 
 /** RFC 3339, within the years Firestore holds once any offset is applied. */
-function isTimestamp(value: unknown): boolean {
+export function isTimestamp(value: unknown): boolean {
   const parts = typeof value === 'string' && /^(\d{4}-\d{2}-\d{2})(T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.\d{1,9})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
   if (!parts) return false;
   const [, date, time, offset] = parts;

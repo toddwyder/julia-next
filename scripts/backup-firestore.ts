@@ -2,7 +2,7 @@
 import { FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
 import { admit, HOUSEHOLD } from '../lib/site.ts';
 import { indexFor, libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
-import { canonical, documentsRoot, entryWrite, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
+import { canonical, documentsRoot, entryWrite, isTimestamp, MAX_REQUEST, PROJECT_ID, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { accessToken } from './firebase-session.mjs';
 
 export const HOUSEHOLD_PROJECT = HOUSEHOLD;
@@ -64,14 +64,15 @@ async function call<Answer>(database: Database, path: string, body?: unknown): P
   }
 }
 
-type Row = { document?: { name: string; fields?: Fields }; readTime?: string; error?: unknown };
+type Row = { document?: { name: string; fields?: Fields }; readTime?: string; done?: boolean; error?: unknown };
 
 /**
  * Everything the database holds but what is not kept, as one query over every collection at every
  * depth, ordered by name. It costs a read a document, those not kept among them. A sub-collection's
  * documents come with the rest, under a document that is not there too. Any failed request, answer
  * that is not whole or document that cannot be placed fails the whole read. Firestore answers a
- * query with nothing left by a row that has a `readTime` and no document, and only that ends it.
+ * query with nothing left by a row that has a `readTime` and no document, and only that ends it; a
+ * row saying just `done` may follow.
  */
 export async function readDatabase(database: Database, pageSize = PAGE): Promise<StoredDocument[]> {
   const root = documentsRoot(database.project);
@@ -87,7 +88,7 @@ export async function readDatabase(database: Database, pageSize = PAGE): Promise
         ...(after && { startAt: { values: [{ referenceValue: after }], before: false } }),
       },
     });
-    if (!Array.isArray(rows) || !rows.length || rows.some(row => row.error || !(row.document || row.readTime))) throw new Error(`Firestore's answer for ${database.project} was not whole`);
+    if (!Array.isArray(rows) || !rows.some(row => row.document || row.readTime) || rows.some(row => row.error || !(row.document || (row.readTime === undefined ? row.done === true : isTimestamp(row.readTime))))) throw new Error(`Firestore's answer for ${database.project} was not whole`);
     const page = rows.flatMap(row => row.document ?? []);
     if (!page.length) return documents;
     for (const { name, fields = {} } of page) {
