@@ -6,7 +6,7 @@ import { cookingCopy, LIBRARY } from './copy.ts';
 import { signedIn } from './page.ts';
 import { same } from './reads.ts';
 
-test('a household member adds a recipe to the shopping list', async ({ app, agent, screen, browser }) => {
+test('a household member adds a recipe to the shopping list', async ({ app, agent, browser }) => {
   const kept = await cookingCopy();
   const { db } = kept;
   const { staple, added: items } = kept.expected;
