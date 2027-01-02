@@ -9,7 +9,7 @@ import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
 import { EMULATED } from '../../../../lib/firebase-project.ts';
-import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
+import { indexFor } from '../../../../lib/test-household.ts';
 import { SEED, testHousehold } from '../../../../scripts/smoke-household.ts';
 import { recipe } from '../../../../scripts/smoke-seed.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
@@ -19,7 +19,8 @@ import { CONFIG, DOCUMENTS, engine, MEMBER } from './site.ts';
 
 const { call, password, signIn, signInPage } = testSession(CONFIG);
 const { keep, empty } = testHousehold(call, CONFIG.projectId);
-const RECIPES = libraryFor(MEMBER).recipes;
+// Named outright and not asked of libraryFor, as the app is: the test says where they must land.
+const RECIPES = 'testRecipes';
 const EVERY = ['testRecipes', 'testShopping', 'testStaples', 'testAisles', 'testAisleOrder'];
 
 // What this run types in, and one public page that it imports.

@@ -19,12 +19,16 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'e2e';
 import { codex } from '@e2e-dev/acp';
 import { useJuliaTmp } from '../../../scripts/julia-tmp.ts';
+import { TEST_SITE_ADDRESS } from '../../../lib/site.ts';
 import { devServer, emulators, ownStack } from './stack.ts';
 
 useJuliaTmp();
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const url = process.env.JULIA_GOALS_URL;
+// A run on emulators starts its own app with their settings (stack.ts), so the only address taken by
+// name is the test site's, and never with the emulators' settings beside it.
+if (url && (new URL(url).hostname !== TEST_SITE_ADDRESS || process.env.NEXT_PUBLIC_FIREBASE_EMULATOR)) throw new Error('JULIA_GOALS_URL is for the test site alone');
 const stack = url ? undefined : await ownStack();
 const commit = url ? '' : execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 if (commit) process.env.JULIA_GOALS_COMMIT ??= commit;
