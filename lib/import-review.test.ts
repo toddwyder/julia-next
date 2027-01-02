@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { amountText, editedReading, fieldsToKeep, importProblem, missingNote, parseAmount, readingAnswer, readingText, shareWords } from './import-review.ts';
+import { draftOf, fieldsToSave } from './recipe-edit.ts';
 import type { Reading } from './recipe-reading/shape.js';
 
 const FILLED = { title: ' Lantern Bean Stew ', yield: '4 servings', totalMinutes: '45', ingredients: '2 cups beans\r\n1 onion\r\n', steps: 'Simmer.' };
@@ -105,7 +106,7 @@ test('an amount is shown as the recipe page shows it, and read back from what wa
 });
 
 test('the owner\'s changes are what the reading becomes, and what was not touched is left exactly as read', () => {
-  assert.deepEqual(editedReading(AI_READING, {}), { reading: AI_READING, badAmounts: [] });
+  assert.deepEqual(editedReading(AI_READING, {}), { reading: AI_READING, badAmounts: [], ingredients: '' });
   const { reading, badAmounts } = editedReading(AI_READING, { i1: { quantity: '1/2', unit: ' ', name: ' crème fraîche ', icon: 'white-sugar' } });
   assert.deepEqual(reading.ingredients[0], { id: 'i1', line: 0, quantity: 0.5, unit: null, name: 'crème fraîche', notes: 'or yogurt', icon: 'white-sugar' });
   assert.equal(reading.ingredients[1], AI_READING.ingredients[1]);
@@ -145,3 +146,47 @@ test('a corrected amount takes the old amount\'s other measure out of the note, 
   assert.equal(noted(1, 'cup', '120 g', { name: 'rye flour' }), '120 g');
   assert.equal(noted(1, 'cup', '120 g', { quantity: '1', unit: 'cups' }), '120 g');
 });
+
+// Each invented line: what was read of it, what is typed, and the line and note both ways of saving give.
+const CORRECTED: [string, number, string | null, string, string | null, string, string, string | null][] = [
+  ['1 cup stock (240 ml), chilled', 1, 'cup', 'stock', '240 ml chilled', '2', '2 cups stock, chilled', 'chilled'],
+  // A bare amount after "or" is left: it must only not be harmed.
+  ['1 cup flour or 125 g', 1, 'cup', 'flour', 'or 125 g', '2', '2 cups flour or 125 g', 'or 125 g'],
+  ['1 cup flour or 100 g oats', 1, 'cup', 'flour', 'or 100 g oats', '2', '2 cups flour or 100 g oats', 'or 100 g oats'],
+  ['1 lb 4 oz carrots, peeled', 1, 'pound', 'carrots', '4 oz, peeled', '2', '2 pounds carrots, peeled', 'peeled'],
+  ['1–2 onions', 1, null, 'onions', 'to 2', '3', '3 onions', null],
+  ['1 stick (113 g) butter', 1, 'stick', 'butter', '113 g', '2', '2 sticks butter', null],
+  ['125 g flour, plus 20 g (2 tbsp) for dusting', 125, 'g', 'flour', 'plus 20 g (2 tbsp) for dusting', '250', '250 g flour, plus 20 g (2 tbsp) for dusting', 'plus 20 g (2 tbsp) for dusting'],
+  ['1 cup flour, divided into 60 g, 60 g', 1, 'cup', 'flour', 'divided into 60 g, 60 g', '2', '2 cups flour, divided into 60 g, 60 g', 'divided into 60 g, 60 g'],
+  // The reading missed "sifted twice", and the line keeps it.
+  ['1 cup flour, sifted twice', 1, 'cup', 'flour', null, '2', '2 cups flour, sifted twice', null],
+  ['2 cans of beans (14 oz each)', 2, 'can', 'beans', '14 oz each', '3', '3 cans of beans (14 oz each)', '14 oz each'],
+];
+
+test('a corrected line says the new amount and keeps the recipe\'s words, from the review and from Edit alike', () => {
+  const untouched = { id: 'n', line: 1, quantity: 1, unit: null, name: 'lime', notes: '30 g' };
+  for (const [line, quantity, unit, name, notes, typed, corrected, note] of CORRECTED) {
+    const text = `${line}\n1 lime (30 g)`;
+    const reading: Reading = { version: 1, ingredients: [{ id: 'i', line: 0, quantity, unit, name, notes }, untouched], steps: [{ line: 0, uses: [] }] };
+    const edits = { i: { quantity: typed } };
+    const review = editedReading(reading, edits, text);
+    assert.equal(review.ingredients, `${corrected}\n1 lime (30 g)`, line);
+    assert.equal(review.reading.ingredients[0].notes, note, line);
+    assert.equal(review.reading.ingredients[1], untouched);
+    const saved = fieldsToSave({ ...draftOf('Invented', { ingredients: text, steps: 'Mix.', reading }), edits });
+    assert.ok('fields' in saved, line);
+    assert.equal(saved.fields.ingredients, review.ingredients, line);
+    assert.deepEqual(saved.fields.reading!.ingredients, review.reading.ingredients, line);
+  }
+});
+
+test('a corrected unit, an emptied amount and then a new one, and a new name each reach the line', () => {
+  const corrected = (line: string, quantity: number | null, unit: string | null, edit: { quantity?: string; unit?: string; name?: string }) =>
+    editedReading({ version: 1, ingredients: [{ id: 'i', line: 0, quantity, unit, name: 'flour', notes: null }], steps: [] }, { i: edit }, line).ingredients;
+  assert.equal(corrected('1 cup (120 g) flour', 1, 'cup', { unit: 'tablespoon' }), '1 tablespoon flour');
+  const emptied = corrected('1 cup (120 g) flour', 1, 'cup', { quantity: '' });
+  assert.equal(emptied, 'cup flour');
+  assert.equal(corrected(emptied, null, 'cup', { quantity: '3' }), '3 cups flour');
+  assert.equal(corrected('1 cup flour, for the top', 1, 'cup', { name: 'rye flour' }), '1 cup rye flour, for the top');
+});
+

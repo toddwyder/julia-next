@@ -431,20 +431,25 @@ export function withoutAmounts(notes: string): string | null {
 }
 
 // An amount by itself, mixed, ranged or a range's far end: "120 g", "8 oz/225 g", "1 cup plus 2 tbsp", "to 2 cups".
-const MEASURED = String.raw`(?:to\s+)?${ONE}${MORE}*(?:\s*\/\s*${ONE}${MORE}*)*`;
-const MEASURED_PART = new RegExp(`^\\s*[(\\[]?\\s*\\/?\\s*${MEASURED}\\s*[)\\]]?\\s*$`, 'iu');
-const MEASURED_ASIDE = new RegExp(`\\s*[(\\[]\\s*${MEASURED}(?:\\s*[;,]\\s*${MEASURED})*\\s*[)\\]]`, 'giu');
+const MEASURED = String.raw`(?:range\s+(?:of\s+)?)?(?:to\s+)?${ONE}${MORE}*(?:\s*\/\s*${ONE}${MORE}*)*`;
+const MEASURED_PART = new RegExp(`^\\s*\\/?\\s*${MEASURED}\\s*$`, 'iu');
+// An amount and then what stays: "240 ml chilled", "20 g leaves", "20 g (about 1 small bunch)".
+const MEASURED_THEN = new RegExp(`^(\\s*)(${MEASURED})(?:\\s+([^\\d([]+)|(\\s*[([].*))$`, 'iu');
+const PART_OF = /^(?:leaf|leaves|sprigs?|stalks?|ribs?)$/i;
 const SPAN = new RegExp(`${QUANTITY}\\s*(${UNIT_WORDS})(?![\\p{L}])`, 'giu');
+// From here on a figure is something the recipe adds or shares out; "1 cup plus 2 tbsp" is still one amount.
+const ADDED = new RegExp(`\\bdivided\\b|(?<!(?:${UNIT_WORDS})\\.?\\s*)(?:\\bplus\\b|\\+)`, 'iu');
+const PER_ONE = /^[\s)\]]*(?:each|apiece|per)\b|\b(?:each|apiece|per)\b/i;
 
 /** Whether `text`, amounts alone, can be `quantity` of `unit` said another way. */
-function saysAgain(text: string, quantity: number, unit: Unit): boolean {
+function saysAgain(text: string, quantity: number, unit: Pick<Unit, 'kind' | 'size'>): boolean {
   return plain(text).split(/(?<!\d)\/|\/(?!\d)|[;,](?!\d)/).every(said => {
     const amounts = [...said.matchAll(SPAN)].map(([, low, , high, measure]) => ({ low: numberOf(low), high: high ? numberOf(high) : null, of: unitOf(measure) }));
     // A weight and a volume can't be checked against each other; two of a kind can.
     if (amounts.some(one => one.of?.kind !== unit.kind)) return true;
     const near = (value: number) => value > quantity * unit.size * 0.85 && value < quantity * unit.size * 1.18;
     // "to 2 cups" is the far end of the row's own range; another range is the amount where one end is.
-    if (amounts.some(one => one.high !== null) || /^\W*to\b/i.test(said)) {
+    if (amounts.some(one => one.high !== null) || /^\W*(?:range\W+)?(?:of\W+)?to\b/i.test(said)) {
       return /^\W*to\b/i.test(said) || amounts.some(one => near(one.low * one.of!.size) || near(one.high! * one.of!.size));
     }
     return near(amounts.reduce((sum, one) => sum + one.low * one.of!.size, 0));
@@ -452,19 +457,44 @@ function saysAgain(text: string, quantity: number, unit: Unit): boolean {
 }
 
 /**
- * A row's note without the figures that only say its amount again in another measure, for an amount
- * a person has corrected: what they typed is the amount in every unit. Where it is not sure, it stays.
+ * A note, or the words of a line after its amount, without the figures that only say that amount
+ * again in another measure, for an amount a person has corrected. What an extra, a share or one
+ * container holds stays, and so does whatever is not sure.
  */
-export function withoutOldMeasure(notes: string, quantity: number, unit: string | null): string | null {
-  const measure = unitOf(unit);
-  if (!measure) return notes;
-  const again = (text: string) => saysAgain(text, quantity, measure);
-  const left = notes.replace(MEASURED_ASIDE, aside => again(aside.replace(/[()[\]]/g, '')) ? '' : aside)
-    .split(new RegExp(`(${NOTE_BREAK})`));
-  // The parts are at the even places, what stood between them at the odd ones.
-  const kept = left.flatMap((part, at) => at % 2 || MEASURED_PART.test(plain(part)) && again(part.replace(/[()[\]]/g, '')) || !part.trim()
-    ? [] : [{ part, before: left[at - 1] ?? '' }]);
-  return kept.map(({ part, before }, at) => (at ? before : '') + part).join('').trim() || null;
+export function withoutOldMeasure(text: string, quantity: number, unit: string | null): string {
+  // A stick of butter is 113 g.
+  const measure = unitOf(unit) ?? (/^sticks?$/i.test(unit ?? '') ? { kind: 'weight' as const, size: 113 } : null);
+  if (!measure) return text;
+  const added = ADDED.exec(text)?.index ?? text.length;
+  const again = (said: string) => saysAgain(said, quantity, measure);
+  const parts = (words: string) => {
+    const split = words.split(new RegExp(`(${NOTE_BREAK})`));
+    // The parts are at the even places, what stood between them at the odd ones.
+    let changed = false;
+    const kept = split.flatMap((part, at) => {
+      if (at % 2) return [];
+      const then = MEASURED_THEN.exec(part);
+      const left = MEASURED_PART.test(plain(part)) && again(part) ? ''
+        : then && (then.at(-1) !== undefined || then.at(-2)!.trim().split(/\s+/).every(word => PREPARATION.test(word) || PART_OF.test(word))) && again(then[2])
+          ? `${then[1]}${then.at(-2) ?? then.at(-1)!.trimStart()}` : part;
+      changed ||= left !== part;
+      return left.trim() ? [{ left, before: split[at - 1] ?? '' }] : [];
+    });
+    // Nothing to take out leaves the words exactly as they were.
+    if (!changed) return words;
+    return kept.map(({ left, before }, at) => (at ? before : left === split[0] ? '' : ' ') + (at ? left : left.replace(/^ +(?= )/, ''))).join('');
+  };
+  // The comma or space before what is added stays with it.
+  const before = text.slice(0, added).replace(/[\s,;]+$/, '');
+  const head = before
+    // "/ 120 g" straight after the amount.
+    .replace(new RegExp(`^\\s*\\/\\s*${ONE}(?:\\s*\\/\\s*${ONE})*`, 'iu'), said => (again(said.replace('/', '')) ? '' : said))
+    .replace(/\s*[([]([^()[\]]*)[)\]]/g, (aside, inner: string, at: number) => {
+      if (PER_ONE.test(inner) || /^\s*(?:each|apiece)\b/i.test(text.slice(at + aside.length))) return aside;
+      const left = parts(inner).trim();
+      return left === inner.trim() ? aside : left ? aside.replace(inner, left) : '';
+    });
+  return `${parts(head)}${text.slice(before.length)}`;
 }
 
 const EACH_SAID = new RegExp(`${QUANTITY}(\\s*)${UNIT}`, 'giu');
@@ -1197,4 +1227,55 @@ export function withoutParts(words: string, { parts }: Mixed): string | null {
     return left.replace(/^\(([^()]*)\)$/, '$1').trim();
   });
   return cut.join('').replace(/^[\s,;]+|[\s,;]+$/g, '').replace(/([,;]\s*){2,}/g, '$1') || null;
+}
+
+// ---- the place of the amount a line opens with, for one a person corrects
+
+const GLYPH = '½¼¾⅓⅔⅛⅜⅝⅞⅙⅚⅕⅖⅗⅘';
+// A number as a line may open with it: "1 1/2", "1 and a half", "two", "half a", "a".
+const ANY_NUMBER = String.raw`(?:${NUMBER}(?:\s+and\s+(?:a\s+(?:half|quarter)(?![\p{L}])|(?=[${GLYPH}]|\d+\/)${NUMBER}))?|${SPOKEN_NUMBER}|(?:half(?:\s+an?)?|an?)(?![\p{L}]))`;
+const LEAD = String.raw`^[^\p{L}\p{N}${GLYPH}(]*(?:(?:about|approx\.?|approximately|roughly|around)\s+)?`;
+// What may stand between a count and its unit and is no part of either: "(14 oz)", "heaping", "x 400 g".
+const BETWEEN = String.raw`(?:(?:\s*[x×])?(?:\s*\([^)]*\)|\s*(?:heaping|heaped|scant|rounded|level|packed|generous|good|large|small|medium|big)(?![\p{L}])|\s*\d+(?:\.\d+)?[\s-]?(?:${SIZE_UNITS})(?![\p{L}])\.?(?=\s)))*`;
+
+/**
+ * Where the amount that opens `line` stands, all of it: a range, "1 lb 4 oz", "1 cup plus 2 tbsp".
+ * `unit` is the reading's, and its word is part of the amount; with none, only the number is. `between`
+ * is what stands inside it and stays. With no amount at the start, the place in the line of the
+ * figure that is `quantity`, and null where there is none.
+ */
+export function amountSpan(line: string, quantity: number | null, unit: string | null): { start: number; end: number; between: string; numberOnly: boolean } | null {
+  // One character for one, so that places in `text` are places in `line`.
+  const text = line.replace(/⁄/g, '/').replace(/[–—−]/g, '-');
+  const named = unit ? `(?:${UNIT_WORDS}|${unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:e?s)?|${PIECE.get(unit) ?? unit}|${PIECES.get(unit) ?? unit})(?![\\p{L}])\\.?` : null;
+  const range = String.raw`(?:\s*(?:-|to(?![\p{L}])|or(?![\p{L}]))\s*${ANY_NUMBER})?`;
+  const measured = named ? `(?:(${BETWEEN})(\\s*-?\\s*)(${named}))?` : '';
+  const opening = new RegExp(`(${LEAD})(${ANY_NUMBER}${range})${measured}`, 'iu').exec(text);
+  // "1-pound bag", "8 oz can": the number is the size of the container, and no count of it.
+  const size = opening && unit && /^(?:cans?|tins?|packages?|packets?|packs?|jars?|bottles?|bags?|box|boxes|blocks?)$/i.test(unit)
+    && new RegExp(`^[\\s-]*(?:${SIZE_UNITS})(?![\\p{L}])`, 'iu').test(text.slice(opening[1].length + opening[2].length));
+  if (size) return { start: opening[1].length, end: opening[1].length, between: '', numberOnly: true };
+  if (opening) {
+    const [all, lead, , between = '', , said] = opening;
+    let end = all.length;
+    const kind = unitOf(said)?.kind;
+    const more = new RegExp(String.raw`(?:\s*[+&-]\s*|\s+(?:plus|and|to|or)\s+|\s+)${ANY_NUMBER}\s*(${UNIT_WORDS})(?![\p{L}])\.?(?!\s*(?:for|to)\b)`, 'iuy');
+    for (more.lastIndex = end; kind;) {
+      const next = more.exec(text);
+      if (!next || unitOf(next[1])?.kind !== kind) break;
+      end = more.lastIndex;
+    }
+    // "3 garlic cloves" says its unit further on, so only the number is replaced.
+    return { start: lead.length, end, between, numberOnly: !said && Boolean(named) && new RegExp(`(?<![\\p{L}])${named}`, 'iu').test(text.slice(end)) };
+  }
+  // A line whose amount was emptied opens with the unit it kept: "cup flour".
+  const bare = quantity === null && named ? new RegExp(`(${LEAD})(${named})`, 'iu').exec(text) : null;
+  if (bare) return { start: bare[1].length, end: bare[0].length, between: '', numberOnly: false };
+  // "Juice of 1 lemon": the figure is further in.
+  for (const found of text.matchAll(new RegExp(`(?<![\\p{L}\\d./])(${NUMBER})${measured}`, 'giu'))) {
+    if (quantity !== null && Math.abs(numberOf(found[1]) - quantity) < 0.01) {
+      return { start: found.index, end: found.index + found[0].length, between: found[2] ?? '', numberOnly: !found[4] };
+    }
+  }
+  return null;
 }

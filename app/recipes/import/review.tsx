@@ -66,7 +66,7 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
   const note = missingNote(draft);
   const { leftOut, doubts = [] } = draft;
   const changed = Object.keys(edits).length > 0;
-  const edited = read ? editedReading(read.reading, edits) : null;
+  const edited = read ? editedReading(read.reading, edits, read.text.ingredients) : null;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -195,7 +195,8 @@ export default function Review({ id, draft, copyAllowed, onEdit, onKept, onDisca
           }
           reading = edited!.reading;
         }
-        await library.keepRecipe(id, { ...fields, ...(reading ? { reading } : {}) });
+        // A corrected amount is kept in the recipe's line as well as in the reading.
+        await library.keepRecipe(id, { ...fields, ...(reading ? { ingredients: edited!.ingredients, reading } : {}) });
         onKept(id);
         return;
       }

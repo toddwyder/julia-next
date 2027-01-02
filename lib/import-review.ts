@@ -1,10 +1,10 @@
-import { formatAmount } from './recipe-display.js';
-import { withoutOldMeasure } from './scale.ts';
+import { formatAmount, readingAmounts } from './recipe-display.js';
+import { amountSpan, mixedOpening, NOTE_BREAK, withoutOldMeasure, withoutParts } from './scale.ts';
 import { unitOf } from './units.ts';
 import { isWebAddress, MAX_TITLE_LENGTH, MAX_YIELD_LENGTH } from './recipe-record.js';
-import { parseReading } from './recipe-reading/shape.js';
+import { isHeading, parseReading } from './recipe-reading/shape.js';
 import { flagsFor } from './recipe-reading/validate.js';
-import type { Reading } from './recipe-reading/shape.js';
+import type { Reading, ReadIngredient } from './recipe-reading/shape.js';
 import { parseTotalTime, TOTAL_TIME_PROBLEM } from './total-time.ts';
 
 // The words and the checks of the import screens, kept apart from the screens
@@ -88,35 +88,101 @@ export function parseAmount(typed: string): number | null | undefined {
   return number !== undefined && Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
+export type IngredientEdit = { quantity?: string; unit?: string; name?: string; icon?: string | null };
+
+/** What the reading says of a row, as a line of a recipe would open: "2 cups". */
+function saidAmount(ingredient: ReadIngredient): { amount: string; name: string; notes?: string | null } {
+  const [row] = readingAmounts({ version: 1, ingredients: [ingredient], steps: [] }).ingredients;
+  const { amount, name, notes } = row as { amount?: string; name: string; notes?: string | null };
+  // With no amount the screens show no unit, but the line keeps the one typed.
+  return { amount: amount || ingredient.unit || '', name, notes };
+}
+
+/** A whole line from the reading alone, for a line that has no words of the recipe to keep. */
+function written(ingredient: ReadIngredient): string {
+  const { amount, name, notes } = saidAmount(ingredient);
+  const aside = notes ? `${/^or\b/i.test(notes) ? ' ' : ', '}${notes}` : '';
+  return `${[amount, name].filter(Boolean).join(' ')}${aside}`;
+}
+
+const escaped = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** `line` with the name it gives changed, or null where it does not give it. */
+function renamed(line: string, was: string, is: string): string | null {
+  const found = was && new RegExp(`(?<![\\p{L}])${escaped(was)}(?:e?s)?(?![\\p{L}])`, 'iu').exec(line);
+  return found ? `${line.slice(0, found.index)}${is}${line.slice(found.index + found[0].length)}` : null;
+}
+
 /**
- * The reading with the owner's changes laid over it. `edits` holds only what was
- * touched, by ingredient id, so everything else stays exactly as it was read.
- * `badAmounts` names the ingredients whose amount box holds no number; they keep
- * the amount that was read and must not be saved.
+ * One ingredient with the owner's changes, as the reading's row and as the recipe's line, which are
+ * both saved. The line is what was typed in place of its whole amount, then the recipe's own words;
+ * what only said the old amount again goes from both. `badAmount` is an amount box with no number.
  */
-export function editedReading(reading: Reading, edits: Record<string, { quantity?: string; unit?: string; name?: string; icon?: string | null }>) {
+export function applyIngredientEdit(line: string, ingredient: ReadIngredient, edit: IngredientEdit) {
+  const changed = { ...ingredient };
+  let badAmount = false;
+  if (edit.quantity !== undefined && edit.quantity !== amountText(ingredient.quantity)) {
+    const quantity = parseAmount(edit.quantity);
+    if (quantity === undefined) badAmount = true;
+    else changed.quantity = quantity;
+  }
+  if (edit.unit !== undefined) changed.unit = edit.unit.trim() || null;
+  if (edit.name !== undefined) changed.name = edit.name.trim();
+  if (edit.icon !== undefined) changed.icon = edit.icon;
+
+  const [was, is] = [unitOf(ingredient.unit), unitOf(changed.unit)];
+  const sameUnit = was && is ? was.kind === is.kind && was.size === is.size : changed.unit === ingredient.unit;
+  const amountChanged = changed.quantity !== ingredient.quantity || !sameUnit;
+  const nameChanged = changed.name !== ingredient.name;
+  if (isHeading(ingredient) || !amountChanged && !nameChanged) return { ingredient: changed, line, badAmount };
+
+  let words = line;
+  if (amountChanged) {
+    const { quantity, unit } = ingredient;
+    const span = amountSpan(line, quantity, unit);
+    const old = span ? line.slice(span.start, span.end).replace(/[–—]/g, '-') : '';
+    const mixed = mixedOpening(line);
+    const clean = (text: string) => (quantity === null ? text : withoutOldMeasure(text, quantity, unit));
+    if (ingredient.notes) {
+      // A part of the note that is a piece of the old amount, "4 oz" of "1 lb 4 oz", goes with it.
+      const parts = ingredient.notes.split(new RegExp(`(${NOTE_BREAK}\\s*)`));
+      const left = parts.map(part => (/\d/.test(part) && old.includes(part.trim().replace(/[–—]/g, '-').replace(/^to\s+/i, '')) ? '' : part)).join('');
+      const kept = left === ingredient.notes ? left : left.replace(/^[\s,;]+|[\s,;]+$/g, '');
+      changed.notes = clean((mixed && withoutParts(kept, mixed)) ?? kept).trim() || null;
+    }
+    const { amount } = saidAmount(changed);
+    const number = amountText(changed.quantity);
+    // "3 garlic cloves" says its unit further on, so only the number is replaced.
+    const typed = span?.numberOnly && sameUnit ? number : amount;
+    const said = span?.between && typed.startsWith(number) ? `${number}${span.between}${typed.slice(number.length)}` : typed;
+    if (span) words = `${line.slice(0, span.start)}${said}${span.start === span.end && said ? ' ' : ''}${clean(line.slice(span.end))}`;
+    else words = said ? `${said} ${clean(line)}` : line;
+    if (!said) words = words.replace(/^\s*(?:of\s+)?/i, '');
+  }
+  // An added line has no words of the recipe to keep.
+  if (!line.trim()) return { ingredient: changed, line: written(changed), badAmount };
+  // A new name takes the old one's place; where the line does not give it, the line is made anew.
+  if (nameChanged) words = renamed(words, ingredient.name, changed.name) ?? written(changed);
+  return { ingredient: changed, line: words.replace(/ {2,}/g, ' ').trim(), badAmount };
+}
+
+/**
+ * The reading and its ingredients' text with the owner's changes laid over them. `edits` holds only
+ * what was touched, by ingredient id, so everything else stays exactly as it was read. `badAmounts`
+ * names the ingredients whose amount box holds no number; they must not be saved.
+ */
+export function editedReading(reading: Reading, edits: Record<string, IngredientEdit>, text = '') {
   const badAmounts: string[] = [];
+  const lines = text.split('\n');
   const ingredients = reading.ingredients.map(ingredient => {
     const edit = edits[ingredient.id];
     if (!edit) return ingredient;
-    const changed = { ...ingredient };
-    if (edit.quantity !== undefined && edit.quantity !== amountText(ingredient.quantity)) {
-      const quantity = parseAmount(edit.quantity);
-      if (quantity === undefined) badAmounts.push(ingredient.id);
-      else changed.quantity = quantity;
-    }
-    if (edit.unit !== undefined) changed.unit = edit.unit.trim() || null;
-    if (edit.name !== undefined) changed.name = edit.name.trim();
-    if (edit.icon !== undefined) changed.icon = edit.icon;
-    // The note's other measure of the old amount would win over the new one where units are changed.
-    const [was, is] = [unitOf(ingredient.unit), unitOf(changed.unit)];
-    const sameUnit = was && is ? was.kind === is.kind && was.size === is.size : changed.unit === ingredient.unit;
-    if (ingredient.notes && ingredient.quantity !== null && (changed.quantity !== ingredient.quantity || !sameUnit)) {
-      changed.notes = withoutOldMeasure(ingredient.notes, ingredient.quantity, ingredient.unit);
-    }
-    return changed;
+    const applied = applyIngredientEdit(lines[ingredient.line] ?? '', ingredient, edit);
+    if (applied.badAmount) badAmounts.push(ingredient.id);
+    if (ingredient.line < lines.length) lines[ingredient.line] = applied.line;
+    return applied.ingredient;
   });
-  return { reading: { ...reading, ingredients }, badAmounts };
+  return { reading: { ...reading, ingredients }, badAmounts, ingredients: lines.join('\n') };
 }
 
 const either = new Intl.ListFormat('en-GB', { type: 'disjunction' });
