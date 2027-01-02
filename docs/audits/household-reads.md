@@ -13,7 +13,8 @@ It used to be about 700 an hour, a third of the allowance, measured on Google's 
 
 Signed in and working it should cost about 40 an hour (worked out from the code, not measured): one
 read a round, every 90 seconds, and the shopping list only when Keep has a new line. If Google
-refuses a saved sign-in (`rejected`), it looks for a new one every 5 seconds: 720 an hour.
+refuses a saved sign-in (`rejected`), it looks for a new one once a minute: about 60 an
+hour.
 
 ## Everything else
 
