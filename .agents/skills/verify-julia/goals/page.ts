@@ -16,6 +16,7 @@ export async function signedIn(app: { open: (path: string) => Promise<unknown> }
   expect(health.commit).toBe(commit);
   await app.open(path);
   return {
+    page,
     texts: (selector: string) => page.locator(selector).allTextContents().then(all => all.map(text => text.replace(/\s+/g, ' ').trim())),
   };
 }

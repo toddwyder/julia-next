@@ -1,6 +1,8 @@
 // The recipe the map's tests of the recipe page use: an exact copy of a real one (goals/real.ts) with
 // cups, teaspoons and a weight, for four, put into the test account's own small library. It carries its
 // reading, so no AI is asked for one.
+import { isDeepStrictEqual } from 'node:util';
+
 import { expect } from 'e2e';
 
 import { libraryFor } from '../../../../lib/test-household.ts';
@@ -35,7 +37,7 @@ export async function cookingCopy() {
     // Never refused for reads: what the run made is taken away again whatever the count.
     remove: () => testSite.cleaningUp(async () => {
       await empty(token);
-      expect(await everything()).toEqual(before);
+      expect(isDeepStrictEqual(await everything(), before), 'the test household is not as it was').toBe(true);
       console.log(`READS this test made: ${db.reads()}`);
     }),
   };

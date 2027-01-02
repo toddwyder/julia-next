@@ -4,27 +4,53 @@ import { expect, test } from 'e2e';
 
 import { cookingCopy, LIBRARY } from './copy.ts';
 import { signedIn } from './page.ts';
-
+import { same } from './reads.ts';
 
 test('a household member adds a recipe to the shopping list', async ({ app, agent, screen, browser }) => {
   const kept = await cookingCopy();
   const { db } = kept;
   const { staple, added: items } = kept.expected;
   try {
-    const page = await signedIn(app, browser, kept.session, `/recipes/${kept.id}`);
-    await expect(screen.getByTestId('recipe-title')).toHaveText(kept.title);
+    const { page, texts } = await signedIn(app, browser, kept.session, `/recipes/${kept.id}`);
+    await same(() => texts('[data-testid="recipe-title"]'), [kept.title], "the page's title is not the copy's");
+    const added = () => expect(browser.locator('[role=status]').filter({ hasText: /items added\./ }));
+    // Each stored item with its amount, whether it is done, and the recipe it says it came from.
+    const stored = async () => (await db.query(LIBRARY.shopping))
+      .map(({ fields }) => [fields.name?.stringValue, fields.amount?.stringValue, fields.done?.booleanValue, fields.recipeId?.stringValue, fields.recipe?.stringValue])
+      .sort();
+    const wanted = (rows: typeof items) => rows.map(([name, amount]) => [name, amount, false, kept.id, kept.title]).sort();
 
     await agent.act('Double this recipe, then add it to the shopping list, keeping {staple} as a pantry staple so that it is left off.', { params: { staple } });
-    await expect(browser.locator('[role=status]').filter({ hasText: `${items.length} items added.` })).toBeVisible();
+    await added().toContainText(`${items.length} items added.`);
     // The screen says so before the server has them, so the server is asked until it does.
-    const added = async () => (await db.query(LIBRARY.shopping)).map(one => [one.fields.name.stringValue, one.fields.amount.stringValue, one.fields.done.booleanValue]).sort();
-    await expect.poll(added).toEqual(items.map(([name, amount]) => [name, amount, false]).sort());
+    await same(stored, wanted(items), 'the items stored are not what the copy puts on, each with its recipe');
     await expect.poll(async () => (await db.query(LIBRARY.staples)).filter(one => one.fields.name?.stringValue === staple).length).toBe(1);
 
     await app.open('/shopping');
-    const lines = items.map(([name, amount]) => name + amount).sort();
-    await expect.poll(async () => (await page.texts('main section li > label')).filter(text => text.startsWith(staple) || items.some(([name]) => text.startsWith(name))).sort())
-      .toEqual(lines);
+    // Each row of the list, and what it says under "From 1 recipe".
+    const rows = () => page.locator('main section li:has(> label)').evaluateAll(found => found.map(row => [
+      row.querySelector(':scope > label')!.textContent!.replace(/\s+/g, ' ').trim(),
+      [...row.querySelectorAll('ul li')].map(from => from.textContent!),
+    ]).sort());
+    const shut = page.locator('main section li button[aria-expanded="false"]');
+    await expect.poll(() => shut.count()).toBe(items.length);
+    while (await shut.count()) await shut.first().click();
+    await same(rows, items.map(([name, amount]) => [name + amount, [`${kept.title}: ${amount}`]]).sort(), 'the list does not show each item with its recipe');
+
+    // Once more by hand, with one ordinary item unticked: it is not added again.
+    await app.open(`/recipes/${kept.id}`);
+    await page.locator('button', { hasText: /^Double$/ }).click();
+    await page.locator('button', { hasText: 'Add to shopping list' }).click();
+    const boxes = page.locator('dialog[open] input[type="checkbox"]');
+    const confirm = page.locator('dialog[open] button', { hasText: /^Add \d+ items?$/ });
+    await expect.poll(() => confirm.isEnabled()).toBe(true);
+    // The checklist's first line is the copy's first: ticked, as every line but the staple is.
+    await same(() => boxes.first().evaluate(box => [box.getAttribute('aria-label'), (box as HTMLInputElement).checked]),
+      [`${items[0][0]}, ${items[0][1]}`, true], "the checklist does not start with the copy's first line, ticked");
+    await boxes.first().click();
+    await confirm.click();
+    await added().toContainText(`${items.length - 1} items added.`);
+    await same(stored, wanted([...items, ...items.slice(1)]), 'the unticked item was added, or a ticked one was not');
   } finally {
     await kept.remove();
   }

@@ -5,13 +5,15 @@
 //
 // The run starts from smoke's seed and the copies of real recipes (goals/real.ts), and fails if any
 // document of the test household but its own is not, at the end, as it was.
+import { isDeepStrictEqual } from 'node:util';
+
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
 import { indexFor } from '../../../../lib/test-household.ts';
 import { SEED, testHousehold } from '../../../../scripts/smoke-household.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
-import { database, type Document, writtenAt } from './reads.ts';
+import { database, type Document, same, writtenAt } from './reads.ts';
 import { real } from './real.ts';
 import { savedImport, savedReading } from './saved-import.ts';
 import { CONFIG, DOCUMENTS, engine } from './site.ts';
@@ -67,7 +69,8 @@ test('a household member sees, types, changes and finds total times', async ({ a
   const shownId = async (name?: string) => {
     await expect(screen.getByText(/Julia could not (save|keep)/), 'the Save was refused').toHaveCount(0);
     await expect(browser).toHaveURL(/\/recipes\/(?!new$|import$)[^/]+$/, { timeout: 60_000 });
-    if (name !== undefined) await expect(title).toHaveText(name);
+    // A copy's title and id are private, so a failure here says neither.
+    if (name !== undefined) await same(() => surfaceOf(engine).page().locator('[data-testid="recipe-title"]').allTextContents(), [name], 'the page does not show the recipe that was asked for');
     else await expect(title).toBeVisible();
     const id = new URL(await browser.url()).pathname.split('/').at(-1)!;
     made.add(id);
@@ -91,15 +94,15 @@ test('a household member sees, types, changes and finds total times', async ({ a
   await empty(token);
   const before = await everything();
   expect(before.map(one => one.name.split('/').at(-1))).toEqual(expect.arrayContaining(Object.values(SEED).flat().map(one => one.id)));
-  for (const copy of [READY, LONG, BARE]) await keepRecipe(token, copy.document);
-
   try {
+    for (const copy of [READY, LONG, BARE]) await keepRecipe(token, copy.document);
+
     // Sentences 1 and 4, on recipes the library already holds.
     for (const saved of [READY, BARE]) {
       const { changed } = await stored(saved.id);
       await app.open('/recipes');
       await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved.title } });
-      expect(await shownId(saved.title)).toBe(saved.id);
+      expect(await shownId(saved.title) === saved.id, 'another recipe of that title was opened').toBe(true);
       await shows(saved.minutes, saved.servings);
       expect((await stored(saved.id)).changed).toBe(changed);
     }
@@ -173,14 +176,14 @@ test('a household member sees, types, changes and finds total times', async ({ a
     const listed = await browser.evaluate(() => [...document.querySelectorAll('ul[aria-label="Recipes"] li')]
       .map(item => item.querySelector('a[href^="/recipes/"]')!.getAttribute('href')!.split('/').at(-1)!));
     console.log(`under 30 minutes: ${quickOnes.length} stored, ${listed.length} listed`);
-    expect([...new Set(listed)].sort()).toEqual(quickOnes);
+    expect(isDeepStrictEqual([...new Set(listed)].sort(), quickOnes), 'the recipes listed are not those stored as under 30 minutes').toBe(true);
   } finally {
     // Never refused for reads: what this run made is taken away again whatever the count.
     await testSite.cleaningUp(async () => {
       const others = (await everything()).filter(one => !made.has(one.name.split('/').at(-1)!));
       await empty(token);
       console.log(`READS this test made: ${db.reads()}`);
-      expect(others).toEqual(before);
+      expect(isDeepStrictEqual(others, before), 'the test household is not as it was').toBe(true);
     });
   }
 });

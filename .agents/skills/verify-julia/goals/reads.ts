@@ -1,12 +1,20 @@
 // The questions a goals run asks the database, each billed for what it returns and not for the whole
 // library: the test site's project has 50,000 free document reads a day, and people use the site.
 
+import { isDeepStrictEqual } from 'node:util';
+
+import { expect } from 'e2e';
+
 type Call = (url: string, options?: { method?: string; token?: string; body?: unknown }) => Promise<{ status: number; answer: any }>;
 export type Document = { name: string; updateTime: string; fields: Record<string, any> };
-export type Filter = [field: string, op: 'EQUAL' | 'IN' | 'LESS_THAN' | 'GREATER_THAN_OR_EQUAL' | 'LESS_THAN_OR_EQUAL', value: string | number | string[]];
+export type Filter = [field: string, op: 'LESS_THAN', value: number];
 
-const value = (of: string | number | string[]): object => Array.isArray(of) ? { arrayValue: { values: of.map(value) } }
-  : typeof of === 'number' ? { integerValue: String(of) } : { stringValue: of };
+/**
+ * Waits until `read` answers `wanted`. A failure says `message` and neither value: a copy's title, lines
+ * and id are private (goals/real.ts) and go in no report.
+ */
+export const same = <T>(read: () => T | Promise<T>, wanted: T, message: string) =>
+  expect.poll(async () => isDeepStrictEqual(await read(), wanted), { message }).toBe(true);
 
 /** The documents under `root` (".../documents"), read as `token`, and how many reads that has cost. */
 export function database(call: Call, root: string, token: string) {
@@ -17,7 +25,7 @@ export function database(call: Call, root: string, token: string) {
     return answer;
   };
   const query = async (collection: string, { where = [] as Filter[] } = {}): Promise<Document[]> => {
-    const filters = where.map(([field, op, wanted]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: value(wanted) } }));
+    const filters = where.map(([field, op, wanted]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: { integerValue: String(wanted) } } }));
     const answer = await ask(`${root}:runQuery`, { structuredQuery: {
       from: [{ collectionId: collection }],
       ...(filters.length ? { where: filters.length === 1 ? filters[0] : { compositeFilter: { op: 'AND', filters } } } : {}),
@@ -32,15 +40,6 @@ export function database(call: Call, root: string, token: string) {
     get: async (path: string): Promise<Document> => {
       reads += 1;
       return ask(`${root}/${path}`);
-    },
-    /** How many documents the collection holds: one read for every thousand. */
-    count: async (collection: string): Promise<number> => {
-      const answer = await ask(`${root}:runAggregationQuery`, { structuredAggregationQuery: {
-        structuredQuery: { from: [{ collectionId: collection }] }, aggregations: [{ alias: 'all', count: {} }],
-      } });
-      const total = Number(answer[0].result.aggregateFields.all.integerValue);
-      reads += Math.max(1, Math.ceil(total / 1000));
-      return total;
     },
     reads: () => reads,
   };
