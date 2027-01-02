@@ -1,6 +1,6 @@
 ---
 name: julia-handoff
-description: "Restart the Julia supervising thread with an empty memory, in the same thread. Use before its second compaction, or when told to hand off."
+description: "Restart the Julia supervising thread with an empty memory, in the same thread. Use when the end-of-turn check says so, or when told to hand off."
 ---
 
 # Restart the Julia supervisor

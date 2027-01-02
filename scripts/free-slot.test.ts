@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,7 +10,7 @@ import { cardFrom, prJob } from './free-slot-board.ts';
 import { withHook } from './free-slot-install.ts';
 import { builders, decide, emptyState, type Card, type Snapshot, type State, type Task } from './free-slot-plan.ts';
 import { openT3 } from './free-slot-t3.ts';
-import { atStop, saveReason, type Deps } from './free-slot.ts';
+import { atStop, realDeps, saveReason, type Deps } from './free-slot.ts';
 
 const folder = mkdtempSync(join(tmpdir(), 'julia-free-slot-'));
 after(() => rmSync(folder, { recursive: true, force: true }));
@@ -133,6 +133,7 @@ function deps(over: Partial<Deps> = {}) {
     readState: async () => state,
     writeState: async (next: State) => { state = next; },
     now: () => NOW,
+    carried: realDeps.carried,
     ...over,
   };
 }
@@ -145,6 +146,19 @@ test('holds the coordinator once, and lets it end once the reason is saved on th
   assert.deepEqual(world.comments, ['JUL-513: memory']);
   assert.equal(await atStop({}, 'now', world), null);
   await assert.rejects(saveReason('JUL-999', 'x', world), /nothing is waiting/);
+});
+
+test('a coordinator that carries too much is told to restart, before any card', async () => {
+  const step = (tokens: number, more = {}) => JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 1, cache_read_input_tokens: tokens, cache_creation_input_tokens: 1_000 } }, ...more });
+  const transcript = join(folder, 'thread.jsonl');
+  const told = async (...lines: string[]) => {
+    writeFileSync(transcript, `${[...lines, '{"type":"user"}'].join('\n')}\n`);
+    return (await atStop({ transcript_path: transcript }, 'now', deps()))!;
+  };
+  assert.match(await told(step(20_000), step(180_000)), /You carry 181,000 tokens.*Restart now/);
+  assert.match(await told(), /JUL-513/);
+  // Only its own last step counts, not an earlier one or a helper's.
+  assert.match(await told(step(180_000), step(20_000), step(180_000, { isSidechain: true })), /JUL-513/);
 });
 
 test('no other thread is held', async () => {
