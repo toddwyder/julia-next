@@ -2,7 +2,7 @@
 // goals do it (JUL-547): with the test account's sign-in wherever firestore.rules let it.
 import { FIRESTORE_ORIGIN } from '../lib/firebase-project.ts';
 import { indexFor, libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
-import { entryWrite, writeOf, type Fields } from './backup-format.ts';
+import { entryWrite, writeOf, type Fields, type StoredDocument } from './backup-format.ts';
 import { firestoreFields, SEED_RECIPES, SEED_STAPLES } from './smoke-seed.ts';
 import { googleRefusal, Refusal } from './safe-error.ts';
 import type { testSession } from './test-session.ts';
@@ -14,6 +14,18 @@ export const SEED: Record<string, { id: string }[]> = { testRecipes: SEED_RECIPE
 
 export function testHousehold(call: ReturnType<typeof testSession>['call'], project: string) {
   const DOCUMENTS = `${FIRESTORE_ORIGIN}/v1/projects/${project}/databases/(default)/documents`;
+
+  /** Writes a recipe as it would be stored, under its own id, in the test account's library. */
+  async function keepRecipe(token: string, { path, fields }: StoredDocument) {
+    const id = path.split('/').at(-1)!;
+    // A recipe and its index entry in one commit, as the app writes them (lib/recipe-index.ts).
+    const url = `${DOCUMENTS}:commit`;
+    const { status, answer } = await call(url, { method: 'POST', token, body: { writes: [
+      writeOf(project, { path: `${RECIPES}/${id}`, fields }),
+      entryWrite(project, indexFor(RECIPES), [id]),
+    ] } });
+    if (status !== 200) throw googleRefusal(url, status, answer);
+  }
 
   /** Writes `documents` into `collection`, whatever was there under their ids. */
   async function keep(token: string, collection: string, documents: { id: string }[]) {
@@ -27,11 +39,7 @@ export function testHousehold(call: ReturnType<typeof testSession>['call'], proj
         await send(`${DOCUMENTS}/${collection}/${document.id}`, 'PATCH', { fields: firestoreFields(document) });
         continue;
       }
-      // A recipe and its index entry in one commit, as the app writes them (lib/recipe-index.ts).
-      await send(`${DOCUMENTS}:commit`, 'POST', { writes: [
-        writeOf(project, { path: `${collection}/${document.id}`, fields: firestoreFields(document) as Fields }),
-        entryWrite(project, indexFor(RECIPES), [document.id]),
-      ] });
+      await keepRecipe(token, { path: `${collection}/${document.id}`, fields: firestoreFields(document) as Fields });
     }
   }
 
@@ -61,5 +69,5 @@ export function testHousehold(call: ReturnType<typeof testSession>['call'], proj
     }
   }
 
-  return { keep, empty };
+  return { keep, keepRecipe, empty };
 }
