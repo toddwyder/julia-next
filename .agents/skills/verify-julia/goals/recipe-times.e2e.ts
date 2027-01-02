@@ -1,33 +1,38 @@
-// A recipe's total time and servings (JUL-538), seen by a household member on the test site,
-// whose library there is a copy of the household's. Each sentence is a goal in plain words, and no AI
-// judges the checks: a recipe's time and servings on its page after a reload and in the documents the
-// server holds; the under-30 list against those documents, without a reload.
+// A recipe's total time and servings (JUL-538), seen on the test site by the test account of
+// `pnpm smoke`, in its own small library (lib/test-household.ts). Each sentence is a goal in plain
+// words, and no AI judges the checks: a recipe's time and servings on its page after a reload and in
+// the documents the server holds; the under-30 list against those documents, without a reload.
 //
-// No recipe of the household is named here: one is picked by what its document holds. The run changes
-// and deletes only the recipes it made itself, and fails if any other is not as it was: the library's
-// index says when each recipe was last written, so that proof is two reads and not one per recipe. A
-// write that bypassed the index would show only where it added or removed a recipe.
+// The run starts from smoke's seed and the invented recipes below, and fails if any document of the
+// test household but its own is not, at the end, as it was.
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
-import { TEST_SITE_FIREBASE_CONFIG } from '../../../../lib/site.ts';
 import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
-import { entryWrite } from '../../../../scripts/backup-format.ts';
+import { SEED, testHousehold } from '../../../../scripts/smoke-household.ts';
+import { recipe } from '../../../../scripts/smoke-seed.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
 import { database, type Document, writtenAt } from './reads.ts';
 import { savedImport, savedReading } from './saved-import.ts';
-import { engine, MEMBER, URL_OF_SITE } from './site.ts';
+import { CONFIG, DOCUMENTS, engine, MEMBER, URL_OF_SITE } from './site.ts';
 
-const { call, password, signIn, signInPage } = testSession(TEST_SITE_FIREBASE_CONFIG, MEMBER);
-const PROJECT = TEST_SITE_FIREBASE_CONFIG.projectId;
-const DOCUMENTS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
+const { call, password, signIn, signInPage } = testSession(CONFIG);
+const { keep, empty } = testHousehold(call, CONFIG.projectId);
 const RECIPES = libraryFor(MEMBER).recipes;
+const EVERY = ['testRecipes', 'testShopping', 'testStaples', 'testAisles', 'testAisleOrder'];
 
-// What this run makes: three invented recipes, and one public page that is not in the household's library.
+// What this run types in, and one public page that it imports.
 const QUICK = 'Invented Quick Toast';
 const SLOW = 'Invented Slow Beans';
 const UNTIMED = 'Invented Plain Salad';
 const LINK = 'https://www.recipetineats.com/chicken-fajitas/';
+// The library it starts with, beside smoke's seed: a time under 30 minutes, one over, and neither.
+const planted = (id: string, title: string) => recipe(id, title, '2026-01-03T00:00:00.000Z', [[1, 'cup', 'milk', 'whole-milk', '1 cup milk']], 'Warm the milk.');
+const READY = { ...planted('goals-ready', 'Invented Ready Soup'), totalMinutes: 25, yield: '4' };
+const LONG = { ...planted('goals-long', 'Invented Long Stew'), totalMinutes: 150, yield: '6' };
+const BARE = { ...planted('goals-bare', 'Invented Bare Rice'), totalMinutes: undefined, yield: undefined };
+const OWN = [READY.title, LONG.title, BARE.title, QUICK, SLOW, UNTIMED];
+const own = ({ fields }: Document) => OWN.includes(fields.title?.stringValue) || fields.source?.stringValue === LINK;
 // Set for a replay: the browser answers the import and the reading itself. A first run uses the real ones.
 const SAVED = Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
 
@@ -35,12 +40,9 @@ const SAVED = Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
 const FACTS = '[data-testid="recipe-title"] ~ div > p';
 const LISTED = 'ul[aria-label="Recipes"] li';
 
-type Held = { id: string; title: string; minutes?: number; source?: string; servings?: string; read: boolean; changed: string };
+type Held = { id: string; minutes?: number; servings?: string; read: boolean; changed: string };
 
 test('a household member sees, types, changes and finds total times', async ({ app, agent, screen, browser }) => {
-  // About 750 recipes read once by the app and a hundred more by the checks below. Refused here
-  // if that is more than the day has left for agents (scripts/doorway.ts).
-  await testSite.start(1_000);
   const commit = process.env.JULIA_GOALS_COMMIT;
   expect(commit, 'set JULIA_GOALS_COMMIT to the commit the site serves').toBeTruthy();
   const session = await signIn(await password(false));
@@ -48,29 +50,16 @@ test('a household member sees, types, changes and finds total times', async ({ a
 
   const held = (document: Document): Held => ({
     id: document.name.split('/').at(-1),
-    title: document.fields.title.stringValue,
     minutes: document.fields.totalMinutes && Number(document.fields.totalMinutes.integerValue),
-    source: document.fields.source?.stringValue,
     servings: document.fields.yield?.stringValue,
     read: Boolean(document.fields.reading),
     changed: document.updateTime,
   });
   const db = database(call, DOCUMENTS, token);
-  const index = async () => writtenAt(await db.get(`${indexFor(RECIPES)}/all`));
-  const ofTitle = async (title: string) => (await db.query(RECIPES, { where: [['title', 'EQUAL', title]], limit: 2 })).map(held);
-  /** Every recipe that only this run makes. */
-  const made = async () => {
-    const found = [
-      ...await db.query(RECIPES, { where: [['title', 'IN', [QUICK, SLOW, UNTIMED]]] }),
-      ...await db.query(RECIPES, { where: [['source', 'EQUAL', LINK]] }),
-    ].map(held);
-    return [...new Map(found.map(one => [one.id, one])).values()];
-  };
+  const everything = async () => (await Promise.all(EVERY.map(collection => db.query(collection)))).flat();
   /** One document, which an unsaved write on this screen is not. */
-  const stored = async (id: string) => {
-    return held(await db.get(`${RECIPES}/${id}`));
-  };
-  const indexed = async (id: string) => expect(Object.hasOwn(await index(), id)).toBe(true);
+  const stored = async (id: string) => held(await db.get(`${RECIPES}/${id}`));
+  const indexed = async (id: string) => expect(Object.hasOwn(writtenAt(await db.get(`${indexFor(RECIPES)}/all`)), id)).toBe(true);
 
   const title = screen.getByTestId('recipe-title');
   const facts = browser.locator(FACTS);
@@ -97,36 +86,21 @@ test('a household member sees, types, changes and finds total times', async ({ a
   console.log(`/api/health commit: ${health.commit}`);
   expect(health.commit).toBe(commit);
 
-  const before = { index: await index(), count: await db.count(RECIPES) };
-  // The app's browser reads the whole library once, which only this line counts.
-  await testSite.appReads(before.count);
-  // The proof at the end covers only what the index names.
-  expect(Object.keys(before.index).length).toBe(before.count);
-  // Nothing an earlier run left, or the household's own, may be taken for this run's.
-  expect((await made()).length).toBe(0);
-  // The first recipe by id with a time, and the first without, each the only one of its title.
-  const picked: { timed?: Held; untimed?: Held } = {};
-  for (let after = ''; !picked.timed || !picked.untimed;) {
-    const page = await db.query(RECIPES, { byName: true, after, limit: 10 });
-    expect(page.length, 'the library has no recipe of each kind').toBeGreaterThan(0);
-    for (const one of page.map(held)) {
-      const kind = one.minutes === undefined ? 'untimed' : 'timed';
-      if (!picked[kind] && /^[\w ,'()-]+$/.test(one.title) && (await ofTitle(one.title)).length === 1) picked[kind] = one;
-    }
-    after = page.at(-1)!.name;
-  }
+  // What a run that died left behind goes first. BARE has no time and no servings to write.
+  await empty(token);
+  const before = await everything();
+  expect(before.map(one => one.name.split('/').at(-1))).toEqual(expect.arrayContaining(Object.values(SEED).flat().map(one => one.id)));
+  await keep(token, RECIPES, JSON.parse(JSON.stringify([READY, LONG, BARE])));
 
   try {
     // Sentences 1 and 4, on recipes the library already holds.
-    for (const saved of [picked.timed, picked.untimed]) {
+    for (const saved of [READY, BARE]) {
+      const { changed } = await stored(saved.id);
       await app.open('/recipes');
-      await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved!.title } });
-      expect(await shownId()).toBe(saved!.id);
-      // Only yes or no reaches a report, never a title of the household's.
-      const headed = await browser.evaluate((wanted: string) => document.querySelector('[data-testid="recipe-title"]')?.textContent?.trim() === wanted, saved!.title.trim());
-      expect(headed, 'the page is headed with another title').toBe(true);
-      await shows(saved!.minutes);
-      expect((await stored(saved!.id)).changed).toBe(saved!.changed);
+      await agent.act('Search the library for {title}, then open the recipe with exactly that title.', { params: { title: saved.title } });
+      expect(await shownId(saved.title)).toBe(saved.id);
+      await shows(saved.totalMinutes, saved.yield);
+      expect((await stored(saved.id)).changed).toBe(changed);
     }
 
     // Sentence 1, a recipe whose time comes with its link. The site's AI reads it once, unless the answers are saved ones.
@@ -206,21 +180,10 @@ test('a household member sees, types, changes and finds total times', async ({ a
   } finally {
     // Never refused for reads: what this run made is taken away again whatever the count.
     await testSite.cleaningUp(async () => {
-      const mine = (await made()).filter(one => !Object.hasOwn(before.index, one.id));
-      for (const { id } of mine) {
-        const { status } = await call(`${DOCUMENTS}:commit`, { method: 'POST', token, body: { writes: [
-          { delete: `projects/${PROJECT}/databases/(default)/documents/${RECIPES}/${id}` },
-          entryWrite(PROJECT, indexFor(RECIPES), [id], { gone: true }),
-        ] } });
-        expect(status).toBe(200);
-      }
-      const [after, count] = [await index(), await db.count(RECIPES)];
-      const changed = Object.keys(before.index).filter(id => after[id] !== before.index[id]).length;
-      const added = Object.keys(after).filter(id => !Object.hasOwn(before.index, id)).length;
-      console.log(`removed ${mine.length} of this run's; of ${before.count} others, ${changed} changed or gone, ${added} added; ${count} now`);
-      // The app in a new browser reads every recipe once on top of these (lib/recipe-index.ts).
-      console.log(`READS this test made: ${db.reads()}; the app's first opening of the library: ${before.count}`);
-      expect([changed, added, count]).toEqual([0, 0, before.count]);
+      const others = (await everything()).filter(one => !own(one));
+      await empty(token);
+      console.log(`READS this test made: ${db.reads()}`);
+      expect(others).toEqual(before);
     });
   }
 });

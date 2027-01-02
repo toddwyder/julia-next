@@ -16,14 +16,11 @@ export function database(call: Call, root: string, token: string) {
     if (status !== 200) throw new Error(`the database answered ${status} ${(Array.isArray(answer) ? answer[0] : answer)?.error?.status ?? ''}`);
     return answer;
   };
-  const query = async (collection: string, { where = [] as Filter[], byName = false, after = '', limit = 0 } = {}): Promise<Document[]> => {
+  const query = async (collection: string, { where = [] as Filter[] } = {}): Promise<Document[]> => {
     const filters = where.map(([field, op, wanted]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: value(wanted) } }));
     const answer = await ask(`${root}:runQuery`, { structuredQuery: {
       from: [{ collectionId: collection }],
       ...(filters.length ? { where: filters.length === 1 ? filters[0] : { compositeFilter: { op: 'AND', filters } } } : {}),
-      ...(byName ? { orderBy: [{ field: { fieldPath: '__name__' } }] } : {}),
-      ...(after ? { startAt: { values: [{ referenceValue: after }], before: false } } : {}),
-      ...(limit ? { limit } : {}),
     } });
     const found = (answer as { document?: Document }[]).flatMap(row => row.document ?? []);
     // A query that finds nothing is billed as one read.

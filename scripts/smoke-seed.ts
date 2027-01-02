@@ -5,7 +5,7 @@
 
 type Ingredient = [quantity: number, unit: string | null, name: string, icon: string, line: string];
 
-function recipe(id: string, title: string, createdAt: string, listed: Ingredient[], step: string) {
+export function recipe(id: string, title: string, createdAt: string, listed: Ingredient[], step: string) {
   return {
     id,
     title,
