@@ -38,7 +38,8 @@ const ABOUT = String.raw`(?:${ROUGHLY}\s*)*`;
 const TIED = new RegExp(String.raw`(?:^\.?\s*[/=|]|[([]|(?:^|[,;])\s*(?=${ROUGHLY}))\s*${ABOUT}$|^\.?\s*[,;]\s*$`, 'iu');
 const OR = new RegExp(String.raw`(?:^|[^\p{L}])or\s+${ABOUT}$`, 'iu');
 const MORE = /\bplus\b|\+|\bmore\b/i;
-const PLUS = new RegExp(String.raw`(?:\+|&|(?<![\p{L}])(?:and|plus))\s*${ABOUT}$`, 'iu');
+// Only punctuation may stand between the total and the word that joins a second measure to it.
+const PLUS = new RegExp(String.raw`^[\s\p{P}]*(?:\+|&|(?<![\p{L}])(?:and|plus))\s*${ABOUT}$`, 'iu');
 
 /** The measure a unit's word names. A stick is butter's, 113 g. */
 function measureOf(word: string | null | undefined): Pick<Unit, 'kind' | 'size'> | null {
@@ -173,9 +174,10 @@ export function readLine(line: string, row: Row): Figure[] {
     const or = OR.test(gap);
     // "cocoa or 30 g carob": words on both sides of "or" name another thing.
     const another = or && /\p{L}.*\bor\b/iu.test(gap) && /^\.?\s*(?!total)\p{L}/iu.test(after);
-    // "1 cup, plus 2 tbsp": where the reading's amount is both together, both are the total.
-    // One said in two measures, "plus 2 tbsp/30 ml", stays as it is written.
-    const more = own && own.kind === measure?.kind && PLUS.test(gap) && !/^\.?\s*[/=|([]/.test(after)
+    // "1 cup, plus 2 tbsp": where the reading's amount is both together, both are the total. Words
+    // in between, or "extra" after it, give it a purpose of its own. One said in two measures,
+    // "plus 2 tbsp/30 ml", stays as it is written.
+    const more = own && own.kind === measure?.kind && PLUS.test(gap) && !/^\.?\s*(?:[/=|([]|extra(?![\p{L}-]))/iu.test(after)
       && Math.abs(amount + sum(line, group) - stated) < stated * 0.005;
     // "2-3 cloves" said again, and nothing more of it.
     const again = !measure && !own && figure.value === total.value && figure.high === total.high

@@ -104,7 +104,7 @@ const CASES: Record<string, Case> = {
     line: '1 and ½ cups (360 ml) broth', read: [1.5, 'cup', 'broth', '360 ml'], edit: { quantity: '3' },
     written: '3 cups broth', notes: null, shows: { written: ['3 cups', '6 cups'], metric: ['710 ml', '1,420 ml'] },
   },
-  'a count word the reading kept in the name is replaced where it stands': {
+  'a unit given to a count word in the name goes after the number': {
     line: '2 garlic cloves, minced', read: [2, null, 'garlic cloves', 'minced'], edit: { unit: 'head' },
     written: '2 heads garlic cloves, minced', notes: 'minced',
   },
@@ -124,8 +124,8 @@ Object.assign(CASES, {
     written: '2 cups, tamarind water', notes: null, shows: { written: ['2 cups', '4 cups'], metric: ['473 ml', '946 ml'] },
   },
   'and so is one on a divided line': {
-    line: '1 cup and 2 tbsp milkweed nectar, divided', read: [1.125, 'cup', 'milkweed nectar', 'and 2 tbsp, divided'], edit: { quantity: '2' },
-    written: '2 cups milkweed nectar, divided', notes: 'divided', shows: { written: ['2 cups', '4 cups'], metric: ['473 ml', '946 ml'] },
+    line: '1 cup plus 2 tbsp extra-pale milkweed nectar, divided', read: [1.125, 'cup', 'extra-pale milkweed nectar', 'plus 2 tbsp, divided'], edit: { quantity: '2' },
+    written: '2 cups extra-pale milkweed nectar, divided', notes: 'divided', shows: { written: ['2 cups', '4 cups'], metric: ['473 ml', '946 ml'] },
   },
   'a range said again in the note goes': {
     line: '2–3 rambutans, peeled', read: [2, null, 'rambutans', '2–3'], edit: { quantity: '4' },
@@ -163,9 +163,13 @@ Object.assign(CASES, {
     line: '2 (400 g) tins plum tomatoes', read: [2, 'tin', 'plum tomatoes', 'tins (400 g)'], edit: { quantity: '3' },
     written: '3 (400 g) tins plum tomatoes', notes: 'tins (400 g)',
   },
-  'a unit given to a count word in the name goes after the number': {
-    line: '2 kaffir lime leaves', read: [2, null, 'kaffir lime leaves', null], edit: { unit: 'sprig' },
-    written: '2 sprigs kaffir lime leaves', notes: null,
+  'a second measure named as extra stays': {
+    line: '1 cup syrup, plus 2 tbsp extra for brushing', read: [1.125, 'cup', 'syrup', 'plus 2 tbsp extra for brushing'], edit: { quantity: '4' },
+    written: '4 cups syrup, plus 2 tbsp extra for brushing', notes: 'plus 2 tbsp extra for brushing',
+  },
+  'a second measure after words of its own stays': {
+    line: '1 cup tansy cordial, warmed, and 2 tbsp at the end', read: [1.125, 'cup', 'tansy cordial', 'warmed, and 2 tbsp at the end'], edit: { quantity: '4' },
+    written: '4 cups tansy cordial, warmed, and 2 tbsp at the end', notes: 'warmed, and 2 tbsp at the end',
   },
 } satisfies Record<string, Case>);
 
