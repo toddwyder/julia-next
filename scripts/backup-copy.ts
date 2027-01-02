@@ -12,8 +12,12 @@
 // that passes the backup's own checks is sent: its hash and schema, at least one recipe, the member list
 // and documents that can all be restored. When the newest file in the folder fails them, the newest that
 // passes is sent and the run is `failed`. The repository keeps 7 daily and 4 weekly copies, in
-// one commit with no parent, so it cannot grow without end. A copy is dropped by that rule alone:
+// one commit with no parent. A copy is dropped by that rule alone:
 // what is missing from this server's folder stays on GitHub. No file there is replaced.
+//
+// A copy is the backup file packed with gzip, named julia-*.json.gz; the plain julia-*.json copies
+// made before are kept, fetched and dropped like the others. Packed copies cannot be stored as
+// differences from each other, and GitHub asks that a repository stay under 10 GB on disk.
 //
 // Whoever else is invited to the repository can write to it (GitHub has no read-only invitation for
 // a personal account's repository). After a change by hand every send is refused: look at what
@@ -29,7 +33,15 @@
 // branch was read before the copy was seen there, over at most 20 seconds (`looks` in the last line).
 //
 // Getting the recipes back with this server gone: sign in to GitHub as the repository's owner,
-// download a julia-*.json from it, and `pnpm -s restore <file> --project <id>` (scripts/restore.ts).
+// download a julia-*.json.gz (or an older julia-*.json) from it, and
+// `pnpm -s restore <file> --project <id> --i-know-it-may-be-partial` (scripts/restore.ts, which reads
+// either; a library of over 499 documents takes several commits, hence the last option). Into the
+// household's own project, julia-home-261225, add `--really-household`. A new server first needs a
+// Firebase sign-in with access to the project: `npx firebase login --non-interactive`, approve the
+// link on any device, then `npx firebase login <code>` (scripts/firebase-session.mjs).
+//
+// To practise, use `--repo toddwyder-machine/julia-backups-practice --branch main`, which is private
+// and for made-up recipes only: never send a household file there.
 import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -50,15 +62,18 @@ const EXIT = { ok: 0, refused: 1, failed: 2, stale: 3 } as const;
 
 /** The household backup of a folder that is to be sent. */
 function newestLocal(directory: string): Chosen | undefined {
-  return pickBackup(readdirSync(directory).filter(name => DAILY.test(name)).map(name => {
-    const path = join(directory, name);
-    try {
-      if (!lstatSync(path).isFile()) throw new Error('It is not a file');
-      return { name, content: readFileSync(path) };
-    } catch (thrown) {
-      return { name, content: thrown as Error };
+  function* files() {
+    for (const name of readdirSync(directory).filter(name => DAILY.test(name))) {
+      const path = join(directory, name);
+      try {
+        if (!lstatSync(path).isFile()) throw new Error('It is not a file');
+        yield { name, content: readFileSync(path) };
+      } catch (thrown) {
+        yield { name, content: thrown as Error };
+      }
     }
-  }));
+  }
+  return pickBackup(files());
 }
 
 /** Sends one backup and says how it went. Never throws. */
@@ -121,7 +136,7 @@ async function main(args: string[]): Promise<number> {
       const { name, content } = await fetchCopy({ token: await githubToken() }, place, positionals[0]);
       parseBackup(content.toString('utf8'));
       writeFileSync(resolve(values.out!), content, { mode: 0o600, flag: 'wx' });
-      console.log(`Fetched ${name}, ${content.length} bytes, to ${resolve(values.out!)}`);
+      console.log(`Fetched ${name}, ${content.length} bytes unpacked, to ${resolve(values.out!)}`);
       return 0;
     } catch (thrown) {
       console.error(`Nothing was fetched: ${(thrown as Error).message}`);
