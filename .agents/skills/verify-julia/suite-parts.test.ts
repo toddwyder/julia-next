@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
+import { diedAtStart, divide, partProblem, passedBeside, wholeSuite, type Report } from './suite-parts.ts';
 
 const report = (executed: number, failed = 0): Report => ({ run: {
-  summary: { selected: executed, executed, failed, interrupted: 0 },
+  status: failed ? 'failed' : 'passed',
+  summary: { selected: executed, executed, passed: executed - failed, failed, interrupted: 0 },
   results: failed ? [{ file: 'tests/a.e2e.ts', titlePath: ['it breaks'], status: 'failed' }] : [],
 } });
 
@@ -40,4 +41,25 @@ test('a part that ran nothing died at the start; one with a failed test did not'
   assert.equal(diedAtStart(null), true);
   assert.equal(diedAtStart(report(0)), true);
   assert.equal(diedAtStart(report(3, 1)), false);
+});
+
+test('the demonstration run takes the word of the part beside only for this run, attempt and commit, complete and passed', () => {
+  const env = { GITHUB_RUN_ID: '7', GITHUB_RUN_ATTEMPT: '2', GITHUB_SHA: 'abc' };
+  const beside = { run: '7', attempt: '2', commit: 'abc', tests: 33 };
+  assert.equal(passedBeside(beside, report(33), env), 33);
+  // On this server, or with nothing left by a part, it runs.
+  assert.equal(passedBeside(beside, report(33), {}), null);
+  assert.equal(passedBeside(null, report(33), env), null);
+  assert.equal(passedBeside(beside, null, env), null);
+  // Another run, a rerun of this one, another commit.
+  assert.equal(passedBeside({ ...beside, run: '6' }, report(33), env), null);
+  assert.equal(passedBeside({ ...beside, attempt: '1' }, report(33), env), null);
+  assert.equal(passedBeside({ ...beside, commit: 'def' }, report(33), env), null);
+  // Fewer tests than listed, a failed one, a run that did not pass, nothing listed.
+  assert.equal(passedBeside(beside, report(32), env), null);
+  assert.equal(passedBeside(beside, report(33, 1), env), null);
+  const errored = report(33);
+  errored.run.status = 'failed';
+  assert.equal(passedBeside(beside, errored, env), null);
+  assert.equal(passedBeside({ ...beside, tests: 0 }, report(0), env), null);
 });
