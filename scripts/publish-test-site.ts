@@ -1,23 +1,26 @@
-// Publishes the `julia-test` branch to the test site (JUL-511) by calling its deploy hook, which
-// can do that and nothing else. Run it after pushing `julia-test`. No Vercel login or token is used.
+// Publishes a commit to the test site (JUL-511): pushes it to the test site's branch and waits until
+// the fixed address serves it. The push itself uses no Vercel login or token; the stop below reads the
+// 1Password Vercel token to count the day's deployments.
 //
-//   node scripts/publish-test-site.ts
+//   node scripts/publish-test-site.ts [ref]     the ref is HEAD unless named
 //
-// The hook's address was left on this server by scripts/setup-test-vercel.ts and is never printed.
-// Once 70 of the day's deployments are used it is refused (scripts/preview-stop.ts).
-// Exit 0: Vercel took the request. 1: it was refused, or Vercel did not take it; `pnpm observe` shows that as stage=test-site-publish
-// (JULIA_TEST_SITE_TEST=1 marks the event as a test).
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+// Vercel builds no commit it has seen before, so what is pushed is an empty commit on top of the
+// ref, and the branch is replaced, not added to. Once 70 of the day's deployments are used, or when
+// they cannot be counted, it is refused before anything is pushed (scripts/preview-stop.ts).
+// Exit 0: the site serves it. 1: it was refused, which `pnpm observe` shows as stage=preview-stop,
+// or it failed, shown as stage=test-site-publish (JULIA_TEST_SITE_TEST=1 marks that one as a test).
+import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
+import { TEST_SITE_ADDRESS, TEST_SITE_BRANCH } from '../lib/site.ts';
+import { servesDirectly } from './fixed-address.ts';
 import { AXIOM_DATASET } from './observe-plan.ts';
 import { onePassword } from './observe-read.ts';
 import { previewStop } from './preview-stop.ts';
 import { Refusal, safeMessage } from './safe-error.ts';
 
-export const HOOK_FILE = join(homedir(), '.local/state/julia-secrets/test-site-deploy-hook');
+const ROOT = join(import.meta.dirname, '..');
 
 /** Tells `pnpm observe` that setting up or publishing the test site failed. It never throws. */
 export async function reportFailure(stage: 'test-site-setup' | 'test-site-publish'): Promise<void> {
@@ -31,24 +34,61 @@ export async function reportFailure(stage: 'test-site-setup' | 'test-site-publis
   }
 }
 
-export async function callHook(file = HOOK_FILE): Promise<void> {
-  let url: string;
+export type Git = (...args: string[]) => string;
+const gitIn = (cwd: string): Git => (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** Pushes `ref`'s files to the test site's branch as a commit of their own, and answers with it. */
+export function push(ref: string, git: Git = gitIn(ROOT)): string {
+  const source = git('rev-parse', '--verify', `${ref}^{commit}`);
+  const commit = git('commit-tree', `${source}^{tree}`, '-p', source, '-m', `test site: publish ${source.slice(0, 8)}`);
+  git('push', '--quiet', '--force', 'origin', `${commit}:refs/heads/${TEST_SITE_BRANCH}`);
+  return commit;
+}
+
+type Publishing = {
+  git?: Git;
+  stop?: (what: string) => Promise<string | null>;
+  serves?: (origin: string, commit: string) => Promise<boolean>;
+  pause?: () => Promise<unknown>;
+};
+
+/**
+ * What the pre-push hook on this server said, if it is what stopped the push: it asks the same stop
+ * again, and has reported it.
+ */
+const hookRefusal = (thrown: unknown) => /^Refused: [\s\S]*?(?=\n(?:error:|fatal:)|$(?![\s\S]))/m.exec(String((thrown as { stderr?: unknown }).stderr ?? ''))?.[0].trim();
+
+/** Publishes `ref` and answers null once the site serves it, or why the stop refused it, already reported. */
+export async function publish(ref: string, {
+  git = gitIn(ROOT), stop = previewStop, serves = servesDirectly, pause = () => new Promise(done => setTimeout(done, 10_000)),
+}: Publishing = {}): Promise<string | null> {
+  const refusal = await stop('publishing the test site');
+  if (refusal) return refusal;
+  let commit: string;
   try {
-    url = readFileSync(file, 'utf8').trim();
-  } catch {
-    throw new Refusal(`there is no deploy hook in ${file}; scripts/setup-test-vercel.ts makes it`);
+    commit = push(ref, git);
+  } catch (thrown) {
+    const refused = hookRefusal(thrown);
+    if (refused) return refused;
+    throw thrown;
   }
-  // A failure's own message can quote the address, so none of it is passed on.
-  const response = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(30_000) }).catch(() => null);
-  if (!response?.ok) throw new Refusal(`the deploy hook did not take the request (${response?.status ?? 'no answer'})`);
+  console.log(`pushed ${commit} to ${TEST_SITE_BRANCH}; waiting for Vercel`);
+  for (let tries = 0; tries < 60; tries += 1) {
+    if (await serves(`https://${TEST_SITE_ADDRESS}`, commit)) {
+      console.log(`https://${TEST_SITE_ADDRESS} serves ${commit.slice(0, 8)}`);
+      return null;
+    }
+    await pause();
+  }
+  throw new Refusal(`https://${TEST_SITE_ADDRESS} did not serve ${commit.slice(0, 8)} within ten minutes`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  const refusal = await previewStop('publishing the test site');
-  if (refusal) {
+  publish(process.argv[2] ?? 'HEAD').then(refusal => {
+    if (!refusal) return;
     console.error(refusal);
     process.exitCode = 1;
-  } else callHook().then(() => console.log('publishing the julia-test branch to the test site'), async thrown => {
+  }, async thrown => {
     console.error(safeMessage(thrown));
     await reportFailure('test-site-publish');
     process.exitCode = 1;
