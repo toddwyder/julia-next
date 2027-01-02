@@ -33,7 +33,7 @@
     "provision:firebase": "node scripts/provision-firebase.mjs",
     "publish:rules": "node scripts/publish-rules.ts",
     "decisions": "node .agents/skills/verify-julia/tests/decisions/index.ts",
-    "test:e2e": "cd .agents/skills/verify-julia && e2e run --config e2e.config.ts",
+    "test:e2e": "node .agents/skills/verify-julia/run-e2e.ts",
     "repeat-e2e": "node scripts/repeat-e2e.ts",
     "close-card": "node scripts/close-card.ts",
     "uat-due": "node scripts/uat-due.ts",

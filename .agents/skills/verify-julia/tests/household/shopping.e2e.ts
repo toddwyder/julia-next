@@ -578,7 +578,8 @@ test('ticking then undoing with no signal an item the other phone clears says no
 
 const WORKER = new URL('../../../../../public/sw.js', import.meta.url);
 
-test('a cache the offline worker cannot write is reported to the server, through the page', { tags: ['household'] }, async ({ app, browser, screen }) => {
+// Alone: it writes public/sw.js, which every server on this tree serves (run-e2e.ts).
+test('a cache the offline worker cannot write is reported to the server, through the page', { tags: ['household', 'alone'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
   const original = readFileSync(WORKER, 'utf8');
   try {
