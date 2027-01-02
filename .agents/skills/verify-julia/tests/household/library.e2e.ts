@@ -2,7 +2,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { fillRecipeForm } from './form';
-import { KATINA, TODD, firestoreDocuments, recordRecipeEvents, resetHousehold, rows, shownText, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, TODD, firestoreDocuments, recordRecipeEvents, resetHousehold, rows, shownText, signIn, signOut, storedRecipeCount, signInThroughPopup } from './household';
 
 const LIBRARY_KEY = 'julia.recipes.v1';
 const SAVED = /\/recipes\/(?!new$)[^/]+$/;
@@ -27,7 +27,7 @@ test.beforeEach(async () => {
 });
 
 test('a saved recipe survives a reload, shows the typed text exactly, and opens for the other member', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await signIn(browser, TODD);
+  await signInThroughPopup(browser, TODD);
   await save(app, browser, screen, TYPED);
   await expect(screen.getByTestId('recipe-title')).toBeVisible();
   const saved = await shownText(browser);
@@ -49,7 +49,7 @@ test('a saved recipe survives a reload, shows the typed text exactly, and opens 
   // e2e gives a test one browser context, so the other member arrives by signing
   // in after Todd signs out. Two tabs at once are proven in verify-recipes-formally.
   await signOut(browser);
-  await signIn(browser, KATINA);
+  await signInThroughPopup(browser, KATINA);
   await expect(rows(browser)).toHaveCount(1);
   await app.open(address);
   await expect(screen.getByTestId('recipe-title')).toBeVisible();
@@ -87,7 +87,7 @@ test('recipes kept in this browser move to the household library on sign-in and 
   await browser.evaluate(([key, recipes]) => window.localStorage.setItem(key, JSON.stringify({ version: 1, recipes })), [LIBRARY_KEY, kept]);
 
   const events = await recordRecipeEvents(browser);
-  await signIn(browser, TODD);
+  await signInThroughPopup(browser, TODD);
   const event = events.find(recorded => recorded.action === 'move');
 
   await expect(rows(browser)).toHaveCount(2);
@@ -96,7 +96,7 @@ test('recipes kept in this browser move to the household library on sign-in and 
   const stored = await storedRecipeCount();
 
   await signOut(browser);
-  await signIn(browser, KATINA);
+  await signInThroughPopup(browser, KATINA);
   await app.open('/recipes/kept-2');
   await expect(screen.getByTestId('recipe-ingredients')).toBeVisible();
   const otherMember = await shownText(browser);

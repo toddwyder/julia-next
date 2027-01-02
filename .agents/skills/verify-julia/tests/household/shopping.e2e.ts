@@ -4,7 +4,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { MARKS } from '../../../../../lib/shopping/fresh-list.ts';
-import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut, signInThroughPopup } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -35,9 +35,9 @@ async function otherPhone(id: string, name: string, done = false, createdAt = '2
   if (!response.ok) throw new Error(`Firestore answered ${response.status}`);
 }
 
-async function open(app, browser, screen) {
+async function open(app, browser, screen, enter = signIn) {
   await browser.setViewport(PHONE);
-  await signIn(browser, TODD);
+  await enter(browser, TODD);
   await app.open('/shopping');
   await expect(screen.getByLabel('Add an item')).toBeVisible();
 }
@@ -195,7 +195,7 @@ test('after one visit the list opens with no signal, and what was done there sti
 });
 
 test('signing out leaves no list on the screen, with or without a reload', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
+  await open(app, browser, screen, signInThroughPopup);
   await add(screen, 'Milk');
   await signOut(browser);
   await expect(screen.getByLabel('Add an item')).toHaveCount(0);
@@ -244,7 +244,7 @@ const trustedMember = browser => browser.evaluate(() => localStorage.getItem('ju
 const signOutButton = screen => screen.getByRole('button', { name: 'Sign out', exact: true });
 
 test('a member removed while signed in is turned away, and the phone lets go of its copy', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
+  await open(app, browser, screen, signInThroughPopup);
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
 
@@ -289,7 +289,7 @@ test('Undo with no signal puts back an item the other phone cleared, even after 
 });
 
 test('signing out with changes not yet sent warns, and can be cancelled or waited out', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
+  await open(app, browser, screen, signInThroughPopup);
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
 
@@ -312,7 +312,7 @@ test('signing out with changes not yet sent warns, and can be cancelled or waite
 });
 
 test('Sign out and lose them signs out, and what was not sent never arrives', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
+  await open(app, browser, screen, signInThroughPopup);
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
   await keptForOffline(browser);
@@ -326,7 +326,7 @@ test('Sign out and lose them signs out, and what was not sent never arrives', { 
   expect(await trustedMember(browser)).toBeNull();
 
   await browser.setNetwork('online');
-  await signIn(browser, TODD);
+  await signInThroughPopup(browser, TODD);
   await app.open('/shopping');
   await expect(box(screen, 'Milk')).toBeVisible();
   await expect(box(screen, 'Bananas')).toHaveCount(0);
@@ -505,7 +505,7 @@ const actions = (events: unknown[]) => () => events.map(event => (event as { act
 test('a sign-out that cannot remove the sign-in from the phone reports it', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
   await breakable(browser);
-  await open(app, browser, screen);
+  await open(app, browser, screen, signInThroughPopup);
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
   await refuse(browser, 'firebaseLocalStorageDb');
@@ -516,7 +516,7 @@ test('a sign-out that cannot remove the sign-in from the phone reports it', { ta
 test('a phone whose database stops working reports the change it could not keep, and a sign-out that left the list behind', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
   await breakable(browser);
-  await open(app, browser, screen);
+  await open(app, browser, screen, signInThroughPopup);
   await add(screen, 'Milk');
   await expect.poll(async () => (await stored()).length).toBe(1);
   await refuse(browser, 'firestore/');
@@ -613,7 +613,7 @@ async function storedOrder(): Promise<string[] | null> {
 }
 
 test('the list follows the household aisle order, for every member and after a reload, until the standard one is put back', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
+  await open(app, browser, screen, signInThroughPopup);
   for (const name of ['Bananas', 'Milk', 'Bread']) await add(screen, name);
   await expect.poll(aisleHeadings(browser)).toEqual(['Produce', 'Dairy & Eggs', 'Bakery']);
   expect(await storedOrder()).toBeNull();
@@ -633,7 +633,7 @@ test('the list follows the household aisle order, for every member and after a r
   // The other member, with nothing of this order on the device.
   await browser.goto('/recipes');
   await signOut(browser);
-  await signIn(browser, KATINA);
+  await signInThroughPopup(browser, KATINA);
   await app.open('/shopping');
   await expect.poll(aisleHeadings(browser), { timeout: 60_000 }).toEqual(['Bakery', 'Produce', 'Dairy & Eggs']);
 
