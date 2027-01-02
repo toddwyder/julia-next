@@ -112,12 +112,16 @@ export function parseCriteria(text: string) {
 }
 
 // Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
-const SENTENCE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working.';
+const SENTENCE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working; a change to what is stored also shows that the version now live reads what the new one stores.';
 const PROOF_SENTENCE = new RegExp(SENTENCE.replaceAll('.', '\\.').replaceAll('’', '[’\']'), 'i');
 const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
 // Full suites on this server kept the one browser lock for half an hour each, while GitHub ran the same ones.
-const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the suites the change needs, and run here only the test files you touch; mark it ready when its Proof section is in.';
+const SUITES = 'Push when a piece is ready, not after every small edit, first as a draft pull request; GitHub runs the suites, type check and lint once per push, so run here only the test files you touch and the card’s own case; mark it ready when its Proof section is in.';
 const SUITES_SENTENCE = new RegExp(SUITES.replaceAll('.', '\\.').replace('’', '[’\']'), 'g');
+// A reviewer's brief asks for that line (supervisor-rules.md) and names no files to touch; it needs this alone.
+const isReview = (text: string) => /\bReviewed commit:/.test(text) && lineAfter(text, 'Files it will touch:') === null;
+const REVIEW = 'Does the test follow the done list and not the code, and would it fail if Julia were wrong?';
+const REVIEW_SENTENCE = new RegExp(REVIEW.replace('?', '\\?'), 'gi');
 const REPORTS_SENTENCE = /It reports its failures, proven in `?pnpm observe`?\.?/gi;
 
 // Every brief opens with this line (AGENTS.md), so the copied-text check leaves it out.
@@ -180,7 +184,7 @@ const DONE_LIST = /^##[ \t]+Done list[ \t]*$[\s\S]*?(?=^#{1,2}[ \t]|(?![\s\S]))/
 
 export function findCopiedText({ text, docs }: { text: string; docs: Doc[] }) {
   // The done list is the card's own, word for word.
-  const brief = String(text ?? '').replace(DONE_LIST, '').replace(REQUIRED_OPENER, '').replace(EVERY_PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '').replace(SUITES_SENTENCE, '').replace(EVERY_PLAN_SENTENCE, '');
+  const brief = String(text ?? '').replace(DONE_LIST, '').replace(REQUIRED_OPENER, '').replace(EVERY_PROOF_SENTENCE, '').replace(REPORTS_SENTENCE, '').replace(SUITES_SENTENCE, '').replace(EVERY_PLAN_SENTENCE, '').replace(REVIEW_SENTENCE, '');
   const briefWords = words(brief);
   const briefShingles = shingles(briefWords, SHINGLE);
   const findings: string[] = [];
@@ -240,17 +244,25 @@ function markdownFiles(root: string, except: string) {
   return files.map(file => resolve(root, file)).filter(file => file !== except && existsSync(file));
 }
 
+/** What only a builder's brief needs. */
+function buildFindings(text: string, criteria: number) {
+  const findings: string[] = [];
+  const app = (pathsIn(lineAfter(text, 'Files it will touch:') ?? '') ?? []).some(isProductPath);
+  if (!app && !criteria) findings.push('no acceptance criteria found; a brief needs testable criteria');
+  if (!PROOF_SENTENCE.test(text)) findings.push(`the brief does not say how the change is proven and released; add: "${SENTENCE}"`);
+  // `search` ignores the global flag, which `test` would carry from one brief to the next.
+  if (text.search(REPORTS_SENTENCE) < 0) findings.push('the brief does not require failures to be reported; add: "It reports its failures, proven in `pnpm observe`."');
+  if (text.search(SUITES_SENTENCE) < 0) findings.push(`the brief does not say where the full suites run; add: "${SUITES}"`);
+  findings.push(...trialFindings(text));
+  if (app) findings.push(...doneList([text]).problems);
+  return findings;
+}
+
 export function checkBrief({ text, file = 'brief.md', root = process.cwd() }: { text: string; file?: string; root?: string }) {
   const criteria = parseCriteria(text);
-  const findings = [];
-  const app = (pathsIn(lineAfter(String(text ?? ''), 'Files it will touch:') ?? '') ?? []).some(isProductPath);
-  if (!app && !criteria.length) findings.push('no acceptance criteria found; a brief needs testable criteria');
-  if (!PROOF_SENTENCE.test(String(text ?? ''))) findings.push(`the brief does not say how the change is proven and released; add: "${SENTENCE}"`);
-  // `search` ignores the global flag, which `test` would carry from one brief to the next.
-  if (String(text ?? '').search(REPORTS_SENTENCE) < 0) findings.push('the brief does not require failures to be reported; add: "It reports its failures, proven in `pnpm observe`."');
-  if (String(text ?? '').search(SUITES_SENTENCE) < 0) findings.push(`the brief does not say where the full suites run; add: "${SUITES}"`);
-  findings.push(...trialFindings(String(text ?? '')));
-  if (app) findings.push(...doneList([String(text ?? '')]).problems);
+  const findings = isReview(String(text ?? ''))
+    ? (String(text).search(REVIEW_SENTENCE) < 0 ? [`the review brief does not ask what the test is worth; add: "${REVIEW}"`] : [])
+    : buildFindings(String(text ?? ''), criteria.length);
   findings.push(...findCopiedText({
     text,
     docs: markdownFiles(root, resolve(root, file)).map(path => ({ file: relative(root, path), text: readFileSync(path, 'utf8') })),
