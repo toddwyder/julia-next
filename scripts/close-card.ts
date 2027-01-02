@@ -247,9 +247,9 @@ export async function linearClient(): Promise<Linear> {
   };
   return {
     async card(identifier) {
-      const { issue } = await ask(`query($id: String!) { issue(id: $id) { id title description startedAt state { type } labels(first: 50) { nodes { name } } comments(first: 250) { nodes { body createdAt user { id } } } team { states { nodes { id type name } } } } }`, { id: identifier });
+      const { issue } = await ask(`query($id: String!) { issue(id: $id) { id title description state { type } labels(first: 50) { nodes { name } } comments(first: 250) { nodes { body createdAt user { id } } } team { states { nodes { id type name } } } } }`, { id: identifier });
       return {
-        id: issue.id, title: issue.title, description: issue.description ?? '', startedAt: issue.startedAt, state: issue.state.type, states: issue.team.states.nodes,
+        id: issue.id, title: issue.title, description: issue.description ?? '', state: issue.state.type, states: issue.team.states.nodes,
         labels: issue.labels.nodes.map((node: { name: string }) => node.name),
         comments: issue.comments.nodes.map((node: { body: string; createdAt: string; user: { id: string } | null }) => ({ body: node.body, createdAt: node.createdAt, userId: node.user?.id ?? null })),
       };

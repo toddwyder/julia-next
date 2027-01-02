@@ -112,7 +112,7 @@ export function parseCriteria(text: string) {
 }
 
 // Every builder brief asks for this. AGENTS.md quotes the sentence, so it is not copied text.
-const SENTENCE = 'Every change is proven by ONE e2e test as a household member on the test site, and the household’s change goes live only on the Chief of Staff’s release yes.';
+const SENTENCE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working.';
 const PROOF_SENTENCE = new RegExp(SENTENCE.replaceAll('.', '\\.').replaceAll('’', '[’\']'), 'i');
 const EVERY_PROOF_SENTENCE = new RegExp(PROOF_SENTENCE.source, 'gi');
 // Full suites on this server kept the one browser lock for half an hour each, while GitHub ran the same ones.

@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 
 import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.ts';
 
-const SURFACE = 'Every change is proven by ONE e2e test as a household member on the test site, and the household’s change goes live only on the Chief of Staff’s release yes.';
+const SURFACE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working.';
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
 const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the suites the change needs, and run here only the test files you touch; mark it ready when its Proof section is in.';
 const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then end your turn and wait for the answer.';
