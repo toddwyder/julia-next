@@ -1,4 +1,4 @@
-// A recipe's total time and servings (JUL-538), seen on the test site by the test account of
+// A recipe's total time and servings (JUL-538), seen by the test account of
 // `pnpm smoke`, in its own small library (lib/test-household.ts). Each sentence is a goal in plain
 // words, and no AI judges the checks: a recipe's time and servings on its page after a reload and in
 // the documents the server holds; the under-30 list against those documents, without a reload.
@@ -8,13 +8,14 @@
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
+import { EMULATED } from '../../../../lib/firebase-project.ts';
 import { indexFor, libraryFor } from '../../../../lib/test-household.ts';
 import { SEED, testHousehold } from '../../../../scripts/smoke-household.ts';
 import { recipe } from '../../../../scripts/smoke-seed.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
 import { database, type Document, writtenAt } from './reads.ts';
 import { savedImport, savedReading } from './saved-import.ts';
-import { CONFIG, DOCUMENTS, engine, MEMBER, URL_OF_SITE } from './site.ts';
+import { CONFIG, DOCUMENTS, engine, MEMBER } from './site.ts';
 
 const { call, password, signIn, signInPage } = testSession(CONFIG);
 const { keep, empty } = testHousehold(call, CONFIG.projectId);
@@ -33,8 +34,8 @@ const LONG = { ...planted('goals-long', 'Invented Long Stew'), totalMinutes: 150
 const BARE = { ...planted('goals-bare', 'Invented Bare Rice'), totalMinutes: undefined, yield: undefined };
 const OWN = [READY.title, LONG.title, BARE.title, QUICK, SLOW, UNTIMED];
 const own = ({ fields }: Document) => OWN.includes(fields.title?.stringValue) || fields.source?.stringValue === LINK;
-// Set for a replay: the browser answers the import and the reading itself. A first run uses the real ones.
-const SAVED = Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
+// The browser answers the import and the reading itself on emulators, and on the test site for a replay.
+const SAVED = EMULATED || Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
 
 // The facts under a recipe's title, one line each, and the recipes the library lists.
 const FACTS = '[data-testid="recipe-title"] ~ div > p';
@@ -82,7 +83,7 @@ test('a household member sees, types, changes and finds total times', async ({ a
   };
 
   await app.open('/');
-  const health = JSON.parse(await signInPage(surfaceOf(engine).page(), URL_OF_SITE, session));
+  const health = JSON.parse(await signInPage(surfaceOf(engine).page(), new URL(await browser.url()).origin, session));
   console.log(`/api/health commit: ${health.commit}`);
   expect(health.commit).toBe(commit);
 

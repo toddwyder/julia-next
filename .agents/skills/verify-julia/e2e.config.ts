@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, defineService } from 'e2e';
+import { defineConfig } from 'e2e';
 import { web } from '@e2e-dev/web';
-import { emulatorEnv, pickStack, startEmulators, type Stack } from '../../../lib/firebase-emulators.ts';
 import { useJuliaTmp } from '../../../scripts/julia-tmp.ts';
+import { devServer, emulators, ownStack } from './stack.ts';
 
 // Browser profiles go where the server's cleaner knows them for Julia's.
 useJuliaTmp();
@@ -36,25 +36,7 @@ if (url && !process.env.JULIA_SMOKE_COMMIT) {
   } catch {}
 }
 
-// The ports are chosen once per run. This file is loaded again in child
-// processes, which take the same ones from the environment.
-let stack: Stack | undefined;
-if (!url && !demo) {
-  process.env.JULIA_EMULATOR_STACK ??= JSON.stringify(await pickStack());
-  stack = JSON.parse(process.env.JULIA_EMULATOR_STACK) as Stack;
-  Object.assign(process.env, emulatorEnv(stack));
-}
-
-// Stops the emulators when the run's signal aborts.
-const emulators = defineService({
-  startupTimeout: 180_000,
-  shutdownTimeout: 60_000,
-  async *start({ signal }) {
-    const running = await startEmulators({ stack, signal });
-    yield {};
-    await running.stop();
-  },
-});
+const stack = !url && !demo ? await ownStack() : undefined;
 
 // One server serves one library: the household library from the emulators, or
 // the synthetic demonstration library. So a household run takes every file
@@ -69,27 +51,10 @@ export default defineConfig({
   targets: [
     {
       engine: web(),
-      app: url
-        ? { url }
-        : {
-          url: 'http://127.0.0.1:0',
-          command: {
-            executable: 'npm',
-            args: ['run', 'dev', '--', '--hostname', '127.0.0.1', '--port', '{port}'],
-            cwd: '../..',
-            env: {
-              // A demonstration run has no emulators; the flag still keeps it off any real project.
-              ...(stack ? emulatorEnv(stack) : { NEXT_PUBLIC_FIREBASE_EMULATOR: '1' }),
-              JULIA_PREVIEW_DEMO: demo ? '1' : '0',
-              // With no AI key, a recipe is read by the hand-written stand-in.
-              JULIA_AI_READ_FAKE: '1',
-            },
-            startupTimeout: 120_000,
-          },
-        },
+      app: url ? { url } : devServer(stack, { JULIA_PREVIEW_DEMO: demo ? '1' : '0' }),
     },
   ],
-  ...(stack ? { services: { emulators } } : {}),
+  ...(stack ? { services: { emulators: emulators(stack) } } : {}),
   tests,
   output: '.e2e',
   video: 'on',

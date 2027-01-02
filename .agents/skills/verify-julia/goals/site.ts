@@ -13,6 +13,7 @@ export const engine = web({ viewport: { width: 1440, height: 900 } });
 export const MEMBER = TEST_EMAIL;
 export const CONFIG = resolveConfig({ emulated: EMULATED, fallback: TEST_SITE_FIREBASE_CONFIG });
 export const DOCUMENTS = `${FIRESTORE_ORIGIN}/v1/projects/${CONFIG.projectId}/databases/(default)/documents`;
-export const URL_OF_SITE = process.env.JULIA_GOALS_URL ?? 'https://julia-next-test.vercel.app';
+// Set only by a run that names the test site; with none, the run has emulators of its own.
+const asked = process.env.JULIA_GOALS_URL;
 // Thrown while the config loads, so before anything is opened or signed in to.
-if (new URL(URL_OF_SITE).origin === LIVE) throw new Error('the goals never run on the live site');
+if (asked && new URL(asked).origin === LIVE) throw new Error('the goals never run on the live site');
