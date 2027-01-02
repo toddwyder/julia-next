@@ -9,7 +9,7 @@
 //
 // The Google master token is kept only in a private file on this server (scripts/keep-account.ts).
 // The owner signs in once on the site's Voice adding page (lib/keep-sign-in.ts); this takes the
-// code it leaves and writes the file, within a minute while a sign-in is wanted.
+// code it leaves and writes the file. While a sign-in is wanted it looks for one once a minute.
 //
 // How it shows: the screen reads keepSync/status (lib/shopping/keep.ts) for its two warnings, and
 // `pnpm observe` shows `keep-import` (what was added) and `keep-sync` failures, with `why` being
