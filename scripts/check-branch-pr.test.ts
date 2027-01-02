@@ -39,6 +39,8 @@ test('a preview branch is warned about once its last commit is over 24 hours old
     { name: 'preview/fresh', commit: { sha: 'b' } },
     { name: 'orphan', commit: { sha: 'c' } },
     { name: 'preview/unreadable', commit: { sha: 'gone' } },
+    // The test site's permanent branch (JUL-511) is as old as its last publish.
+    { name: 'preview/test-site', commit: { sha: 'c' } },
   ];
   const warnings = await previewWarnings(branches, async sha => dates[sha] ?? Promise.reject(new Error('404')), now);
   assert.equal(warnings.length, 2);

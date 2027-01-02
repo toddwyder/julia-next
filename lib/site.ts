@@ -1,9 +1,14 @@
-// Which Julia this server is. The real site is the Vercel project below. The test site (JUL-511) is
-// a second Vercel project with a Firebase project of its own, so nothing done there reaches the
-// household's data. A build or a server of the test site refuses to start on any other settings.
+// Which Julia this server is. The real site is the production deployment of the Vercel project
+// below. The test site (JUL-511) is that project's one permanent branch, with settings of its own
+// that name a Firebase project of its own, so nothing done there reaches the household's data. A
+// build or a server of the test site refuses to start on any other settings.
 import { HOUSEHOLD_WEB_CONFIG } from './firebase-household-config.js';
 
 export const REAL_VERCEL_PROJECT_ID = 'prj_aLufIsVzqwHdoEbjY4SIY6RGAvsX';
+
+/** The branch whose pushes publish the test site, and the address Vercel keeps on it. */
+export const TEST_SITE_BRANCH = 'preview/test-site';
+export const TEST_SITE_ADDRESS = 'julia-next-test.vercel.app';
 
 /** The test site's Firebase project, as its web app names it. Not a secret. */
 export const TEST_SITE_FIREBASE_CONFIG = {
@@ -54,11 +59,12 @@ export function admit(job: string): Job {
 }
 
 /**
- * Said by name, or found on any Vercel project but the real one, so that a test project that has
- * lost JULIA_SITE is still not taken for the real Julia.
+ * Said by name, built from the test site's branch, or found on any Vercel project but the real one,
+ * so that a test site that has lost JULIA_SITE is still not taken for the real Julia or a demo.
  */
 export const isTestSite = (env: Env) =>
-  env.JULIA_SITE === 'test' || Boolean(env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID);
+  env.JULIA_SITE === 'test' || env.VERCEL_GIT_COMMIT_REF === TEST_SITE_BRANCH
+  || Boolean(env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID);
 
 /**
  * Which job this Vercel deployment is, or null for every build and server that is not the real
@@ -98,9 +104,9 @@ export const startupSettings = (env: Env, builtAs: string | undefined): Env =>
 export function refuseWrongSettings(env: Env): void {
   if (!isTestSite(env)) {
     // The real Julia names no Firebase settings: its own are built in. So settings that name the
-    // real household, anywhere but its own Vercel project, are a test app given production's file.
+    // real household, anywhere but there, are a preview or a test app given production's file.
     const real = Object.entries(SETTINGS).filter(([name, key]) => env[name] === HOUSEHOLD_WEB_CONFIG[key]).map(([name]) => name);
-    if (real.length && env.VERCEL_PROJECT_ID !== REAL_VERCEL_PROJECT_ID) {
+    if (real.length && !vercelJob(env)) {
       throw new Error(`Refused: ${real.join(', ')} name the real household, and this is not shown to be the real site.`);
     }
     return;
