@@ -1,7 +1,8 @@
 // The calls to GitHub for the copies of the household's backup, for `pnpm -s backup-copy` and `pnpm observe`.
 //
-// A copy is the backup file packed with gzip, because GitHub takes no file over 100 MB
-// (docs.github.com, "Repository limits": "Single object size ... enforced at 100 MB").
+// A copy is the backup file packed with gzip. GitHub's "Create a blob" answers 422, "your input was
+// too large to process", to a file over about 41 MB (measured 2 January 2027; the 100 MB of its
+// "Repository limits" page is for git push), and packed a backup is under a tenth of its size.
 //
 // The branch holds one commit with no parent: every file that is kept, and in the commit's message
 // when the newest of them was backed up. A send builds the next commit from what the branch holds

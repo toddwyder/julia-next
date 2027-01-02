@@ -198,7 +198,7 @@ function madeUpRecipes(count: number): StoredDocument[] {
   }));
 }
 
-/** A stand-in for GitHub that holds one branch and, as GitHub does, refuses an object over 100 MB. */
+/** A stand-in for GitHub that holds one branch and, as GitHub does, refuses a file of over 41 MB. */
 function standIn(repository: string, files: [string, Buffer][] = []) {
   const blobs = new Map(files.map(([, content]) => [blobSha(content), content]));
   let tree = files.map(([path, content]) => entry(path, blobSha(content)));
@@ -214,7 +214,7 @@ function standIn(repository: string, files: [string, Buffer][] = []) {
     if (path.includes('/git/trees/')) return ok({ truncated: false, tree });
     if (path.endsWith('/git/blobs')) {
       const content = Buffer.from(body.content, 'base64');
-      if (content.length > 100_000_000) return new Response('', { status: 422 });
+      if (content.length > 41_000_000) return new Response('', { status: 422 });
       blobs.set(blobSha(content), content);
       return ok({ sha: blobSha(content) });
     }
