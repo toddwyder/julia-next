@@ -30,7 +30,7 @@ const COPIES = ['under-30-minutes-with-servings', 'two-measures-named-in-its-ste
 
 const MARK = 'vrelk';
 const name = (word: string) => `Vrelk ${word}`;
-const AISLE: Record<string, string> = { misc: 'Miscellaneous', frozen: 'Frozen Foods' };
+const AISLE: Record<string, string> = { misc: 'Miscellaneous', frozen: 'Frozen Foods', produce: 'Produce' };
 
 type Shown = { name: string; amount: string; place: string };
 
@@ -266,7 +266,7 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
       } } });
       expect(status).toBe(200);
     }
-    want = [...words.map(word => ({ name: name(word), amount: '', place: 'Miscellaneous' })), { name: name('echo'), amount: '2 cups', place: 'Miscellaneous' }];
+    want = [...words.map(word => ({ name: name(word), amount: '', place: name(word) === LONG ? 'Produce' : 'Miscellaneous' })), { name: name('echo'), amount: '2 cups', place: 'Miscellaneous' }];
     await check('lines added');
 
     // Sentence 1: every unticked line on the screen has its menu, counted.
