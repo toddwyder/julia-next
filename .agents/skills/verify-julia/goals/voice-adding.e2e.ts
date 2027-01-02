@@ -1,5 +1,5 @@
-// What the Voice adding page says (JUL-504), as a household member: that voice adding works, that it
-// has stopped and what to do. The saved status the sync would write is invented and written beside
+// What the Voice adding page says (JUL-504), as a household member: that voice adding is not working
+// yet, that it works, that it has stopped and what to do. The saved status the sync would write is invented and written beside
 // the app, and what was there before is put back. The sign-in itself is tests/household/voice.e2e.ts.
 //
 // On emulators the member is Todd. On the test site it is the made-up member of
@@ -8,8 +8,6 @@ import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
 import { EMULATED, FIRESTORE_ORIGIN } from '../../../../lib/firebase-project.ts';
-import { keepSignInOff } from '../../../../lib/keep-sign-in.ts';
-import { STALE_AFTER } from '../../../../lib/shopping/keep.ts';
 import { TEST_SITE_FIREBASE_CONFIG } from '../../../../lib/site.ts';
 import { accessToken } from '../../../../scripts/firebase-session.mjs';
 import { testSession, testSite, testSiteMember } from '../../../../scripts/test-session.ts';
@@ -19,6 +17,10 @@ import { CONFIG, engine } from './site.ts';
 // Off the emulators this is the test site's project by name, so no setting can point the writes elsewhere.
 const PROJECT = EMULATED ? CONFIG.projectId : TEST_SITE_FIREBASE_CONFIG.projectId;
 const STATUS = `${FIRESTORE_ORIGIN}/v1/projects/${PROJECT}/databases/(default)/documents/keepSync/status`;
+// What is expected is said here and not asked of Julia's own code: how long a good check holds, and
+// that only the real Julia, which the emulators stand in for, offers the sign-in.
+const THREE_HOURS = 3 * 60 * 60_000;
+const SIGN_IN_SHOWS = EMULATED;
 
 test('a household member sees whether voice adding works, and what to do when it has stopped', async ({ app, agent, screen, browser }) => {
   const token = EMULATED ? 'owner' : await accessToken();
@@ -42,7 +44,7 @@ test('a household member sees whether voice adding works, and what to do when it
   }
   const before = await admin();
   try {
-    await saved(60_000);
+    await admin('DELETE');
     if (EMULATED) {
       await setMembers(TODD);
       await signIn(browser, TODD, '/settings');
@@ -58,27 +60,36 @@ test('a household member sees whether voice adding works, and what to do when it
 
     await app.open('/settings');
     await agent.act('Open the Voice adding page.');
-    await expect(status).toHaveText('Voice adding is working. Say “Hey Google, add oregano to my shopping list”.');
+    // Nothing saved yet.
+    await expect(status).toHaveText(`Voice adding is not working yet.${SIGN_IN_SHOWS ? ' Sign in below to start it.' : ''}`);
+    await app.screenshot('voice-adding-not-yet');
+
+    const working = 'Voice adding is working. Say “Hey Google, add oregano to my shopping list”.';
+    await saved(60_000);
+    await expect(status).toHaveText(working);
     await expect(screen.getByText('so that what you say to Google reaches the shopping list.', { exact: false })).toBeVisible();
     await expect(screen.getByText('This gives Julia’s server a key to your whole Google account', { exact: false })).toBeVisible();
     const download = screen.getByRole('button', { name: 'Download the sign-in file' });
-    if (keepSignInOff(PROJECT)) {
+    if (SIGN_IN_SHOWS) await expect(download).toBeVisible();
+    else {
       await expect(screen.getByText('This works only on the real site.')).toBeVisible();
       await expect(download).toHaveCount(0);
-    } else await expect(download).toBeVisible();
+    }
     await app.screenshot('voice-adding-working');
 
-    // Not yet three hours, and then more than three with nothing new written: the open page says so by itself.
-    await saved(STALE_AFTER - 20_000);
+    await saved(60_000, true);
+    await expect(status).toHaveText('Voice adding has stopped: Julia needs a new sign-in. Sign in again below to mend it. Until then, add things on the shopping list yourself.');
+    await app.screenshot('voice-adding-needs-sign-in');
+
+    // Not yet three hours: working again, which shows the page has this status. Then more than three
+    // with nothing new written: the open page says so by itself.
+    await saved(THREE_HOURS - 20_000);
+    await expect(status).toHaveText(working);
     await expect(status).toHaveText(
       /^Voice adding has stopped: Julia has not checked Google Keep since \w{3},? \d{1,2}:\d{2}(\s[AP]M)?\. Until it works again, add things on the shopping list yourself, and tell your builder\.$/,
       { timeout: 150_000 },
     );
     await app.screenshot('voice-adding-stopped');
-
-    await saved(60_000, true);
-    await expect(status).toHaveText('Voice adding has stopped: Google has turned Julia away. Sign in again below to mend it. Until then, add things on the shopping list yourself.');
-    await app.screenshot('voice-adding-refused');
   } finally {
     await testSite.cleaningUp(async () => {
       if (before) await admin('PATCH', { fields: before.fields });
