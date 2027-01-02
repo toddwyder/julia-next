@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { AUTH_ORIGIN, EMULATED, EMULATOR, FIRESTORE_ORIGIN, jobConfig } from '../lib/firebase-project.ts';
-import { TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
+import { TEST_SITE_ADDRESS, TEST_SITE_FIREBASE_CONFIG } from '../lib/site.ts';
 import { indexFor, libraryFor, TEST_EMAIL } from '../lib/test-household.ts';
 import { entryWrite, writeOf, type Fields } from './backup-format.ts';
 import { HOUSEHOLD_PROJECT } from './backup-firestore.ts';
@@ -38,7 +38,8 @@ const DOCUMENTS = `${FIRESTORE_ORIGIN}/v1/projects/${PROJECT}/databases/(default
 
 const isLocal = (address: string) => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(address).hostname);
 
-const base = new URL(process.env.JULIA_VERIFY_URL || LIVE).origin;
+const SITE = TEST_SITE ? `https://${TEST_SITE_ADDRESS}` : LIVE;
+const base = new URL(process.env.JULIA_VERIFY_URL || SITE).origin;
 
 const RECIPES = libraryFor(TEST_EMAIL).recipes;
 
@@ -163,9 +164,9 @@ try {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   if (args.some(arg => arg !== '--setup' && arg !== '--test-site')) throw new Refusal('usage: pnpm smoke [--test-site] [--setup]');
   const setUp = args.includes('--setup');
-  // A password or a token goes only to the live site with the real project, or to this machine with emulators.
-  // The test site has no fixed address yet, so its account goes only to a server on this machine.
-  if (EMULATED ? TEST_SITE || !isLocal(base) || [EMULATOR.authHost, EMULATOR.firestoreHost].some(host => !isLocal(`http://${host}`)) : TEST_SITE ? !isLocal(base) && !setUp : base !== LIVE) {
+  // A password or a token goes only to the live site with the real project, the test site's address
+  // with its project, or to this machine.
+  if (EMULATED ? TEST_SITE || !isLocal(base) || [EMULATOR.authHost, EMULATOR.firestoreHost].some(host => !isLocal(`http://${host}`)) : base !== SITE && !(TEST_SITE && isLocal(base))) {
     throw new Refusal(`refused: ${base} with ${EMULATED ? 'the emulators' : `the real project ${PROJECT}`}`);
   }
   // The test household lives in the household's project, and the test site's run asks it one refusal.

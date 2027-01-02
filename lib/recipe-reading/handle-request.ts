@@ -1,7 +1,7 @@
 import { browserMark } from '../automated-browser.ts';
 import { sendAxiomEvent } from '../delivery-events.ts';
 import { householdMemberStatus } from '../household-member.ts';
-import { recipePreviewEnabled } from '../recipe-preview-mode.js';
+import { demoMode } from '../demo-mode.ts';
 import { isTestSite, vercelJob } from '../site.ts';
 import { testTag } from '../test-events.ts';
 import { countRead, readsPerDay } from './daily-cap.ts';
@@ -50,7 +50,7 @@ export function standInAllowed(env: Env) {
   const local = env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1' && env.VERCEL !== '1';
   return env.JULIA_AI_READ_FAKE === '1' && !env.GEMINI_API_KEY
     && env.VERCEL_ENV !== 'production' && env.VERCEL_TARGET_ENV !== 'production'
-    && (local || recipePreviewEnabled(env));
+    && (local || demoMode(env));
 }
 
 /**
@@ -128,7 +128,7 @@ function requestedText(sent: string): Text | null {
 }
 
 async function handle(request: Request, { env, standIn = standInModel, fetchImpl, ...timing }: Options): Promise<Answer> {
-  const preview = recipePreviewEnabled(env);
+  const preview = demoMode(env);
   const member = preview ? null : await householdMemberStatus(request);
   if (member && member.status !== 200) return { response: new Response(null, { status: member.status }), event: null };
   const demo = standInAllowed(env);
