@@ -162,7 +162,7 @@ test('a change that only adds development packages or scripts needs no yes, and 
   };
   assert.equal(after(one => { one.devDependencies['zz-tool'] = '1.0.0'; one.scripts['zz:run'] = 'zz'; }), true);
   for (const change of [
-    (one: any) => { one.scripts.build = 'x'; }, (one: any) => { one.scripts.lint = 'x'; }, (one: any) => { one.scripts.postbuild = 'x'; },
+    (one: any) => { one.scripts.build = 'x'; }, (one: any) => { one.scripts.lint = 'x'; }, (one: any) => { one.scripts.postbuild = 'x'; }, (one: any) => { one.scripts['pnpm:devPreinstall'] = 'x'; },
     (one: any) => { one.devDependencies.typescript = '0'; }, (one: any) => { delete one.devDependencies.typescript; },
     (one: any) => { one.dependencies['zz-tool'] = '1.0.0'; }, (one: any) => { one.pnpm.overrides['zz-tool'] = '1.0.0'; },
   ]) assert.equal(after(change), false, String(change));

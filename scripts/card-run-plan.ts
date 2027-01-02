@@ -44,7 +44,7 @@ export function onlyAdds([manifest, lock]: string[], [newManifest, newLock]: str
   const now = { scripts: {}, devDependencies: {}, ...JSON.parse(newManifest) };
   for (const group of ['scripts', 'devDependencies']) {
     for (const name of Object.keys(now[group])) {
-      if (name in was[group] || (group === 'scripts' && /^(pre|post)|^(install|prepare|vercel-build)$/.test(name))) continue;
+      if (name in was[group] || (group === 'scripts' && /^(pnpm:|pre|post)|^(install|prepare|vercel-build)$/.test(name))) continue;
       delete now[group][name];
     }
   }
