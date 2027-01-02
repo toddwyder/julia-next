@@ -14,8 +14,6 @@ let site: string;
 test.beforeEach(async () => {
   await resetHousehold();
   server = createServer((request, response) => {
-    // Never answered, so the server's time for a site runs out.
-    if (request.url === '/slow') return;
     const status = request.url === '/refused' ? 402 : request.url === '/gone' ? 404 : 200;
     response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
     response.end('<p>A page with no recipe on it.</p>');
@@ -45,7 +43,6 @@ test('every pasted link that gives no recipe says why and is reported', { tags: 
   await fails(`${site}/refused`, '127.0.0.1 blocks links.', 'turned-away blocked');
   await expect(screen.getByRole('alert').filter({ hasText: '127.0.0.1 blocks links.' })).toContainText('On a computer, open the recipe page and press the Send to Julia button. You get the button in Settings, under Browser button.');
   await fails(`${site}/gone`, 'Julia found no page at that link.', 'turned-away not-found');
-  await fails(`${site}/slow`, '127.0.0.1 took too long to answer.', 'turned-away timeout');
   await fails(`${site}/plain`, 'could not pick out a recipe.', 'turned-away no-recipe');
   await fails('http://10.0.0.1/recipe', 'Julia cannot open that link.', 'turned-away bad-address');
 

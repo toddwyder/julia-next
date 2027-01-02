@@ -21,7 +21,7 @@ import { defineConfig } from 'e2e';
 import { codex } from '@e2e-dev/acp';
 import { useJuliaTmp } from '../../../scripts/julia-tmp.ts';
 import { TEST_SITE_ADDRESS } from '../../../lib/site.ts';
-import { devServer, emulators, ownStack } from './stack.ts';
+import { appServer, emulators, ownStack } from './stack.ts';
 
 useJuliaTmp();
 
@@ -40,7 +40,7 @@ const { testSession } = await import('../../../scripts/test-session.ts');
 const seed = () => void execFileSync('node', ['scripts/smoke.ts', '--setup'], { cwd: root, env: { ...process.env, JULIA_VERIFY_URL: 'http://127.0.0.1:9' }, stdio: 'inherit' });
 
 export default defineConfig({
-  targets: [{ engine, app: { ...(url ? { url } : devServer(stack, { VERCEL_GIT_COMMIT_SHA: commit })), identity: 'julia-goals' } }],
+  targets: [{ engine, app: { ...(url ? { url } : appServer(stack, { VERCEL_GIT_COMMIT_SHA: commit })), identity: 'julia-goals' } }],
   ...(stack ? { services: { emulators: emulators(stack, seed) } } : {}),
   agents: { default: { executor: codex() } },
   // Declared so that e2e blanks it wherever it might show. No page is ever given it.

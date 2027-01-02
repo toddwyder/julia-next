@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'e2e';
 import { web } from '@e2e-dev/web';
 import { useJuliaTmp } from '../../../scripts/julia-tmp.ts';
-import { devServer, emulators, ownStack } from './stack.ts';
+import { appServer, emulators, ownStack } from './stack.ts';
+import { DEMO_ONLY } from './suite-parts.ts';
 
 // Browser profiles go where the server's cleaner knows them for Julia's.
 useJuliaTmp();
@@ -42,23 +43,26 @@ const stack = !url && !demo ? await ownStack() : undefined;
 // the synthetic demonstration library. So a household run takes every file
 // except the three that drive the demonstration library, and a demonstration run
 // (JULIA_VERIFY_DEMO=1, or any URL) takes the top level, which never reaches
-// the household files; with no URL it takes tests/decisions too.
-const tests = household ? ['tests/**/*.e2e.ts', '!tests/apothecary.e2e.ts', '!tests/vintage.e2e.ts', '!tests/import.e2e.ts']
-  // The decisions are driven on both libraries. A deployed address has no stand-in AI.
+// the household files; with no URL it takes tests/decisions too, though a whole
+// demonstration run is only given DEMO_ONLY (run-e2e.ts).
+const tests = household ? ['tests/**/*.e2e.ts', ...DEMO_ONLY.map(file => `!${file}`)]
+  // A decision can be driven on both libraries. A deployed address has no stand-in AI.
   : url ? ['tests/*.e2e.ts'] : ['tests/*.e2e.ts', 'tests/decisions/*.e2e.ts'];
 
 export default defineConfig({
   targets: [
     {
       engine: web(),
-      app: url ? { url } : devServer(stack, { JULIA_PREVIEW_DEMO: demo ? '1' : '0' }),
+      app: url ? { url } : appServer(stack, { JULIA_PREVIEW_DEMO: demo ? '1' : '0' }),
     },
   ],
   ...(stack ? { services: { emulators: emulators(stack) } } : {}),
   tests,
   output: '.e2e',
-  video: 'on',
-  trace: 'retain-on-failure',
+  // GitHub's job keeps no files, so there nothing is recorded: nobody could open it, and every
+  // test, passing ones too, paid to record it. A run elsewhere keeps its video and failure trace.
+  video: process.env.CI ? 'off' : 'on',
+  trace: process.env.CI ? 'off' : 'retain-on-failure',
   retries: 0,
   ...(stack ? { workers: 1 } : {}),
   // A local run's dev server compiles each page on first use, and other runs

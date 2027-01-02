@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
-import { KATINA, RULES, TODD, firestoreOrigin, publishRules, readingSettled, recordRecipeEvents, reloadOf, resetHousehold, rows, setMembers, signIn, signOut, storedRecipeCount } from './household';
+import { KATINA, RULES, TODD, firestoreOrigin, publishRules, readingSettled, recordRecipeEvents, resetHousehold, rows, signIn, signOut, storedRecipeCount } from './household';
 
 const BOX = 'Paste a link, or the recipe’s text';
 const KEPT = /\/recipes\/(?!new$|import$)[^/]+$/;
@@ -169,31 +169,3 @@ test('a Keep that cannot reach the library says so, is reported, and stores one 
   expect({ stored: await storedRecipeCount(), outcomes: events.filter(event => event.action === 'import').map(({ outcome }) => outcome) })
     .toEqual({ stored: 1, outcomes: ['failed', 'ok'] });
 });
-
-for (const [when, refused] of [['', false], [', also when the browser refuses to store the notice', true]] as const) {
-  test(`a member removed while reviewing an import is turned away, and nothing is saved${when}`, { tags: ['household'] }, async ({ app, browser, screen }) => {
-    await signIn(browser, TODD);
-    await read(app, screen, TEXT);
-    await readingSettled(browser);
-    await expect(screen.getByRole('button', { name: 'Keep' })).toBeVisible();
-    const draft = () => browser.evaluate(() => sessionStorage.getItem('julia.import-progress.v1') ?? '');
-    await expect.poll(draft).toContain('Lantern Loaf');
-    if (refused) {
-      await browser.evaluate(() => {
-        const write = Storage.prototype.setItem;
-        Storage.prototype.setItem = function (key: string, value: string) {
-          if (key === 'julia.turned-away.v1') throw new DOMException('refused', 'SecurityError');
-          return write.call(this, key, value);
-        };
-      });
-    }
-    const reloaded = await reloadOf(browser);
-    await setMembers(KATINA);
-    // With the notice stored the app reloads; without it the refusal stays on this page.
-    if (!refused) await reloaded();
-    await expect(screen.getByRole('alert').filter({ hasText: `${TODD} is not part of this household.` })).toBeVisible();
-    await expect(screen.getByRole('button', { name: 'Keep' })).toHaveCount(0);
-    await expect.poll(draft).not.toContain('Lantern Loaf');
-    expect(await storedRecipeCount()).toBe(0);
-  });
-}

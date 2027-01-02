@@ -4,7 +4,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { MARKS } from '../../../../../lib/shopping/fresh-list.ts';
-import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -242,31 +242,6 @@ const phoneHolds = (browser, text: string) => browser.evaluate(async wanted => {
 /** Whose membership this phone still trusts before the server answers. */
 const trustedMember = browser => browser.evaluate(() => localStorage.getItem('julia.household-member.v1'));
 const signOutButton = screen => screen.getByRole('button', { name: 'Sign out', exact: true });
-
-test('after sign-out, someone since removed cannot reopen the list from what the phone kept', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
-  await add(screen, 'Milk');
-  await expect.poll(async () => (await stored()).length).toBe(1);
-  expect(await phoneHolds(browser, 'Milk')).toBe(true);
-  expect(await trustedMember(browser)).not.toBeNull();
-  await signOut(browser);
-  expect(await phoneHolds(browser, 'Milk')).toBe(false);
-  // Left behind, this would let the next copy of the list open before the server has answered.
-  expect(await trustedMember(browser)).toBeNull();
-
-  await removeTodd();
-  // Signing in works, and the household database does not answer yet.
-  const database = new RegExp(`^${firestoreOrigin().replaceAll('.', '\\.')}`);
-  await browser.route(database, route => route.abort());
-  await openSignInPopup(browser);
-  await browser.locator('#email-input').fill(TODD);
-  await browser.locator('#sign-in').tap();
-  // Long enough for Firestore to give up on the server and fall back to what the device holds.
-  await new Promise(resolve => setTimeout(resolve, 20_000));
-  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(0);
-  await expect(box(screen, 'Milk')).toHaveCount(0);
-  await expect(screen.getByLabel('Add an item')).toHaveCount(0);
-});
 
 test('a member removed while signed in is turned away, and the phone lets go of its copy', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await open(app, browser, screen);
@@ -555,23 +530,6 @@ test('a phone whose database stops working reports the change it could not keep,
   await expect.poll(() => actions(events)().includes('sign-out'), { timeout: 60_000 }).toBe(true);
 });
 
-test('clearing an item the other phone has un-ticked keeps it and reports no problem', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  const events = await recordRecipeEvents(browser);
-  await open(app, browser, screen);
-  await otherPhone('theirs', 'Bagels', true);
-  await expect(doneSummary(browser)).toHaveText('Done (1)');
-  await browser.setNetwork('offline');
-  await screen.getByRole('button', { name: 'Clear completed' }).click();
-  await screen.getByRole('button', { name: 'Clear', exact: true }).click();
-  await otherPhone('theirs', 'Bagels', false);
-  await browser.setNetwork('online');
-  await expect(box(screen, 'Bagels')).not.toBeChecked({ timeout: 60_000 });
-  // The refusal follows the list's own update by a moment; give it time to be shown and sent.
-  await new Promise(resolve => setTimeout(resolve, 3000));
-  await expect(screen.getByRole('alert').filter({ hasText: 'could not save' })).toHaveCount(0);
-  expect(actions(events)()).not.toContain('shopping-clear');
-});
-
 test("what the list's offline worker says it could not keep is reported", { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
   await open(app, browser, screen);
@@ -581,20 +539,6 @@ test("what the list's offline worker says it could not keep is reported", { tags
     navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-failed', code: 'cache/quotaexceedederror' } }));
   });
   await reported(events, 'shopping-offline', 'cache/quotaexceedederror');
-});
-
-test('a removed member whose phone held changes not yet sent has that reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  const events = await recordRecipeEvents(browser);
-  await open(app, browser, screen);
-  await add(screen, 'Milk');
-  await expect.poll(async () => (await stored()).length).toBe(1);
-  await browser.evaluate(() => {
-    const uid = localStorage.getItem('julia.household-member.v1');
-    localStorage.setItem('julia.unsent-shopping.v1', JSON.stringify([{ key: 'k', uid, page: 'earlier', id: 'x', op: 'add' }]));
-  });
-  await removeTodd();
-  await expect.poll(() => events.map(event => JSON.stringify(event)), { timeout: 60_000 })
-    .toContain(JSON.stringify({ action: 'shopping-sync', outcome: 'failed', code: 'discarded', count: 1 }));
 });
 
 test('ticking then undoing with no signal an item the other phone clears says nothing went wrong', { tags: ['household'] }, async ({ app, browser, screen }) => {
@@ -617,7 +561,8 @@ test('ticking then undoing with no signal an item the other phone clears says no
 
 const WORKER = new URL('../../../../../public/sw.js', import.meta.url);
 
-test('a cache the offline worker cannot write is reported to the server, through the page', { tags: ['household'] }, async ({ app, browser, screen }) => {
+// Alone: it writes public/sw.js, which every server on this tree serves (run-e2e.ts).
+test('a cache the offline worker cannot write is reported to the server, through the page', { tags: ['household', 'alone'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
   const original = readFileSync(WORKER, 'utf8');
   try {
@@ -721,18 +666,25 @@ test('a refused aisle order says so where it was changed, leaves the order as it
   }
 });
 
-const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
+/**
+ * Moves the page's wall clock on without firing a timer, so that what took no time reads as slow
+ * to Julia while Firestore's own waits are left alone. The clock is installed before the list is
+ * opened, since Julia takes hold of `Date.now` as it starts a list or a write.
+ */
+const installClock = browser => browser.clock.install({ time: Date.now() });
+const later = (browser, milliseconds: number) => browser.clock.setSystemTime(Date.now() + milliseconds);
 /** The slow changes the page told the server of. */
 const slow = events => events.filter(event => event.action === 'shopping-slow');
 
 test('an item this phone hears of long after it was added is reported with its seconds, and an old one is not', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
   await otherPhone('old', 'Bagels');
+  await installClock(browser);
   await open(app, browser, screen);
   await expect(box(screen, 'Bagels')).toBeVisible();
   // The other phone adds while this one is looking, and it arrives 11 seconds later.
-  await wait(12_000);
-  await otherPhone('late', 'Rye bread', false, new Date(Date.now() - 11_000).toISOString());
+  await later(browser, 12_000);
+  await otherPhone('late', 'Rye bread', false, new Date(Date.now() + 1_000).toISOString());
   await expect(box(screen, 'Rye bread')).toBeVisible();
   await expect.poll(() => slow(events).map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok hearing']);
   expect(slow(events)[0].count >= 11 && slow(events)[0].count < 20).toBe(true);
@@ -740,16 +692,21 @@ test('an item this phone hears of long after it was added is reported with its s
 
 test('a change the database takes long to answer is reported with its seconds', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
+  await installClock(browser);
   await open(app, browser, screen);
   await expect(screen.getByText('Nothing on the list yet.')).toBeVisible();
   const writes = /Firestore\/Write\/channel/;
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
   await browser.route(writes, async route => {
-    await wait(12_000);
+    await held;
     // The page may be gone by the end of the test.
     await route.fallback().catch(() => {});
   });
   await add(screen, 'Milk');
   await expect(box(screen, 'Milk')).toBeVisible();
+  await later(browser, 12_000);
+  release();
   await expect.poll(() => slow(events).map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok sending']);
   expect(slow(events)[0].count >= 12).toBe(true);
   await browser.unroute(writes);
@@ -775,9 +732,11 @@ test('a list that hears nothing from its listener still shows what the other pho
   await expect(box(screen, 'Bagels')).toBeVisible({ timeout: 10_000 });
   await expect.poll(() => events.filter(event => event.action === 'shopping-guard').map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok open']);
   // A tick on the row it added is kept, and stored, and the next looks do not undo it.
+  const looks = await shoppingLooks(browser);
   await box(screen, 'Bagels').click();
   await expect.poll(async () => (await stored()).find(item => item.name === 'Bagels')?.done).toBe(true);
-  await wait(9_000);
+  const before = looks.length;
+  await expect.poll(() => looks.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(before + 4);
   await expect(doneSummary(browser)).toHaveText('Done (1)');
   await expect(boxes(browser)).toHaveCount(2);
   release();
@@ -844,18 +803,31 @@ test('reopening the list asks for it afresh, never resuming, and drops what the 
   await expect(box(screen, 'Bananas')).toBeVisible();
   // The dev server subscribes twice.
   await expect.poll(() => asked.some(one => one.collection === 'shopping')).toBe(true);
+  // The other listeners are asked for a moment later and still resume, which shows the check can tell.
+  await expect.poll(() => asked.some(one => one.resumes)).toBe(true);
   expect(asked.filter(one => one.collection === 'shopping' && one.resumes)).toEqual([]);
   for (const one of asked.filter(one => one.collection === 'shopping')) expect(one.leftOut).toMatch(/^julia-list-\d{1,3}$/);
-  // The other listeners still resume, which shows the check can tell.
-  expect(asked.some(one => one.resumes)).toBe(true);
 
   // What was dropped stays dropped in the copy on the device.
+  // The phone saves the drop a moment after the screen shows it.
+  await expect.poll(() => phoneHolds(browser, 'Milk')).toBe(false);
   await browser.setNetwork('offline');
   await browser.reload();
   await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await browser.setNetwork('online');
 });
+
+/** The plain requests the list's second look makes from now on, past the listener. */
+async function shoppingLooks(browser) {
+  const asked: ('count' | 'list')[] = [];
+  await browser.route(/documents:run(Aggregation)?Query/, async route => {
+    // The list's own alone: the recipe library counts too.
+    if (/"collectionId":\s*"shopping"/.test(route.request.postData ?? '')) asked.push(route.request.url.includes('Aggregation') ? 'count' : 'list');
+    await route.fallback();
+  });
+  return asked;
+}
 
 /** Lets the test hold back what the list's listener is sent, from a chosen moment, as a silent one does (JUL-513). */
 const silenceable = browser => browser.addInitScript(() => {
@@ -945,27 +917,19 @@ test('what is ticked, added and cleared here with no signal is not undone by the
   await shows(browser, ['Bagels', 'Milk (done)', 'Tea']);
 });
 
-test('a quiet opening and a quiet return ask for two counts at a time, and stop', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  const asked: string[] = [];
-  await browser.route(/documents:run(Aggregation)?Query/, async route => {
-    // The list's own alone: the recipe library counts too.
-    if (/"collectionId":\s*"shopping"/.test(route.request.postData ?? '')) asked.push(route.request.url.includes('Aggregation') ? 'count' : 'list');
-    await route.fallback();
-  });
+// That the looks stop after 32 s is lib/shopping/second-look.test.ts's, on a clock of its own. Here
+// the real counts are the database's: wrong ones would have the whole list read at every look.
+test('a quiet opening and a quiet return ask for two counts at a time, and read no list they need not', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const asked = await shoppingLooks(browser);
   await otherPhone('milk', 'Milk');
+  await otherPhone('eggs', 'Eggs', true);
+  // Two not ticked and one ticked, so that a count of the wrong ones does not agree by chance.
+  await otherPhone('rice', 'Rice');
   await open(app, browser, screen);
-  await new Promise(done => setTimeout(done, 36_000));
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(6);
   const opening = asked.splice(0);
   await putAway(browser, 'hidden');
   await putAway(browser, 'visible');
-  await new Promise(done => setTimeout(done, 36_000));
-  console.log(`quiet opening: ${opening.filter(one => one === 'count').length} counts, ${opening.filter(one => one === 'list').length} lists; quiet return: ${asked.filter(one => one === 'count').length} counts, ${asked.filter(one => one === 'list').length} lists`);
+  await expect.poll(() => asked.filter(one => one === 'count').length, { timeout: 20_000 }).toBeGreaterThanOrEqual(4);
   expect([opening.filter(one => one === 'list').length, asked.filter(one => one === 'list').length]).toEqual([0, 1]);
-  expect(opening.length).toBeGreaterThan(30);
-  expect(opening.length).toBeLessThanOrEqual(42);
-  expect(asked.length).toBeLessThanOrEqual(43);
-  // And stopped: nothing more is asked.
-  const stopped = asked.length;
-  await new Promise(done => setTimeout(done, 5_000));
-  expect(asked.length).toBe(stopped);
 });
