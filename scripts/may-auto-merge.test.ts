@@ -152,14 +152,28 @@ test('--enable counts the card’s sentences, and --revoke takes auto-merge off 
   assert.deepEqual(named.calls, []);
 });
 
-test('everything the voice sync imports counts as reaching the household', () => {
+/** These files and all they import from here. */
+function importedBy(...entries: string[]) {
   const seen = new Set<string>();
   const walk = (file: string) => {
     if (seen.has(file) || !existsSync(file)) return;
     seen.add(file);
     for (const [, from] of readFileSync(file, 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)'(\.[^']+)'/g)) walk(join(dirname(file), from));
   };
-  for (const entry of ['keep-sync', 'keep-helper', 'keep-firestore']) walk(`scripts/${entry}.ts`);
+  entries.forEach(walk);
+  return seen;
+}
+
+// The command loads close-card.ts while it runs. If that leads back here, node waits for itself and
+// stops with exit 13 and no answer.
+test('what the command loads to ask Linear does not import the command', () => {
+  const seen = importedBy('scripts/close-card.ts');
+  assert.ok(seen.has('scripts/proof-plan.ts'));
+  assert.ok(!seen.has('scripts/may-auto-merge.ts'));
+});
+
+test('everything the voice sync imports counts as reaching the household', () => {
+  const seen = importedBy(...['keep-sync', 'keep-helper', 'keep-firestore'].map(entry => `scripts/${entry}.ts`));
   assert.ok(seen.has('scripts/backup-format.ts'));
   assert.deepEqual([...seen].filter(file => !reachesHousehold(file)), []);
 });

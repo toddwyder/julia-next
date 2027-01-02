@@ -36,6 +36,9 @@ export function parseProof(body: string): { proof: Proof; problems: string[] } {
 
 export type Comment = { body: string; createdAt: string };
 
+/** Whose comments count on a public repository. */
+export const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
 /** The comments with something under a "## <name>" heading, oldest first. */
 export const commented = (comments: Comment[], name: string) => comments
   .map(comment => ({ ...comment, section: sections(comment.body).get(name) ?? [] }))

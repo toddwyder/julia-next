@@ -31,10 +31,9 @@ import { homedir } from 'node:os';
 import { reachesHousehold, LIVE } from './card-run-plan.ts';
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { doneList, recipesOnly, releaseProblems } from './done-plan.ts';
-import { TRUSTED } from './may-auto-merge.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { keptKey, secrets } from './observe-read.ts';
-import { commented, fixPushes, parseProof, reviewProblems, type Comment, type Commit, type Proof, type Push } from './proof-plan.ts';
+import { commented, fixPushes, parseProof, reviewProblems, TRUSTED, type Comment, type Commit, type Proof, type Push } from './proof-plan.ts';
 import { uatProblems, type CardComment } from './uat-plan.ts';
 
 export { LIVE };

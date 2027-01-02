@@ -38,7 +38,7 @@ import { cardIn, reachesHousehold } from './card-run-plan.ts';
 import { doneList, releaseProblems } from './done-plan.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
 import { onePassword, secrets } from './observe-read.ts';
-import { commented, parseProof, reviewProblems, type Comment } from './proof-plan.ts';
+import { commented, parseProof, reviewProblems, TRUSTED, type Comment } from './proof-plan.ts';
 
 export type Pull = {
   state: string; isDraft: boolean; baseRefName: string; headRefOid: string; headRefName: string;
@@ -48,8 +48,6 @@ export type Pull = {
   comments: (Comment & { association: string })[];
   checks: { name: string; passed: boolean }[];
 };
-
-export const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 const needsYes = (pull: Pull) => pull.files.some(reachesHousehold);
 const trusted = (pull: Pull) => pull.comments.filter(comment => TRUSTED.includes(comment.association));
