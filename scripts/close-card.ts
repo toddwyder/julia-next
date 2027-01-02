@@ -6,7 +6,7 @@
 // Whether the app changed is told by the files of the card's merged pull requests (`needsYes`),
 // never by a label. An app change needs the Chief of Staff's "## Release yes" on its pull request,
 // naming the commit that was merged, with a line for each sentence of the card's done list
-// (`scripts/may-auto-merge.ts` says the form). A card with no pull request, merged or open, needs a comment line
+// (`scripts/may-auto-merge.ts` says the form). A card with no pull request, merged (into any branch) or open, needs a comment line
 // "Recipes only; Julia unchanged." and the done list, or, where it ends in a report and nothing was
 // built, "Report only; Julia unchanged."
 //
@@ -79,7 +79,7 @@ export async function assess(card: string, deps: Deps) {
   const found = await linear.card(card);
   const named = new RegExp(`\\b${card}(?!\\d)`, 'i');
   const naming = (await deps.pulls(card)).filter(one => named.test(one.title) || named.test(one.headRefName));
-  const open = naming.find(one => one.state === 'OPEN');
+  const standing = naming.find(one => one.state !== 'CLOSED');
   const pulls = naming
     .filter(one => one.mergedAt && one.baseRefName === 'main')
     .sort((a, b) => b.mergedAt!.localeCompare(a.mergedAt!));
@@ -93,7 +93,7 @@ export async function assess(card: string, deps: Deps) {
   }
   const bodies = [...found.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(one => one.body);
   const only = onlyOf(bodies);
-  const held = pull ?? open;
+  const held = pull ?? standing;
   const bare = held ? undefined : only;
   const judged = pull && await judge(pull, deps);
   const problems = judged ? judged

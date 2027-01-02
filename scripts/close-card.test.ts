@@ -168,6 +168,11 @@ test('a card that ends in a report closes on that line, with no done list', asyn
   const open = world({ title: 'gate (JUL-551)', state: 'OPEN', mergedAt: null, files: [{ path: 'app/page.tsx' }] }, { card: { comments: [line] } });
   assert.equal(await run(['JUL-551', '--check'], open.deps), 1, open.text());
   assert.match(open.text(), /says report only, but pull request #900/);
+  for (const [kind, words] of [['report', 'Report only; Julia unchanged.'], ['recipes', 'Recipes only; Julia unchanged.']]) {
+    const stacked = world({ title: 'gate (JUL-551)', baseRefName: 'stack-base' }, { card: { comments: [said(words, 2)] } });
+    assert.equal(await run(['JUL-551', '--check'], stacked.deps), 1, stacked.text());
+    assert.match(stacked.text(), new RegExp(`says ${kind} only, but pull request #900`));
+  }
   assert.deepEqual([checked.posted, checked.moves], [[], []]);
   const closed = world(null, { card: { comments: [line] } });
   assert.equal(await run(['JUL-551'], closed.deps), 0, closed.text());
