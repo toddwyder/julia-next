@@ -9,8 +9,7 @@
 //
 // The Google master token is kept only in a private file on this server (scripts/keep-account.ts).
 // The owner signs in once on the site's Voice adding page (lib/keep-sign-in.ts); this takes the
-// code it leaves and writes the file, within a minute before the first sign-in and within seconds
-// after Google has refused one.
+// code it leaves and writes the file, within a minute while a sign-in is wanted.
 //
 // How it shows: the screen reads keepSync/status (lib/shopping/keep.ts) for its two warnings, and
 // `pnpm observe` shows `keep-import` (what was added) and `keep-sync` failures, with `why` being
@@ -31,7 +30,7 @@ import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import type { RecipeEvent } from '../lib/recipe-events.ts';
 import { testTag } from '../lib/test-events.ts';
 import { connect, HOUSEHOLD_PROJECT, projectId, type Database } from './backup-firestore.ts';
-import { lookEvery, readAccount, writeAccount, type Account } from './keep-account.ts';
+import { readAccount, writeAccount, type Account } from './keep-account.ts';
 import { readSignIn, readStatus, removeSignIn, saveToJulia, writeStatus } from './keep-firestore.ts';
 import { askKeep, deviceFor, KeepError } from './keep-helper.ts';
 import { dueReport, failureOf, signInWasKept, type Reported } from './keep-report.ts';
@@ -44,6 +43,8 @@ const BETWEEN = 90_000;
  * a refusal would only make it warier.
  */
 const WHILE_REFUSED = 15 * 60_000;
+/** How often a new sign-in is looked for while a person is needed. Each look is a Firestore read. */
+const LOOK = 60_000;
 const HOUR = 3_600_000;
 const emulator = process.env.JULIA_KEEP_EMULATOR;
 const project = projectId(process.env.JULIA_KEEP_PROJECT ?? HOUSEHOLD_PROJECT);
@@ -151,15 +152,11 @@ async function round() {
 
 /** Waits for the next round, which a new sign-in brings on at once. */
 async function pause() {
-  const until = Date.now() + (status?.needsPerson ? WHILE_REFUSED : BETWEEN);
-  let held: Account | undefined;
-  // A token file that cannot be read was already told by the round, and must not end the sync.
-  try { held = account(); } catch {}
+  if (!status?.needsPerson) return sleep(BETWEEN);
+  const until = Date.now() + WHILE_REFUSED;
   // Looking for a new sign-in asks Google nothing.
-  const every = lookEvery(held);
   while (Date.now() < until) {
-    await sleep(every);
-    if (!status?.needsPerson) continue;
+    await sleep(LOOK);
     const waiting = await household().then(readSignIn).catch(() => undefined);
     if (waiting && waiting.sentAt !== tried) return;
   }

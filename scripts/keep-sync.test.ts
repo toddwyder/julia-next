@@ -9,7 +9,6 @@ import test, { after, before } from 'node:test';
 import { promisify } from 'node:util';
 
 import { startEmulators } from '../lib/firebase-emulators.ts';
-import { lookEvery } from './keep-account.ts';
 import { KeepError } from './keep-helper.ts';
 import { failureOf } from './keep-report.ts';
 
@@ -50,7 +49,6 @@ test('before any sign-in was kept, the sync says only that, however long it has 
   assert.deepEqual(await codes({ status: { startedAt: HOURS_AGO, needsPerson: true } }), ['never-signed-in']);
   // A code Google refused was never a sign-in.
   assert.deepEqual(await codes({ status: { startedAt: HOURS_AGO, needsPerson: true, codeAt: HOURS_AGO, codeRefused: true } }), ['never-signed-in']);
-  assert.equal(lookEvery(undefined), 60_000);
 });
 
 test('after a sign-in, a missing one is not-signed-in, and stale is said', async () => {
@@ -64,9 +62,8 @@ test('a sign-in that cannot be read is failed, never never-signed-in', async () 
   assert.deepEqual(await codes({ database: '127.0.0.1:1' }), ['failed']);
 });
 
-test('a refused sign-in is still rejected, and a new one is looked for every 5 seconds', () => {
+test('a refused sign-in is still rejected', () => {
   assert.deepEqual(failureOf(new KeepError('rejected')), { problem: 'rejected', needsPerson: true });
-  assert.equal(lookEvery({ email: 'a@b.test', token: 'made-up' }), 5_000);
 });
 
 // The helper itself, run with stand-ins for its two libraries, so no Google account and no
@@ -204,10 +201,12 @@ test('once the list is found it is read about every 90 seconds, after 15 minutes
     assert.equal(written.status, 200);
     // No list in the first round. The second finds one, so it asks twice: to read it, then to clear it.
     standIns(home, [{ title: 'shoppage' }], [{ title: 'shopping' }]);
-    const { asked } = await watchedRun(home, { JULIA_KEEP_TOKEN: 'made-up' });
+    const { asked, looked } = await watchedRun(home, { JULIA_KEEP_TOKEN: 'made-up' });
     const [refused, found] = [asked[1] - asked[0], asked[3] - asked[1]];
     assert.ok(refused >= 900 && refused < 960, `${refused} s with no list`);
     assert.ok(found >= 90 && found < 120, `${found} s with the list`);
+    // Each of the three rounds looks once, and once a minute through the 15 while a person was needed.
+    assert.equal(looked, 3 + 15);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
