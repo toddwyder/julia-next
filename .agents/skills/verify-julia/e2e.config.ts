@@ -97,8 +97,10 @@ export default defineConfig({
   ...(stack ? { services: { emulators } } : {}),
   tests,
   output: '.e2e',
-  video: 'on',
-  trace: 'retain-on-failure',
+  // GitHub's job keeps no files, so there nothing is recorded: nobody could open it, and every
+  // test, passing ones too, paid to record it. A run elsewhere keeps its video and failure trace.
+  video: process.env.CI ? 'off' : 'on',
+  trace: process.env.CI ? 'off' : 'retain-on-failure',
   retries: 0,
   ...(stack ? { workers: 1 } : {}),
   // A local run's dev server compiles each page on first use, and other runs
