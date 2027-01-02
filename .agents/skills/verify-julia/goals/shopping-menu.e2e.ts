@@ -9,10 +9,8 @@
 //
 // Every line this types carries an invented word, and only those and the two copies' lines are changed.
 // It fails if any other item, staple or aisle is not as it was.
-import { launch } from '@e2e-dev/core';
 import { expect, test } from 'e2e';
-import { surfaceOf } from '@e2e-dev/web';
-import { web } from '@e2e-dev/web/engine';
+import { chromium } from 'playwright';
 
 import { EMULATED, FIRESTORE_ORIGIN } from '../../../../lib/firebase-project.ts';
 import { indexFor } from '../../../../lib/test-household.ts';
@@ -23,7 +21,7 @@ import { LIBRARY, member } from './copy.ts';
 import { signedIn } from './page.ts';
 import { database, type Document } from './reads.ts';
 import { real } from './real.ts';
-import { CONFIG, DOCUMENTS, engine } from './site.ts';
+import { CONFIG, DOCUMENTS } from './site.ts';
 import { slowLine } from './slow.ts';
 
 const { keepRecipe } = testHousehold(member.call, CONFIG.projectId);
@@ -145,8 +143,7 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
   const { page: pageA } = await signedIn(app, browser, session, '/recipes');
   const url = new URL(await browser.url()).origin;
 
-  const engineB = web({ viewport: { width: 1440, height: 900 } });
-  const hostB = await launch(engineB, { app: { url } });
+  const hostB = await chromium.launch();
   try {
     for (const copy of copies) await keepRecipe(token, copy.document);
     for (const copy of copies) {
@@ -156,13 +153,12 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
       await pageA.locator('[role=status]', { hasText: /items? added\./ }).waitFor();
     }
 
-    const second = await hostB.newSession();
-    await second.app.open('/');
-    const pageB = surfaceOf(engineB)!.page();
+    const contextB = await hostB.newContext({ viewport: { width: 1440, height: 900 } });
+    const pageB = await contextB.newPage();
     expect(JSON.parse(await member.signInPage(pageB, url, session)).commit).toBe(process.env.JULIA_GOALS_COMMIT);
 
     await app.open('/shopping');
-    await second.app.open('/shopping');
+    await pageB.goto(`${url}/shopping`);
     for (const page of [pageA, pageB]) {
       await page.getByRole('textbox', { name: 'Add an item' }).waitFor();
       await page.getByText('Opening the shopping list...').waitFor({ state: 'detached', timeout: 60_000 });
@@ -401,7 +397,7 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
     want = raced;
 
     // Clash 3: B is offline while A edits, and edits another line.
-    await second.browser.setNetwork('offline');
+    await contextB.setOffline(true);
     await openChange(pageA, name('kilo'));
     await fill(pageA, 'Amount', '4 tins');
     await save(pageA);
@@ -411,9 +407,9 @@ test('two screens of a household use the menu of a shopping line', async ({ app,
     await sleep(8_000);
     // B must really be apart, or what follows proves nothing.
     const amount = (lines: Shown[], word: string) => lines.find(one => one.name === name(word))?.amount;
-    expect([amount(await seenBy(pageB), 'kilo'), amount(await stored(), 'lima')], 'setNetwork did not take B offline').toEqual(['', '']);
+    expect([amount(await seenBy(pageB), 'kilo'), amount(await stored(), 'lima')], 'B did not go offline').toEqual(['', '']);
     from = Date.now();
-    await second.browser.setNetwork('online');
+    await contextB.setOffline(false);
     becomes(name('kilo'), { amount: '4 tins' });
     becomes(name('lima'), { amount: '5 bags' });
     await same('after B is back online', from, want);
