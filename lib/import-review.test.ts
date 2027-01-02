@@ -105,7 +105,7 @@ test('an amount is shown as the recipe page shows it, and read back from what wa
 });
 
 test('the owner\'s changes are what the reading becomes, and what was not touched is left exactly as read', () => {
-  assert.deepEqual(editedReading(AI_READING, {}), { reading: AI_READING, badAmounts: [] });
+  assert.deepEqual(editedReading(AI_READING, {}), { reading: AI_READING, badAmounts: [], ingredients: '' });
   const { reading, badAmounts } = editedReading(AI_READING, { i1: { quantity: '1/2', unit: ' ', name: ' crème fraîche ', icon: 'white-sugar' } });
   assert.deepEqual(reading.ingredients[0], { id: 'i1', line: 0, quantity: 0.5, unit: null, name: 'crème fraîche', notes: 'or yogurt', icon: 'white-sugar' });
   assert.equal(reading.ingredients[1], AI_READING.ingredients[1]);

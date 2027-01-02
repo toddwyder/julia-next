@@ -166,7 +166,7 @@ export function linkSteps(steps: EditedStep[], before: ReadIngredient[], after: 
     return [
       ...uses.filter(({ ingredientId: id }) => live.has(id) && !(then.has(id) && !stillOld.has(id) && !now.has(id))).map(({ ingredientId: id, share }) => {
         // A quantity written in the words is a part of the whole, so a new whole changes it.
-        const fixed = !reworded(id) && !(resized(id) && typeof read(id) === 'number');
+        const fixed = !reworded(id) && !(resized(id) && share !== 1 && typeof read(id) === 'number');
         return fixed ? { id, share } : { id, claim: read(id) };
       }),
       ...gained.map(id => ({ id, claim: read(id) })),

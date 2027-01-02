@@ -1,8 +1,7 @@
 // What the edit screen holds, and what Save makes of it. The recipe's words and its
 // AI reading answer for each other line by line, so both are rebuilt together.
 
-import { editedReading } from './import-review.ts';
-import { readingAmounts } from './recipe-display.js';
+import { applyIngredientEdit, type IngredientEdit } from './import-review.ts';
 import { MAX_TITLE_LENGTH } from './recipe-record.js';
 import type { Reading, ReadIngredient, ReadStep } from './recipe-reading/shape.js';
 import { isHeading } from './recipe-reading/shape.js';
@@ -11,7 +10,7 @@ import { enteredYield, SERVINGS_PROBLEM, servingsBox } from './servings.ts';
 import { linkSteps } from './step-links.ts';
 import { parseTotalTime, TOTAL_TIME_PROBLEM } from './total-time.ts';
 
-export type IngredientEdit = { quantity?: string; unit?: string; name?: string; icon?: string | null };
+export type { IngredientEdit };
 
 /** One line of the ingredients. `read` is what Julia read in it, or null with no reading or a blank line. */
 export type IngredientRow = { key: string; words: string; original: string; blank: boolean; added: boolean; read: ReadIngredient | null };
@@ -82,15 +81,6 @@ export function shownIcon(row: IngredientRow, edit: IngredientEdit = {}): string
   return row.added ? iconNamed(edit.name ?? '') : row.read?.icon;
 }
 
-/** An ingredient as a line of the recipe, for one whose amount or name was changed. */
-function written(ingredient: ReadIngredient): string {
-  const [row] = readingAmounts({ version: 1, ingredients: [ingredient], steps: [] }).ingredients;
-  const { amount = '', name, notes } = row as { amount?: string; name: string; notes?: string | null };
-  const aside = notes ? `${/^or\b/i.test(notes) ? ' ' : ', '}${notes}` : '';
-  // With no amount the screens show no unit, but the line keeps the one typed.
-  return `${[amount || ingredient.unit, name].filter(Boolean).join(' ')}${aside}`;
-}
-
 export type Fields = { title: string; ingredients: string; steps: string; yield?: string; totalMinutes?: number; reading?: Reading };
 export type Checked = { fields: Fields } | { problem: string };
 
@@ -122,16 +112,15 @@ export function fieldsToSave(draft: Draft): Checked {
       continue;
     }
     const edit = row.added ? { ...edits[row.read.id], icon: shownIcon(row, edits[row.read.id]) ?? null } : edits[row.read.id];
-    const { reading, badAmounts } = editedReading({ version: 1, ingredients: [row.read], steps: [] }, edit ? { [row.read.id]: edit } : {});
-    if (badAmounts.length) return { problem: 'One amount is not a number. Fix it, or empty it, before you save.' };
-    const [read] = reading.ingredients;
+    const { ingredient: read, line: words, badAmount } = applyIngredientEdit(row.words, row.read, edit ?? {});
+    if (badAmount) return { problem: 'One amount is not a number. Fix it, or empty it, before you save.' };
     const reworded = row.added || read.quantity !== row.read.quantity || read.unit !== row.read.unit || read.name !== row.read.name;
     // A name Julia left empty is not the person's to fix unless they changed the line.
     if (!read.name && reworded) {
       if (row.added && read.quantity === null && !read.unit) continue;
       return { problem: 'Every ingredient needs a name. Fill it in, or remove that line.' };
     }
-    lines.push({ words: reworded ? written(read) : row.words, read });
+    lines.push({ words, read });
   }
 
   const steps = draft.steps.map(step => ({ ...step, words: step.words.replace(/\s*\n\s*/g, ' ') })).filter(step => step.blank || step.words.trim());
