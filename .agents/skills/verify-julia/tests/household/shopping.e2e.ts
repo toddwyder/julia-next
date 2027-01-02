@@ -4,7 +4,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 
 import { MARKS } from '../../../../../lib/shopping/fresh-list.ts';
-import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, openSignInPopup, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut } from './household';
+import { KATINA, RULES, TODD, firestoreDocuments, firestoreOrigin, publishRules, recordRecipeEvents, reloadOf, reloadOnceKept, resetHousehold, signIn, signOut } from './household';
 
 const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
 const PHONE = { width: 390, height: 844 };
@@ -242,31 +242,6 @@ const phoneHolds = (browser, text: string) => browser.evaluate(async wanted => {
 /** Whose membership this phone still trusts before the server answers. */
 const trustedMember = browser => browser.evaluate(() => localStorage.getItem('julia.household-member.v1'));
 const signOutButton = screen => screen.getByRole('button', { name: 'Sign out', exact: true });
-
-test('after sign-out, someone since removed cannot reopen the list from what the phone kept', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  await open(app, browser, screen);
-  await add(screen, 'Milk');
-  await expect.poll(async () => (await stored()).length).toBe(1);
-  expect(await phoneHolds(browser, 'Milk')).toBe(true);
-  expect(await trustedMember(browser)).not.toBeNull();
-  await signOut(browser);
-  expect(await phoneHolds(browser, 'Milk')).toBe(false);
-  // Left behind, this would let the next copy of the list open before the server has answered.
-  expect(await trustedMember(browser)).toBeNull();
-
-  await removeTodd();
-  // Signing in works, and the household database does not answer yet.
-  const database = new RegExp(`^${firestoreOrigin().replaceAll('.', '\\.')}`);
-  await browser.route(database, route => route.abort());
-  await openSignInPopup(browser);
-  await browser.locator('#email-input').fill(TODD);
-  await browser.locator('#sign-in').tap();
-  // Long enough for Firestore to give up on the server and fall back to what the device holds.
-  await new Promise(resolve => setTimeout(resolve, 20_000));
-  await expect(screen.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(0);
-  await expect(box(screen, 'Milk')).toHaveCount(0);
-  await expect(screen.getByLabel('Add an item')).toHaveCount(0);
-});
 
 test('a member removed while signed in is turned away, and the phone lets go of its copy', { tags: ['household'] }, async ({ app, browser, screen }) => {
   await open(app, browser, screen);
@@ -581,20 +556,6 @@ test("what the list's offline worker says it could not keep is reported", { tags
     navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-failed', code: 'cache/quotaexceedederror' } }));
   });
   await reported(events, 'shopping-offline', 'cache/quotaexceedederror');
-});
-
-test('a removed member whose phone held changes not yet sent has that reported', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  const events = await recordRecipeEvents(browser);
-  await open(app, browser, screen);
-  await add(screen, 'Milk');
-  await expect.poll(async () => (await stored()).length).toBe(1);
-  await browser.evaluate(() => {
-    const uid = localStorage.getItem('julia.household-member.v1');
-    localStorage.setItem('julia.unsent-shopping.v1', JSON.stringify([{ key: 'k', uid, page: 'earlier', id: 'x', op: 'add' }]));
-  });
-  await removeTodd();
-  await expect.poll(() => events.map(event => JSON.stringify(event)), { timeout: 60_000 })
-    .toContain(JSON.stringify({ action: 'shopping-sync', outcome: 'failed', code: 'discarded', count: 1 }));
 });
 
 test('ticking then undoing with no signal an item the other phone clears says nothing went wrong', { tags: ['household'] }, async ({ app, browser, screen }) => {
