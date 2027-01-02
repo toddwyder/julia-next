@@ -7,9 +7,9 @@ import test, { type TestContext } from 'node:test';
 
 import { checkBrief, checkCriterion, findCopiedText, parseCriteria } from './check-agent-brief.ts';
 
-const SURFACE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working.';
+const SURFACE = 'A change the household can notice is proven by ONE e2e test as a household member on the test site and goes live only on the Chief of Staff’s release yes; any other shows its tool working; a change to what is stored also shows that the version now live reads what the new one stores.';
 const REPORTS = 'It reports its failures, proven in `pnpm observe`.';
-const SUITES = 'Push each finished commit at once as a draft pull request, where GitHub runs the suites the change needs, and run here only the test files you touch; mark it ready when its Proof section is in.';
+const SUITES = 'Push when a piece is ready, not after every small edit, first as a draft pull request; GitHub runs the suites, type check and lint once per push, so run here only the test files you touch and the card’s own case; mark it ready when its Proof section is in.';
 const PLAN = 'Before you change anything, send the supervisor your plan: what you will do, how you will prove it on Todd\'s real case, and what is unclear. Then end your turn and wait for the answer.';
 const TRIAL = `${PLAN}\nFiles it will touch: \`scripts/x.ts\`\nProduct files: none`;
 const PROOF = `${SURFACE} ${REPORTS} ${SUITES}\n\n${TRIAL}`;
@@ -154,6 +154,16 @@ test('refuses a brief that leaves the full suites to this server', t => {
   assert.match(findings[0], /does not say where the full suites run/);
   assert.deepEqual(checkBrief({ text: `${PROOF}\n\n${rest}`, file: 'brief.md', root: directory }), []);
   assert.deepEqual(checkBrief({ text: `${PROOF.replaceAll('’', "'")}\n\n${rest}`, file: 'brief.md', root: directory }), []);
+});
+
+test('a review brief needs only the question about the test', t => {
+  const directory = root(t);
+  const review = 'Comment `## Proof review` with a `Reviewed commit: <full sha>` line.';
+  const check = (text: string) => checkBrief({ text, file: 'brief.md', root: directory });
+  assert.deepEqual(check(`${review}\nDoes the test follow the done list and not the code, and would it fail if Julia were wrong?`), []);
+  const findings = check(review);
+  assert.equal(findings.length, 1);
+  assert.match(findings[0], /would it fail if Julia were wrong/);
 });
 
 // Todd's trial of 30 Dec 2026, five jobs: this block goes with `trialFindings`.
