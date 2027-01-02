@@ -683,18 +683,25 @@ test('a refused aisle order says so where it was changed, leaves the order as it
   }
 });
 
-const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
+/**
+ * Moves the page's wall clock on without firing a timer, so that what took no time reads as slow
+ * to Julia while Firestore's own waits are left alone. The clock is installed before the list is
+ * opened, since Julia takes hold of `Date.now` as it starts a list or a write.
+ */
+const installClock = browser => browser.clock.install({ time: Date.now() });
+const later = (browser, milliseconds: number) => browser.clock.setSystemTime(Date.now() + milliseconds);
 /** The slow changes the page told the server of. */
 const slow = events => events.filter(event => event.action === 'shopping-slow');
 
 test('an item this phone hears of long after it was added is reported with its seconds, and an old one is not', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
   await otherPhone('old', 'Bagels');
+  await installClock(browser);
   await open(app, browser, screen);
   await expect(box(screen, 'Bagels')).toBeVisible();
   // The other phone adds while this one is looking, and it arrives 11 seconds later.
-  await wait(12_000);
-  await otherPhone('late', 'Rye bread', false, new Date(Date.now() - 11_000).toISOString());
+  await later(browser, 12_000);
+  await otherPhone('late', 'Rye bread', false, new Date(Date.now() + 1_000).toISOString());
   await expect(box(screen, 'Rye bread')).toBeVisible();
   await expect.poll(() => slow(events).map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok hearing']);
   expect(slow(events)[0].count >= 11 && slow(events)[0].count < 20).toBe(true);
@@ -702,16 +709,21 @@ test('an item this phone hears of long after it was added is reported with its s
 
 test('a change the database takes long to answer is reported with its seconds', { tags: ['household'] }, async ({ app, browser, screen }) => {
   const events = await recordRecipeEvents(browser);
+  await installClock(browser);
   await open(app, browser, screen);
   await expect(screen.getByText('Nothing on the list yet.')).toBeVisible();
   const writes = /Firestore\/Write\/channel/;
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
   await browser.route(writes, async route => {
-    await wait(12_000);
+    await held;
     // The page may be gone by the end of the test.
     await route.fallback().catch(() => {});
   });
   await add(screen, 'Milk');
   await expect(box(screen, 'Milk')).toBeVisible();
+  await later(browser, 12_000);
+  release();
   await expect.poll(() => slow(events).map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok sending']);
   expect(slow(events)[0].count >= 12).toBe(true);
   await browser.unroute(writes);
@@ -737,9 +749,11 @@ test('a list that hears nothing from its listener still shows what the other pho
   await expect(box(screen, 'Bagels')).toBeVisible({ timeout: 10_000 });
   await expect.poll(() => events.filter(event => event.action === 'shopping-guard').map(({ outcome, code }) => `${outcome} ${code}`)).toEqual(['ok open']);
   // A tick on the row it added is kept, and stored, and the next looks do not undo it.
+  const looks = await shoppingLooks(browser);
   await box(screen, 'Bagels').click();
   await expect.poll(async () => (await stored()).find(item => item.name === 'Bagels')?.done).toBe(true);
-  await wait(9_000);
+  const before = looks.length;
+  await expect.poll(() => looks.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(before + 4);
   await expect(doneSummary(browser)).toHaveText('Done (1)');
   await expect(boxes(browser)).toHaveCount(2);
   release();
@@ -812,12 +826,25 @@ test('reopening the list asks for it afresh, never resuming, and drops what the 
   expect(asked.some(one => one.resumes)).toBe(true);
 
   // What was dropped stays dropped in the copy on the device.
+  // The phone saves the drop a moment after the screen shows it.
+  await expect.poll(() => phoneHolds(browser, 'Milk')).toBe(false);
   await browser.setNetwork('offline');
   await browser.reload();
   await expect(box(screen, 'Bananas')).toBeVisible({ timeout: 60_000 });
   await expect(box(screen, 'Milk')).toHaveCount(0);
   await browser.setNetwork('online');
 });
+
+/** The plain requests the list's second look makes from now on, past the listener. */
+async function shoppingLooks(browser) {
+  const asked: ('count' | 'list')[] = [];
+  await browser.route(/documents:run(Aggregation)?Query/, async route => {
+    // The list's own alone: the recipe library counts too.
+    if (/"collectionId":\s*"shopping"/.test(route.request.postData ?? '')) asked.push(route.request.url.includes('Aggregation') ? 'count' : 'list');
+    await route.fallback();
+  });
+  return asked;
+}
 
 /** Lets the test hold back what the list's listener is sent, from a chosen moment, as a silent one does (JUL-513). */
 const silenceable = browser => browser.addInitScript(() => {
@@ -907,27 +934,17 @@ test('what is ticked, added and cleared here with no signal is not undone by the
   await shows(browser, ['Bagels', 'Milk (done)', 'Tea']);
 });
 
-test('a quiet opening and a quiet return ask for two counts at a time, and stop', { tags: ['household'] }, async ({ app, browser, screen }) => {
-  const asked: string[] = [];
-  await browser.route(/documents:run(Aggregation)?Query/, async route => {
-    // The list's own alone: the recipe library counts too.
-    if (/"collectionId":\s*"shopping"/.test(route.request.postData ?? '')) asked.push(route.request.url.includes('Aggregation') ? 'count' : 'list');
-    await route.fallback();
-  });
+// That the looks stop after 32 s is lib/shopping/second-look.test.ts's, on a clock of its own. Here
+// the real counts are the database's: wrong ones would have the whole list read at every look.
+test('a quiet opening and a quiet return ask for two counts at a time, and read no list they need not', { tags: ['household'] }, async ({ app, browser, screen }) => {
+  const asked = await shoppingLooks(browser);
   await otherPhone('milk', 'Milk');
+  await otherPhone('eggs', 'Eggs', true);
   await open(app, browser, screen);
-  await new Promise(done => setTimeout(done, 36_000));
+  await expect.poll(() => asked.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(6);
   const opening = asked.splice(0);
   await putAway(browser, 'hidden');
   await putAway(browser, 'visible');
-  await new Promise(done => setTimeout(done, 36_000));
-  console.log(`quiet opening: ${opening.filter(one => one === 'count').length} counts, ${opening.filter(one => one === 'list').length} lists; quiet return: ${asked.filter(one => one === 'count').length} counts, ${asked.filter(one => one === 'list').length} lists`);
+  await expect.poll(() => asked.filter(one => one === 'count').length, { timeout: 20_000 }).toBeGreaterThanOrEqual(4);
   expect([opening.filter(one => one === 'list').length, asked.filter(one => one === 'list').length]).toEqual([0, 1]);
-  expect(opening.length).toBeGreaterThan(30);
-  expect(opening.length).toBeLessThanOrEqual(42);
-  expect(asked.length).toBeLessThanOrEqual(43);
-  // And stopped: nothing more is asked.
-  const stopped = asked.length;
-  await new Promise(done => setTimeout(done, 5_000));
-  expect(asked.length).toBe(stopped);
 });
