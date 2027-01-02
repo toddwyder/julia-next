@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,7 +10,7 @@ import { cardFrom, prJob } from './free-slot-board.ts';
 import { withHook } from './free-slot-install.ts';
 import { builders, decide, emptyState, type Card, type Snapshot, type State, type Task } from './free-slot-plan.ts';
 import { openT3 } from './free-slot-t3.ts';
-import { atStop, saveReason, type Deps } from './free-slot.ts';
+import { atStop, realDeps, saveReason, type Deps } from './free-slot.ts';
 
 const folder = mkdtempSync(join(tmpdir(), 'julia-free-slot-'));
 after(() => rmSync(folder, { recursive: true, force: true }));
@@ -24,7 +24,7 @@ const card = (id: string, over: Partial<Card> = {}): Card => ({
   id, title: `title of ${id}`, order: 1, mark: 'm1', labels: [], waitsFor: [], openPr: false, mergedPr: false, ...over,
 });
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
-  now: NOW, freeMemoryGb: 3, tasks: [], reports: [], prs: [], cards: [card('JUL-513')], ...over,
+  now: NOW, freeMemoryGb: 3, tasks: [], prs: [], cards: [card('JUL-513')], ...over,
 });
 const told = (snapshot: Snapshot, state: State = emptyState()) => {
   const decision = decide(snapshot, state, 'save:');
@@ -37,15 +37,14 @@ const ends = (snapshot: Snapshot, state: State = emptyState()) => {
   return decision.stop ? '' : decision.why;
 };
 
-test('names reports, then reviews and fixes, then the next approved cards, one per free slot', () => {
+test('names reviews and fixes, then the next approved cards, one per free slot', () => {
   const { reason } = told(snap({
     tasks: [task()],
     cards: [card('JUL-515', { order: 3 }), card('JUL-508', { order: 2 }), card('JUL-513', { order: 1 })],
-    reports: [{ task: 'r1', thread: 'old-child', title: 'JUL-510 shopping' }],
     prs: [{ number: 861, title: 'fix (JUL-512)', head: 'abc', job: 'review' }],
   }));
   const lines = reason.split('\n').filter(line => /^\d\./.test(line));
-  assert.deepEqual(lines.map(line => /\[(.*)\]$/.exec(line)![1]), ['JUL-510', 'JUL-512', 'JUL-513', 'JUL-508']);
+  assert.deepEqual(lines.map(line => /\[(.*)\]$/.exec(line)![1]), ['JUL-512', 'JUL-513', 'JUL-508']);
 });
 
 test('ends normally when the slots are busy, memory is short or nothing approved is ready', () => {
@@ -97,23 +96,17 @@ function t3Fixture(): string {
     CREATE TABLE orchestration_v2_projection_runs (thread_id, status, requested_at);
     CREATE TABLE orchestration_v2_projection_provider_threads (thread_id, payload_json);
     CREATE TABLE orchestration_v2_projection_turn_items (thread_id, type, status, updated_at);
-    CREATE TABLE orchestration_v2_projection_messages (thread_id, payload_json);
     INSERT INTO scheduled_tasks VALUES ('Julia error loop: daily check', 'now');
   `);
   const thread = db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?)');
-  thread.run('old', 'Julia: continue from handoff 14 (30 Dec)', at('01:00:00'));
-  thread.run('now', 'Julia: continue from handoff 16 (30 Dec)', at('06:00:00'));
-  const child = (id: string, title: string, status: string, completed: string | null, parent = 'old') => {
+  thread.run('now', 'Julia supervisor', at('06:00:00'));
+  const child = (id: string, title: string, status: string, completed: string | null) => {
     thread.run(id, title, at('02:00:00'));
-    db.prepare(`INSERT INTO orchestration_v2_projection_subagents VALUES (?, ?, ?, 'app_owned', ?, 'claudeAgent', ?, ?, '{}')`)
-      .run(`task-${id}`, parent, id, status, at('02:00:00'), completed);
+    db.prepare(`INSERT INTO orchestration_v2_projection_subagents VALUES (?, 'now', ?, 'app_owned', ?, 'claudeAgent', ?, ?, '{}')`)
+      .run(`task-${id}`, id, status, at('02:00:00'), completed);
   };
-  // JUL-510's builder finished at 10:13 PM Pacific, under the coordinator before this one.
   child('b510', 'JUL-510 shopping', 'completed', at('06:13:00'));
   child('b506', 'JUL-506 sent back', 'running', null);
-  child('told', 'JUL-437 amounts', 'completed', at('06:14:00'));
-  child('early', 'JUL-502 pantry', 'completed', at('03:00:00'));
-  db.prepare('INSERT INTO orchestration_v2_projection_messages VALUES (?, ?)').run('now', '{"text":"Builder report from thread told"}');
   db.prepare('INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?)').run('b506', '{"pendingBackgroundTasks":[{"command":"pnpm test:e2e"}]}');
   db.close();
   return file;
@@ -121,11 +114,9 @@ function t3Fixture(): string {
 
 const database = t3Fixture();
 
-test('a finished builder counts as finished, and its unseen report is named', () => {
+test('a finished builder counts as finished', () => {
   const t3 = openT3(database);
-  const found = t3.snapshot(t3.coordinator());
-  assert.deepEqual(found.tasks.map(one => [one.thread, one.command]), [['b506', 'pnpm test:e2e']]);
-  assert.deepEqual(found.reports.map(one => one.thread), ['b510']);
+  assert.deepEqual(t3.snapshot().tasks.map(one => [one.thread, one.command]), [['b506', 'pnpm test:e2e']]);
   t3.close();
 });
 
@@ -142,6 +133,7 @@ function deps(over: Partial<Deps> = {}) {
     readState: async () => state,
     writeState: async (next: State) => { state = next; },
     now: () => NOW,
+    carried: realDeps.carried,
     ...over,
   };
 }
@@ -156,12 +148,21 @@ test('holds the coordinator once, and lets it end once the reason is saved on th
   await assert.rejects(saveReason('JUL-999', 'x', world), /nothing is waiting/);
 });
 
-test("an older coordinator's builder is told once to report to the current one", async () => {
-  const world = deps();
-  assert.equal(await atStop({ background_tasks: [{}] }, 'b506', world), null);
-  assert.match((await atStop({}, 'b506', world))!, /t3_thread_send to thread now/);
-  assert.equal(await atStop({}, 'b506', world), null);
-  assert.equal(await atStop({}, 'someone-else', world), null);
+test('a coordinator that carries too much is told to restart, before any card', async () => {
+  const step = (tokens: number, more = {}) => JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 1, cache_read_input_tokens: tokens, cache_creation_input_tokens: 1_000 } }, ...more });
+  const transcript = join(folder, 'thread.jsonl');
+  const told = async (...lines: string[]) => {
+    writeFileSync(transcript, `${[...lines, '{"type":"user"}'].join('\n')}\n`);
+    return (await atStop({ transcript_path: transcript }, 'now', deps()))!;
+  };
+  assert.match(await told(step(20_000), step(180_000)), /You carry 181,000 tokens.*Restart now/);
+  assert.match(await told(), /JUL-513/);
+  // Only its own last step counts, not an earlier one or a helper's.
+  assert.match(await told(step(180_000), step(20_000), step(180_000, { isSidechain: true })), /JUL-513/);
+});
+
+test('no other thread is held', async () => {
+  assert.equal(await atStop({}, 'b506', deps()), null);
 });
 
 test('a broken check lets the turn end and reports it', async () => {

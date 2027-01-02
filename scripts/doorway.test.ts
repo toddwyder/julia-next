@@ -218,11 +218,15 @@ test("the day's reads are Google's points added up, and never a guess", async ()
     return Response.json({ timeSeries: [{ points: [point('36218'), point('12')] }] });
   }) as typeof fetch });
   assert.equal(reads, 36_230);
+  // The counter Google's 50,000 limit uses. The count of documents read is lower: on 30 Dec it said
+  // 48,722 while this one had reached the limit.
+  assert.equal(new URL(asked[0]).searchParams.get('filter'),
+    'metric.type="serviceruntime.googleapis.com/quota/rate/net_usage" AND resource.labels.service="firestore.googleapis.com" AND metric.labels.quota_metric="firestore.googleapis.com/read_operations_per_project"');
   assert.equal(new URL(asked[0]).searchParams.get('interval.startTime'), '2026-12-30T08:00:00.000Z');
   assert.equal(await readsToday(HOUSEHOLD, { now, token, fetchImpl: answering({}) }), 0);
   await assert.rejects(readsToday(HOUSEHOLD, { now, token, fetchImpl: answering({}, 403) }), /answered 403/);
   await assert.rejects(readsToday(HOUSEHOLD, { now, token, fetchImpl: answering({ nextPageToken: 'more' }) }), /incomplete/);
-  assert.match(describeReads(HOUSEHOLD, 36_230, now), /36,230 of 50,000 free document reads used today \(72%\)\. Resets at midnight Pacific, 2026-12-31T08:00Z, in 22 h 0 min/);
+  assert.match(describeReads(HOUSEHOLD, 36_230, now), /36,230 of 50,000 free reads used today \(72%\)\. Resets at midnight Pacific, 2026-12-31T08:00Z, in 22 h 0 min/);
 });
 
 /** Scripts with a repeat option whose target cannot be the household's, and why. */

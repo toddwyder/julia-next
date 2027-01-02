@@ -8,7 +8,6 @@
 import { expect, test } from 'e2e';
 import { surfaceOf } from '@e2e-dev/web';
 
-import { EMULATED } from '../../../../lib/firebase-project.ts';
 import { indexFor } from '../../../../lib/test-household.ts';
 import { SEED, testHousehold } from '../../../../scripts/smoke-household.ts';
 import { testSession, testSite } from '../../../../scripts/test-session.ts';
@@ -23,7 +22,7 @@ const { keepRecipe, empty } = testHousehold(call, CONFIG.projectId);
 const RECIPES = 'testRecipes';
 const EVERY = ['testRecipes', 'testShopping', 'testStaples', 'testAisles', 'testAisleOrder'];
 
-// What this run types in, and one public page that it imports.
+// What this run types in, and the link it pastes: one public page, whose answer is saved-import.ts.
 const QUICK = 'Invented Quick Toast';
 const SLOW = 'Invented Slow Beans';
 const UNTIMED = 'Invented Plain Salad';
@@ -33,9 +32,6 @@ const LINK = 'https://www.recipetineats.com/chicken-fajitas/';
 const READY = real('under-30-minutes-with-servings');
 const LONG = real('over-30-minutes-with-servings');
 const BARE = real('no-time-and-no-servings');
-// The browser answers the import and the reading itself on emulators, and on the test site for a replay.
-const SAVED = EMULATED || Boolean(process.env.JULIA_GOALS_SAVED_IMPORT);
-
 // The facts under a recipe's title, one line each, and the recipes the library lists.
 const FACTS = '[data-testid="recipe-title"] ~ div > p';
 const LISTED = 'ul[aria-label="Recipes"] li';
@@ -108,17 +104,16 @@ test('a household member sees, types, changes and finds total times', async ({ a
       expect((await stored(saved.id)).changed).toBe(changed);
     }
 
-    // Sentence 1, a recipe whose time comes with its link. The site's AI reads it once, unless the answers are saved ones.
+    // Sentence 1, a recipe whose time comes with its link. The browser answers the import and its reading
+    // itself (saved-import.ts): the real ones are `pnpm live-check`'s, and a busy AI would stop this goal.
     const answered: string[] = [];
-    if (SAVED) {
-      for (const [path, json] of [['recipe-import', savedImport(LINK)], ['recipe-reading', savedReading]] as const) {
-        await browser.route({ method: 'POST', url: `**/api/${path}` }, async route => {
-          answered.push(path);
-          // The recorded step ends on "Julia is reading it…", so the reading takes a moment, as a real one does.
-          if (path === 'recipe-reading') await new Promise(done => setTimeout(done, 5_000));
-          await route.fulfill({ json });
-        });
-      }
+    for (const [path, json] of [['recipe-import', savedImport(LINK)], ['recipe-reading', savedReading]] as const) {
+      await browser.route({ method: 'POST', url: `**/api/${path}` }, async route => {
+        answered.push(path);
+        // The recorded step ends on "Julia is reading it…", so the reading takes a moment, as a real one does.
+        if (path === 'recipe-reading') await new Promise(done => setTimeout(done, 5_000));
+        await route.fulfill({ json });
+      });
     }
     await app.open('/recipes/import');
     await agent.act('Paste the link {link} and press Read recipe once.', { params: { link: LINK } });
@@ -127,11 +122,8 @@ test('a household member sees, types, changes and finds total times', async ({ a
     await expect(screen.getByText(/Julia is reading it/)).toHaveCount(0, { timeout: 180_000 });
     await agent.act('Press Keep once.');
     const imported = await stored(await shownId());
-    console.log(`imported: time ${imported.minutes} min; the site AI's reading kept with it: ${imported.read}`);
-    expect(imported.minutes).toBeGreaterThan(0);
-    expect(imported.read, "kept without the site AI's reading").toBe(true);
-    // Both came from the saved answers, or the site was asked after all.
-    if (SAVED) expect([answered, imported.minutes]).toEqual([['recipe-import', 'recipe-reading'], 30]);
+    // Both came from the saved answers, and the reading was kept with the recipe.
+    expect([answered, imported.minutes, imported.read]).toEqual([['recipe-import', 'recipe-reading'], 30, true]);
     await indexed(imported.id);
     await shows(imported.minutes);
 

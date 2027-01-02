@@ -4,13 +4,13 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const read = (relativePath: string): string => readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
-test('coding standards retain framework rules and the trial retains learning tests', () => {
+test('coding standards retain framework rules and hold the approved proof rule', () => {
   const standards = read('CODING_STANDARDS.md');
   assert.match(standards, /official (framework )?docs/i);
   assert.match(standards, /framework map/i);
   assert.match(standards, /framework.*example/i);
   assert.match(standards, /built-in feature/i);
-  assert.match(standards, /the tdd skill in `\/home\/ubuntu\/home`/);
+  assert.match(standards, /Other unit tests are never proof/);
 });
 
 test('CLAUDE.md loads AGENTS.md as the one rulebook', () => {
@@ -31,27 +31,20 @@ test('agent instructions use the trial rulebook and the runbook marks Factory re
   assert.doesNotMatch(trial, /scripts\/scorecard\.mjs|stop-ping/);
   assert.doesNotMatch(trial, /15 minutes with no activity|pauses on a runaway/);
   assert.doesNotMatch(trial, /one \$10 total model budget|Spending is \$0|cost readback above \$0 stops/);
-  assert.match(read('docs/agents/work-execution.md'), /historical evidence only/);
   const tracker = read('docs/agents/issue-tracker.md');
   assert.match(tracker, /New Julia and machine cards live.*Linear/i);
   assert.match(tracker, /change status to `Ready` only after Todd says `settled` and launcher admission passes/);
   assert.doesNotMatch(tracker, /Factory's Intake.*current|GitHub issues.*current/i);
 });
 
-test('post-build reviewer checks and the plan-answers policy replace stop-and-ask builder gates', () => {
+test('the post-build reviewer checks are named', () => {
   const standards = read('CODING_STANDARDS.md');
   const checks = [
-    'unit tests',
-    'integration tests at affected boundaries',
-    'end-to-end for the changed journey',
+    'would it fail if Julia were wrong',
     'a clean browser console',
     'logging good enough to find a root cause',
   ];
   for (const name of checks) assert.ok(standards.includes(name), `CODING_STANDARDS.md must name the reviewer check: "${name}"`);
-  const workExecution = read('docs/agents/work-execution.md');
-  assert.match(workExecution, /approved plan|plan supplies|agreed seams/i);
-  assert.match(workExecution, /park the card|park.*with one line/i);
-  assert.match(workExecution, /Never ask Todd for an exception/i);
 });
 
 test('this repo keeps only its own skills and no pstack copies', () => {
