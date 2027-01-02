@@ -1,16 +1,16 @@
 // `pnpm test:e2e`. The whole household suite runs in parts side by side (JUL-546); a run that
 // names a file or a flag, drives an address or drives the demonstration library is one plain
-// `e2e run` with what it was given.
+// `e2e run` with what it was given. A part that runs nothing stops the others.
 //
-// Each part is a run of its own: its emulators on free ports, its server with its own `.next`
-// folder and its results in `.e2e/part-<n>`. The parts share this tree, so a test that writes into
+// Each part is a run of its own: its files (suite-parts.ts), its emulators on free ports, its
+// server with its own `.next` folder and its results in `.e2e/part-<n>`. The parts share this tree, so a test that writes into
 // it is tagged `alone` and runs after them.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-import { partProblem, wholeSuite, type Report } from './suite-parts.ts';
+import { diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
 
 const skill = import.meta.dirname;
 const root = join(skill, '../../..');
@@ -37,12 +37,17 @@ function distDir(part: number): string {
   return join(folder, 'dist');
 }
 
+/** The part that ran nothing, which the others were stopped for. */
+let dead: string | undefined;
+
 /** Runs one part and says why it failed, or null when it passed. */
-async function part(name: string, output: string, extra: string[], dist: string): Promise<string | null> {
+async function part(name: string, output: string, extra: string[], dist: string, tests?: number): Promise<string | null> {
   const report = join(skill, output, 'report.json');
-  // A report left by an earlier run must never stand for this one.
+  const log = `.e2e/logs/${name.replace(' ', '-')}.log`;
+  // A report or a server log left by an earlier run must never stand for this one.
   rmSync(report, { force: true });
-  const env: NodeJS.ProcessEnv = { ...process.env, JULIA_VERIFY_DIST_DIR: dist };
+  rmSync(join(skill, log), { force: true });
+  const env: NodeJS.ProcessEnv = { ...process.env, JULIA_VERIFY_DIST_DIR: dist, JULIA_E2E_LOG: log };
   // Each part chooses its own ports.
   delete env.JULIA_EMULATOR_STACK;
   const started = Date.now();
@@ -54,19 +59,39 @@ async function part(name: string, output: string, extra: string[], dist: string)
     // unreported: a missing report is the part's failure, said below
   }
   console.log(`${name}: exit ${code} after ${Math.round((Date.now() - started) / 1000)} s, ${JSON.stringify(read?.run.summary ?? 'no report')}`);
-  return partProblem(code, read);
+  if (dead) return `stopped, because ${dead} ran nothing`;
+  if (diedAtStart(read)) {
+    dead = name;
+    console.log(`${name} ran nothing: stopping the other parts. Its error is above.`);
+    children.forEach(child => child.kill('SIGTERM'));
+  }
+  const problem = partProblem(code, read);
+  if (problem || tests === undefined) return problem;
+  const { selected } = read!.run.summary;
+  return selected === tests ? null : `took ${selected} tests of the ${tests} listed for it`;
+}
+
+/** Every test the whole suite holds but those that run alone, as `e2e list` collects them. */
+function listed(): { file: string }[] {
+  const { status, stdout, stderr } = spawnSync('e2e', ['list', '--config', 'e2e.config.ts', '--exclude-tag', 'alone', '--reporter', 'json'], { cwd: skill, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (status === 0) return (JSON.parse(stdout) as { pairs: { file: string }[] }).pairs;
+  console.error(`The tests could not be listed.\n${stdout}${stderr}`);
+  return process.exit(1);
 }
 
 if (!wholeSuite(args, process.env)) {
   process.exit(await run([], process.env));
 }
-const count = Number(process.env.JULIA_E2E_PARTS ?? 2);
-const names = Array.from({ length: count }, (_, at) => `part ${at + 1}`);
+const parts = divide(listed(), Number(process.env.JULIA_E2E_PARTS ?? 3));
+const names = parts.map((_, at) => `part ${at + 1}`);
 const dirs = names.map((_, at) => distDir(at + 1));
-const problems = await Promise.all(names.map((name, at) =>
-  part(name, `.e2e/part-${at + 1}`, ['--shard', `${at + 1}/${count}`, '--exclude-tag', 'alone'], dirs[at])));
-names.push('alone');
-problems.push(await part('alone', '.e2e/alone', ['--tag', 'alone'], dirs[0]));
+parts.forEach(({ files, tests }, at) => console.log(`${names[at]}: ${tests} tests of ${files.join(' ')}`));
+const problems = await Promise.all(parts.map(({ files, tests }, at) =>
+  part(names[at], `.e2e/part-${at + 1}`, [...files, '--exclude-tag', 'alone'], dirs[at], tests)));
+if (!dead) {
+  names.push('alone');
+  problems.push(await part('alone', '.e2e/alone', ['--tag', 'alone'], dirs[0]));
+}
 
 const failed = problems.flatMap((problem, at) => (problem ? [`${names[at]}: ${problem}`] : []));
 console.log(failed.length ? `\nFAILED\n${failed.join('\n')}` : `\nEvery part passed: ${names.join(', ')}.`);

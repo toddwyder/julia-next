@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { partProblem, wholeSuite, type Report } from './suite-parts.ts';
+import { diedAtStart, divide, partProblem, wholeSuite, type Report } from './suite-parts.ts';
 
 const report = (executed: number, failed = 0): Report => ({ run: {
-  summary: { executed, failed, interrupted: 0 },
+  summary: { selected: executed, executed, failed, interrupted: 0 },
   results: failed ? [{ file: 'tests/a.e2e.ts', titlePath: ['it breaks'], status: 'failed' }] : [],
 } });
 
@@ -24,4 +24,19 @@ test('a part that crashes, runs nothing, writes no report or fails a test fails,
   assert.match(partProblem(0, report(0))!, /ran no test/);
   assert.match(partProblem(1, report(3))!, /exit 1/);
   assert.match(partProblem(1, report(3, 1))!, /1 failed[\s\S]*tests\/a\.e2e\.ts > it breaks/);
+});
+
+test('every listed file goes to exactly one part, the long ones apart, a new file too', () => {
+  const listed = ['tests/household/shopping.e2e.ts', 'tests/household/import.e2e.ts', 'tests/household/import.e2e.ts', 'tests/new.e2e.ts', 'tests/household/voice-control.e2e.ts'].map(file => ({ file }));
+  const parts = divide(listed, 2);
+  assert.deepEqual(parts[0], { files: ['tests/household/shopping.e2e.ts'], tests: 1 });
+  assert.deepEqual(parts.flatMap(part => part.files).sort(), [...new Set(listed.map(one => one.file))].sort());
+  assert.equal(parts.reduce((sum, part) => sum + part.tests, 0), listed.length);
+  assert.equal(divide(listed.slice(0, 1), 3).length, 1);
+});
+
+test('a part that ran nothing died at the start; one with a failed test did not', () => {
+  assert.equal(diedAtStart(null), true);
+  assert.equal(diedAtStart(report(0)), true);
+  assert.equal(diedAtStart(report(3, 1)), false);
 });
