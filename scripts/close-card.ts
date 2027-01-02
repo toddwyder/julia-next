@@ -22,7 +22,7 @@ import { promisify } from 'node:util';
 
 import { linearAuthorization } from './linear-access.ts';
 
-import { needsYes, PACKAGE_FILES, shipsSame, LIVE } from './card-run-plan.ts';
+import { needsYes, PACKAGE_FILES, shipsSame } from './card-run-plan.ts';
 import { sendAxiomEvent } from '../lib/delivery-events.ts';
 import { doneList, recipesOnly, releaseProblems } from './done-plan.ts';
 import { AXIOM_DATASET, redact } from './observe-plan.ts';
@@ -30,7 +30,6 @@ import { keptKey, secrets } from './observe-read.ts';
 import { commented, fixPushes, parseProof, reviewProblems, TRUSTED, type Comment, type Commit, type Push } from './proof-plan.ts';
 import { uatProblems, type CardComment } from './uat-plan.ts';
 
-export { LIVE };
 /** Marks the evidence comment, so that a rerun does not post it twice and the audit can find it. */
 const EVIDENCE = 'close-card proof';
 

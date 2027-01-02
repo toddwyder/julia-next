@@ -6,22 +6,14 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { run as checkProof } from './check-proof.ts';
-import { LIVE, run, type Card, type Deps, type PullRequest } from './close-card.ts';
-import { AXIOM_DATASET, formatEvent } from './observe-plan.ts';
+import { run, type Card, type Deps, type PullRequest } from './close-card.ts';
 import type { Commit, Push } from './proof-plan.ts';
 import { run as ready } from './ready-for-todd.ts';
 import { OWNER, PRODUCT, type CardComment } from './uat-plan.ts';
 
 let folder: string;
-let shot: string;
-let observed: string;
-let tests: string;
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), 'close-card-test-'));
-  [shot, observed, tests] = ['shot.png', 'observe.txt', 'tests.txt'].map(name => join(folder, name));
-  await writeFile(shot, Buffer.from('89504e470d0a1a0a', 'hex'));
-  await writeFile(observed, `Axiom ${AXIOM_DATASET}: events in the last 1h\nnone\n`);
-  await writeFile(tests, 'ok 1 - keeps the recipe\npass 1016\n');
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
