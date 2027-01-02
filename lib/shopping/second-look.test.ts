@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
 import { newItem, type ShoppingItem } from './list.ts';
-import { EVERY, FOR, GRACE, PATIENCE, SILENT, secondLook, THEN, type Change, type Way } from './second-look.ts';
+import { EVERY, FOR, GRACE, PATIENCE, READING, SILENT, secondLook, THEN, type Change, type Way } from './second-look.ts';
 
 // The page as the look asks about it: in view or not, with a signal or not.
 const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
@@ -41,11 +41,14 @@ function list(heard: ShoppingItem[] | null = [], way: Way = 'open') {
     answer: undefined as undefined | (() => Promise<unknown[]>),
     /** How long each request takes, counts and list alike; a list read its own time where set. */
     takes: 0,
+    noSum: false,
+    hungSum: false,
     readTakes: undefined as number | undefined,
   };
   const look = secondLook({
     way,
     counts: () => { state.counted += 1; return after(state.takes, () => [state.server.length, state.server.filter(one => one.done).length] as [number, number]); },
+    edits: () => state.hungSum ? new Promise<number>(() => {}) : state.noSum ? Promise.reject(Object.assign(new Error('no sum'), { name: 'NoSum' })) : after(state.takes, () => state.server.reduce((sum, one) => sum + (one.edits ?? 0), 0)),
     read: () => { state.read += 1; return state.answer ? state.answer() : after(state.readTakes ?? state.takes, () => state.server); },
     sending: () => state.sending,
     mine: () => state.mine,
@@ -66,7 +69,7 @@ function list(heard: ShoppingItem[] | null = [], way: Way = 'open') {
 async function pass(milliseconds: number) {
   for (let gone = 0; gone < milliseconds; gone += 250) {
     mock.timers.tick(250);
-    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    for (let turn = 0; turn < 30; turn += 1) await Promise.resolve();
   }
 }
 
@@ -413,7 +416,9 @@ test('a count that is out of time starts no read when it arrives late: the next 
   state.takes = PATIENCE + 1000;
   state.server = [item('Milk'), item('Bagels')];
   await pass(EVERY + PATIENCE + 1500);
-  assert.deepEqual([state.counted, state.read, state.failed], [1, 1, ['TimeoutError']]);
+  assert.deepEqual([state.counted, state.read, state.failed], [1, 1, []]);
+  await pass(2 * (PATIENCE + EVERY));
+  assert.deepEqual(state.failed, ['TimeoutError']);
 });
 
 test('where every count is out of time, the list is read and shows what was added', async () => {
@@ -423,7 +428,9 @@ test('where every count is out of time, the list is read and shows what was adde
   await pass(4000);
   state.server = [item('Milk'), item('Bagels')];
   await pass(4250);
-  assert.deepEqual([now(), state.failed], [['Bagels', 'Milk'], ['TimeoutError']]);
+  assert.deepEqual([now(), state.failed], [['Bagels', 'Milk'], []]);
+  await pass(2 * (PATIENCE + EVERY));
+  assert.deepEqual(state.failed, ['TimeoutError']);
 });
 
 test('a read of the whole list gets longer than a count to be answered, and the looks still stop', async () => {
@@ -431,7 +438,7 @@ test('a read of the whole list gets longer than a count to be answered, and the 
   state.takes = 4_500;
   state.server = [item('Milk'), item('Bagels')];
   await pass(10_500);
-  assert.deepEqual([now(), state.failed], [['Bagels', 'Milk'], ['TimeoutError']]);
+  assert.deepEqual([now(), state.failed], [['Bagels', 'Milk'], []]);
   // The listener catches up: nothing differs, so the looks end with the 32 s.
   hear(state.server);
   await pass(FOR);
@@ -456,6 +463,7 @@ for (const send of [300, 1000, 3000]) {
       const look = secondLook({
         way: 'open', sending: () => new Set(sending), mine: () => new Map(mine),
         counts: () => later<[number, number]>([there.length, there.filter(one => one.done).length]),
+        edits: () => later(0),
         read: () => later(there.map(one => ({ ...one }))),
         changed: () => { if (seen === undefined && look.merge().some(one => one.id === 'oregano')) seen = Date.now() - began; },
         missed: () => {}, silent: () => {}, failed: () => {},
@@ -552,8 +560,84 @@ test('a look that fails or is not answered is told of once, leaves the list, and
   failing.state.answer = () => Promise.reject(Object.assign(new Error('refused'), { name: 'PermissionError' }));
   const silent = list(null);
   silent.state.answer = () => new Promise(() => {});
-  await pass(EVERY + 2 * (PATIENCE + EVERY));
+  await pass(EVERY + 2 * (READING + EVERY));
   assert.deepEqual([failing.state.failed, silent.state.failed], [['PermissionError'], ['TimeoutError']]);
   assert.ok(failing.state.read > 2 && silent.state.read > 1);
   assert.deepEqual([failing.now(), failing.look.shows()], [['Milk'], true]);
+});
+
+// A reload cuts off the request under way, and the browser says it failed.
+test('one look that fails is not told of, the second is, once, and coming back starts the count again', async () => {
+  const { state } = list([item('Milk')]);
+  const refused = () => Promise.reject(Object.assign(new Error('cut off'), { name: 'UnknownError' }));
+  state.server = [item('Milk'), item('Eggs')];
+  state.answer = refused;
+  await pass(EVERY);
+  assert.deepEqual(state.failed, []);
+  state.answer = undefined;
+  await pass(EVERY);
+  state.server = [item('Milk')];
+  state.answer = refused;
+  await pass(EVERY);
+  assert.deepEqual(state.failed, ['UnknownError']);
+  await pass(5 * EVERY);
+  assert.deepEqual(state.failed, ['UnknownError']);
+  show('hidden');
+  show('visible');
+  await pass(250);
+  assert.deepEqual(state.failed, ['UnknownError']);
+  await pass(EVERY);
+  assert.deepEqual(state.failed, ['UnknownError', 'UnknownError']);
+});
+
+/** An item as it is once somebody has changed it from its line's menu. */
+const edited = (one: ShoppingItem, fields: Partial<ShoppingItem>) => ({ ...one, ...fields, edits: (one.edits ?? 0) + 1 });
+
+for (const [change, fields] of [['rename', { name: 'Oat milk' }], ['typed amount', { typed: '2 litres' }]] as const) {
+  test(`a ${change} by the other person is seen within 5 s by a silent listener, though both counts are as they were`, async () => {
+    const { state, look } = list([item('Milk'), item('Rice')]);
+    await pass(10_000);
+    state.server = [edited(item('Milk'), fields), item('Rice')];
+    await pass(5_000);
+    assert.deepEqual(look.merge().find(one => one.id === 'milk'), edited(item('Milk'), fields));
+    // The same change made again is another one.
+    state.server = [edited(edited(item('Milk'), fields), { name: 'Soy milk' }), item('Rice')];
+    await pass(5_000);
+    assert.equal(look.merge().find(one => one.id === 'milk')?.name, 'Soy milk');
+  });
+}
+
+test('a tick here on an item the listener never brought up to date keeps the new name, once sent too', async () => {
+  const { state, hear, now } = list([item('Milk')]);
+  state.server = [edited(item('Milk'), { name: 'Oat milk' })];
+  await pass(3 * EVERY);
+  state.sending = new Set(['milk']);
+  state.mine.set('milk', true);
+  hear([item('Milk', true)]);
+  assert.deepEqual(now(), ['Oat milk (done)']);
+  state.sending = new Set();
+  state.server = [{ ...state.server[0], done: true }];
+  hear([item('Milk', true)]);
+  await pass(3 * EVERY);
+  assert.deepEqual(now(), ['Oat milk (done)']);
+});
+
+test('the sum failing alone leaves the counts doing their work, and is told of once', async () => {
+  const { state, now } = list([item('Milk')]);
+  state.noSum = true;
+  await pass(3 * EVERY);
+  assert.deepEqual([state.read, state.failed], [0, ['NoSum']]);
+  state.server = [item('Milk'), item('Cumin')];
+  await pass(EVERY + 250);
+  assert.deepEqual([now(), state.read], [['Cumin', 'Milk'], 1]);
+});
+
+test('a sum that is not answered delays no count and no read of the list', async () => {
+  const { state, now } = list([item('Milk')]);
+  state.hungSum = true;
+  await pass(10 * EVERY);
+  assert.equal(state.counted, 10);
+  state.server = [item('Milk'), item('Cumin')];
+  await pass(EVERY + 250);
+  assert.deepEqual(now(), ['Cumin', 'Milk']);
 });

@@ -6,18 +6,23 @@ import { newRecipeId as newId } from '../../lib/recipe-record.js';
 import { STANDARD_ORDER, type AisleOrder } from '../../lib/shopping/aisle-order';
 import { AISLES, type AisleId } from '../../lib/shopping/aisles';
 import { keepWarning, uncheckedSince, type KeepStatus } from '../../lib/shopping/keep';
-import { combine, groupList, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
-import { placeOf, type AisleMemory } from '../../lib/shopping/memory';
+import { combine, groupList, lineChange, MAX_AMOUNT, MAX_NAME, newItem, type Line, type ShoppingItem } from '../../lib/shopping/list';
+import { placeOf, renamedAisle, type AisleMemory } from '../../lib/shopping/memory';
 import AisleOrderEditor from './aisle-order';
-import Sources from './sources';
+import { ManyRecipes, OneRecipe } from './sources';
 import { useSwipe } from './swipe';
 import { useShoppingSource } from './shopping-provider';
 import type { ShoppingSource } from '../../lib/shopping/source';
 import styles from './shopping.module.css';
 
 const UNDO_MILLISECONDS = 2500;
+// A removal takes the line off the screen, so its Undo waits longer.
+const REMOVED_MILLISECONDS = 5000;
 // A fresh page is unconfirmed for a moment even with a good signal, so only a lasting wait is said.
 const PATIENCE = 4000;
+// The start of an amount, its first two words, never leaves the name's last word; the rest wraps where
+// it must. A word too long to hold there wraps with the rest.
+const startOf = (amount: string) => /^\S{1,12}( \S{1,12})?(?=\s|$)/.exec(amount)?.[0] ?? '';
 
 function useNoSignal(stale: boolean) {
   const [offline, setOffline] = useState(false);
@@ -83,6 +88,13 @@ export default function ShoppingPage() {
   // Just ticked here: each stays in its aisle, with its own Undo, until its time is up, even if
   // the other phone clears it meanwhile.
   const [lingering, setLingering] = useState<ReadonlyMap<string, ShoppingItem>>(new Map());
+  // The line whose menu is open, the aisle it stands in, and whether its name and amount are being changed.
+  const [chosen, setChosen] = useState<{ line: Line; from: AisleId; changing?: boolean } | null>(null);
+  // Just removed here, each with its own Undo. Ticked at once, and off this screen while it can be undone.
+  const [removed, setRemoved] = useState<ReadonlyMap<string, Line>>(new Map());
+  const menu = useRef<HTMLDialogElement>(null);
+  /** The list as last heard, for what runs after a wait. */
+  const latest = useRef<ShoppingItem[]>([]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const field = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -92,6 +104,7 @@ export default function ShoppingPage() {
 
   useEffect(() => source?.subscribe({
     items: (next, unconfirmed) => {
+      latest.current = next;
       setItems(next);
       setStale(unconfirmed);
     },
@@ -105,6 +118,11 @@ export default function ShoppingPage() {
     if (moving) mover.current?.showModal();
     else mover.current?.close();
   }, [moving]);
+
+  useEffect(() => {
+    if (!chosen) menu.current?.close();
+    else if (!menu.current?.open) menu.current?.showModal();
+  }, [chosen]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -146,7 +164,9 @@ export default function ShoppingPage() {
     }
   }
 
-  const list = items ?? [];
+  const hidden = new Set([...removed.values()].flatMap(line => line.items.map(item => item.id)));
+  // One the other person un-ticks meanwhile shows again.
+  const list = (items ?? []).filter(item => !(item.done && hidden.has(item.id)));
   const clearedElsewhere = [...lingering.values()].filter(item => !list.some(held => held.id === item.id));
   const shown = [...list, ...clearedElsewhere];
   const { aisles, done } = groupList(shown, new Set(lingering.keys()), item => placeOf(item, memory), order);
@@ -164,23 +184,86 @@ export default function ShoppingPage() {
     field.current?.focus();
   }
 
+  /** The items the cook saw on the line that are still open, as they are now. */
+  const itemsOf = (line: Line) => line.items.flatMap(item => list.find(held => held.id === item.id && !held.done) ?? []);
+
   function move(to: AisleId) {
-    if (source && moving) send(source.setAisle(moving.line.items[0].name, to));
+    const held = moving ? itemsOf(moving.line) : [];
+    // As a swipe always has: the aisle is remembered for the name.
+    if (source && held.length) send(source.setAisle(held[0].name, to));
     setMoving(null);
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const typed = new FormData(event.currentTarget);
+    const held = chosen ? itemsOf(chosen.line) : [];
+    const fields = chosen && held.length ? lineChange(chosen.line, held, String(typed.get('name')), String(typed.get('amount'))) : null;
+    if (source && fields) {
+      send(source.change(held, fields));
+      // The road a swipe takes, so that a renamed line does not jump aisles.
+      const aisle = fields.name ? renamedAisle(held[0], fields.name, memory) : null;
+      if (aisle) send(source.setAisle(fields.name!, aisle));
+    }
+    setChosen(null);
+  }
+
+  const forget = useCallback((key: string) => {
+    clearTimeout(timers.current.get(`removed ${key}`));
+    setRemoved(current => new Map([...current].filter(([other]) => other !== key)));
+  }, []);
+
+  /** Ticks the line's items, and deletes them once its Undo is past. */
+  function remove(line: Line) {
+    setChosen(null);
+    const held = itemsOf(line);
+    if (!source || !held.length) return;
+    const ticks = held.map(item => source.setDone(item, true));
+    ticks.forEach(send);
+    let arrived = false;
+    // unreported: `send` has each of these
+    void Promise.all(ticks).then(() => { arrived = true; }, () => {});
+    const key = held[0].id;
+    // Removed again within its seconds, after the other person un-ticked it: they start afresh.
+    clearTimeout(timers.current.get(`removed ${key}`));
+    setRemoved(current => new Map(current).set(key, { ...line, key, items: held }));
+    timers.current.set(`removed ${key}`, setTimeout(() => {
+      // With the tick not yet through, or no signal, each stays an ordinary ticked item under Done.
+      // One the other person has un-ticked stays: the household's rules refuse it, and the test household's would not.
+      const ticked = held.filter(item => latest.current.some(now => now.id === item.id && now.done));
+      if (arrived && navigator.onLine) for (const item of ticked) send(source.remove(item.id));
+      forget(key);
+    }, REMOVED_MILLISECONDS));
+    field.current?.focus();
+  }
+
+  function restore(line: Line) {
+    // As it is now where the list still has it: the whole item is written only if it is gone.
+    if (source) for (const item of line.items) send(source.setDone({ ...(items?.find(held => held.id === item.id) ?? item), done: true }, false));
+    forget(line.key);
   }
 
   /** `aisle` is where the row stands, or absent in the done list, which has no aisles to move between. */
   const row = (line: Line, aisle?: AisleId) => (
-    <li key={line.key}>
+    <li key={line.key} className={styles.line}>
       <label
         className={[styles.row, line.done ? styles.ticked : '', aisle ? styles.swipes : ''].filter(Boolean).join(' ')}
         {...(aisle ? swipe(() => setMoving({ line, from: aisle })) : {})}
       >
         <input type="checkbox" checked={line.done} onChange={() => tick(line)} />
         <span>{line.name}</span>
-        {line.amount ? <strong className={styles.amount}>{line.amount}</strong> : null}
+        {line.amount ? (
+          <>
+            {'\u00a0'}
+            <strong className={styles.lineAmount}><b>{startOf(line.amount)}</b>{line.amount.slice(startOf(line.amount).length)}</strong>
+          </>
+        ) : null}
+        <OneRecipe items={line.items} />
       </label>
-      <Sources items={line.items} name={line.name} />
+      {aisle && !line.done ? (
+        <button type="button" className={styles.more} aria-label={`Menu for ${line.name}`} aria-haspopup="dialog" onClick={() => setChosen({ line, from: aisle })}>⋮</button>
+      ) : null}
+      <ManyRecipes items={line.items} name={line.name} />
     </li>
   );
 
@@ -247,7 +330,37 @@ export default function ShoppingPage() {
           <button type="button" onClick={() => setMoving(null)} autoFocus>Cancel</button>
         </div>
       </dialog>
+      <dialog ref={menu} className={styles.dialog} aria-labelledby="line-title" onClose={() => setChosen(null)}>
+        <h2 id="line-title">{chosen?.line.name}</h2>
+        {chosen?.changing ? (
+          <form className={styles.change} onSubmit={save}>
+            <label>Name<input name="name" defaultValue={chosen.line.name} maxLength={MAX_NAME} required autoComplete="off" autoFocus /></label>
+            <label>Amount<input name="amount" defaultValue={chosen.line.amount} maxLength={MAX_AMOUNT} autoComplete="off" /></label>
+            <div className={styles.choices}>
+              <button type="button" onClick={() => setChosen(null)}>Cancel</button>
+              <button type="submit" className={styles.confirm}>Save</button>
+            </div>
+          </form>
+        ) : chosen ? (
+          <>
+            <div className={styles.menuChoices}>
+              <button type="button" aria-label={`Change name or amount of ${chosen.line.name}`} onClick={() => setChosen({ ...chosen, changing: true })} autoFocus>Change name or amount</button>
+              <button type="button" aria-label={`Move to another aisle: ${chosen.line.name}`} onClick={() => { setChosen(null); setMoving(chosen); }}>Move to another aisle</button>
+              <button type="button" aria-label={`Remove ${chosen.line.name}`} onClick={() => remove(chosen.line)}>Remove</button>
+            </div>
+            <div className={styles.choices}>
+              <button type="button" onClick={() => setChosen(null)}>Cancel</button>
+            </div>
+          </>
+        ) : null}
+      </dialog>
       <div className={styles.toasts} role="status">
+        {[...removed.values()].map(line => (
+          <div key={line.key} className={styles.toast}>
+            <span>Removed {line.name}</span>
+            <button type="button" aria-label={`Undo removing ${line.name}`} onClick={() => restore(line)}>Undo</button>
+          </div>
+        ))}
         {undoable.map(line => (
           <div key={line.key} className={styles.toast}>
             <span>Ticked off {line.name}</span>

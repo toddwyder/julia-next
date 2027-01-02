@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { deleteDoc, deleteField, doc, getDoc, getDocs, collection, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteDoc, deleteField, doc, getDoc, getDocs, collection, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, STRANGER, TODD } from './household-emulator.ts';
 import { deleteRecipe } from './recipe-delete.ts';
@@ -276,6 +276,54 @@ test('a change to a shopping item may change only whether it is done', async () 
   await assertFails(updateDoc(doc(db, 'shopping', 's1'), { name: 'Beer' }));
   await assertFails(updateDoc(doc(db, 'shopping', 's1'), { done: true, aisle: 'misc' }));
   await assertFails(updateDoc(doc(db, 'shopping', 's1'), { done: 'yes' }));
+});
+
+test('a menu change may write name and typed amount with edits counted up by one, in both households', async () => {
+  await testListed();
+  const from = { recipeId: 'r1', recipe: 'Stew', amount: '200 g', quantity: 200, unit: 'g' };
+  for (const [list, person] of [['shopping', KATINA], ['testShopping', SMOKE]] as const) {
+    await household.admin(db => setDoc(doc(db, list, 's1'), item('s1', from)));
+    const ref = doc(household.as(person), list, 's1');
+    await assertSucceeds(updateDoc(ref, { name: 'Oat milk', edits: 1 }));
+    await assertSucceeds(updateDoc(ref, { typed: '', group: 's1', edits: increment(1) }));
+    // Not counted up by one, not counted at all, or counted down.
+    for (const edits of [4, 2, 1]) await assertFails(updateDoc(ref, { name: 'Soy milk', edits }));
+    await assertFails(updateDoc(ref, { name: 'Soy milk' }));
+    for (const wrong of [
+      { done: true }, { aisle: 'frozen' }, { removed: true }, { id: 's2' }, { createdAt: '2027-01-01T00:00:00.000Z' }, { recipeId: 'r2' },
+      { recipe: 'Soup' }, { amount: '1 kg' }, { quantity: 1 }, { unit: 'kg' }, { name: ' ' }, { name: 'x'.repeat(201) },
+      { typed: 'x'.repeat(201) }, { typed: 2 }, { group: 7 },
+    ]) await assertFails(updateDoc(ref, { ...wrong, edits: 3 }));
+    for (const db of [household.as(STRANGER), household.signedOut()]) await assertFails(updateDoc(doc(db, list, 's1'), { name: 'Rye', edits: 3 }));
+  }
+});
+
+// Two members of the household: the test household may delete anything, so it proves nothing here.
+test('what one member ticks to remove, the other can un-tick, and then it cannot be deleted', async () => {
+  await listed('s1');
+  const [mine, theirs] = [doc(household.as(TODD), 'shopping', 's1'), doc(household.as(KATINA), 'shopping', 's1')];
+  await assertFails(deleteDoc(mine));
+  await assertSucceeds(updateDoc(mine, { done: true }));
+  await assertSucceeds(updateDoc(theirs, { done: false }));
+  await assertFails(deleteDoc(mine));
+});
+
+// The writes of the app that is live while these rules go out.
+test('ticking, un-ticking, adding and clearing still pass on changed items, and an old Undo does not wipe a change', async () => {
+  const db = household.as(TODD);
+  for (const extra of [{}, { edits: 2, typed: '2 litres', group: 's1' }]) {
+    await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1', extra)));
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: true }));
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: false }));
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: true }));
+    // An un-tick writes the whole item, over one still there.
+    await assertSucceeds(setDoc(doc(db, 'shopping', 's1'), item('s1', extra)));
+    await assertSucceeds(updateDoc(doc(db, 'shopping', 's1'), { done: true }));
+    await assertSucceeds(deleteDoc(doc(db, 'shopping', 's1')));
+  }
+  // The whole item as an old phone saw it, without the change since.
+  await listed('s2', { done: true, name: 'Oat milk', edits: 1 });
+  await assertFails(setDoc(doc(db, 'shopping', 's2'), item('s2')));
 });
 
 test('only a ticked shopping item can be deleted, and deleting one already gone is not an error', async () => {

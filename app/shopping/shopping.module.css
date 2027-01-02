@@ -5,7 +5,7 @@
 .add { display: flex; gap: 10px; }
 .add input { flex: 1; min-width: 0; min-height: 52px; padding: 10px 14px; border: 2px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); color: var(--ap-ink); font: 19px var(--ap-reading); }
 .add input::placeholder { color: var(--ap-umber); opacity: 1; }
-.add button, .choices button, .aisleChoices button, .clear { min-height: 48px; padding: 8px 20px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
+.add button, .choices button, .aisleChoices button, .menuChoices button, .clear { min-height: 48px; padding: 8px 20px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
 .add button, .choices .confirm { border-color: var(--ap-madder); background: var(--ap-madder); color: #fffdf8; }
 .problem { padding: 12px 16px; border-left: 5px solid var(--ap-madder); border-radius: 4px; background: #f3ddd2; font-size: 17px; }
 .quiet { margin: 28px 0; text-align: center; font-style: italic; color: var(--ap-umber); }
@@ -48,13 +48,11 @@
 .aisleChoices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 16px; }
 .aisleChoices button[aria-current] { border-width: 3px; background: #efe2cf; }
 
-/* An amount sits at the end of its row. */
+/* On "Add to shopping list" and the staples page, what ends a row. */
 .amount { margin-left: auto; text-align: right; }
 
-/* Which recipes a row came from, opened by its own button so that the row still ticks. */
+/* The recipes under a line of "Add to shopping list". */
 .sources { margin: 0 0 0.4rem 2.4rem; font-size: 0.9rem; }
-.sources button { min-height: 2.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-.sources ul { margin: 0; padding-left: 1rem; }
 
 /* The checklist shown before a recipe's ingredients go on the list. */
 .checklist { max-height: 85vh; overflow-y: auto; text-align: left; }
@@ -65,7 +63,7 @@
 .pantry { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; color: var(--ap-umber); cursor: pointer; }
 .pantry:disabled { opacity: 0.4; cursor: default; }
 .note { display: block; width: 100%; font-size: 0.85rem; }
-.sources li, .checklist li li { border: 0; }
+.sources li, .manyRecipes li, .checklist li li { border: 0; }
 .remove { min-height: 44px; padding: 4px 16px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font: 19px var(--ap-caps); font-variant: small-caps; cursor: pointer; }
 
 /* The aisle order: each aisle with its two move buttons. */
@@ -74,3 +72,25 @@
 .order span { flex: 1; min-width: 0; }
 .order button { width: 48px; min-height: 48px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: var(--ap-clean); color: var(--ap-umber); font-size: 22px; cursor: pointer; }
 .order button:disabled, .choices button:disabled { opacity: 0.4; cursor: default; }
+
+/* A line of the list: its tick, the name with the amount after it, its recipe under them, and its
+   menu, all level at the top. */
+.line { display: flex; flex-wrap: wrap; align-items: flex-start; font-size: 19px; line-height: 1.35; }
+.line > .row { display: block; position: relative; flex: 1; min-width: 0; min-height: 0; padding: 10px 0 10px 38px; }
+.line > .row > input { appearance: none; position: absolute; top: 10px; left: 0; display: grid; place-content: center; width: 24px; height: 24px; border: 1.5px solid var(--ap-umber); border-radius: 4px; background: #fffdf8; cursor: pointer; }
+.line > .row > input:checked::before { content: "✓"; color: var(--ap-madder); font: 700 18px/1 sans-serif; }
+.line > .row > span { margin-right: 6px; }
+.lineAmount { color: var(--ap-umber); font-size: 17px; font-weight: 400; }
+.lineAmount b { font-weight: inherit; white-space: nowrap; }
+.recipeName, .manyRecipes { color: var(--ap-umber); font-size: 15px; }
+.recipeName { display: block; font-style: italic; }
+.manyRecipes { flex-basis: 100%; margin-top: -10px; padding: 0 0 10px 38px; }
+/* A finger has the words and the 10px under them, 30px in all: 44px does not fit between the name and
+   the next line without making the line taller. */
+.manyRecipes button { position: relative; display: block; padding: 0; border: 0; background: none; color: inherit; font: italic 15px/1.35 var(--ap-reading); text-decoration: underline; cursor: pointer; }
+.manyRecipes button::after { content: ""; position: absolute; inset: 0 -6px -10px; }
+.manyRecipes ul { padding-left: 1rem; }
+.more { flex-shrink: 0; width: 44px; height: 44px; margin: 0 -5px 0 -6px; padding: 0; border: 0; background: none; color: var(--ap-umber); font: 700 22px/24px sans-serif; cursor: pointer; }
+.menuChoices { display: grid; gap: 10px; margin: 0 0 16px; }
+.change label { display: block; margin: 0 0 12px; }
+.change input { box-sizing: border-box; display: block; width: 100%; min-height: 48px; margin-top: 4px; padding: 8px 12px; border: 2px solid var(--ap-umber); border-radius: 6px; background: var(--ap-clean); color: var(--ap-ink); font: 19px var(--ap-reading); }

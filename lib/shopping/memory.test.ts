@@ -52,3 +52,10 @@ test('the record a name is kept under, and which records are believed', () => {
   assert.equal(aisleMemory([null, whole]).get('gizmo'), 'bakery');
   assert.equal(placeOf({ name: 'Milk', aisle: 'bakery' }, new Map()), 'bakery');
 });
+
+// The menu's Move does what a swipe does, so lines of one name in different units move together.
+test('a remembered aisle places every line of the name', () => {
+  const memory = aisleMemory([correction('milk', 'frozen')]);
+  const lines = [item('Milk'), { ...item('milk'), id: 'cups', amount: '2 cups' }];
+  assert.deepEqual(groupList(lines, new Set(), one => placeOf(one, memory)).aisles.map(aisle => [aisle.id, aisle.lines.length]), [['frozen', 2]]);
+});

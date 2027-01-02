@@ -27,15 +27,10 @@ test('a household member adds a recipe to the shopping list', async ({ app, agen
     await expect.poll(async () => (await db.query(LIBRARY.staples)).filter(one => one.fields.name?.stringValue === staple).length).toBe(1);
 
     await app.open('/shopping');
-    // Each row of the list, and what it says under "From 1 recipe".
-    const rows = () => page.locator('main section li:has(> label)').evaluateAll(found => found.map(row => [
-      row.querySelector(':scope > label')!.textContent!.replace(/\s+/g, ' ').trim(),
-      [...row.querySelectorAll('ul li')].map(from => from.textContent!),
-    ]).sort());
-    const shut = page.locator('main section li button[aria-expanded="false"]');
-    await expect.poll(() => shut.count()).toBe(items.length);
-    while (await shut.count()) await shut.first().click();
-    await same(rows, items.map(([name, amount]) => [name + amount, [`${kept.title}: ${amount}`]]).sort(), 'the list does not show each item with its recipe');
+    // Each row of the list: its name, its amount and the recipe's name under it.
+    const rows = () => page.locator('main section li:has(> label)').evaluateAll(found => found.map(row =>
+      [...row.querySelectorAll(':scope > label :is(span, strong, em)')].map(part => part.textContent!)).sort());
+    await same(rows, items.map(([name, amount]) => [name, amount, kept.title].filter(Boolean)).sort(), 'the list does not show each item with its recipe');
 
     // Once more by hand, with one ordinary item unticked: it is not added again.
     await app.open(`/recipes/${kept.id}`);

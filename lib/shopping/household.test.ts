@@ -4,11 +4,11 @@
 // drive one phone, with the other person's changes written past the rules; here both are the app.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { disableNetwork, doc, enableNetwork, setDoc } from 'firebase/firestore';
+import { disableNetwork, doc, enableNetwork, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 
 import { householdEmulator, KATINA, STRANGER, TODD, type Person } from '../household-emulator.ts';
 import { STANDARD_ORDER } from './aisle-order.ts';
-import { householdShopping } from './household.ts';
+import { checkUnsent, householdShopping } from './household.ts';
 import { newItem, type ShoppingItem } from './list.ts';
 import type { ShoppingSource, Staple } from './source.ts';
 
@@ -201,4 +201,118 @@ test('a read or a change the database refuses is reported by what it was, never 
   await assert.rejects(refused.source.setAisle('Gizmo', 'bakery'));
   await assert.rejects(refused.source.setAisleOrder(STANDARD_ORDER));
   assert.deepEqual(refused.reports, ['shopping-add', 'shopping-staples', 'shopping-staples', 'shopping-aisle', 'shopping-aisle-order']);
+});
+
+/** The whole items one phone shows, as it would hand them back. */
+function held(source: ShoppingSource) {
+  let items: ShoppingItem[] = [];
+  stops.push(source.subscribe({ items: next => { items = next; }, error: () => {} }));
+  return (name: string) => items.find(one => one.name === name)!;
+}
+
+const stored = async (id: string) => {
+  let data: Record<string, unknown> | undefined;
+  await household.admin(async db => { data = (await getDoc(doc(db, 'shopping', id))).data(); });
+  return data;
+};
+
+/** Both phones, one item on both lists. */
+async function bothWith(name: string) {
+  const todd = phone(TODD);
+  const katina = phone(KATINA);
+  const [mine, theirs] = [held(todd.source), held(katina.source)];
+  const seen = [watch(todd.source), watch(katina.source)] as const;
+  await todd.source.add(item(name));
+  await shows(seen[1], [name]);
+  await shows(seen[0], [name]);
+  return { todd, katina, mine, theirs, seen };
+}
+
+const reports = (...phones: { reports: string[] }[]) => phones.flatMap(one => one.reports);
+
+/** A removal from a line's menu: a tick at once, and the delete once its Undo is past. */
+const removed = async (source: ShoppingSource, one: ShoppingItem) => {
+  await source.setDone(one, true);
+  await source.remove(one.id);
+};
+
+test('an item removed from a line is gone for everyone and stores nothing, and the same name can be added again', async () => {
+  const { todd, katina, mine, seen } = await bothWith('Milk');
+  await removed(todd.source, mine('Milk'));
+  await shows(seen[1], []);
+  assert.equal(await stored('milk'), undefined);
+  await katina.source.add(newItem('again', 'Milk')!);
+  await shows(seen[0], ['Milk']);
+  assert.deepEqual(reports(todd, katina), []);
+});
+
+test('what the other person un-ticks before the delete stays, with nothing reported', async () => {
+  const { todd, katina, mine, theirs, seen } = await bothWith('Milk');
+  await todd.source.setDone(mine('Milk'), true);
+  await shows(seen[1], ['Milk (done)']);
+  await katina.source.setDone(theirs('Milk'), false);
+  await shows(seen[0], ['Milk']);
+  await todd.source.remove('milk');
+  await shows(seen[0], ['Milk']);
+  assert.equal((await stored('milk'))?.done, false);
+  assert.deepEqual(reports(todd, katina), []);
+});
+
+test('the Undo of a removal writes the tick alone, and the whole item as last seen where it has been cleared', async () => {
+  const { todd, katina, mine, theirs, seen } = await bothWith('Milk');
+  await todd.source.setDone(mine('Milk'), true);
+  await katina.source.change([theirs('Milk')], { name: 'Oat milk' });
+  await shows(seen[0], ['Oat milk (done)']);
+  await todd.source.setDone(mine('Oat milk'), false);
+  await shows(seen[1], ['Oat milk']);
+  await todd.source.setDone(mine('Oat milk'), true);
+  await shows(seen[1], ['Oat milk (done)']);
+  const last = mine('Oat milk');
+  await katina.source.remove('milk');
+  await shows(seen[0], []);
+  await todd.source.setDone(last, false);
+  await shows(seen[1], ['Oat milk']);
+  assert.equal((await stored('milk'))?.edits, 1);
+  assert.deepEqual(reports(todd, katina), []);
+});
+
+test('a menu change writes every item of the line or none, and one report says so', async () => {
+  const { todd, katina, mine, seen } = await bothWith('Milk');
+  await todd.source.add(item('Oats'));
+  await shows(seen[0], ['Milk', 'Oats']);
+  const both = [mine('Milk'), mine('Oats')];
+  await todd.source.change(both, { name: 'Muesli', typed: '1 box', group: 'milk' });
+  await shows(seen[1], ['Muesli', 'Muesli']);
+  assert.deepEqual([(await stored('milk'))?.edits, (await stored('oats'))?.typed], [1, '1 box']);
+  await todd.source.setDone(item('Milk'), true);
+  await todd.source.remove('milk');
+  await assert.rejects(katina.source.change(both, { name: 'Granola' }));
+  assert.equal((await stored('oats'))?.name, 'Muesli');
+  assert.deepEqual([todd.reports, katina.reports], [[], ['shopping-edit']]);
+  // With every one of them gone, nothing was lost.
+  await katina.source.change([item('Milk')], { name: 'Granola' });
+  assert.deepEqual(katina.reports, ['shopping-edit']);
+});
+
+test('after a reload a change that never left is sent if nobody has changed the item since, and is otherwise reported once', async () => {
+  const { todd } = await bothWith('Milk');
+  await todd.source.add(item('Jam'));
+  await household.admin(db => updateDoc(doc(db, 'shopping', 'jam'), { name: 'Plum jam', edits: 1 }));
+  const note = (id: string, name: string) => ({ key: id, uid: TODD.uid, page: 'before', id, op: 'edit', edit: { fields: { name }, edits: 0 } });
+  kept.set('julia.unsent-shopping.v1', JSON.stringify([note('milk', 'Oat milk'), note('jam', 'Fig jam')]));
+  const told: string[] = [];
+  await checkUnsent(todd.db, window.localStorage, TODD.uid, action => { told.push(action); });
+  assert.deepEqual([(await stored('milk'))?.name, (await stored('jam'))?.name, told], ['Oat milk', 'Plum jam', ['shopping-edit']]);
+  assert.equal(kept.has('julia.unsent-shopping.v1'), false);
+});
+
+test('an un-tick from a row that has not heard of a rename keeps the new name', async () => {
+  const { todd, katina, mine, theirs, seen } = await bothWith('Milk');
+  const stale = mine('Milk');
+  await katina.source.change([theirs('Milk')], { name: 'Oat milk' });
+  await todd.source.setDone(stale, true);
+  await shows(seen[1], ['Oat milk (done)']);
+  await todd.source.setDone(stale, false);
+  await shows(seen[1], ['Oat milk']);
+  assert.deepEqual(reports(todd, katina), []);
 });
