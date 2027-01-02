@@ -199,11 +199,11 @@ function madeUpRecipes(count: number): StoredDocument[] {
 }
 
 /** A stand-in for GitHub that holds one branch and, as GitHub does, refuses a file of over 41 MB. */
-function standIn(repository: string, files: [string, Buffer][] = []) {
+function standIn(repository: string, files: [string, Buffer][] = [], byHand = false) {
   const blobs = new Map(files.map(([, content]) => [blobSha(content), content]));
   let tree = files.map(([path, content]) => entry(path, blobSha(content)));
   let listed = tree;
-  let message = commitMessage({ newest: undefined }, '2026-12-30T12:00:00.000Z', 't1');
+  let message = byHand ? 'changed by hand' : commitMessage({ newest: undefined }, '2026-12-30T12:00:00.000Z', 't1');
   const answer = async (url: string | URL | Request, init?: RequestInit) => {
     const path = String(url).replace('https://api.github.com/', '');
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
@@ -260,6 +260,16 @@ test('a plain copy made before is held, fetched and dropped like any other, besi
   for (let n = 1; n <= 28; n += 1) held = nextFiles(held, day(n), 's');
   assert.equal(held.some(file => file.path === old.name), false);
   assert.equal(held.length, 11);
+});
+
+test('a branch changed by hand is taken over with a plain copy on it left as it was', async t => {
+  const old = fileOf('2026-12-30');
+  t.mock.method(globalThis, 'fetch', standIn(PRACTICE.repository, [[old.name, old.content]], true).answer);
+  const again = { ...old, capturedAt: '2026-12-30T12:00:00.000Z' };
+  assert.equal((await send(GITHUB, PRACTICE, again, true)).name, old.name);
+  assert.ok((await fetchCopy(GITHUB, PRACTICE, old.name)).content.equals(old.content), 'what came back is the file');
+  // Taken over: the next send needs no leave.
+  assert.equal((await send(GITHUB, PRACTICE, again)).name, old.name);
 });
 
 test('restore reads a copy downloaded by hand, still packed', t => {

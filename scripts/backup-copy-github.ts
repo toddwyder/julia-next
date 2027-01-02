@@ -103,12 +103,17 @@ export async function send(github: GitHub, place: Place, { name, content, captur
   const repositoryId = await confirmPrivate(github, place);
   if (held.byHand && !acceptHandChange) throw new Stopped('refused', `${repository} was changed by hand, so nothing was sent. scripts/backup-copy.ts says what to do`);
   const packed = gzipSync(content);
-  const sha = blobSha(packed);
-  const taken = nameFor(held.files, name, { packed: sha, plain: blobSha(content) });
+  const packedSha = blobSha(packed);
+  const taken = nameFor(held.files, name, { packed: packedSha, plain: blobSha(content) });
+  const there = held.files.find(entry => entry.path === taken);
   // Already there: an older file sent again changes nothing.
-  if (!held.byHand && held.files.some(entry => entry.path === taken)) return { name: taken };
-  const blob = await api<{ sha: string }>(github, 'take the copy', `repos/${repository}/git/blobs`, { content: packed.toString('base64'), encoding: 'base64' });
-  if (blob.sha !== sha) throw new Stopped('failed', 'What GitHub received is not the file that was sent');
+  if (!held.byHand && there) return { name: taken };
+  // A copy that is there stays as it is, plain or packed, when a branch changed by hand is taken over.
+  const sha = there?.sha ?? packedSha;
+  if (!there) {
+    const blob = await api<{ sha: string }>(github, 'take the copy', `repos/${repository}/git/blobs`, { content: packed.toString('base64'), encoding: 'base64' });
+    if (blob.sha !== sha) throw new Stopped('failed', 'What GitHub received is not the file that was sent');
+  }
   const tree = nextFiles(held.files, taken, sha);
   const made = await api<{ sha: string }>(github, 'list the copies', `repos/${repository}/git/trees`, { tree });
   const commit = await api<{ sha: string }>(github, 'record the copy', `repos/${repository}/git/commits`, { message: commitMessage(held, capturedAt, made.sha), tree: made.sha, parents: [] });

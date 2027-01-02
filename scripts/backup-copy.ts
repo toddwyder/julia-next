@@ -35,7 +35,10 @@
 // Getting the recipes back with this server gone: sign in to GitHub as the repository's owner,
 // download a julia-*.json.gz (or an older julia-*.json) from it, and
 // `pnpm -s restore <file> --project <id> --i-know-it-may-be-partial` (scripts/restore.ts, which reads
-// either; a library of over 499 documents takes several commits, hence the last option).
+// either; a library of over 499 documents takes several commits, hence the last option). Into the
+// household's own project, julia-home-261225, add `--really-household`. A new server first needs a
+// Firebase sign-in with access to the project: `npx firebase login --non-interactive`, approve the
+// link on any device, then `npx firebase login <code>` (scripts/firebase-session.mjs).
 //
 // To practise, use `--repo toddwyder-machine/julia-backups-practice --branch main`, which is private
 // and for made-up recipes only: never send a household file there.

@@ -57,7 +57,7 @@ export function commitMessage(held: Pick<Held, 'newest'>, capturedAt: string, tr
  */
 export function nameFor(files: Entry[], name: string, sha: { packed: string; plain: string }): string {
   const day = DAILY.exec(name)![1];
-  for (let run = 1, candidate = name; ; run += 1, candidate = run === 1 ? `julia-${day}.json` : `julia-${day}-${run}.json`) {
+  for (let run = 1, candidate = name; ; run += 1, candidate = `julia-${day}-${run}.json`) {
     const packed = `${candidate}.gz`;
     const there = files.filter(entry => unpackedName(entry.path) === candidate);
     const same = there.find(entry => entry.sha === (entry.path === packed ? sha.packed : sha.plain));
