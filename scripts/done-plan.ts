@@ -4,7 +4,8 @@
 //   ## Done list
 //   Written by the Chief of Staff, 1 January.
 //   1. When one of us changes the shopping list, everyone else with it open sees it within 5 seconds.
-// A card that only put recipes into the household also says in a comment "Recipes only; Julia unchanged."
+// A card with no code says so in a comment: "Recipes only; Julia unchanged." where it put recipes
+// into the household, "Report only; Julia unchanged." where it ends in a report.
 //
 // Linear accounts are shared, so these lines say who wrote and cannot prove it.
 // The brief check, `pnpm may-auto-merge`, `pnpm ready-for-todd` and `pnpm close-card` read them here.
@@ -51,4 +52,8 @@ export function doneList(bodies: string[]): { sentences: Sentence[]; problems: s
   return { sentences, problems };
 }
 
-export const recipesOnly = (bodies: string[]) => bodies.some(body => linesOf(body).some(line => /^Recipes only; Julia unchanged\.?$/i.test(line)));
+/** What a card with no code says it holds. Of both, recipes, which also need a done list. */
+export function onlyOf(bodies: string[]): 'recipes' | 'report' | undefined {
+  const lines = bodies.flatMap(linesOf);
+  return (['recipes', 'report'] as const).find(kind => lines.some(line => new RegExp(`^${kind} only; Julia unchanged\\.?$`, 'i').test(line)));
+}

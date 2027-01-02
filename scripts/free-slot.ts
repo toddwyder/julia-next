@@ -10,7 +10,8 @@
 // Approved means the card is in Linear's "Ready" column. A card that is blocked by an unfinished
 // card, or labelled "Parked" or "Needs your sentence", is left out.
 //
-//   pnpm free-slot                        say what the coordinator would be told now; changes nothing
+//   pnpm free-slot                        say what the coordinator would be told now; changes nothing.
+//                                         It does not show the restart decision; only the hook does
 //   pnpm free-slot --reason JUL-n "why"   save why it is not being started, on the card too
 //
 // A reason holds until the card (or pull request) changes.
