@@ -1,12 +1,18 @@
-// The day's Firestore document reads of a project, against the free plan's 50,000. They are
-// Google's own usage numbers (the Cloud Monitoring graph behind the console), read with this
-// machine's Firebase CLI session (scripts/firebase-session.mjs). Reading them costs nothing and is
-// not itself a document read. They run a few minutes behind.
+// The day's Firestore reads of a project, against the free plan's 50,000. They are the counter that
+// limit itself uses, so they hold more than the documents read: list calls and what the security
+// rules read too. Read from Cloud Monitoring with this machine's Firebase CLI session
+// (scripts/firebase-session.mjs), which costs nothing and is not itself a read. A point is a minute
+// long and shows up to 4 minutes late (the metric's ingestDelay).
 //
 // The free allowance starts again at midnight Pacific time.
 import { accessToken } from './firebase-session.mjs';
 
 export const DAILY_FREE_READS = 50_000;
+const READS = [
+  'metric.type="serviceruntime.googleapis.com/quota/rate/net_usage"',
+  'resource.labels.service="firestore.googleapis.com"',
+  'metric.labels.quota_metric="firestore.googleapis.com/read_operations_per_project"',
+].join(' AND ');
 const ZONE = 'America/Los_Angeles';
 
 const inZone = (at: Date) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
@@ -27,13 +33,13 @@ export function pacificDay(now: Date): { date: string; start: Date; resets: Date
 
 export type Reading = { now?: Date; token?: () => Promise<string>; fetchImpl?: typeof fetch };
 
-/** Document reads of `project` since midnight Pacific. Throws when they cannot be read: never a guess. */
+/** Reads of `project` since midnight Pacific. Throws when they cannot be read: never a guess. */
 export async function readsToday(project: string, { now = new Date(), token = accessToken, fetchImpl = fetch }: Reading = {}): Promise<number> {
   const { start } = pacificDay(now);
   // Monitoring takes no window under a minute.
   const seconds = Math.max(60, Math.ceil((now.getTime() - start.getTime()) / 1000));
   const query = new URLSearchParams({
-    filter: 'metric.type="firestore.googleapis.com/document/read_count"',
+    filter: READS,
     'interval.startTime': new Date(now.getTime() - seconds * 1000).toISOString(),
     'interval.endTime': now.toISOString(),
     'aggregation.alignmentPeriod': `${seconds}s`,
@@ -58,6 +64,6 @@ const number = (value: number) => value.toLocaleString('en-US');
 export function describeReads(project: string, reads: number, now = new Date()): string {
   const { resets } = pacificDay(now);
   const minutes = Math.ceil((resets.getTime() - now.getTime()) / 60_000);
-  return `Firestore ${project}: ${number(reads)} of ${number(DAILY_FREE_READS)} free document reads used today (${Math.round(reads / DAILY_FREE_READS * 100)}%). `
-    + `Resets at midnight Pacific, ${resets.toISOString().slice(0, 16)}Z, in ${Math.floor(minutes / 60)} h ${minutes % 60} min. Google's numbers run a few minutes behind.`;
+  return `Firestore ${project}: ${number(reads)} of ${number(DAILY_FREE_READS)} free reads used today (${Math.round(reads / DAILY_FREE_READS * 100)}%). `
+    + `Resets at midnight Pacific, ${resets.toISOString().slice(0, 16)}Z, in ${Math.floor(minutes / 60)} h ${minutes % 60} min. Google's numbers run up to 4 minutes behind.`;
 }
