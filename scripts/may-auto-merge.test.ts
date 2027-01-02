@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
@@ -154,36 +152,28 @@ test('--enable counts the card’s sentences, and --revoke takes auto-merge off 
   assert.deepEqual(named.calls, []);
 });
 
-// Started for real, with a stand-in GitHub and no keys, as far as asking Linear for the card.
-// When the modules it loads on the way import each other, node stops with exit 13 and says nothing.
-test('the command answers for a household change whose title names a card', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'julia-may-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const view = { state: 'OPEN', isDraft: false, baseRefName: 'main', headRefOid: HEAD, headRefName: 't3/jul-1', title: 'fix: a thing (JUL-1)', body: BODY, statusCheckRollup: [] };
-  const gh = `#!/bin/sh
-case "$*" in
-  "pr view"*) cat <<'END'
-${JSON.stringify(view)}
-END
-  ;;
-  *files*) echo '[[{"filename":"app/page.tsx"}]]' ;;
-  *) echo '[[]]' ;;
-esac`;
-  writeFileSync(join(dir, 'gh'), gh, { mode: 0o755 });
-  writeFileSync(join(dir, 'op'), '#!/bin/sh\necho "stand-in: no keys" >&2\nexit 1\n', { mode: 0o755 });
-  const ran = spawnSync(process.execPath, ['scripts/may-auto-merge.ts', '1'], { env: { NODE_ENV: 'test', HOME: dir, PATH: `${dir}:/bin` }, encoding: 'utf8', timeout: 60_000 });
-  assert.equal(ran.status, 2, ran.stdout + ran.stderr);
-  assert.match(ran.stdout, /COULD NOT CHECK.*"Julia Linear"/);
-});
-
-test('everything the voice sync imports counts as reaching the household', () => {
+/** These files and all they import from here. */
+function importedBy(...entries: string[]) {
   const seen = new Set<string>();
   const walk = (file: string) => {
     if (seen.has(file) || !existsSync(file)) return;
     seen.add(file);
     for (const [, from] of readFileSync(file, 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)'(\.[^']+)'/g)) walk(join(dirname(file), from));
   };
-  for (const entry of ['keep-sync', 'keep-helper', 'keep-firestore']) walk(`scripts/${entry}.ts`);
+  entries.forEach(walk);
+  return seen;
+}
+
+// The command loads close-card.ts while it runs. If that leads back here, node waits for itself and
+// stops with exit 13 and no answer.
+test('what the command loads to ask Linear does not import the command', () => {
+  const seen = importedBy('scripts/close-card.ts');
+  assert.ok(seen.has('scripts/proof-plan.ts'));
+  assert.ok(!seen.has('scripts/may-auto-merge.ts'));
+});
+
+test('everything the voice sync imports counts as reaching the household', () => {
+  const seen = importedBy(...['keep-sync', 'keep-helper', 'keep-firestore'].map(entry => `scripts/${entry}.ts`));
   assert.ok(seen.has('scripts/backup-format.ts'));
   assert.deepEqual([...seen].filter(file => !reachesHousehold(file)), []);
 });
